@@ -1078,7 +1078,6 @@ export default function AttendanceScreen() {
       {isOperator && (
         <Pressable
           variant="fab"
-          haptic="select"
           accessibilityLabel="Open attendance filter sidebar"
           onPress={() => setIsFilterSidebarOpen(true)}
           style={[

@@ -225,7 +225,6 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
   const handleApply = React.useCallback(() => {
     if (isApplyingRef.current) return;
     isApplyingRef.current = true;
-    haptics.confirm();
     if (onApply) {
       onApply();
     } else {
@@ -238,7 +237,6 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
 
   const handleReset = React.useCallback(() => {
     if (activeFilterCount === 0) return;
-    haptics.select();
     onResetAll?.();
   }, [activeFilterCount, onResetAll]);
 

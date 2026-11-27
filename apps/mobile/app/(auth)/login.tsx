@@ -162,19 +162,15 @@ export default function LoginScreen() {
   }, []);
 
   const handleNavigateForgotPassword = useCallback(() => {
-    haptics.select();
     router.push('/(auth)/forgot-password');
   }, [router]);
 
   const handleNavigateSignup = useCallback(() => {
-    haptics.select();
     router.push('/(auth)/signup');
   }, [router]);
 
   const handleLogin = async () => {
     if (isSubmittingRef.current || isLoading) return;
-
-    haptics.light();
 
     // Field-level validation matching Web client
     const newFieldErrors: { email?: string; password?: string } = {};
@@ -588,7 +584,6 @@ export default function LoginScreen() {
                   {/* Sign In CTA Button */}
                   <Pressable
                     variant="buttonPrimary"
-                    haptic={false}
                     style={[
                       styles.signInButton,
                       { backgroundColor: primarySkyBlue },

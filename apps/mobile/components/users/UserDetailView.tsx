@@ -1778,10 +1778,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
 
                           <Pressable
                             variant="buttonPrimary"
-                            haptic="tap"
                             hitSlopToMin48
                             onPress={() => {
-                              haptics.select();
                               if (onViewUser) {
                                 onViewUser(op.id);
                               } else {
@@ -2372,10 +2370,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                           {!isVerified && canVerifyReject && (
                             <Pressable
                               variant="buttonPrimary"
-                              haptic="tap"
                               hitSlopToMin48
                               onPress={() => {
-                                haptics.select();
                                 router.push('/(app)/approvals');
                               }}
                               style={[
@@ -2458,10 +2454,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                               {canVerifyReject && (
                                 <Pressable
                                   variant="buttonPrimary"
-                                  haptic="tap"
                                   hitSlopToMin48
                                   onPress={() => {
-                                    haptics.select();
                                     router.push('/(app)/approvals');
                                   }}
                                   style={[

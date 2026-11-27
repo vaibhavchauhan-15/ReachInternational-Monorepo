@@ -316,10 +316,8 @@ export function MobileDocumentUploadCard({
               {!readOnly && onRemoveSlot && (
                 <Pressable
                   variant="iconButton"
-                  haptic="tap"
                   hitSlopToMin48
                   onPress={() => {
-                    haptics.select();
                     onRemoveSlot();
                   }}
                   style={styles.removeBtn}
@@ -358,9 +356,7 @@ export function MobileDocumentUploadCard({
                 {onRetrySlot && (slot as any).retryable !== false && slot.mainUri && (
                   <Pressable
                     variant="outline"
-                    haptic="tap"
                     onPress={() => {
-                      haptics.select();
                       onRetrySlot();
                     }}
                     style={[styles.retryBtn, { borderColor: isDark ? '#38bdf8' : '#0284c7' }]}
@@ -377,9 +373,7 @@ export function MobileDocumentUploadCard({
                 )}
                 <Pressable
                   variant="ghost"
-                  haptic="tap"
                   onPress={() => {
-                    haptics.select();
                     setIsPickerSheetOpen(true);
                   }}
                   style={styles.replaceBtn}
@@ -407,9 +401,7 @@ export function MobileDocumentUploadCard({
 
               <Pressable
                 variant="outline"
-                haptic="tap"
                 onPress={() => {
-                  haptics.select();
                   setIsPickerSheetOpen(false);
                   onPickSlot?.('camera');
                 }}
@@ -424,9 +416,7 @@ export function MobileDocumentUploadCard({
 
               <Pressable
                 variant="outline"
-                haptic="tap"
                 onPress={() => {
-                  haptics.select();
                   setIsPickerSheetOpen(false);
                   onPickSlot?.('gallery');
                 }}

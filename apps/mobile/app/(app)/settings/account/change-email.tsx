@@ -253,7 +253,6 @@ export default function ChangeEmailScreen() {
                   hitSlopToMin48
                   style={styles.eyeBtn}
                   onPress={() => {
-                    haptics.select();
                     setShowPassword(!showPassword);
                   }}
                   accessibilityLabel="Toggle password visibility"

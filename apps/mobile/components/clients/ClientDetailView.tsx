@@ -1065,7 +1065,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                                 variant="buttonGhost"
                                 hitSlopToMin48
                                 onPress={() => {
-                                  haptics.select();
                                   setSupervisorToRemove({ id: s.supervisor_id, name: s.supervisor_name });
                                 }}
                                 style={styles.removeSupBtn}

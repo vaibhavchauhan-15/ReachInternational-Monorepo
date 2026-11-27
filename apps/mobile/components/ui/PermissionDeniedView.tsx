@@ -19,7 +19,6 @@ import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { ShieldAlert, ArrowLeft, Home } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export interface PermissionDeniedViewProps {
   title?: string;
@@ -48,12 +47,6 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
   const { theme, isDark } = useTheme();
 
   const handleReturnHome = () => {
-    try {
-      haptics.select();
-    } catch {
-      // ignore
-    }
-
     if (onBack) {
       onBack();
     } else if (router.canGoBack()) {
@@ -167,7 +160,6 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
         {/* Return Button */}
         <Pressable
           variant="buttonPrimary"
-          haptic="select"
           hitSlopToMin48
           onPress={handleReturnHome}
           style={[styles.returnBtn, { backgroundColor: theme.colors.ink }]}

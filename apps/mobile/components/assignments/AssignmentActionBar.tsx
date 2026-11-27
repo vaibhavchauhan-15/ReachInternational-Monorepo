@@ -83,7 +83,6 @@ export const AssignmentActionBar: React.FC<AssignmentActionBarProps> = ({
           variant="outline"
           label={cancelLabel}
           onPress={() => {
-            haptics.select();
             onCancel();
           }}
           disabled={isSaving}

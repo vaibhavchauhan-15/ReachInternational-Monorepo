@@ -1866,7 +1866,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         {/* Submit Daily Log CTA */}
         <Pressable
           variant="fab"
-          haptic={false}
           onPress={handleSubmit}
           disabled={isSubmitting || (!isSupervisorOrAdmin && (!currentContext?.machine?.id || assignedShiftCodes.length === 0))}
           style={[

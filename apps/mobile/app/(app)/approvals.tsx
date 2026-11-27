@@ -732,10 +732,8 @@ export default function ApprovalsScreen() {
             accessibilityLabel="Approve All Pending Requests"
             accessibilityState={{ disabled: isApprovingAll || isOffline }}
             disabled={isApprovingAll || isOffline}
-            haptic={false}
             pressScale={0.98}
             onPress={() => {
-              haptics.select();
               setApproveAllModalVisible(true);
             }}
             style={[styles.approveAllBtn, { backgroundColor: colors.success }]}

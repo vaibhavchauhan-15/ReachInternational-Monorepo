@@ -27,7 +27,6 @@ import {
   ChevronRight,
 } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export type ErrorClassification = 'network' | 'timeout' | 'server' | 'permission' | 'generic';
 
@@ -174,11 +173,6 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 
   const handleRetryPress = async () => {
     if (!onRetry || isRetrying) return;
-    try {
-      haptics.select();
-    } catch {
-      // ignore
-    }
 
     setIsRetrying(true);
     try {
@@ -277,7 +271,6 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
           {onRetry && (
             <Pressable
               variant="buttonPrimary"
-              haptic="select"
               hitSlopToMin48
               onPress={handleRetryPress}
               disabled={isRetrying}

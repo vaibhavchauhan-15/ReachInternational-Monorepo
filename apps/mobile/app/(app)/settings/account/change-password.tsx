@@ -238,7 +238,6 @@ export default function ChangePasswordScreen() {
                   hitSlopToMin48
                   style={styles.eyeBtn}
                   onPress={() => {
-                    haptics.select();
                     setShowCurrentPassword(!showCurrentPassword);
                   }}
                   accessibilityLabel="Toggle current password visibility"
@@ -273,7 +272,6 @@ export default function ChangePasswordScreen() {
                   hitSlopToMin48
                   style={styles.eyeBtn}
                   onPress={() => {
-                    haptics.select();
                     setShowNewPassword(!showNewPassword);
                   }}
                   accessibilityLabel="Toggle new password visibility"
@@ -388,7 +386,6 @@ export default function ChangePasswordScreen() {
                   hitSlopToMin48
                   style={styles.eyeBtn}
                   onPress={() => {
-                    haptics.select();
                     setShowConfirmPassword(!showConfirmPassword);
                   }}
                   accessibilityLabel="Toggle confirm password visibility"

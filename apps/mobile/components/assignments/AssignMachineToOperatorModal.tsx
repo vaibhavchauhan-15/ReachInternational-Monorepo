@@ -475,9 +475,7 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
           {isFuturePlan && (
             <Pressable
               variant="ghost"
-              haptic="tap"
               onPress={() => {
-                haptics.select();
                 setAssignmentDate(todayIst);
                 setSubmitError(null);
               }}

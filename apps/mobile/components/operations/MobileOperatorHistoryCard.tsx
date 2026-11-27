@@ -150,10 +150,8 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
             {canEdit && (!log.sync_status || log.sync_status === 'synced') ? (
               <Pressable
                 variant="iconButton"
-                haptic="tap"
                 hitSlopToMin48
                 onPress={() => {
-                  haptics.tap();
                   onEditLog?.(log);
                 }}
                 style={styles.headerActionBtn}

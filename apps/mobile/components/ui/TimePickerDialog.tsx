@@ -950,7 +950,6 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
             <View style={styles.actionsRightCluster}>
               <Pressable
                 variant="buttonSecondary"
-                haptic="select"
                 hitSlopToMin48
                 onPress={onClose}
                 accessibilityRole="button"
@@ -967,7 +966,6 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
 
               <Pressable
                 variant="buttonPrimary"
-                haptic="confirm"
                 hitSlopToMin48
                 onPress={handleConfirm}
                 accessibilityRole="button"

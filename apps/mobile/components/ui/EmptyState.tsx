@@ -29,7 +29,6 @@ import {
   RotateCcw,
 } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 // Backward-compatible export of ErrorState
 export { ErrorState, type ErrorStateProps } from './ErrorState';
@@ -116,11 +115,6 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
   const handleAction = () => {
     if (!resolvedOnAction) return;
-    try {
-      haptics.select();
-    } catch {
-      // ignore
-    }
     resolvedOnAction();
   };
 
@@ -176,7 +170,6 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           {Boolean(resolvedActionLabel && resolvedOnAction) && (
             <Pressable
               variant="buttonPrimary"
-              haptic="select"
               hitSlopToMin48
               onPress={handleAction}
               style={[

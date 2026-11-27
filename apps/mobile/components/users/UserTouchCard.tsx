@@ -428,7 +428,6 @@ function BaseUserTouchCard({
             hitSlopToMin48
             onPress={(e?: any) => {
               e?.stopPropagation?.();
-              haptics.select();
               onAssignMachine(u);
             }}
             style={[
@@ -453,7 +452,6 @@ function BaseUserTouchCard({
             hitSlopToMin48
             onPress={(e?: any) => {
               e?.stopPropagation?.();
-              haptics.select();
               onAssignSupervisor(u);
             }}
             style={[

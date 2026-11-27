@@ -839,7 +839,6 @@ export function ProfileEditForm({
             <Button
               label="Cancel"
               onPress={() => {
-                haptics.select();
                 onCancel();
               }}
               variant="outline"
