@@ -314,7 +314,6 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
     setActiveTab(tabKey);
     setTabSearch('');
     setVisitedTabs((prev) => ({ ...prev, [tabKey]: true }));
-    haptics.select();
   }, []);
 
   const handleToggleAadhaar = useCallback(async () => {

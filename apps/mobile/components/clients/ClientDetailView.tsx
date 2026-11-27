@@ -748,7 +748,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                   variant="chip"
                   haptic="select"
                   onPress={() => {
-                    haptics.select();
                     setActiveTab(tab.id);
                   }}
                   style={[

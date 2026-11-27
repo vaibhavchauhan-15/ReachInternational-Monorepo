@@ -96,10 +96,6 @@ export const MobileMenuDrawer: React.FC<Props> = ({
 
   const roleLabel = role ? role.toUpperCase().replace(/_/g, ' ') : '';
 
-  useEffect(() => {
-    haptics.select();
-  }, []);
-
   const closeDrawer = useCallback(() => {
     if (isClosingRef.current) return;
     isClosingRef.current = true;
@@ -115,7 +111,6 @@ export const MobileMenuDrawer: React.FC<Props> = ({
   }, [pathname, closeDrawer]);
 
   const handleLogout = () => {
-    haptics.warning();
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       (document.activeElement as HTMLElement)?.blur?.();
     }
@@ -135,7 +130,6 @@ export const MobileMenuDrawer: React.FC<Props> = ({
   };
 
   const handleNavigate = (rawHref: string) => {
-    haptics.select();
 
     let target = rawHref;
     // Map settings route variants to canonical Expo Router tab screen
@@ -237,7 +231,7 @@ export const MobileMenuDrawer: React.FC<Props> = ({
             </Text>
             <Touchable
               preset="icon"
-              haptic="light"
+              haptic="tap"
               onPress={closeDrawer}
               style={styles.closeBtn}
               accessibilityRole="button"

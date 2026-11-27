@@ -26,7 +26,7 @@ import { useTheme } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Icon as CanonicalIcon } from '../ui/icon';
 import { useAuth } from '../../lib/auth/useAuth';
-import { haptics } from '../../lib/haptics';
+import type { HapticKind } from '../../lib/haptics';
 import {
   getNavForRole,
   labelFor,
@@ -60,17 +60,19 @@ const BottomNavTabItem: React.FC<BottomNavTabItemProps> = ({
   const primaryColor = theme.colors.primary || (isDark ? '#0ea5e9' : '#0284c7');
   const itemColor = isActive ? primaryColor : theme.colors.mute;
 
+  let tabHaptic: HapticKind | false = false;
+  if (!isActive) {
+    tabHaptic = 'tap';
+  }
+
   const handlePress = () => {
-    if (!isActive) {
-      haptics.tap();
-    }
     onPress();
   };
 
   return (
     <Pressable
       variant="navTab"
-      haptic={false}
+      haptic={tabHaptic}
       onPress={handlePress}
       style={styles.navItemBtn}
       accessibilityRole="tab"
