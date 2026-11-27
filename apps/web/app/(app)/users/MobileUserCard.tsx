@@ -12,6 +12,7 @@ import {
 import { Wrench, User as SupervisorIcon } from "lucide-react";
 import { maskAadhaar, formatLicenseNumber } from "@reachinternational/utils";
 import type { User } from "@/lib/types/database";
+import { haptics } from "@/lib/haptics";
 
 /** Long-press duration (ms) that promotes a card into multi-select mode. */
 const LONG_PRESS_MS = 450;
@@ -149,13 +150,7 @@ export const MobileUserCard = memo(function MobileUserCard({
       longPressTimerRef.current = null;
       longPressFiredRef.current = true;
       onLongPressSelect?.(user.id);
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(12);
-        } catch {
-          /* vibration unsupported — non-fatal */
-        }
-      }
+      haptics.select();
     }, LONG_PRESS_MS);
   }, [clearLongPressTimer, onLongPressSelect, selectable, selectionMode, user.id]);
 

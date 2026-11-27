@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from "react";
+import { haptics } from "@/lib/haptics";
 import {
   CheckCircle2,
   XCircle,
@@ -64,6 +65,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast = useCallback(
     (type: ToastType, message: string, description?: string) => {
       const id = Math.random().toString(36).substring(7);
+      if (type === "success") {
+        haptics.confirm();
+      } else if (type === "error") {
+        haptics.reject();
+      } else if (type === "warning") {
+        haptics.warning();
+      }
       setToasts((prev) => [...prev, { id, type, message, description }]);
       const timer = setTimeout(() => removeToast(id), 5000);
       timersRef.current.set(id, timer);

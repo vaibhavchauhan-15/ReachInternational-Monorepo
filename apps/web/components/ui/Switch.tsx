@@ -2,6 +2,7 @@
 
 import React, { forwardRef } from "react";
 import { motion } from "framer-motion";
+import { haptics } from "@/lib/haptics";
 
 export interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> {
   label?: React.ReactNode;
@@ -46,7 +47,10 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(
             aria-checked={checked}
             checked={checked}
             disabled={disabled}
-            onChange={onChange}
+            onChange={(e) => {
+              haptics.toggle(e.target.checked);
+              onChange?.(e);
+            }}
             className="sr-only"
             {...props}
           />

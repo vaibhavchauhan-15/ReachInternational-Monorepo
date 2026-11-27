@@ -3,6 +3,7 @@
 import React, { useId } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { haptics } from "@/lib/haptics";
 
 export interface SegmentedToggleItem<T extends string = string> {
   id: T;
@@ -139,6 +140,7 @@ export function SegmentedToggle<T extends string = string>({
             whileTap={item.disabled || shouldReduceMotion ? undefined : { scale: 0.98 }}
             onClick={() => {
               if (!item.disabled && item.id !== value) {
+                haptics.select();
                 onChange(item.id);
               }
             }}

@@ -14,6 +14,7 @@ import { ArrowDown, RefreshCw, Check } from "lucide-react";
 import { refreshPageDataAction } from "@/app/actions/refresh";
 import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { isPullToRefreshEnabledForRoute } from "@/lib/flags";
+import { haptics } from "@/lib/haptics";
 
 const REFRESH_THRESHOLD = 75; // Deliberate pull distance in px required to trigger refresh (AC-03)
 const MAX_PULL_DISTANCE = 115; // Max visual displacement ceiling
@@ -165,14 +166,8 @@ export function PullToRefresh({
       }
     }, 9000);
 
-    // Haptic feedback for refresh trigger
-    if (typeof navigator !== "undefined" && navigator.vibrate) {
-      try {
-        navigator.vibrate(15);
-      } catch {
-        // Ignore haptic errors
-      }
-    }
+    // Haptic feedback for refresh trigger (dragEnd commit)
+    haptics.dragEnd();
 
     const startTime = Date.now();
 
@@ -220,13 +215,7 @@ export function PullToRefresh({
 
       // 5. Show brief success completion checkmark
       setIsCompleted(true);
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        try {
-          navigator.vibrate(8);
-        } catch {
-          // Ignore
-        }
-      }
+      haptics.confirm();
 
       await new Promise((r) => setTimeout(r, 350));
     } catch (error) {
@@ -342,13 +331,7 @@ export function PullToRefresh({
           const thresholdReached = dampened >= threshold;
           if (thresholdReached && !hasVibratedThreshold.current) {
             hasVibratedThreshold.current = true;
-            if (typeof navigator !== "undefined" && navigator.vibrate) {
-              try {
-                navigator.vibrate(12);
-              } catch {
-                // Ignore
-              }
-            }
+            haptics.threshold();
           } else if (!thresholdReached && hasVibratedThreshold.current) {
             hasVibratedThreshold.current = false;
           }
