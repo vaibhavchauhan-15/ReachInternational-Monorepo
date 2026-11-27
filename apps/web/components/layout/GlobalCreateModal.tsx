@@ -15,6 +15,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import type { UserRole } from "@/lib/types/database";
 import { Button } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 
 interface GlobalCreateModalProps {
   userRole: UserRole;
@@ -116,7 +117,8 @@ export function GlobalCreateModal({ userRole }: GlobalCreateModalProps) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[65vh] overflow-y-auto pr-1 no-scrollbar">
+              <ScrollArea orientation="vertical" visibility="hidden" aria-label="Available quick actions" className="max-h-[65vh] pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {availableActions.map((action) => {
                   const Icon = action.icon;
                   return (
@@ -142,7 +144,8 @@ export function GlobalCreateModal({ userRole }: GlobalCreateModalProps) {
                     </button>
                   );
                 })}
-              </div>
+                </div>
+              </ScrollArea>
             </motion.div>
           </div>
         )}

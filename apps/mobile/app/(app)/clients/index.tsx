@@ -17,6 +17,7 @@ import {
   FilterSidebar,
   FilterCategoryCard,
   DropdownFilterSelector,
+  ScrollAreaFlatList,
   type FilterOption,
 } from '../../../components/ui';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
@@ -1199,7 +1200,7 @@ export default function ClientsScreen() {
       />
 
       {/* Virtualized Production FlatList with 0ms Static Header & Infinite Scroll */}
-      <FlatList
+      <ScrollAreaFlatList
         data={isLoading && clients.length === 0 ? [] : clients}
         renderItem={renderClientItem}
         keyExtractor={(item) => item.id}
@@ -1214,8 +1215,6 @@ export default function ClientsScreen() {
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={true}
-        indicatorStyle={isDark ? 'white' : 'black'}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

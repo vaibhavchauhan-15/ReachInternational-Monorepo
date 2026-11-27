@@ -91,7 +91,6 @@ export const MachineImportModal: React.FC<MachineImportModalProps> = ({
               <ScrollView
                 style={styles.body}
                 contentContainerStyle={styles.bodyContent}
-                showsVerticalScrollIndicator={false}
               >
                 {/* Notice Banner */}
                 <View style={[styles.banner, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>

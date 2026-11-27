@@ -169,7 +169,7 @@ export function SidebarContent({ className, children, ...props }: React.HTMLAttr
   return (
     <div
       className={cn(
-        "flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-6 no-scrollbar min-w-0",
+        "flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-6 min-w-0",
         className
       )}
       {...props}

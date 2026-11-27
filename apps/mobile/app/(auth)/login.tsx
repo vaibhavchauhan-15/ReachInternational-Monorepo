@@ -377,7 +377,6 @@ export default function LoginScreen() {
               },
             ]}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
           >
             {/* Top Spacer for vertical balance */}
             <View
@@ -459,7 +458,6 @@ export default function LoginScreen() {
                       <View style={styles.suggestionsContainer}>
                         <ScrollView
                           horizontal
-                          showsHorizontalScrollIndicator={false}
                           contentContainerStyle={styles.suggestionsScroll}
                           keyboardShouldPersistTaps="handled"
                         >

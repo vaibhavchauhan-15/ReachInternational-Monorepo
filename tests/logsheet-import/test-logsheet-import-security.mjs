@@ -36,6 +36,7 @@ const routeSrc = read("apps/web/app/api/operations/logsheet-import/template/rout
 const validateSrc = read("apps/web/lib/server/logsheet-import/validate.ts");
 const migrationSrc = read("supabase/migrations/244_machine_logsheet_bulk_import.sql");
 const modalSrc = read("apps/web/components/operations/import/LogsheetImportModal.tsx");
+const runningLogsClientSrc = read("apps/web/components/operations/RunningLogsClient.tsx");
 const operationsClientSrc = read("apps/web/components/operations/OperationsClient.tsx");
 
 // ---------------------------------------------------------------------------
@@ -89,9 +90,16 @@ test("template route authenticates and enforces the LOGS_IMPORT capability serve
 });
 
 test("UI hides the importer behind the same capability (never the only gate)", () => {
-  assert.ok(operationsClientSrc.includes("hasMachineCapability"));
-  assert.ok(operationsClientSrc.includes("MACHINE_CAPABILITIES.LOGS_IMPORT"));
-  assert.ok(operationsClientSrc.includes("canImport"));
+  // Gated in the new home (Running Logs)
+  assert.ok(runningLogsClientSrc.includes("hasMachineCapability"));
+  assert.ok(runningLogsClientSrc.includes("MACHINE_CAPABILITIES.LOGS_IMPORT"));
+  assert.ok(runningLogsClientSrc.includes("canImport"));
+  assert.ok(runningLogsClientSrc.includes("LogsheetImportModal"));
+
+  // Operations page is completely clean: no importer mount, no capability gate
+  assert.ok(!operationsClientSrc.includes("LogsheetImportModal"));
+  assert.ok(!operationsClientSrc.includes("canImport"));
+  assert.ok(!operationsClientSrc.includes("LOGS_IMPORT"));
 });
 
 // ---------------------------------------------------------------------------
@@ -155,7 +163,7 @@ test("machine and operator identities are resolved server-side, not read from ce
 // ---------------------------------------------------------------------------
 
 test("no privileged Supabase credentials reach the client bundle", () => {
-  for (const src of [actionsSrc, routeSrc, modalSrc, operationsClientSrc]) {
+  for (const src of [actionsSrc, routeSrc, modalSrc, operationsClientSrc, runningLogsClientSrc]) {
     assert.ok(!/SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY|service_role_key/i.test(src), "privileged key referenced");
   }
 });

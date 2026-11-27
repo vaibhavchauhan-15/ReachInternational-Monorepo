@@ -283,7 +283,6 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
 
           {/* Results List */}
           <ScrollView
-            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled={true}
             style={styles.resultsScroll}

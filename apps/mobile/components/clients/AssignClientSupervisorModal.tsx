@@ -225,7 +225,6 @@ export const AssignClientSupervisorModal: React.FC<AssignClientSupervisorModalPr
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
       >
         {/* 2. Informational Callout (Inherited Operational Access) */}
         <View

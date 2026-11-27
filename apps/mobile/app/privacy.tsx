@@ -83,7 +83,6 @@ export default function PrivacyPolicyScreen({ onPressBack, backRoute }: PrivacyP
 
       <ScrollView
         contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
       >
         {/* Policy Metadata Card */}
         <Card variant="elevated" style={styles.card}>

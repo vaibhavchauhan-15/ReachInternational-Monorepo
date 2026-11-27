@@ -56,5 +56,6 @@ export * from './Touchable';
 export * from './touch';
 export * from './AppModal';
 export * from './Pagination';
+export * from './ScrollArea';
 export { useOverlayHost, OverlayHostProvider, Scrim, Sheet, Drawer, Toast, useToast, ToastProvider, showToast, dismissToast } from './overlay';
 export * from '../settings';

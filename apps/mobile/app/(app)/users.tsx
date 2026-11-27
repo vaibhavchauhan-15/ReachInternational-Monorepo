@@ -1287,7 +1287,6 @@ export default function UsersScreen() {
         ListFooterComponent={renderListFooter}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={true}
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl

@@ -91,7 +91,6 @@ export function WhatsNewSheet({
         <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
           bounces={true}
         >
           {displayHighlights.map((highlight, index) => (

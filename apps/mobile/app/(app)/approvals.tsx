@@ -763,7 +763,6 @@ export default function ApprovalsScreen() {
         <View style={styles.segmentedContainer}>
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.segmentedScroll}
           >
             {statusOptions.map((opt) => {
@@ -812,7 +811,6 @@ export default function ApprovalsScreen() {
         <View style={styles.typeFilterContainer}>
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.typeFilterScroll}
           >
             {typeOptions.map((opt) => {

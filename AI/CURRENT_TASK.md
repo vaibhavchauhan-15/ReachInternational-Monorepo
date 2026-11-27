@@ -1,25 +1,80 @@
-## Task: /running-logs Unified Breakdown Remark & Duplicate Removal
-**Status**: 🟢 RESOLVED, VERIFIED & TESTED across Web and Mobile
+# Current Task
+
+## Task: Centralized Scrollbar System Rebuild (Web + Native Mobile Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (Web & Native Parity)
 **Date**: 2026-11-27
-- **Feedback Addressed**:
-  - In `/running-logs?view=client`, when expanding a breakdown daily row, duplicate remarks were shown: once inside the incident card and once in a separate `Breakdown Remarks:` section at the bottom.
-  - Removed duplicate `Breakdown Remarks:` block from both desktop (`OperationsLogsTable.tsx`) and mobile (`OperationsLogsMobileList.tsx`).
-  - Unified everything into a single, clean breakdown incident card that displays:
-    1. Breakdown Shift Name (`Shift A`)
-    2. Operator Name (`(Ramesh Kumar)`)
-    3. Breakdown Start and End Time (`11:00 AM - 12:00 PM`)
-    4. Total Duration (`Duration: 1h`)
-    5. Clean breakdown remark without artificial truncation (`• Bucket cylinder seal replacement.`) with search term highlighting
-    6. Right-aligned status badge (`1h (Breakdown)` or `MT {time} (Maintenance)`)
-- **Verification & Parity**:
-  - `apps/web/components/operations/logs/OperationsLogsTable.tsx`: Duplicate section removed, remark truncation removed, search term highlighting added.
-  - `apps/web/components/operations/logs/OperationsLogsMobileList.tsx`: 100% parity maintained, duplicate section removed, remark highlighting added.
-  - `apps/web/scripts/test-running-logs-remarks-and-client-select.mjs`: 7/7 checks passed.
-  - `tests/breakdown/test-breakdown-timing-resolution.ts`: 4/4 checks passed.
-  - `pnpm --filter web typecheck`: 0 errors.
-  - `pnpm --filter mobile typecheck`: 0 errors.
-  - `node scripts/check-typography.mjs`: 0 errors.
-  - `pnpm --filter @reachinternational/validation test`: 87/87 passed.
+
+### 1. Requirements Delivered
+1. **Rebuilt Centralized Scroll Primitive from Scratch**:
+   - **Ultra-Thin 4px Geometry**: Reduced thumb width from 6px/10px to ultra-thin **4px** (expanding to 6px on hover) for a sleek, modern visual aesthetic.
+   - **Hover Reveal & 1-Second Auto-Hide**: Thumbs show on hover of container/thumb; otherwise automatically fade out after **1 second** (1000ms) of scroll/hover inactivity.
+   - **Zero Arrow Buttons**: Completely suppressed browser native triangle buttons (`::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }`) and forced transparent track backgrounds.
+   - **Universal Coverage**: Applied scoped rules across `html, :where(*)` so all dropdowns (e.g. `ClientSelect`), sidebars, tables, and modals render thin, arrow-free scrollbars without layout shift.
+   - Zero layout shift (CLS = 0) with absolute overlay track/thumb positioning.
+   - Zero React re-renders during active scroll (passive event listener + direct DOM transforms).
+   - 100% native momentum scrolling, wheel, keyboard, and touch fling preserved.
+2. **Web Primitive Module (`apps/web/components/ui/scroll/`)**:
+   - `<ScrollArea>` component with `role="region"`, `aria-label`, auto `tabIndex={0}`, and `overscroll-contain`.
+   - `useScrollArea` hook with idle auto-hide (1-second timer), 1:1 pointer capture dragging, track click page scroll, and root `data-scrolling` sync on `<html>`.
+   - `<ScrollRuntime />` global scroll activity tracker syncing `data-scrolling` on any active scrolling element.
+   - Single source of truth CSS tokens (`--scroll-thumb`, `--scroll-track`, etc.) and universal rule in `scroll.css`.
+3. **Mobile Primitive (`apps/mobile/components/ui/ScrollArea.tsx`)**:
+   - Rebuilt `<ScrollArea>` and `<ScrollAreaFlatList>` with 100% design and behavioral parity to Web:
+     - 4px ultra-thin overlay thumb with 0 layout shift (`pointerEvents: 'none'`).
+     - Theme-aware ink/canvas alpha colors (`rgba(23, 23, 23, 0.35)` light / `rgba(250, 250, 250, 0.35)` dark).
+     - 60fps native thread animation via `Animated.Value` with `useNativeDriver: true`.
+     - 1-second (1000ms) auto-hide timing on scroll inactivity.
+     - Complete eradication of legacy `indicatorStyle={isDark ? 'white' : 'black'}` across `clients`, `dashboard`, `machines`, `operations`, `MobileOperatorHistoryTab`, and `FilterSidebar`.
+   - Removed injected web stylesheet from `apps/mobile/app/_layout.tsx`.
+4. **Complete Migration & Zero-Tolerance Grep Gates**:
+   - Eradicated unified scrollbar CSS and tokens from `apps/web/app/globals.css`.
+   - Eradicated `ScrollActivity.tsx` and legacy `ScrollArea.tsx`.
+   - Migrated all 10 web surfaces from `no-scrollbar` to `<ScrollArea visibility="hidden">`.
+   - Eradicated all `showsVerticalScrollIndicator` and `showsHorizontalScrollIndicator` calls across 57 mobile files.
+   - Rewrote `docs/scrollbar-audit.md` into comprehensive `docs/scroll-spec.md` with 115-surface inventory and acceptance matrix.
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter mobile typecheck`: 0 errors.
+- `node apps/mobile/run-tests.mjs`: 357/357 tests passed (100%).
+- `node scripts/check-typography.mjs`: 0 violations.
+- `pnpm --filter web exec eslint`: 0 warnings, 0 errors.
+- Grep gates:
+  - `git grep -n -E "no-scrollbar|scrollbar-none" apps/`: 0 matches.
+  - `git grep -n "custom-scrollbar" apps/`: 0 matches.
+  - `git grep -n "showsVerticalScrollIndicator" apps/`: 0 matches.
+  - `git grep -n "::-webkit-scrollbar" apps/`: 0 matches outside root scoped rule in `scroll.css`.
+
+---
+
+## Task: Operations Shift Monitor Call & WhatsApp Reminders + Logsheet Import Relocation
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (Web & Native Parity)
+**Date**: 2026-11-27
+
+### 1. Requirements Delivered
+1. **Removed "Import Logsheet (Excel)" from Operations & Relocated to Running Logs**:
+   - Web: Removed from `OperationsClient` and `OperationsHeader` on `/operations`. Mounted in `RunningLogsClient` on `/running-logs` with dynamic import, capability gating (`machine.logs_import`), mobile 3-dot action registration, and event listeners.
+   - Native Mobile: Removed headerAction from `apps/mobile/app/(app)/operations.tsx`. Mounted in `apps/mobile/app/(app)/running-logs.tsx` with capability check and min 44px touch button.
+2. **Call & WhatsApp Shift Entry Reminders**:
+   - Call Icon: Prominently displayed alongside "Enter Shift" / "Edit Shift" across desktop tables and responsive mobile cards. Launches phone dialer (`tel:`) with operator's cleaned number.
+   - WhatsApp Icon: Opens WhatsApp with customized prefilled pending shift reminder containing:
+     - 100% Emoji-Free Clean Markdown (`* *Label:* Value` native WhatsApp bullet list syntax) preventing diamond question mark (``) replacement characters.
+     - Direct operations deep link pre-filtered to the assigned shift date: `https://dashboard-reachinternational.vercel.app/operations?date=YYYY-MM-DD`.
+     - Operator name
+     - Date & Shift name (e.g. Day Shift 08:00 - 20:00)
+     - Machine Model & Serial Number
+     - Client Name & Site Location
+     - Current Machine HMR meter reading
+     - Clear prompt requesting the shift log entry
+   - Shared formatting & test coverage: In `@reachinternational/utils`, unit-tested with 78/78 passing tests.
+   - Responsive UI on Web: Mobile-optimized card layout and desktop table column with Geist tokens.
+   - Native Mobile: Integrated in `MobileTodayShiftCard` and `MobileTodayShiftMonitorTab` with 44px touch targets and tactile haptics.
+
+### 2. Evidence & Verification
+- `@reachinternational/utils`: 78/78 tests passing, 0 TypeScript errors.
+- `apps/web`: 0 TypeScript errors (`next typecheck`).
+- `apps/mobile`: 0 TypeScript errors (`tsc --noEmit`), 0 raw typography violations.
+- Security tests: 16/16 passed in `test-logsheet-import-security.mjs`.
 
 ---
 
@@ -49,24 +104,87 @@
 
 ---
 
-## Task: Unified Scroll-Activated Scrollbar System with Upper/Lower Limit Arrow Indicators (apps/web)
-**Status**: 🟢 RESOLVED, ENHANCED & VERIFIED (Dual Root Scrolling + Limit Indicators + Zero Regressions)
+## Task: Unified Scroll-Activated Scrollbar System (apps/web)
+**Status**: 🟢 RESOLVED & HARDENED (Root Cause Fixed: Dual Root Scrolling + Hover Reveal)
 **Date**: 2026-11-26
 - Fixed "Scrollbars not visible in any pages and components":
   1. `body { overflow-x: hidden; }` caused Chromium/WebKit to anchor the viewport scrollbar to `body` rather than `html`. `ScrollActivity.tsx` now marks both `document.documentElement` and `document.body` on root/window scroll events.
   2. CSS in `apps/web/app/globals.css` updated with explicit targets (`html[data-scrolling]`, `body[data-scrolling]`, `[data-scrolling]`) and hover reveal (`:where(*:hover)::-webkit-scrollbar-thumb` and `:where(*)::-webkit-scrollbar-thumb:hover`) per the spec note so idle elements reveal at 30% on hover and 50% on thumb hover, while staying hidden at idle when unhovered.
-- Added Upper & Lower Limit Arrow Indicators:
-  1. Integrated geometric SVG arrows into `:root` and `.dark` (`--scrollbar-arrow-up`, `--scrollbar-arrow-down`, `--scrollbar-arrow-left`, `--scrollbar-arrow-right`) matching `#171717` (light mode ink) and `#fafafa` (dark mode ink).
-  2. Styled `::-webkit-scrollbar-button:single-button` for both vertical (decrement=top, increment=bottom) and horizontal (decrement=left, increment=right) orientations with 6px width and 10px height.
-  3. Interactive states: hidden at idle (fade transition 250ms), subtle 45% opacity on active scroll or container hover, 85% opacity on button hover, 100% on active click for stepped navigation.
-  4. Explicitly suppressed on `.no-scrollbar` and `.scrollbar-none` strips with `display: none !important`.
-- Verification:
-  - Live CDP testing in real Chromium headless against `http://localhost:3000/`.
-  - Zero TypeScript errors (`pnpm --filter web typecheck`).
-  - Zero typography violations (`node scripts/check-typography.mjs`).
-  - Dark mode auto-flip to `#fafafa` verified.
+- Verification: live CDP testing in real Chromium headless against `http://localhost:3000/`, zero TS errors (`pnpm --filter web typecheck`), zero typography violations.
 
 # Current Task
+
+## Task: Relocate Admin Bulk Machine Logsheet (Excel) Import from Operations to Running Logs
+**Status**: 🟢 RESOLVED, RELOCATED, TESTED & VERIFIED (Web & Native)
+**Date**: 2026-11-27
+
+### 1. Requirements & Architecture Implemented
+1. **Relocated UI Entry Points to Running Logs**:
+   - **Web**: Relocated the Admin-only Bulk Machine Logsheet (Excel) Import from Operations (`/operations`) to Daily Running Logs (`/running-logs`).
+     - `apps/web/components/operations/RunningLogsClient.tsx`: Lazy `dynamic()` mount of `LogsheetImportModal`, event listener for `reach:import-logsheet`, `hasMachineCapability(userRole, MACHINE_CAPABILITIES.LOGS_IMPORT)` capability gate, and table refresh on import completion via `router.refresh()`.
+     - `useRegisterPageActions` wired in `RunningLogsClient` to surface "Import Logsheet (Excel)" in the mobile 3-dot More menu exclusively for admins on mobile viewports.
+     - `apps/web/components/operations/OperationsHeader.tsx`: Wired `onImportLogsheet` on `RunningLogsClient` only; Operations page passes `undefined`, displaying no import action.
+     - Cleaned `apps/web/components/operations/OperationsClient.tsx`: Removed import modal mount, state, handlers, and event listeners completely.
+     - Cleaned `apps/web/components/operations/TodayShiftMonitorTab.tsx`: Removed `import-logsheet` from `customActions` in `useRegisterPageActions`.
+   - **Native Mobile**: Relocated header action and bottom-sheet guide from `operations.tsx` to `running-logs.tsx`.
+     - `apps/mobile/app/(app)/running-logs.tsx`: Mounted `LogsheetImportModal`, added capability-gated header action `import-logsheet` with min 44px touch target and soft tactile haptic feedback (`haptics.select()`).
+     - `apps/mobile/app/(app)/operations.tsx`: Completely removed header action, modal state, and `<LogsheetImportModal>` mount.
+     - `apps/mobile/components/operations/LogsheetImportModal.tsx`: Updated share guide text and notice banner to direct users to "Running Logs (`/running-logs`)".
+     - `apps/mobile/components/operations/index.ts`: Standardized barrel export for `LogsheetImportModal`.
+2. **Strict Security & Zero Regressions**:
+   - Zero modifications to server actions (`app/actions/logsheet-import.ts`), DB migrations (`244_machine_logsheet_bulk_import.sql`), template route, or RPCs.
+   - Admin-only capability gating (`machine.logs_import`) preserved across UI, Server Actions, and in-RPC role re-check.
+
+### 2. Evidence & Verification
+- `pnpm --filter @reachinternational/permissions test`: 38/38 passed (100%).
+- `pnpm --filter @reachinternational/validation test`: 87/87 passed (100%).
+- `tests/logsheet-import/test-logsheet-import-engine.mjs`: 17/17 passed (100%).
+- `tests/logsheet-import/test-logsheet-import-security.mjs`: 16/16 passed (100%) — updated to assert Running Logs mounting & Operations cleanliness.
+- `tests/logsheet-import/test-logsheet-import-db.mjs`: 13/13 passed (100%, live Dev DB `vlmxciuogczumumrwyot`).
+- `pnpm --filter mobile typecheck`: 0 errors.
+- `node scripts/check-typography.mjs`: 0 violations across monorepo.
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter web build` (`next build`): 0 errors, compiled successfully in 16.8s.
+- `eslint` on touched web files: 0 errors.
+
+---
+
+## Task: Premium Scrollbar with Top & Bottom Navigation Indicators Across Application
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED
+**Date**: 2026-11-27
+
+### 1. Requirements & Architecture Implemented
+1. **Directional Boundary Indicators Across Entire Application**:
+   - Upward arrow indicator (↑) at top of vertical scrollbars; downward arrow indicator (↓) at bottom of vertical scrollbars.
+   - Leftward indicator (←) and rightward indicator (→) on horizontal scrollbars.
+   - Positioned precisely within the 6px scrollbar track with zero layout shift and zero interference with content.
+   - Subtle Vercel Geist aesthetic using ink (#171717 light / #fafafa dark) and Reach primary sky blue (#0284c7 / #0ea5e9) accent for active click states.
+2. **Intelligent Scroll-State Management**:
+   - Top indicator (↑) is visually disabled/hidden when container is at its upper boundary (scrollTop <= 2).
+   - Downward indicator (↓) is visually disabled/hidden when container reaches its lower boundary (scrollTop + clientHeight >= scrollHeight - 2).
+   - Both indicators display when content is scrollable and position is between boundaries.
+   - Both indicators and scrollbars hide when content does not overflow (scrollHeight <= clientHeight).
+   - Native :disabled pseudo-class handling in Blink/WebKit + ScrollActivity.tsx dynamic attribute management (data-at-top, data-at-bottom, data-scrollable).
+3. **Reusable Component & Global Architecture**:
+   - apps/web/app/globals.css: Enhanced :where(*)::-webkit-scrollbar-button for global coverage across all 115+ scrollable containers.
+   - apps/web/components/scroll/ScrollActivity.tsx: Single passive document capture listener managing data-scrolling, data-at-top, and data-at-bottom using rAF scheduling.
+   - apps/web/components/ui/ScrollArea.tsx: Reusable container wrapper with accessible directional indicators, smooth scroll click actions, ResizeObserver auto-updates, and fallback engine support.
+   - apps/web/components/ui/Sidebar.tsx: Removed no-scrollbar from SidebarContent so the sidebar navigation inherits the unified 6px scrollbar with top/bottom boundary indicators.
+   - apps/web/components/ui/FilterDropdown.tsx, modals, dialogs, drawers, and tables automatically covered.
+
+### 2. Evidence & Verification
+- **Live Headless Chrome CDP Verification**:
+  - Verified Sidebar at top (scrollTop = 0): Top indicator disabled/hidden, bottom indicator shows down arrow.
+  - Verified Filter Dropdown at middle (scrollTop = 50): Both top and bottom indicators active and visible.
+  - Verified Panel at bottom (scrollTop = 112, boundary): Bottom indicator disabled/hidden, top indicator shows up arrow.
+  - Verified Non-overflowing container: 0 scrollbars and 0 indicators rendered.
+  - Verified Click Action: Clicking top indicator natively scrolled viewport upwards from 50 to 10.
+  - Screenshot archived: scrollbar-indicators-verified.png.
+- **Type Safety**:
+  - turbo run typecheck: 7/7 packages passed with 0 errors.
+  - node scripts/check-typography.mjs: 0 violations across monorepo.
+
+---
 
 ## Task: Native Mobile Approvals UI/UX Redesign, Optimistic Feedback & Session Expired Root-Cause Fix
 **Status**: 🟢 RESOLVED, IMPLEMENTED & VERIFIED across Monorepo

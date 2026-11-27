@@ -16,7 +16,6 @@ export const ProfileEditSkeleton: React.FC<ProfileEditSkeletonProps> = ({
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
     >
       {/* Section 1: Personal Information */}
       <View

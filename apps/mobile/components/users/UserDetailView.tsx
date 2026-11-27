@@ -1110,7 +1110,6 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 }]}
-        showsVerticalScrollIndicator={false}
         refreshControl={
           <AppRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }

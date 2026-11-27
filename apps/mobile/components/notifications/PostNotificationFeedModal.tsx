@@ -218,7 +218,6 @@ export const PostNotificationFeedModal: React.FC<PostNotificationFeedModalProps>
 
           {/* Feed List */}
           <ScrollView
-            showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.feedScroll}
           >
             {filteredFeed.length === 0 ? (

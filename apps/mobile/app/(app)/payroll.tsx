@@ -266,7 +266,6 @@ export default function PayrollScreen() {
           styles.content,
           { paddingBottom: insets.bottom + 100 },
         ]}
-        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -290,7 +289,6 @@ export default function PayrollScreen() {
             {/* Month Selector Horizontal Strip */}
             <ScrollView
               horizontal
-              showsHorizontalScrollIndicator={false}
               style={styles.monthScroll}
               contentContainerStyle={styles.monthScrollContent}
             >
@@ -392,7 +390,6 @@ export default function PayrollScreen() {
             {/* Payout Filter Strip */}
             <ScrollView
               horizontal
-              showsHorizontalScrollIndicator={false}
               style={styles.filterStripContainer}
               contentContainerStyle={styles.filterStrip}
             >
@@ -538,7 +535,7 @@ export default function PayrollScreen() {
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView>
             {viewSlipOp && (
               <View style={{ gap: 12, paddingVertical: 8 }}>
                 {/* Company Box */}
@@ -779,7 +776,7 @@ export default function PayrollScreen() {
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView>
             <View style={{ gap: 12, paddingVertical: 8 }}>
               {statementError ? <FormError message={statementError} /> : null}
 

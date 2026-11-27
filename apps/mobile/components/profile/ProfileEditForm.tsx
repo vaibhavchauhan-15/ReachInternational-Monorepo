@@ -532,7 +532,6 @@ export function ProfileEditForm({
           styles.bodyContent,
           { paddingBottom: isModal ? 24 : Math.max(insets.bottom + 90, 120) },
         ]}
-        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         {/* ─── 0. Pending Approval Card ─── */}

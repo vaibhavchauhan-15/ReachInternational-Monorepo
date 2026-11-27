@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { AnimatedLoader } from "@/components/ui/animated-icons";
 import { Card, Badge, Button, EmptyState, Modal } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 import { getMachineAuditAction } from "@/app/actions/machines";
 import type { MachineWithEngineer } from "@/lib/types/database";
 
@@ -937,8 +938,9 @@ export default function AuditTab({ machineId, machine }: AuditTabProps) {
         </div>
 
         {/* ── 5 Category Filter Chips: All Logs | HMR Logs | Breakdowns | Assignments | Machine Updates ── */}
-        <div className="mt-3.5 flex items-center gap-1.5 overflow-x-auto pb-1.5 sm:pb-0 scrollbar-none -mx-1 px-1 sm:mx-0 sm:px-0">
-          {/* All Logs */}
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Audit category filter chips" className="mt-3.5 -mx-1 px-1 sm:mx-0 sm:px-0">
+          <div className="flex items-center gap-1.5 pb-1.5 sm:pb-0">
+            {/* All Logs */}
           <button
             type="button"
             onClick={() => setSelectedCategory("all")}
@@ -1008,7 +1010,8 @@ export default function AuditTab({ machineId, machine }: AuditTabProps) {
             <span className="text-[10px] font-mono opacity-80">({counts.updates})</span>
           </button>
         </div>
-      </Card>
+      </ScrollArea>
+    </Card>
 
       {/* ── Loading State ── */}
       {isLoading && <AuditTabSkeleton />}

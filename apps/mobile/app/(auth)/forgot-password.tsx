@@ -163,7 +163,6 @@ export default function ForgotPasswordScreen() {
             },
           ]}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
         >
           {/* Top Spacer for balanced vertical distribution */}
           <View

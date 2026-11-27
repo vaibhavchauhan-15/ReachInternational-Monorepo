@@ -1192,7 +1192,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
             <ScrollView
               style={styles.scrollArea}
               contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
             >
               <AssignPersonnelModalSkeleton />
             </ScrollView>
@@ -1200,7 +1199,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
             <ScrollView
               style={styles.scrollArea}
               contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
               {/* Error Alert */}
@@ -1316,7 +1314,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       contentContainerStyle={styles.dropdownListScrollContent}
                       keyboardShouldPersistTaps="handled"
                       nestedScrollEnabled
-                      showsVerticalScrollIndicator={true}
                     >
                       {filteredMachines.length === 0 ? (
                         <View style={styles.dropdownEmptyRow}>
@@ -1704,7 +1701,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       contentContainerStyle={styles.dropdownListScrollContent}
                       keyboardShouldPersistTaps="handled"
                       nestedScrollEnabled
-                      showsVerticalScrollIndicator={true}
                     >
                       {filteredSupervisors.length === 0 ? (
                         <View style={styles.dropdownEmptyRow}>
@@ -2028,7 +2024,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                           contentContainerStyle={styles.addOperatorListScrollContent}
                           keyboardShouldPersistTaps="handled"
                           nestedScrollEnabled
-                          showsVerticalScrollIndicator={true}
                         >
                           {availableOperators.length === 0 ? (
                             <View style={styles.dropdownEmptyRow}>

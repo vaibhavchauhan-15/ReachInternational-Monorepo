@@ -91,7 +91,6 @@ export function SettingsScreenContainer({
       >
         <ScrollView
           contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (

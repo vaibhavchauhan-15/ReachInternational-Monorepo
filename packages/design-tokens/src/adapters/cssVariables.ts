@@ -131,6 +131,16 @@ export function generateRootCssVariables(): string {
   --ease-out-cubic: ${motionEasings.easeOutCubic};
   --ease-spring: ${motionEasings.easeSpring};
   --ease-smooth: ${motionEasings.easeSmooth};
+
+  /* Canonical Press Tokens (Geist System) */
+  --press-scale-button: 0.98;
+  --press-scale-icon: 0.94;
+  --press-scale-card: 0.98;
+  --press-scale-chip: 0.97;
+  --press-scale-none: 1.0;
+  --press-ease: ${motionEasings.easeOutCubic};
+  --press-duration-in: 90ms;
+  --press-duration-out: 110ms;
 }
 
 .dark {

@@ -162,7 +162,7 @@ export const ClientModal: React.FC<ClientModalProps> = ({
           </Pressable>
         </View>
 
-        <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
           <View style={styles.formSection}>
             <Text variant="caption" weight="semibold" style={{ color: theme.colors.mute, textTransform: 'uppercase', marginBottom: 6 }}>
               Company & Tax Details

@@ -39,7 +39,6 @@ export default function AccountDeletionGuideScreen() {
 
       <ScrollView
         contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
       >
         {/* Policy Overview Card */}
         <Card variant="elevated" style={styles.card}>

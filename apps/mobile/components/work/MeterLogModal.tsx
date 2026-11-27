@@ -1257,7 +1257,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         </View>
       )}
 
-      <ScrollView style={styles.formScroll} contentContainerStyle={{ gap: spacingNumeric.xs }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.formScroll} contentContainerStyle={{ gap: spacingNumeric.xs }}>
         {/* Log Date Selector Strip (Today + Past 7 Days) */}
         <View style={styles.inputGroup}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>

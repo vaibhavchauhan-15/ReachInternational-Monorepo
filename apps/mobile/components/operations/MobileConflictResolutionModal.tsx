@@ -184,7 +184,7 @@ const MobileConflictResolutionModalBase: React.FC<MobileConflictResolutionModalP
             </Pressable>
           </View>
 
-          <ScrollView style={styles.formScroll} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.formScroll}>
             {/* Severity Tag & Title Banner */}
             <View
               style={[

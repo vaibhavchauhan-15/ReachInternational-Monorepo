@@ -187,7 +187,6 @@ export const MultiUserSelectModal: React.FC<MultiUserSelectModalProps> = ({
           <ScrollView
             style={styles.userList}
             contentContainerStyle={styles.userListContent}
-            showsVerticalScrollIndicator={false}
           >
             {filteredUsers.length === 0 ? (
               <View style={styles.emptyWrap}>

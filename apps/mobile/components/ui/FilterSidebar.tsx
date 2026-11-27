@@ -27,6 +27,7 @@ import { Text } from './Text';
 import { Badge } from './Badge';
 import { Pressable } from './touch/Pressable';
 import { Drawer } from './overlay/Drawer';
+import { ScrollArea } from './ScrollArea';
 import { X, RotateCcw, Check } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
@@ -321,11 +322,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
             </View>
 
             {/* Scrollable Categories Content */}
-            <ScrollView
+            <ScrollArea
               style={styles.scrollArea}
               contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={true}
-              indicatorStyle={isDark ? 'white' : 'black'}
               keyboardShouldPersistTaps="handled"
             >
               {categories
@@ -344,7 +343,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
                     </FilterCategoryCard>
                   ))
                 : children}
-            </ScrollView>
+            </ScrollArea>
 
             {/* Sticky Bottom Actions Bar */}
             {footerActions ? (
@@ -458,11 +457,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
         </View>
 
         {/* Scrollable Categories Content */}
-        <ScrollView
+        <ScrollArea
           style={styles.scrollArea}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={true}
-          indicatorStyle={isDark ? 'white' : 'black'}
           keyboardShouldPersistTaps="handled"
           removeClippedSubviews={Platform.OS === 'android'}
         >
@@ -483,7 +480,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
                 </FilterCategoryCard>
               ))
             : children}
-        </ScrollView>
+        </ScrollArea>
 
         {/* Sticky Footer with Reset All and Apply Actions */}
         {footerActions ? (

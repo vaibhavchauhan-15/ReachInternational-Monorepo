@@ -640,5 +640,185 @@ export function dedupeShiftMonitorRows<T extends {
   return Array.from(map.values());
 }
 
+/**
+ * Interface representing the context required to build operator contact reminders.
+ */
+export interface ShiftReminderContext {
+  operatorName?: string | null;
+  operatorPhone?: string | null;
+  machineCode?: string | null;
+  machineModel?: string | null;
+  machineSerialNumber?: string | null;
+  clientName?: string | null;
+  siteName?: string | null;
+  shiftCode?: string | null;
+  shiftName?: string | null;
+  shiftStart?: string | null;
+  shiftEnd?: string | null;
+  logDate?: string | null;
+  currentMeter?: number | null;
+  startMeter?: number | null;
+  endMeter?: number | null;
+  runningHours?: number | null;
+  status?: 'entered' | 'pending' | 'unassigned' | string | null;
+}
+
+/**
+ * Strips whitespace, dashes, and invalid characters from phone numbers for standard tel: links.
+ */
+export function cleanPhoneNumber(rawPhone: string | null | undefined): string {
+  if (!rawPhone) return '';
+  return rawPhone.replace(/[^0-9+]/g, '').trim();
+}
+
+/**
+ * Normalizes phone numbers for WhatsApp wa.me links:
+ * - Strips all non-digit characters.
+ * - For Indian 10-digit numbers, prefixes '91'.
+ * - For 11-digit numbers starting with '0', replaces '0' with '91'.
+ */
+export function formatWhatsAppPhone(rawPhone: string | null | undefined): string {
+  if (!rawPhone) return '';
+  let digits = rawPhone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) {
+    digits = `91${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = `91${digits.slice(1)}`;
+  }
+  return digits;
+}
+
+/**
+ * Builds a tel: URI for direct phone dialing.
+ */
+export function buildCallUrl(rawPhone: string | null | undefined): string {
+  const cleaned = cleanPhoneNumber(rawPhone);
+  return cleaned ? `tel:${cleaned}` : '';
+}
+
+/**
+ * Builds a structured, professional WhatsApp reminder message containing
+ * time, shift, date, machine, client/site, and meter details.
+ */
+export function buildShiftReminderMessage(ctx: ShiftReminderContext): string {
+  const isEntered = ctx.status === 'entered';
+  const operator = ctx.operatorName?.trim() || 'Operator';
+
+  // Format Date (e.g. 2026-11-27 -> 27 Nov 2026)
+  let dateText = ctx.logDate || 'Today';
+  if (ctx.logDate && /^\d{4}-\d{2}-\d{2}$/.test(ctx.logDate)) {
+    try {
+      const [y, m, d] = ctx.logDate.split('-');
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const monthName = months[parseInt(m, 10) - 1] || m;
+      dateText = `${parseInt(d, 10)} ${monthName} ${y}`;
+    } catch {
+      dateText = ctx.logDate;
+    }
+  }
+
+  // Format Shift Code
+  const rawCode = (ctx.shiftCode || 'S1').trim();
+  const shiftCodeClean = rawCode.replace(/^SHIFT\s*/i, '');
+  const shiftCodeText = `Shift ${shiftCodeClean}`;
+
+  // Format Time Range
+  const formatT = (t: string | null | undefined) => {
+    if (!t) return '';
+    const s = t.trim();
+    if (!s || s === '—' || s === '-') return '';
+    if (s.includes('AM') || s.includes('PM')) return s;
+    const [hStr, mStr] = s.split(':');
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10) || 0;
+    if (isNaN(h)) return s;
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 || 12;
+    return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+  };
+
+  const startT = formatT(ctx.shiftStart);
+  const endT = formatT(ctx.shiftEnd);
+  const timeRange = startT && endT ? `${startT} - ${endT}` : (startT || endT || 'Scheduled Shift');
+
+  // Format Machine
+  let machineText = ctx.machineModel
+    ? `${ctx.machineModel} (${ctx.machineCode})`
+    : (ctx.machineCode || 'Equipment');
+  if (ctx.machineSerialNumber) {
+    machineText += ` [SN: ${ctx.machineSerialNumber}]`;
+  }
+
+  // Format Client & Site
+  const clientText = ctx.clientName || 'N/A';
+  const siteText = ctx.siteName || 'N/A';
+
+  const operationsBaseUrl = 'https://dashboard-reachinternational.vercel.app/operations';
+  const operationsUrl = ctx.logDate && /^\d{4}-\d{2}-\d{2}$/.test(ctx.logDate)
+    ? `${operationsBaseUrl}?date=${ctx.logDate}`
+    : operationsBaseUrl;
+
+  if (isEntered) {
+    let meterInfo = 'N/A';
+    if (ctx.startMeter != null && ctx.endMeter != null) {
+      meterInfo = `${ctx.startMeter} to ${ctx.endMeter}`;
+    } else if (ctx.endMeter != null) {
+      meterInfo = `${ctx.endMeter}`;
+    } else if (ctx.currentMeter != null) {
+      meterInfo = `${ctx.currentMeter}`;
+    }
+
+    return (
+      `*Shift Log Summary*\n\n` +
+      `Dear *${operator}*,\n\n` +
+      `Here are your recorded shift log details:\n\n` +
+      `* *Date:* ${dateText}\n` +
+      `* *Shift:* ${shiftCodeText} (${timeRange})\n` +
+      `* *Machine:* ${machineText}\n` +
+      `* *Client:* ${clientText}\n` +
+      `* *Site:* ${siteText}\n` +
+      `* *HMR Meter:* ${meterInfo}` +
+      (ctx.runningHours != null ? `\n* *Running Hours:* ${ctx.runningHours} hrs` : '') +
+      `\n\nView shift logs:\n${operationsUrl}\n\n` +
+      `Reach International Operations`
+    );
+  }
+
+  // Pending reminder message
+  let meterInfo = 'N/A';
+  if (ctx.startMeter != null) {
+    meterInfo = `${ctx.startMeter} hrs (Opening)`;
+  } else if (ctx.currentMeter != null) {
+    meterInfo = `${ctx.currentMeter} hrs (Current)`;
+  }
+
+  return (
+    `*Pending Shift Entry Reminder*\n\n` +
+    `Dear *${operator}*,\n\n` +
+    `This is a reminder to submit your shift log entry in the Reach International app:\n\n` +
+    `* *Date:* ${dateText}\n` +
+    `* *Shift:* ${shiftCodeText} (${timeRange})\n` +
+    `* *Machine:* ${machineText}\n` +
+    `* *Client:* ${clientText}\n` +
+    `* *Site:* ${siteText}\n` +
+    `* *Last Meter:* ${meterInfo}\n\n` +
+    `Please open the app and submit your closing meter reading as soon as possible:\n` +
+    `${operationsUrl}\n\n` +
+    `Reach International Operations`
+  );
+}
+
+/**
+ * Builds a direct wa.me link with encoded pending shift reminder details.
+ */
+export function buildWhatsAppUrl(ctx: ShiftReminderContext): string {
+  const digits = formatWhatsAppPhone(ctx.operatorPhone);
+  if (!digits) return '';
+  const message = buildShiftReminderMessage(ctx);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+
 
 

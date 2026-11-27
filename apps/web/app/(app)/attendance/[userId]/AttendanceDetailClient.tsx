@@ -12,6 +12,7 @@ import {
   Modal,
   useToast,
 } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 import { AlertCircle, RotateCcw } from "lucide-react";
 import {
   AnimatedUserCheck,
@@ -1120,28 +1121,30 @@ export function AttendanceDetailClient({
         {viewMode === "calendar" && (
           <div className="space-y-3">
             {/* Status Legend Strip */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-2 pt-0.5 border-b border-[var(--color-hairline)]/60 text-[11px] select-none">
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                P (Present)
-              </span>
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                HD (Half Day)
-              </span>
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-                A (Absent)
-              </span>
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-gray-400 shrink-0" />
-                WO (Week Off)
-              </span>
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-ink)] border border-[var(--color-ink)]/30 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink)] shrink-0" />
-                Today
-              </span>
-            </div>
+            <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Attendance status legend">
+              <div className="flex items-center gap-1.5 sm:gap-2 pb-2 pt-0.5 border-b border-[var(--color-hairline)]/60 text-[11px] select-none">
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  P (Present)
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                  HD (Half Day)
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                  A (Absent)
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-gray-400 shrink-0" />
+                  WO (Week Off)
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-ink)] border border-[var(--color-ink)]/30 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink)] shrink-0" />
+                  Today
+                </span>
+              </div>
+            </ScrollArea>
 
             {/* 7-Column Calendar Grid */}
             <div className="grid grid-cols-7 gap-1 sm:gap-2">

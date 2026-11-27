@@ -94,7 +94,7 @@ export default function MotionLabScreen() {
         backRoute="/dashboard"
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* System Motion Status Card */}
         <Card style={styles.card}>
           <View style={styles.headerRow}>

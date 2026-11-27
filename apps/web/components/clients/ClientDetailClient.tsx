@@ -57,6 +57,7 @@ import {
   KPICard,
   KPIGrid,
 } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 import { ClientModal } from "@/components/clients/ClientModal";
 import { ClientSupervisorModal } from "./ClientSupervisorModal";
 import { ClientShiftCodesTab } from "./ClientShiftCodesTab";
@@ -497,7 +498,7 @@ export function ClientDetailClient({
       </div>
 
       {/* ─── 3. 4-CARD HIGH-DENSITY METADATA STRIP (Mobile Smooth Snap-Scroll, Desktop Grid) ─── */}
-      <div className="flex overflow-x-auto snap-x snap-mandatory pb-1 sm:pb-0 sm:grid sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 no-scrollbar sm:overflow-visible touch-pan-x -mx-1 px-1 sm:mx-0 sm:px-0">
+      <div className="flex overflow-x-auto snap-x snap-mandatory pb-1 sm:pb-0 sm:grid sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 sm:overflow-visible touch-pan-x -mx-1 px-1 sm:mx-0 sm:px-0">
         {/* Card 1: Contact Person */}
         <div
           data-hover-parent
@@ -763,10 +764,11 @@ export function ClientDetailClient({
 
       {/* ─── 5. TAB STRIP TOOLBAR ─── */}
       <div className="border-b border-[var(--color-hairline)] pb-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap touch-pan-x -mx-1 px-1 sm:mx-0 sm:px-0">
-          {(
-            [
-              { key: "machines" as const, label: "Machines", count: initialMachines.length },
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Client detail tab strip" className="-mx-1 px-1 sm:mx-0 sm:px-0">
+          <div className="flex items-center gap-1.5 flex-nowrap touch-pan-x">
+            {(
+              [
+                { key: "machines" as const, label: "Machines", count: initialMachines.length },
               { key: "sites" as const, label: "Sites", count: initialSites.length },
               { key: "logs" as const, label: "Running Logs", count: initialLogs.length },
               {
@@ -804,7 +806,8 @@ export function ClientDetailClient({
               </button>
             );
           })}
-        </div>
+          </div>
+        </ScrollArea>
       </div>
 
       {/* ─── 6. TAB CONTENT PANELS ─── */}

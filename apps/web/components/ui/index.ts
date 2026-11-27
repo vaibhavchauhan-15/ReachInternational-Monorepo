@@ -234,3 +234,7 @@ export {
   type AccordionVariant,
   type AccordionIndicator,
 } from "./Accordion";
+
+// 15. Icons
+export { WhatsAppIcon, type WhatsAppIconProps } from "./WhatsAppIcon";
+

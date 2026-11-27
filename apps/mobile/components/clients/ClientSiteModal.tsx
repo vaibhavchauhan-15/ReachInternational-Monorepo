@@ -84,7 +84,7 @@ export const ClientSiteModal: React.FC<ClientSiteModalProps> = ({
           </Pressable>
         </View>
 
-        <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
           <View style={styles.formSection}>
             <View style={styles.formGroup}>
               <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>Site Name *</Text>

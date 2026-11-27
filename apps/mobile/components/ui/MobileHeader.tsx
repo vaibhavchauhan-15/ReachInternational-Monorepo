@@ -691,7 +691,6 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           <ScrollView
             style={styles.menuScrollView}
             bounces={false}
-            showsVerticalScrollIndicator={false}
           >
             {menuActions.map((action, idx) => (
               <Touchable

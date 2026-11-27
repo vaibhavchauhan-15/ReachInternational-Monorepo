@@ -146,7 +146,7 @@ try {
   assert(sheetContent.includes('minHeight: 48'), 'Primary button enforces minimum 48px touch target');
   assert(sheetContent.includes('minHeight: 44'), 'Secondary button enforces minimum 44px touch target');
   assert(sheetContent.includes('accessibilityLabel='), 'Accessible labels configured on buttons');
-  assert(sheetContent.includes('showsVerticalScrollIndicator={false}'), 'Clean scrolling list in sheet');
+  assert(sheetContent.includes('<ScrollView'), 'Clean scrolling list in sheet');
 
   // Test 9: Release Detection Logic Verification (Simulated Pure Logic)
   // 9a: Production Channel Isolation

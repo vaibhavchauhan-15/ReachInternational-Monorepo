@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Table";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Highlight } from "@/components/ui/Highlight";
+import { ScrollArea } from "@/components/ui/scroll";
 import { RotateCcw } from "lucide-react";
 import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { getPaginatedAuditLogsAction } from "@/app/actions/audit";
@@ -359,7 +360,8 @@ export function AuditClient({
 
       {/* ── TOP-LEVEL DOMAIN TABS (Per User Request) ── */}
       <div className="space-y-3">
-        <div className="flex items-center gap-1.5 p-1 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-2xl w-fit overflow-x-auto max-w-full scrollbar-none">
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Audit domain filter tabs" className="w-fit max-w-full">
+          <div className="flex items-center gap-1.5 p-1 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-2xl w-fit">
           {AUDIT_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             const Icon = tab.icon;
@@ -393,7 +395,8 @@ export function AuditClient({
               </button>
             );
           })}
-        </div>
+          </div>
+        </ScrollArea>
 
         {/* Tab Context Well */}
         <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--color-canvas-subtle)]/70 border border-[var(--color-hairline)] rounded-[var(--radius-md)] text-xs text-[var(--color-subtle)]">

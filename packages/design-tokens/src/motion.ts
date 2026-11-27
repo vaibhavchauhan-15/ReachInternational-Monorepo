@@ -1,19 +1,213 @@
+/**
+ * ReachInternational Design Tokens — Motion & Spring System
+ * Authoritative single source of truth for motion durations, easing curves,
+ * critically-damped release springs, and press-feedback tokens.
+ * Complies with Vercel Geist design system and Android 16 / Material 3 Expressive.
+ */
+
 export const motion = {
   duration: { instant: 90, fast: 150, base: 220, slow: 320 }, // ms
   easing: {
     decelerate: [0, 0, 0, 1],       // things entering
     accelerate: [0.3, 0, 1, 1],     // things leaving
     standard:   [0.2, 0, 0, 1],
+    easeOutCubic: [0.16, 1, 0.3, 1],
   },
   spring: {
-    press:   { damping: 18, stiffness: 300, mass: 0.6 },
+    /**
+     * Critically-damped press release spring (damping ratio ζ = 1.0, zero overshoot).
+     * c = 2 * √(k * m) = 2 * √(400 * 1) = 40.
+     * Guaranteed fastest return to resting scale without rubbery bounce or subpixel text jitter.
+     */
+    press:   { damping: 40, stiffness: 400, mass: 1 },
     default: { damping: 20, stiffness: 250, mass: 1 },
     bouncy:  { damping: 12, stiffness: 200, mass: 0.8 },
     gentle:  { damping: 24, stiffness: 180, mass: 1 },
   },
-  press: { card: 0.98, button: 0.96, icon: 0.88, nav: 0.92 }, // scale on press-in
+  /**
+   * Canonical press-in scale compression matrix (single exact values, zero ranges).
+   * Verified against Vercel Geist tokens and physical interaction ergonomics.
+   */
+  press: {
+    buttonPrimary: 0.98,
+    buttonSecondary: 0.98,
+    buttonDanger: 0.98,
+    buttonOutline: 0.98,
+    buttonGhost: 0.98,
+    iconButton: 0.94,
+    card: 0.98,
+    listRow: 1.0,
+    dropdownOption: 1.0,
+    navTab: 0.94,
+    chip: 0.97,
+    toggle: 1.0,
+    segmentedOption: 0.98,
+    menuItem: 1.0,
+    fab: 0.94,
+    scrollbarThumb: 1.0,
+    pressableRow: 1.0,
+
+    // Backward-compatibility aliases for legacy callers during migration
+    button: 0.98,
+    icon: 0.94,
+    nav: 0.94,
+  },
   stagger: 30,        // ms between list items
   staggerMax: 8,      // items after this index appear together
 } as const;
 
 export type MotionToken = typeof motion;
+
+export type CanonicalPressVariant =
+  | 'buttonPrimary'
+  | 'buttonSecondary'
+  | 'buttonDanger'
+  | 'buttonOutline'
+  | 'buttonGhost'
+  | 'iconButton'
+  | 'card'
+  | 'listRow'
+  | 'dropdownOption'
+  | 'navTab'
+  | 'chip'
+  | 'toggle'
+  | 'segmentedOption'
+  | 'menuItem'
+  | 'fab'
+  | 'scrollbarThumb'
+  | 'pressableRow';
+
+export interface PressTokenConfig {
+  scale: number;
+  inMs: number;
+  outMs: number;
+  overlayAlpha: {
+    light: number;
+    dark: number;
+    reducedLight: number;
+    reducedDark: number;
+  };
+  hapticKind: string;
+}
+
+export const canonicalPressTokens: Record<CanonicalPressVariant, PressTokenConfig> = {
+  buttonPrimary: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.18, dark: 0.22, reducedLight: 0.09, reducedDark: 0.11 },
+    hapticKind: 'tap',
+  },
+  buttonSecondary: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.08, dark: 0.12, reducedLight: 0.04, reducedDark: 0.06 },
+    hapticKind: 'tap',
+  },
+  buttonDanger: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.18, dark: 0.22, reducedLight: 0.09, reducedDark: 0.11 },
+    hapticKind: 'reject',
+  },
+  buttonOutline: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.06, dark: 0.10, reducedLight: 0.03, reducedDark: 0.05 },
+    hapticKind: 'tap',
+  },
+  buttonGhost: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.08, dark: 0.12, reducedLight: 0.04, reducedDark: 0.06 },
+    hapticKind: 'tap',
+  },
+  iconButton: {
+    scale: 0.94,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.10, dark: 0.14, reducedLight: 0.05, reducedDark: 0.07 },
+    hapticKind: 'tap',
+  },
+  card: {
+    scale: 0.98,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.05, dark: 0.08, reducedLight: 0.025, reducedDark: 0.04 },
+    hapticKind: 'select',
+  },
+  listRow: {
+    scale: 1.0,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.06, dark: 0.10, reducedLight: 0.03, reducedDark: 0.05 },
+    hapticKind: 'select',
+  },
+  dropdownOption: {
+    scale: 1.0,
+    inMs: 70,
+    outMs: 90,
+    overlayAlpha: { light: 0.08, dark: 0.12, reducedLight: 0.04, reducedDark: 0.06 },
+    hapticKind: 'select',
+  },
+  navTab: {
+    scale: 0.94,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.12, dark: 0.18, reducedLight: 0.06, reducedDark: 0.09 },
+    hapticKind: 'tap',
+  },
+  chip: {
+    scale: 0.97,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.08, dark: 0.12, reducedLight: 0.04, reducedDark: 0.06 },
+    hapticKind: 'select',
+  },
+  toggle: {
+    scale: 1.0,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.15, dark: 0.20, reducedLight: 0.075, reducedDark: 0.10 },
+    hapticKind: 'toggle',
+  },
+  segmentedOption: {
+    scale: 0.98,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.05, dark: 0.08, reducedLight: 0.025, reducedDark: 0.04 },
+    hapticKind: 'select',
+  },
+  menuItem: {
+    scale: 1.0,
+    inMs: 70,
+    outMs: 90,
+    overlayAlpha: { light: 0.08, dark: 0.12, reducedLight: 0.04, reducedDark: 0.06 },
+    hapticKind: 'select',
+  },
+  fab: {
+    scale: 0.94,
+    inMs: 90,
+    outMs: 110,
+    overlayAlpha: { light: 0.20, dark: 0.24, reducedLight: 0.10, reducedDark: 0.12 },
+    hapticKind: 'confirm',
+  },
+  scrollbarThumb: {
+    scale: 1.0,
+    inMs: 0,
+    outMs: 150,
+    overlayAlpha: { light: 0.60, dark: 0.60, reducedLight: 0.30, reducedDark: 0.30 },
+    hapticKind: 'none',
+  },
+  pressableRow: {
+    scale: 1.0,
+    inMs: 80,
+    outMs: 100,
+    overlayAlpha: { light: 0.06, dark: 0.10, reducedLight: 0.03, reducedDark: 0.05 },
+    hapticKind: 'select',
+  },
+};

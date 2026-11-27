@@ -1086,7 +1086,6 @@ export const MachineModal: React.FC<MachineModalProps> = ({
           <ScrollView
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
           >
             {/* SECTION 0: MACHINE INFO (Shown for Add Machine or when specs editable) */}
             {!isSupervisor && (initialSection === 'all' || initialSection === 'info') && (
@@ -1375,7 +1374,6 @@ export const MachineModal: React.FC<MachineModalProps> = ({
                             style={styles.dropdownScrollList}
                             nestedScrollEnabled
                             keyboardShouldPersistTaps="handled"
-                            showsVerticalScrollIndicator={true}
                           >
                             {filteredSupervisors.length === 0 ? (
                               <View style={styles.emptyDropdownList}>
@@ -1570,7 +1568,6 @@ export const MachineModal: React.FC<MachineModalProps> = ({
                           style={styles.dropdownScrollList}
                           nestedScrollEnabled
                           keyboardShouldPersistTaps="handled"
-                          showsVerticalScrollIndicator={true}
                         >
                           {filteredOperators.length === 0 ? (
                             <View style={styles.emptyDropdownList}>

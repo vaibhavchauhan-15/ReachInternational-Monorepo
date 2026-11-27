@@ -36,6 +36,7 @@ import type {
   ClientHistoryItem,
   ClientAuditItem,
 } from "@/lib/data/clients";
+import { ScrollArea } from "@/components/ui/scroll";
 
 interface ClientDetailModalProps {
   isOpen: boolean;
@@ -347,7 +348,8 @@ export function ClientDetailModal({ isOpen, onClose, client }: ClientDetailModal
         </div>
 
         {/* Tab Strip (5 Operational Tabs) */}
-        <div className="flex items-center gap-1 border-b border-[var(--color-hairline)] px-4 bg-[var(--color-canvas-elevated)] overflow-x-auto text-xs scrollbar-none">
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Client operational tabs" className="border-b border-[var(--color-hairline)] px-4 bg-[var(--color-canvas-elevated)] text-xs">
+          <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => handleTabChange("machines")}
@@ -403,7 +405,8 @@ export function ClientDetailModal({ isOpen, onClose, client }: ClientDetailModal
           >
             Audit {auditLogs.length > 0 && `(${auditLogs.length})`}
           </button>
-        </div>
+          </div>
+        </ScrollArea>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">

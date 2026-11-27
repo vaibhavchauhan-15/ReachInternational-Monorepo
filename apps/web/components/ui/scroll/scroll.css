@@ -1,0 +1,219 @@
+/* ==========================================================================
+   Reach International — Unified Scroll System Design Tokens & Overlay Styles
+   One single source of truth for Web. Zero per-page CSS. Zero layout shift.
+   ========================================================================== */
+
+:root {
+  --scroll-thumb: color-mix(in srgb, var(--color-ink, #171717) 30%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--color-ink, #171717) 50%, transparent);
+  --scroll-thumb-active: var(--color-link, #0284c7);
+  --scroll-track: transparent;
+  --scroll-hairline: var(--color-hairline, #ebebeb);
+  --scroll-width: 4px;
+  --scroll-width-hover: 6px;
+  --scroll-alpha-scrolling: 0.3;
+  --scroll-alpha-hover: 0.5;
+  --scroll-alpha-active: 0.6;
+}
+
+.dark {
+  --scroll-thumb: color-mix(in srgb, var(--color-ink, #fafafa) 30%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--color-ink, #fafafa) 50%, transparent);
+  --scroll-thumb-active: var(--color-link, #0ea5e9);
+  --scroll-hairline: var(--color-hairline, #262626);
+}
+
+/* Fallback for engines without color-mix */
+@supports not (color: color-mix(in srgb, black, white)) {
+  :root {
+    --scroll-thumb: rgba(23, 23, 23, 0.3);
+    --scroll-thumb-hover: rgba(23, 23, 23, 0.5);
+  }
+  .dark {
+    --scroll-thumb: rgba(250, 250, 250, 0.3);
+    --scroll-thumb-hover: rgba(250, 250, 250, 0.5);
+  }
+}
+
+/* Root and all scrollable containers: ultra-thin (4px), zero arrows, transparent when idle, reveal on hover / scroll */
+html,
+:where(*) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 250ms ease;
+}
+
+html[data-scrolling],
+html:hover,
+:where(*)[data-scrolling],
+:where(*):hover {
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+html::-webkit-scrollbar,
+:where(*)::-webkit-scrollbar {
+  width: var(--scroll-width, 4px);
+  height: var(--scroll-width, 4px);
+}
+
+html::-webkit-scrollbar-button,
+:where(*)::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+html::-webkit-scrollbar-track,
+:where(*)::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+html::-webkit-scrollbar-thumb,
+:where(*)::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color 250ms ease, width 150ms ease, height 150ms ease;
+}
+
+html[data-scrolling]::-webkit-scrollbar-thumb,
+html:hover::-webkit-scrollbar-thumb,
+:where(*)[data-scrolling]::-webkit-scrollbar-thumb,
+:where(*):hover::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+}
+
+html::-webkit-scrollbar-thumb:hover,
+:where(*)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+  width: var(--scroll-width-hover, 6px);
+  height: var(--scroll-width-hover, 6px);
+}
+
+@media (forced-colors: active) {
+  html, :where(*) { scrollbar-width: auto; scrollbar-color: auto; }
+  html::-webkit-scrollbar-thumb, :where(*)::-webkit-scrollbar-thumb { background-color: initial; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html::-webkit-scrollbar-thumb, :where(*)::-webkit-scrollbar-thumb { transition: none; }
+}
+
+/* ScrollArea viewport: native scrolling with native scrollbars suppressed */
+.scroll-viewport {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.scroll-viewport::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* ScrollArea track overlay: zero layout shift */
+.scroll-track-vertical {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  pointer-events: auto;
+  user-select: none;
+  z-index: 20;
+}
+
+.scroll-track-horizontal {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  pointer-events: auto;
+  user-select: none;
+  z-index: 20;
+}
+
+/* ScrollArea thumb: overlay, 4px idle -> 6px hover, 30% -> 50% opacity, 60% active cap */
+.scroll-thumb {
+  position: absolute;
+  border-radius: 9999px;
+  background-color: var(--scroll-thumb);
+  opacity: 0;
+  pointer-events: auto;
+  cursor: grab;
+  transition: opacity 250ms ease, width 150ms ease, height 150ms ease, background-color 150ms ease;
+}
+
+.scroll-thumb-vertical {
+  right: 2px;
+  width: 4px;
+  min-height: 24px;
+}
+
+.scroll-thumb-horizontal {
+  bottom: 2px;
+  height: 4px;
+  min-width: 24px;
+}
+
+/* Active drag state */
+[data-dragging] .scroll-thumb,
+.scroll-thumb:active {
+  cursor: grabbing !important;
+  background-color: var(--scroll-thumb-active) !important;
+  opacity: var(--scroll-alpha-active, 0.6) !important;
+}
+
+/* Reveal thumb on scroll, container hover, or focus-within */
+[data-scrolling] .scroll-thumb,
+.group\/scroll-area:hover .scroll-thumb,
+.group\/scroll-area:focus-within .scroll-thumb {
+  opacity: var(--scroll-alpha-scrolling, 0.3);
+}
+
+/* Thumb hover on desktop pointers: widen to 6px and raise opacity to 50% (capped at 60%) */
+@media (hover: hover) and (pointer: fine) {
+  .scroll-thumb-vertical:hover {
+    right: 1px;
+    width: 6px;
+    background-color: var(--scroll-thumb-hover);
+    opacity: var(--scroll-alpha-hover, 0.5) !important;
+  }
+  .scroll-thumb-horizontal:hover {
+    bottom: 1px;
+    height: 6px;
+    background-color: var(--scroll-thumb-hover);
+    opacity: var(--scroll-alpha-hover, 0.5) !important;
+  }
+}
+
+/* Touch devices: never show hover thumb at rest, native fling intact */
+@media (hover: none) and (pointer: coarse) {
+  html,
+  :where(*) {
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar,
+  :where(*)::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  .group\/scroll-area:hover .scroll-thumb {
+    opacity: 0;
+  }
+  [data-scrolling] .scroll-thumb {
+    opacity: var(--scroll-alpha-scrolling, 0.3);
+  }
+}
+
+/* Always visible mode */
+[data-scroll-visibility="always"] .scroll-thumb {
+  opacity: var(--scroll-alpha-scrolling, 0.3) !important;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-thumb {
+    transition: none !important;
+  }
+}

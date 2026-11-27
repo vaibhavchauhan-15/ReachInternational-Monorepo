@@ -1415,7 +1415,6 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
         refreshControl={
           <AppRefreshControl
             refreshing={refreshing}

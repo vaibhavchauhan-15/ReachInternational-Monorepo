@@ -142,29 +142,17 @@ function MobileGoogleAnalytics() {
   return null;
 }
 
-function MobileWebScrollbarStyles() {
+function MobileWebStyles() {
   React.useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const styleId = 'reach-mobile-scrollbar-styles';
+    const styleId = 'reach-mobile-web-styles';
     if (document.getElementById(styleId)) return;
 
     const styleEl = document.createElement('style');
     styleEl.id = styleId;
     styleEl.innerHTML = `
-      :root {
-        --mobile-scrollbar-thumb: rgba(0, 0, 0, 0.22);
-        --mobile-scrollbar-thumb-hover: rgba(0, 0, 0, 0.38);
-        --mobile-canvas: #fafafa;
-      }
-      :root.dark,
-      .dark:root,
-      .dark {
-        --mobile-scrollbar-thumb: rgba(255, 255, 255, 0.22);
-        --mobile-scrollbar-thumb-hover: rgba(255, 255, 255, 0.38);
-        --mobile-canvas: #09090b;
-      }
       html, body {
-        background-color: var(--mobile-canvas);
+        background-color: var(--color-canvas, #fafafa);
         margin: 0;
         padding: 0;
         height: 100%;
@@ -178,26 +166,10 @@ function MobileWebScrollbarStyles() {
         flex: 1;
       }
       * {
-        scrollbar-width: thin;
-        scrollbar-color: var(--mobile-scrollbar-thumb) transparent;
         -webkit-tap-highlight-color: transparent !important;
       }
       *:focus, *:active {
         outline: none !important;
-      }
-      ::-webkit-scrollbar {
-        width: 6px;
-        height: 6px;
-      }
-      ::-webkit-scrollbar-track {
-        background: transparent;
-      }
-      ::-webkit-scrollbar-thumb {
-        background: var(--mobile-scrollbar-thumb);
-        border-radius: 9999px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: var(--mobile-scrollbar-thumb-hover);
       }
       /* Suppress user-agent default outlines and borders on text inputs */
       input, textarea {
@@ -504,7 +476,7 @@ function ThemedAppContainer() {
         <MobileScreenSyncWatcher />
         <MobileAgentation />
         <MobileGoogleAnalytics />
-        <MobileWebScrollbarStyles />
+        <MobileWebStyles />
       </View>
     </NavThemeProvider>
   );

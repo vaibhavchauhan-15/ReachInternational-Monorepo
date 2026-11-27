@@ -7,6 +7,7 @@ import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { Maximize2, X, ChevronLeft, ChevronRight } from "lucide-react";
 import type { EquipmentMedia } from "@reachinternational/types";
 import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/components/ui/scroll";
 
 export interface EquipmentGalleryProps {
   media: EquipmentMedia[];
@@ -92,8 +93,9 @@ export function EquipmentGallery({ media, modelName, className }: EquipmentGalle
 
       {/* Thumbnails Row */}
       {media.length > 1 && (
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1 scrollbar-none">
-          {media.map((item, idx) => {
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Equipment media thumbnails">
+          <div className="flex items-center gap-2.5 pb-1">
+            {media.map((item, idx) => {
             const isSelected = idx === selectedIndex;
             return (
               <button
@@ -118,7 +120,8 @@ export function EquipmentGallery({ media, modelName, className }: EquipmentGalle
               </button>
             );
           })}
-        </div>
+          </div>
+        </ScrollArea>
       )}
 
       {/* Lightbox Modal (Dialog) */}

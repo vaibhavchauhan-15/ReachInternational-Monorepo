@@ -16,6 +16,7 @@ import {
   PermissionDeniedView,
   SlowNetworkBanner,
   showToast,
+  ScrollArea,
   type HeaderActionItem,
 } from '../../components/ui';
 import { spacingNumeric } from '@reachinternational/design-tokens';
@@ -286,7 +287,6 @@ export default function DashboardScreen() {
                 colors={[theme.colors.link]}
               />
             }
-            showsVerticalScrollIndicator={true}
           >
             <DashboardHeader userName={userName} />
             <ErrorState
@@ -299,7 +299,7 @@ export default function DashboardScreen() {
         )
       ) : (
         /* Case 4: Dashboard Active (Cached or Live Server State) */
-        <ScrollView
+        <ScrollArea
           contentContainerStyle={styles.content}
           refreshControl={
             <RefreshControl
@@ -309,8 +309,6 @@ export default function DashboardScreen() {
               colors={[theme.colors.link]}
             />
           }
-          showsVerticalScrollIndicator={true}
-          indicatorStyle={isDark ? 'white' : 'black'}
           scrollEventThrottle={16}
           bounces={true}
           overScrollMode="always"
@@ -354,7 +352,7 @@ export default function DashboardScreen() {
               isLoading={isLoading && !dashboardData}
             />
           )}
-        </ScrollView>
+        </ScrollArea>
       )}
     </View>
   );

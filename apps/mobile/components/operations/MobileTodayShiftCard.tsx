@@ -10,13 +10,14 @@
  * - 100% design and visual parity with Geist design tokens and web TodayShiftMonitorCard
  */
 
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useMemo, useCallback } from 'react';
+import { View, StyleSheet, Linking } from 'react-native';
 import { useTheme } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { HighlightText } from '../ui/HighlightText';
 import { Pressable } from '../ui/touch/Pressable';
+import { useToast } from '../ui';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   UserCheck,
@@ -24,8 +25,17 @@ import {
   Wrench,
   Edit2,
   UserPlus,
+  Phone,
+  WhatsAppIcon,
 } from '../ui/icon';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
+import {
+  buildCallUrl,
+  buildWhatsAppUrl,
+  formatWhatsAppPhone,
+  buildShiftReminderMessage,
+  type ShiftReminderContext,
+} from '@reachinternational/utils';
 
 export interface MobileTodayShiftCardProps {
   row: TodayShiftMonitorRow;
@@ -35,6 +45,7 @@ export interface MobileTodayShiftCardProps {
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   onOpenMenu?: (row: TodayShiftMonitorRow) => void;
+  selectedDate?: string;
 }
 
 function formatTime(t: string | null | undefined): string {
@@ -79,6 +90,7 @@ function areShiftCardPropsEqual(
 ): boolean {
   if (prevProps.searchQuery !== nextProps.searchQuery) return false;
   if (prevProps.canEnterLog !== nextProps.canEnterLog) return false;
+  if (prevProps.selectedDate !== nextProps.selectedDate) return false;
 
   const pr = prevProps.row;
   const nr = nextProps.row;
@@ -113,8 +125,10 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   canEnterLog,
   onInitiateAssign,
   onEnterLog,
+  selectedDate,
 }) => {
   const { theme, isDark } = useTheme();
+  const { toast } = useToast();
 
   const isUnassigned = row.status === 'unassigned' || !row.operator_id;
   const isEntered = row.status === 'entered';
@@ -122,6 +136,75 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   const isMaintenance =
     row.machine_health_status === 'under_maintenance' ||
     row.machine_status === 'under_maintenance';
+
+  const operatorPhone = row.operator_phone || null;
+
+  const reminderCtx = useMemo<ShiftReminderContext>(
+    () => ({
+      operatorName: row.operator_name,
+      operatorPhone: operatorPhone,
+      machineCode: row.machine_code,
+      machineModel: row.machine_model,
+      machineSerialNumber: row.machine_serial_number,
+      clientName: row.client_name,
+      siteName: row.client_city || row.site_name,
+      shiftCode: row.shift_code,
+      shiftName: row.shift_name,
+      shiftStart: row.shift_start,
+      shiftEnd: row.shift_end,
+      logDate: selectedDate || row.log_date,
+      currentMeter: row.current_meter,
+      startMeter: row.start_meter,
+      endMeter: row.end_meter,
+      runningHours: row.running_hours,
+      status: row.status,
+    }),
+    [row, operatorPhone, selectedDate]
+  );
+
+  const handleCallOperator = useCallback(() => {
+    if (!operatorPhone) {
+      toast(
+        'warning',
+        'No Phone Number',
+        `No contact number is registered for ${row.operator_name || 'this operator'}.`
+      );
+      return;
+    }
+    const callUrl = buildCallUrl(operatorPhone);
+    if (callUrl) {
+      Linking.openURL(callUrl).catch(() => {
+        toast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
+      });
+    }
+  }, [operatorPhone, row.operator_name, toast]);
+
+  const handleWhatsAppOperator = useCallback(async () => {
+    if (!operatorPhone) {
+      toast(
+        'warning',
+        'No Phone Number',
+        `No contact number is registered for ${row.operator_name || 'this operator'}.`
+      );
+      return;
+    }
+    const waUrl = buildWhatsAppUrl(reminderCtx);
+    const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(operatorPhone)}&text=${encodeURIComponent(
+      buildShiftReminderMessage(reminderCtx)
+    )}`;
+    try {
+      const supported = await Linking.canOpenURL(deepLink);
+      if (supported) {
+        await Linking.openURL(deepLink);
+      } else {
+        await Linking.openURL(waUrl);
+      }
+    } catch {
+      Linking.openURL(waUrl).catch(() => {
+        toast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
+      });
+    }
+  }, [operatorPhone, reminderCtx, row.operator_name, toast]);
 
   const enteredAuthorName = row.entered_by_name || (row.operator_name || 'Operator');
 
@@ -387,47 +470,107 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
         </View>
       ) : null}
 
-      {/* 5. ACTION BUTTON: Enter/Edit Shift Log below the card (Min 44px touch target) */}
-      {!isUnassigned && canEnterLog ? (
-        <Pressable
-          variant={isEntered ? 'outline' : 'primary'}
-          haptic="tap"
-          hitSlopToMin48
-          onPress={() => onEnterLog(row)}
-          style={[
-            styles.actionRowBtn,
-            {
-              backgroundColor: isEntered
-                ? isDark
-                  ? '#082f49'
-                  : '#f0f9ff'
-                : '#0284c7',
-              borderColor: isEntered
-                ? isDark
-                  ? '#0284c7'
-                  : '#7dd3fc'
-                : '#0284c7',
-            },
-          ]}
-        >
-          <Edit2
-            size={14}
-            color={isEntered ? (isDark ? '#38bdf8' : '#0284c7') : '#ffffff'}
-          />
-          <Text
-            variant="caption"
-            weight="semibold"
-            style={{
-              color: isEntered
-                ? isDark
-                  ? '#38bdf8'
-                  : '#0284c7'
-                : '#ffffff',
-            }}
+      {/* 5. ACTION BUTTONS: Call, WhatsApp & Enter/Edit Shift */}
+      {!isUnassigned ? (
+        <View style={styles.actionButtonGroup}>
+          {/* Call Button */}
+          <Pressable
+            variant="plain"
+            haptic="select"
+            hitSlopToMin48
+            disabled={!operatorPhone}
+            onPress={handleCallOperator}
+            style={[
+              styles.contactActionBtn,
+              {
+                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                opacity: operatorPhone ? 1 : 0.4,
+              },
+            ]}
+            accessibilityLabel={`Call ${row.operator_name || 'Operator'}`}
           >
-            {isEntered ? 'Edit Shift' : 'Enter Shift'}
-          </Text>
-        </Pressable>
+            <Phone size={14} color={isDark ? '#34d399' : '#059669'} />
+            <Text
+              variant="caption"
+              weight="semibold"
+              style={{ color: isDark ? '#34d399' : '#059669' }}
+            >
+              Call
+            </Text>
+          </Pressable>
+
+          {/* WhatsApp Button */}
+          <Pressable
+            variant="plain"
+            haptic="select"
+            hitSlopToMin48
+            disabled={!operatorPhone}
+            onPress={handleWhatsAppOperator}
+            style={[
+              styles.contactActionBtn,
+              {
+                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                opacity: operatorPhone ? 1 : 0.4,
+              },
+            ]}
+            accessibilityLabel={`WhatsApp ${row.operator_name || 'Operator'}`}
+          >
+            <WhatsAppIcon size={14} color={isDark ? '#34d399' : '#059669'} />
+            <Text
+              variant="caption"
+              weight="semibold"
+              style={{ color: isDark ? '#34d399' : '#059669' }}
+            >
+              WhatsApp
+            </Text>
+          </Pressable>
+
+          {/* Enter / Edit Shift Button */}
+          {canEnterLog ? (
+            <Pressable
+              variant={isEntered ? 'outline' : 'primary'}
+              haptic="tap"
+              hitSlopToMin48
+              onPress={() => onEnterLog(row)}
+              style={[
+                styles.enterShiftActionBtn,
+                {
+                  backgroundColor: isEntered
+                    ? isDark
+                      ? '#082f49'
+                      : '#f0f9ff'
+                    : '#0284c7',
+                  borderColor: isEntered
+                    ? isDark
+                      ? '#0284c7'
+                      : '#7dd3fc'
+                    : '#0284c7',
+                },
+              ]}
+            >
+              <Edit2
+                size={14}
+                color={isEntered ? (isDark ? '#38bdf8' : '#0284c7') : '#ffffff'}
+              />
+              <Text
+                variant="caption"
+                weight="semibold"
+                numberOfLines={1}
+                style={{
+                  color: isEntered
+                    ? isDark
+                      ? '#38bdf8'
+                      : '#0284c7'
+                    : '#ffffff',
+                }}
+              >
+                {isEntered ? 'Edit Shift' : 'Enter Shift'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : isUnassigned ? (
         <Pressable
           variant="primary"
@@ -538,6 +681,36 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 4,
     paddingHorizontal: 2,
+  },
+  actionButtonGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+    width: '100%',
+  },
+  contactActionBtn: {
+    height: 44,
+    minHeight: 44,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  enterShiftActionBtn: {
+    flex: 1,
+    height: 44,
+    minHeight: 44,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
   },
   actionRowBtn: {
     height: 44,

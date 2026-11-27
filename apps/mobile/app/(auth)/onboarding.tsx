@@ -762,7 +762,6 @@ export default function OnboardingScreen() {
               },
             ]}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
           >
             {/* Main Card Container */}
             <View style={styles.centerContainer}>

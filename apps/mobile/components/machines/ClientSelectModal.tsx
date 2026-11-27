@@ -139,7 +139,6 @@ export const ClientSelectModal: React.FC<ClientSelectModalProps> = ({
           <ScrollView
             style={styles.list}
             contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
           >
             {/* Clear / Unassign Option */}
             <Pressable

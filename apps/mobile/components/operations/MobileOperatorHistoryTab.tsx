@@ -34,6 +34,7 @@ import {
   FilterCategoryCard,
   DropdownFilterSelector,
   Badge,
+  ScrollAreaFlatList,
 } from '../ui';
 import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -903,7 +904,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
 
     return (
       <View style={{ flex: 1 }}>
-        <FlatList<HourLogRecord>
+        <ScrollAreaFlatList<HourLogRecord>
           data={filteredLogs}
           renderItem={renderLogItem}
           keyExtractor={keyExtractor}
@@ -917,8 +918,6 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[styles.container, { paddingBottom: 120 }]}
-          showsVerticalScrollIndicator={true}
-          indicatorStyle={isDark ? 'white' : 'black'}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

@@ -7,7 +7,7 @@
 ## Overview
 
 Admin-only bulk import of historical/paper machine hour-logsheet records into the existing
-`machine_hour_logs` table via standardized Excel (.xlsx) upload on the Operations page.
+`machine_hour_logs` table via standardized Excel (.xlsx) upload on the Running Logs (`/running-logs`) page.
 No parallel logsheet system: imported records are indistinguishable from manual logs except
 `entry_source = 'admin'` and `entered_by = importing admin`.
 
@@ -47,8 +47,8 @@ manual logsheet exactly.
 | Server | `apps/web/lib/server/logsheet-import/` (`parse.ts`, `validate.ts`, `template.ts`, `types.ts`) | XLSX structural parsing, full validation pipeline (batched queries, no N+1), template generation |
 | Actions | `apps/web/app/actions/logsheet-import.ts` | `validateLogsheetImportAction` (read-only), `importLogsheetAction` (checksum-bound, verified commit, audit), history/machines/checksum actions |
 | Template route | `apps/web/app/api/operations/logsheet-import/template/route.ts` | Authenticated, capability-gated .xlsx download |
-| Web UI | `apps/web/components/operations/import/LogsheetImportModal.tsx`, `LogsheetImportPreviewTable.tsx` | 5-step wizard, preview table + mobile cards |
-| Native | `apps/mobile/components/operations/LogsheetImportModal.tsx` | Informational bottom-sheet guide + share (Excel upload is web-portal-only; documented parity exception) |
+| Web UI | `apps/web/components/operations/import/LogsheetImportModal.tsx`, `LogsheetImportPreviewTable.tsx` mounted via `RunningLogsClient.tsx` | 5-step wizard, preview table + mobile cards |
+| Native | `apps/mobile/components/operations/LogsheetImportModal.tsx` mounted via `apps/mobile/app/(app)/running-logs.tsx` | Informational bottom-sheet guide + share (Excel upload is web-portal-only; documented parity exception) |
 
 ## Security Invariants
 

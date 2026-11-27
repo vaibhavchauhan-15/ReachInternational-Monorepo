@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ScrollArea } from "@/components/ui/scroll";
 
 export interface ApprovalRowProps {
   item: ApprovalRequestListItem;
@@ -304,9 +305,11 @@ const DocumentChip = React.memo(function DocumentChip({
 /** Horizontal document strip used by every document-bearing approval type. */
 function DocumentStrip({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar py-0.5 touch-pan-x">
-      {children}
-    </div>
+    <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Attached documents">
+      <div className="flex items-stretch gap-2.5 py-0.5 touch-pan-x">
+        {children}
+      </div>
+    </ScrollArea>
   );
 }
 

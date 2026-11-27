@@ -20,6 +20,7 @@ import {
   EmptyState,
   ErrorState,
   SlowNetworkBanner,
+  ScrollAreaFlatList,
 } from '../../components/ui';
 import { usePersistentListState } from '../../lib/hooks/usePersistentListState';
 import { MobileMachineCard } from '../../components/machines/MobileMachineCard';
@@ -995,7 +996,7 @@ export default function MachinesScreen() {
           />
 
           {/* Virtualized FlatList: 10-row progressive chunks with a static header */}
-          <FlatList
+          <ScrollAreaFlatList
             data={isLoading && machines.length === 0 ? [] : machines}
             renderItem={renderMachineItem}
             keyExtractor={(item) => item.id}
@@ -1011,8 +1012,6 @@ export default function MachinesScreen() {
             removeClippedSubviews={Platform.OS === 'android'}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={true}
-            indicatorStyle={isDark ? 'white' : 'black'}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}

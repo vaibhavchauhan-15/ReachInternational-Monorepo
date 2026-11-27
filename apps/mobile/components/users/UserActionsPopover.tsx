@@ -105,7 +105,7 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
           </View>
 
           {/* Scrollable Actions List */}
-          <ScrollView style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false} bounces={false}>
+          <ScrollView style={{ flexGrow: 0 }} bounces={false}>
             {/* 1. Edit User Details */}
             {canEdit && (
               <Pressable

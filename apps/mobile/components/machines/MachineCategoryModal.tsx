@@ -286,7 +286,7 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
               style={{ marginVertical: 16 }}
             />
           ) : (
-            <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.list}>
               {categories.map((cat) => (
                 <View
                   key={cat.id}

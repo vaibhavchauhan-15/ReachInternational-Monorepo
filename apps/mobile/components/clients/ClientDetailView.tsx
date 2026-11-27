@@ -374,7 +374,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           onPressBack={onBack}
           actions={headerActions}
         />
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={[styles.responsiveShell, { maxWidth: isTablet ? 896 : '100%' }]}>
             <ClientDetailSkeleton />
           </View>
@@ -419,7 +419,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
         refreshControl={
           <AppRefreshControl
             refreshing={isFetching}

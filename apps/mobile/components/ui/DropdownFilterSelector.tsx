@@ -402,7 +402,6 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
           {/* Options List */}
           <ScrollView
             style={styles.menuScroll}
-            showsVerticalScrollIndicator={true}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
           >

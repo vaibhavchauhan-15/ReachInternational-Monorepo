@@ -52,6 +52,7 @@ import {
   getOperationsExportLogsAction,
 } from "@/app/actions/operators";
 import { useToast, CustomTimePicker, CustomDatePicker, Modal, MachineSelect, ClientSelect, SegmentedToggle, Button, Pagination } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 import { cn } from "@/lib/utils";
 import {
   formatDate,
@@ -1595,8 +1596,9 @@ export function OperatorDashboard({
 
                 {/* Continuous 24h Shift Coverage Tab Switcher */}
                 {availableShifts && availableShifts.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                    {availableShifts.map((sc) => {
+                  <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Shift coverage selector">
+                    <div className="flex items-center gap-1.5 pb-1">
+                      {availableShifts.map((sc) => {
                       const isSelected = (activeShiftCode || "").toUpperCase() === sc.code.toUpperCase();
                       return (
                         <button
@@ -1623,7 +1625,8 @@ export function OperatorDashboard({
                         </button>
                       );
                     })}
-                  </div>
+                    </div>
+                  </ScrollArea>
                 )}
 
                 <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-3.5 items-start">

@@ -251,7 +251,6 @@ export const MobileMenuDrawer: React.FC<Props> = ({
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             bounces={true}
           >

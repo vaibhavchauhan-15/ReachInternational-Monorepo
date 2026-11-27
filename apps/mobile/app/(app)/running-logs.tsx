@@ -27,6 +27,7 @@ import {
   RunningLogShiftCard,
   RunningLogSummaryCard,
   RunningLogMachineHeaderCard,
+  LogsheetImportModal,
   type LogsViewMode,
 } from '../../components/operations';
 import {
@@ -42,19 +43,32 @@ import {
   RefreshCw,
   Printer,
   Search,
+  FileSpreadsheet,
 } from '../../components/ui/icon';
+import {
+  MACHINE_CAPABILITIES,
+  hasMachineCapability,
+} from '@reachinternational/permissions';
+import { haptics } from '../../lib/haptics';
 
 export type { HourLogRecord } from '../../lib/hooks/useOperationsData';
 
 export default function RunningLogsScreen() {
   const { theme, isDark } = useTheme();
-  const { role, user } = useAuth();
+  const { role, user, userProfile } = useAuth();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const isWide = width > 640;
 
   // Guard: Restrict operator role from accessing Daily Running Logs
   const isOperator = (role || '').toLowerCase() === 'operator';
+
+  // Admin-only bulk logsheet import entry (Excel upload runs on the web portal)
+  const canImportLogsheets = hasMachineCapability(
+    (role || userProfile?.role || user?.role || '').toLowerCase(),
+    MACHINE_CAPABILITIES.LOGS_IMPORT
+  );
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   if (role && isOperator) {
     return (
@@ -408,6 +422,17 @@ export default function RunningLogsScreen() {
         onPress: () => onRefresh(),
       },
     ];
+    if (canImportLogsheets) {
+      list.push({
+        id: 'import-logsheet',
+        label: 'Import Logsheet (Excel)',
+        icon: <FileSpreadsheet size={16} color={theme.colors.ink} />,
+        onPress: () => {
+          haptics.select();
+          setImportModalOpen(true);
+        },
+      });
+    }
     if (pendingConflicts.length > 0) {
       list.push({
         id: 'review-conflict',
@@ -421,7 +446,7 @@ export default function RunningLogsScreen() {
       });
     }
     return list;
-  }, [theme.colors.ink, onRefresh, pendingConflicts]);
+  }, [theme.colors.ink, onRefresh, pendingConflicts, canImportLogsheets]);
 
   const handleOpenConflictModal = useCallback((log: HourLogRecord) => {
     setSelectedConflictLog(log);
@@ -517,7 +542,6 @@ export default function RunningLogsScreen() {
       <ScrollView
         style={styles.contentScroll}
         contentContainerStyle={styles.contentContainer}
-        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
@@ -780,6 +804,14 @@ export default function RunningLogsScreen() {
         totalRunningHours={summaryMetrics.totalRunHours}
         totalBreakdowns={summaryMetrics.totalBreakdowns}
       />
+
+      {/* Admin-only Bulk Machine Logsheet Import guide (Excel upload runs on the web portal) */}
+      {canImportLogsheets && (
+        <LogsheetImportModal
+          visible={importModalOpen}
+          onClose={() => setImportModalOpen(false)}
+        />
+      )}
     </View>
   );
 }

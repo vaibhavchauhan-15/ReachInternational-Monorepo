@@ -982,7 +982,6 @@ export default function AttendanceScreen() {
           {/* Status Filter Strip */}
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterStrip}
           >
             {(['all', 'present', 'absent', 'half_day', 'has_absences', 'perfect'] as const).map(

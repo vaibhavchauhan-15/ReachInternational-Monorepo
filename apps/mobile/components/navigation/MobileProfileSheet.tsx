@@ -273,7 +273,6 @@ export const MobileProfileSheet: React.FC<MobileProfileSheetProps> = ({
 
             {/* Scrollable Details Body */}
             <ScrollView
-              showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.scrollBody}
             >
               {/* SECTION 1: OPERATIONAL & SHIFT */}

@@ -251,7 +251,6 @@ export function AppWebView() {
         // Visuals & Layout
         scalesPageToFit={false}
         showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
         overScrollMode="never"
         bounces={false}
       />

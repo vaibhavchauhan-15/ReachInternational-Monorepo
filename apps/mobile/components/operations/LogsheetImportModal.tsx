@@ -41,13 +41,13 @@ export const LogsheetImportModal: React.FC<LogsheetImportModalProps> = ({
         title: 'Reach International Machine Logsheet Import Guide',
         message:
           'Reach International Bulk Machine Logsheet Import (Admin):\n\n' +
-          '1. Open the Reach International Web Portal → Operations → Import Logsheet (Excel).\n' +
+          '1. Open the Reach International Web Portal → Running Logs → Import Logsheet (Excel).\n' +
           '2. Select the machine and download the standardized Excel template.\n' +
           '3. Fill historical records (delete the example rows) and upload the workbook.\n' +
           '4. Review the validated preview, confirm, and the records are imported atomically.\n\n' +
           'Mandatory fields: Log Date, Operator Employee ID, Start Time, End Time, Start HMR, End HMR.\n' +
           'Optional: Shift Code, Overtime Hours, Machine Condition, Breakdown times, Remarks.\n\n' +
-          `Web Portal: ${getAppUrl()}/operations`,
+          `Web Portal: ${getAppUrl()}/running-logs`,
       });
     } catch {
       // dismissed
@@ -98,14 +98,13 @@ export const LogsheetImportModal: React.FC<LogsheetImportModalProps> = ({
         <ScrollView
           style={styles.body}
           contentContainerStyle={styles.bodyContent}
-          showsVerticalScrollIndicator={false}
         >
           {/* Notice Banner */}
           <View style={[styles.banner, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
             <AlertCircle size={16} color={theme.colors.link} style={{ marginTop: 2 }} />
             <Text variant="caption" style={[styles.bannerText, { color: theme.colors.body }]}>
               Excel upload, row-by-row validation and the atomic import run on the Reach International Web Portal
-              (Operations → Import Logsheet). This guide lists the exact template fields so the workbook can be
+              (Running Logs → Import Logsheet). This guide lists the exact template fields so the workbook can be
               prepared from a phone.
             </Text>
           </View>

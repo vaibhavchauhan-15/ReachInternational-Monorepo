@@ -145,7 +145,6 @@ export const AssignmentBottomSheet: React.FC<AssignmentBottomSheetProps> = ({
         <ScrollView
           style={styles.scrollArea}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           {/* Target Entity Banner */}

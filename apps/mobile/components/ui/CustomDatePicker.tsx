@@ -723,7 +723,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           <ScrollView
             style={styles.popoverScroll}
             contentContainerStyle={styles.popoverScrollContent}
-            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
           >

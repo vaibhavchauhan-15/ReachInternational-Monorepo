@@ -630,7 +630,6 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
             paddingBottom: Math.max(insets.bottom, 16) + 100,
           },
         ]}
-        showsVerticalScrollIndicator={true}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.link} />
         }

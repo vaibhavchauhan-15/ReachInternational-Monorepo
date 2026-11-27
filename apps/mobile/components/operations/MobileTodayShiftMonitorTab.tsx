@@ -24,6 +24,7 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  Linking,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -67,6 +68,8 @@ import {
   Calendar,
   Edit2,
   User,
+  Phone,
+  WhatsAppIcon,
 } from '../ui/icon';
 import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
 import { MobileTodayShiftCard } from './MobileTodayShiftCard';
@@ -77,6 +80,11 @@ import {
   addDaysToDateStr,
   dedupeShiftMonitorRows,
   parseTimeToMinutes,
+  buildCallUrl,
+  buildWhatsAppUrl,
+  formatWhatsAppPhone,
+  buildShiftReminderMessage,
+  type ShiftReminderContext,
 } from '@reachinternational/utils';
 import { useAuth } from '../../lib/auth/useAuth';
 import { haptics } from '../../lib/haptics';
@@ -1123,9 +1131,10 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         onInitiateAssign={handleInitiateAssign}
         onEnterLog={handleCardEnterLog}
         onOpenMenu={handleOpenRowMenu}
+        selectedDate={selectedDate}
       />
     ),
-    [debouncedSearchQuery, canEnterLog, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu]
+    [debouncedSearchQuery, canEnterLog, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
   );
 
   const keyExtractor = useCallback(
@@ -1157,7 +1166,6 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         }
         style={styles.flatList}
         contentContainerStyle={styles.flatListContent}
-        showsVerticalScrollIndicator={true}
       />
 
       {/* 4. ASSIGN PERSONNEL MODAL */}
@@ -1238,6 +1246,111 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
             {/* Actions List */}
             <View style={styles.sheetActionsList}>
+              {menuRow?.operator_phone ? (
+                <>
+                  {/* Call Operator */}
+                  <Pressable
+                    variant="plain"
+                    haptic="select"
+                    hitSlopToMin48
+                    onPress={() => {
+                      const phone = menuRow.operator_phone;
+                      setMenuRow(null);
+                      const callUrl = buildCallUrl(phone);
+                      if (callUrl) {
+                        Linking.openURL(callUrl).catch(() => {
+                          showToast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
+                        });
+                      }
+                    }}
+                    style={[
+                      styles.sheetActionItem,
+                      {
+                        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                        borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                      },
+                    ]}
+                  >
+                    <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
+                      <Phone size={16} color="#ffffff" />
+                    </View>
+                    <View style={styles.sheetActionTextCol}>
+                      <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
+                        Call Operator
+                      </Text>
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        {menuRow.operator_phone}
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  {/* WhatsApp Reminder */}
+                  <Pressable
+                    variant="plain"
+                    haptic="select"
+                    hitSlopToMin48
+                    onPress={async () => {
+                      const rowForWa = menuRow;
+                      setMenuRow(null);
+                      const reminderCtx: ShiftReminderContext = {
+                        operatorName: rowForWa.operator_name,
+                        operatorPhone: rowForWa.operator_phone,
+                        machineCode: rowForWa.machine_code,
+                        machineModel: rowForWa.machine_model,
+                        machineSerialNumber: rowForWa.machine_serial_number,
+                        clientName: rowForWa.client_name,
+                        siteName: rowForWa.client_city || rowForWa.site_name,
+                        shiftCode: rowForWa.shift_code,
+                        shiftName: rowForWa.shift_name,
+                        shiftStart: rowForWa.shift_start,
+                        shiftEnd: rowForWa.shift_end,
+                        logDate: selectedDate || rowForWa.log_date,
+                        currentMeter: rowForWa.current_meter,
+                        startMeter: rowForWa.start_meter,
+                        endMeter: rowForWa.end_meter,
+                        runningHours: rowForWa.running_hours,
+                        status: rowForWa.status,
+                      };
+                      const waUrl = buildWhatsAppUrl(reminderCtx);
+                      const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(rowForWa.operator_phone)}&text=${encodeURIComponent(
+                        buildShiftReminderMessage(reminderCtx)
+                      )}`;
+                      try {
+                        const supported = await Linking.canOpenURL(deepLink);
+                        if (supported) {
+                          await Linking.openURL(deepLink);
+                        } else {
+                          await Linking.openURL(waUrl);
+                        }
+                      } catch {
+                        Linking.openURL(waUrl).catch(() => {
+                          showToast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
+                        });
+                      }
+                    }}
+                    style={[
+                      styles.sheetActionItem,
+                      {
+                        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                        borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                      },
+                    ]}
+                  >
+                    <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
+                      <WhatsAppIcon size={16} color="#ffffff" />
+                    </View>
+                    <View style={styles.sheetActionTextCol}>
+                      <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
+                        WhatsApp Reminder
+                      </Text>
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        Send pending shift entry reminder with details
+                      </Text>
+                    </View>
+                  </Pressable>
+                </>
+              ) : null}
+
               {menuRow?.status === 'entered' ? (
                 <Pressable
                   variant="plain"

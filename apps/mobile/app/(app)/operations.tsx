@@ -16,6 +16,7 @@ import {
   useToast,
   ConfirmDialog,
   SegmentedToggle,
+  ScrollArea,
 } from '../../components/ui';
 import { MeterLogModal } from '../../components/work/MeterLogModal';
 import { MobileConflictResolutionModal } from '../../components/operations/MobileConflictResolutionModal';
@@ -32,7 +33,6 @@ import { MobileOperatorEntryCard } from '../../components/operations/MobileOpera
 import { MobileOperatorHistoryTab } from '../../components/operations/MobileOperatorHistoryTab';
 import { MobileTodayShiftMonitorTab } from '../../components/operations/MobileTodayShiftMonitorTab';
 import { MobileAssignPersonnelModal } from '../../components/operations/MobileAssignPersonnelModal';
-import { LogsheetImportModal } from '../../components/operations/LogsheetImportModal';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import { useAuth } from '../../lib/auth/useAuth';
 import { spacingNumeric } from '@reachinternational/design-tokens';
@@ -45,13 +45,10 @@ import {
   AlertTriangle,
   Printer,
   UserPlus,
-  FileSpreadsheet,
 } from '../../components/ui/icon';
 import {
   isManagerOrAbove,
   isSupervisorOrAbove,
-  MACHINE_CAPABILITIES,
-  hasMachineCapability,
 } from '@reachinternational/permissions';
 
 export type OpsTab = 'entry' | 'history' | 'today';
@@ -292,13 +289,6 @@ export default function OperationsScreen() {
   const handleOpenAssignModal = useCallback(() => setIsAssignModalOpen(true), []);
   const handleCloseAssignModal = useCallback(() => setIsAssignModalOpen(false), []);
 
-  // Admin-only bulk logsheet import entry (Excel upload runs on the web portal)
-  const canImportLogsheets = hasMachineCapability(
-    (role || userProfile?.role || '').toLowerCase(),
-    MACHINE_CAPABILITIES.LOGS_IMPORT
-  );
-  const [importModalOpen, setImportModalOpen] = useState(false);
-
   const headerActions = useMemo<HeaderActionItem[]>(() => {
     const list: HeaderActionItem[] = [];
 
@@ -318,17 +308,8 @@ export default function OperationsScreen() {
       onPress: () => setShowExportModal(true),
     });
 
-    if (canImportLogsheets) {
-      list.push({
-        id: 'import-logsheet',
-        label: 'Import Logsheet (Excel)',
-        icon: <FileSpreadsheet size={16} color={theme.colors.ink} />,
-        onPress: () => setImportModalOpen(true),
-      });
-    }
-
     return list;
-  }, [theme.colors.ink, theme.colors.link, isOperator, handleOpenAssignModal, canImportLogsheets]);
+  }, [theme.colors.ink, theme.colors.link, isOperator, handleOpenAssignModal]);
 
   // Lazy loading state: History tab is only mounted on first user visit, then preserved in memory
   const [hasLoadedHistory, setHasLoadedHistory] = useState(() => activeTab === 'history');
@@ -391,12 +372,10 @@ export default function OperationsScreen() {
             { display: activeTab === 'entry' ? 'flex' : 'none' },
           ]}
         >
-          <ScrollView
+          <ScrollArea
             style={styles.contentScroll}
             contentContainerStyle={[styles.contentContainer, { paddingHorizontal: 0, paddingTop: 4 }]}
-            showsVerticalScrollIndicator={true}
             scrollEventThrottle={16}
-            indicatorStyle={isDark ? 'white' : 'black'}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.link} />}
           >
             <MobileOperatorEntryCard
@@ -408,7 +387,7 @@ export default function OperationsScreen() {
               onSuccess={handleDataRefresh}
               initialShift={typeof params.shift === 'string' ? params.shift : undefined}
             />
-          </ScrollView>
+          </ScrollArea>
         </View>
       )}
 
@@ -491,14 +470,6 @@ export default function OperationsScreen() {
           selectedEntityName={isOperator ? (userProfile?.full_name || 'Operator') : 'All Equipment'}
           selectedMonthLabel="All Months"
           supervisorName={userProfile?.full_name || 'Supervisor'}
-        />
-      )}
-
-      {/* Admin-only Bulk Machine Logsheet Import guide (Excel upload runs on the web portal) */}
-      {canImportLogsheets && (
-        <LogsheetImportModal
-          visible={importModalOpen}
-          onClose={() => setImportModalOpen(false)}
         />
       )}
 

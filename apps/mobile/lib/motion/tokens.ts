@@ -54,6 +54,9 @@ export const DIST = {
 
 export const SCALE = {
   pressButton: 0.98,
+  pressIcon: 0.94,
+  pressCard: 0.98,
+  pressChip: 0.97,
   dialogFrom: 0.92,
   fadeThroughFrom: 0.92,
   backPreview: 0.9,
@@ -62,12 +65,12 @@ export const SCALE = {
 
 /**
  * Press-feedback timing & scale preset (single source of truth).
- * Deliberately short (90ms in / 110ms out) so a tap never feels delayed,
- * and shallow (0.97) so dense surfaces never visibly breathe.
- * Consumed by components/ui/touch/Pressable via the opt-in `pressScale` prop.
+ * Canonical scale: 0.98 (replaces deprecated 0.97).
+ * Timing: 90ms in / 110ms out.
+ * Consumed by components/ui/touch/Pressable and touch/feedback.
  */
 export const PRESS = {
-  scale: 0.97,
+  scale: 0.98,
   inMs: 90,
   outMs: 110,
 } as const;

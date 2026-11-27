@@ -106,7 +106,6 @@ export default function TermsOfServiceScreen({ onPressBack, backRoute }: TermsOf
             paddingVertical: isShortScreen ? 14 : spacingNumeric.lg,
           },
         ]}
-        showsVerticalScrollIndicator={false}
       >
         <View style={styles.termsWrapper}>
             {/* Terms Metadata Card */}

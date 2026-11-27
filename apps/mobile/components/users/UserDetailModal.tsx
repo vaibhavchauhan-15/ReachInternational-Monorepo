@@ -647,7 +647,7 @@ export const UserDetailModal: React.FC<UserDetailModalProps> = ({
           </Touchable>
         </View>
 
-        <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
           {Boolean(actionErrorMessage) && (
             <View
               style={[

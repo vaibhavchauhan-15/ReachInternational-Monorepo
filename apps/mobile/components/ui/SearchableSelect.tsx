@@ -504,7 +504,6 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 ]}
                 nestedScrollEnabled={true}
                 keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={true}
               >
                 {filteredOptions.length === 0 ? (
                   <View style={styles.emptyContainer}>

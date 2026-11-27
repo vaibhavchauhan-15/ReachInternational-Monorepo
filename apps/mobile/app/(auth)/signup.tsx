@@ -880,7 +880,6 @@ export default function SignupScreen() {
           ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
         >
           {/* Main Elevated Card Container */}
           <View style={styles.centerContainer}>

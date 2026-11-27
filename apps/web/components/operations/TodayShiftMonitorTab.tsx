@@ -2,16 +2,23 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, useTransition } from "react";
 import { getTodayShiftMonitorAction, activateMachineAction } from "@/app/actions/operators";
-import { Badge, useToast, Button, EmptyState, ErrorState, CustomDatePicker, FilterDropdown, type FilterDropdownOption } from "@/components/ui";
+import { Badge, useToast, Button, EmptyState, ErrorState, CustomDatePicker, FilterDropdown, WhatsAppIcon, type FilterDropdownOption } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
 import { FilterToolbar } from "@/components/ui/FilterToolbar";
 import { useActiveViewMode } from "@/lib/hooks/useMediaQuery";
-import { getISTDateString, formatDate, classifyError, parseTimeToMinutes } from "@reachinternational/utils";
-import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
+import {
+  getISTDateString,
+  formatDate,
+  classifyError,
+  parseTimeToMinutes,
+  buildCallUrl,
+  buildWhatsAppUrl,
+  type ShiftReminderContext,
+} from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import { dedupeShiftMonitorRows } from "@/lib/utils/shift-monitor";
 import type { User, Machine } from "@/lib/types/database";
-import { UserCheck, Clock, AlertCircle, UserPlus, Calendar, Wrench, Edit2, MoreVertical } from "lucide-react";
+import { UserCheck, Clock, AlertCircle, UserPlus, Calendar, Wrench, Edit2, MoreVertical, Phone } from "lucide-react";
 import { ClipboardCheck } from "@/components/icons";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
@@ -146,7 +153,9 @@ export function TodayShiftMonitorTab({
   const backgroundSyncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastOptimisticEditRef = useRef<number>(0);
   const selectedDateRef = useRef(selectedDate);
-  selectedDateRef.current = selectedDate;
+  useEffect(() => {
+    selectedDateRef.current = selectedDate;
+  }, [selectedDate]);
   const assignMachineIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -200,6 +209,7 @@ export function TodayShiftMonitorTab({
     adoptedServerRowsRef.current = initialRows;
     if (initialRows) {
       const nextRows = dedupeShiftMonitorRows(initialRows);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRows((prev) => (isSameRoster(prev, nextRows) ? prev : nextRows));
       hasLoadedOnceRef.current = true;
       lastFetchedAtRef.current = Date.now();
@@ -700,19 +710,8 @@ export function TodayShiftMonitorTab({
           }
           setIsExportModalOpen(true);
         },
-        customActions: hasMachineCapability(effectiveRole, MACHINE_CAPABILITIES.LOGS_IMPORT)
-          ? [
-              {
-                id: "import-logsheet",
-                label: "Import Logsheet (Excel)",
-                run: () => {
-                  window.dispatchEvent(new CustomEvent("reach:import-logsheet"));
-                },
-              },
-            ]
-          : [],
       }),
-      [rows.length, toast, effectiveRole]
+      [rows.length, toast, handleAssignOperator]
     )
   );
 
@@ -1039,7 +1038,7 @@ export function TodayShiftMonitorTab({
                   <th className="px-3 py-2 text-center font-semibold text-muted-foreground">Status</th>
                   <th className="px-3 py-2 text-left font-semibold text-muted-foreground">Entered By</th>
                   <th className="px-3 py-2 text-left font-semibold text-muted-foreground">HMR</th>
-                  <th className="px-3 py-2 text-center font-semibold text-muted-foreground">Action</th>
+                  <th className="px-3 py-2 text-center font-semibold text-muted-foreground min-w-[170px] whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -1057,6 +1056,63 @@ export function TodayShiftMonitorTab({
                     const isMaintenance =
                       row.machine_health_status === "under_maintenance" ||
                       row.machine_status === "under_maintenance";
+
+                    const operatorPhone =
+                      row.operator_phone ||
+                      operators.find((op) => op.id === row.operator_id)?.phone ||
+                      null;
+
+                    const reminderCtx: ShiftReminderContext = {
+                      operatorName: row.operator_name,
+                      operatorPhone: operatorPhone,
+                      machineCode: row.machine_code,
+                      machineModel: row.machine_model,
+                      machineSerialNumber: row.machine_serial_number,
+                      clientName: row.client_name,
+                      siteName: row.client_city || row.site_name,
+                      shiftCode: row.shift_code,
+                      shiftName: row.shift_name,
+                      shiftStart: row.shift_start,
+                      shiftEnd: row.shift_end,
+                      logDate: selectedDate || row.log_date,
+                      currentMeter: row.current_meter,
+                      startMeter: row.start_meter,
+                      endMeter: row.end_meter,
+                      runningHours: row.running_hours,
+                      status: row.status,
+                    };
+
+                    const handleCall = (e: React.MouseEvent) => {
+                      e.stopPropagation();
+                      if (!operatorPhone) {
+                        toast(
+                          "warning",
+                          "No Phone Number",
+                          `No contact number is registered for ${row.operator_name || "this operator"}.`
+                        );
+                        return;
+                      }
+                      const callUrl = buildCallUrl(operatorPhone);
+                      if (callUrl) {
+                        window.location.href = callUrl;
+                      }
+                    };
+
+                    const handleWhatsApp = (e: React.MouseEvent) => {
+                      e.stopPropagation();
+                      if (!operatorPhone) {
+                        toast(
+                          "warning",
+                          "No Phone Number",
+                          `No contact number is registered for ${row.operator_name || "this operator"}.`
+                        );
+                        return;
+                      }
+                      const waUrl = buildWhatsAppUrl(reminderCtx);
+                      if (waUrl) {
+                        window.open(waUrl, "_blank", "noopener,noreferrer");
+                      }
+                    };
 
                     return (
                       <tr
@@ -1251,35 +1307,77 @@ export function TodayShiftMonitorTab({
                               {isBreakdown || isMaintenance ? <Wrench size={11} /> : <UserPlus size={11} />}
                               <span>{isBreakdown || isMaintenance ? "Activate" : "Assign"}</span>
                             </Button>
-                          ) : row.status === "pending" ? (
-                            canEnterLog ? (
-                              <Button
-                                variant="ghost"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEnterLog(row);
-                                }}
-                                className="h-7 px-2.5 text-[10px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 hover:bg-sky-500/20 cursor-pointer"
-                              >
-                                Enter Shift
-                              </Button>
-                            ) : (
-                              <span className="text-muted-foreground/60 text-[10px] font-medium">Pending</span>
-                            )
-                          ) : canEnterLog ? (
-                            <Button
-                              variant="ghost"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleEnterLog(row);
-                              }}
-                              className="h-7 px-2.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 border border-sky-500/30 bg-sky-500/15 hover:bg-sky-500/25 cursor-pointer inline-flex items-center gap-1 mx-auto"
-                            >
-                              <Edit2 size={11} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                              <span>Edit Log</span>
-                            </Button>
                           ) : (
-                            <span className="text-emerald-600 text-[10px] font-semibold">✓</span>
+                            <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={handleCall}
+                                disabled={!operatorPhone}
+                                className={`h-7 w-7 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+                                  operatorPhone
+                                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
+                                    : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-muted-foreground/30 cursor-not-allowed opacity-40"
+                                }`}
+                                title={
+                                  operatorPhone
+                                    ? `Call ${row.operator_name || "Operator"}: ${operatorPhone}`
+                                    : "No phone number available"
+                                }
+                                aria-label={`Call ${row.operator_name || "Operator"}`}
+                              >
+                                <Phone size={12} className="shrink-0" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={handleWhatsApp}
+                                disabled={!operatorPhone}
+                                className={`h-7 w-7 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+                                  operatorPhone
+                                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
+                                    : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-muted-foreground/30 cursor-not-allowed opacity-40"
+                                }`}
+                                title={
+                                  operatorPhone
+                                    ? `Send WhatsApp reminder to ${row.operator_name || "Operator"}`
+                                    : "No phone number available"
+                                }
+                                aria-label={`Send WhatsApp reminder to ${row.operator_name || "Operator"}`}
+                              >
+                                <WhatsAppIcon size={12} color="currentColor" />
+                              </button>
+
+                              {row.status === "pending" ? (
+                                canEnterLog ? (
+                                  <Button
+                                    variant="ghost"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleEnterLog(row);
+                                    }}
+                                    className="h-7 px-2.5 text-[10px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 hover:bg-sky-500/20 cursor-pointer shrink-0"
+                                  >
+                                    Enter Shift
+                                  </Button>
+                                ) : (
+                                  <span className="text-muted-foreground/60 text-[10px] font-medium px-1">Pending</span>
+                                )
+                              ) : canEnterLog ? (
+                                <Button
+                                  variant="ghost"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleEnterLog(row);
+                                  }}
+                                  className="h-7 px-2.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 border border-sky-500/30 bg-sky-500/15 hover:bg-sky-500/25 cursor-pointer inline-flex items-center gap-1 shrink-0"
+                                >
+                                  <Edit2 size={11} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                                  <span>Edit Log</span>
+                                </Button>
+                              ) : (
+                                <span className="text-emerald-600 text-[10px] font-semibold px-1">✓</span>
+                              )}
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1309,6 +1407,8 @@ export function TodayShiftMonitorTab({
                   activeMenuCardKey={activeMenuCardKey}
                   setActiveMenuCardKey={setActiveMenuCardKey}
                   menuRef={menuRef}
+                  selectedDate={selectedDate}
+                  operators={operators}
                 />
               ))
             )}

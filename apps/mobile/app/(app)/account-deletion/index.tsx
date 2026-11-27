@@ -239,7 +239,6 @@ export default function AccountDeletionScreen() {
       >
         <ScrollView
           contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           {/* Top Guide Action Button / Banner */}

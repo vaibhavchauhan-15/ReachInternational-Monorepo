@@ -81,7 +81,6 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
 
       <ScrollView
         contentContainerStyle={styles.contentContainer}
-        showsVerticalScrollIndicator={false}
       >
         {/* Action 1: View Details */}
         <Pressable

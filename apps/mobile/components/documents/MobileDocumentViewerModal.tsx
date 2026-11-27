@@ -361,7 +361,6 @@ export function MobileDocumentViewerModal({
                     maximumZoomScale={4}
                     minimumZoomScale={1}
                     showsHorizontalScrollIndicator={false}
-                    showsVerticalScrollIndicator={false}
                     centerContent
                     bouncesZoom
                   >

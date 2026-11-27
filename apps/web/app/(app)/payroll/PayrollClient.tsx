@@ -54,6 +54,7 @@ import {
   highlightText,
   Badge,
 } from "@/components/ui";
+import { ScrollArea } from "@/components/ui/scroll";
 import { AnimatedCounter } from "@/components/ui/Motion";
 import {
   PayrollKPIStrip,
@@ -665,7 +666,7 @@ export function PayrollClient({
 
       {/* 3. Reusable View Mode Switcher Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1 border-b border-[var(--color-hairline)]">
-        <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+        <ScrollArea orientation="horizontal" visibility="hidden" aria-label="Payroll view mode switcher" className="-mx-1 px-1">
           <Tabs
             tabs={viewTabs}
             activeTab={viewMode}
@@ -673,7 +674,7 @@ export function PayrollClient({
             variant="pill"
             className="w-max min-w-full sm:w-auto"
           />
-        </div>
+        </ScrollArea>
 
         <div className="text-xs text-[var(--color-mute)] font-mono whitespace-nowrap pl-1 sm:pl-2 shrink-0">
           {filteredOperators.length} of {operators.length} records

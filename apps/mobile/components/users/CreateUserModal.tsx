@@ -341,7 +341,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </Text>
           </View>
 
-          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
             {/* Section 1: Account Credentials */}
             <MobileFormSectionCard
               stepNumber={1}

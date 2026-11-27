@@ -376,7 +376,6 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
           <ScrollView
             style={[styles.scrollArea, { maxHeight: Math.min(windowHeight * 0.65, 560) }]}
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={true}
             keyboardShouldPersistTaps="handled"
           >
             {/* Section 1: Contact & Identity Info */}
