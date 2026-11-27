@@ -156,7 +156,6 @@ export default function NotificationsSettingsScreen() {
   };
 
   const handleMasterPushToggle = async (nextVal: boolean) => {
-    haptics.select();
 
     if (nextVal && systemPermission !== 'granted') {
       setIsRequestingPermission(true);
@@ -200,7 +199,7 @@ export default function NotificationsSettingsScreen() {
   };
 
   const handleChannelToggle = async (key: keyof NotificationPreferences, label: string) => {
-    haptics.select();
+    haptics.toggle(!prefs[key]);
     const updatedValue = await toggleChannel(key);
     toast(updatedValue ? 'success' : 'info', `${label} ${updatedValue ? 'enabled' : 'disabled'}`);
   };

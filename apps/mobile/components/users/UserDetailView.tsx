@@ -319,7 +319,6 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const handleToggleAadhaar = useCallback(async () => {
     const next = !showFullAadhaar;
     setShowFullAadhaar(next);
-    haptics.select();
     if (next && effectiveUserId) {
       void logSensitiveRevealMobile(effectiveUserId, 'aadhaar');
     }
@@ -328,7 +327,6 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const handleToggleBankAccount = useCallback(async () => {
     const next = !showFullBankAccount;
     setShowFullBankAccount(next);
-    haptics.select();
     if (next && effectiveUserId) {
       void logSensitiveRevealMobile(effectiveUserId, 'bank_account');
     }

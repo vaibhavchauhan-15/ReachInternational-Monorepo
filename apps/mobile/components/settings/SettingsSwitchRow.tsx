@@ -39,7 +39,6 @@ export function SettingsSwitchRow({
 
   const handleToggle = (nextValue: boolean) => {
     if (disabled) return;
-    haptics.select();
     onValueChange(nextValue);
   };
 

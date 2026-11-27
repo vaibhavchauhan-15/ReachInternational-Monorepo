@@ -128,7 +128,7 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
     }
 
     if (haptic) {
-      haptics.select();
+      haptics.toggle(nextVal);
     }
     onValueChange?.(nextVal);
     onCheckedChange?.(nextVal);
