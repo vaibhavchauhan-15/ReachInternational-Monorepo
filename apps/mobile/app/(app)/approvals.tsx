@@ -960,7 +960,6 @@ export default function ApprovalsScreen() {
           title="Failed to Load Approvals"
           message={error?.message || "Could not retrieve approval queue."}
           onRetry={() => {
-            haptics.threshold();
             void refetch();
           }}
         />

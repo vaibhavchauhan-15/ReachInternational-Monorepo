@@ -155,7 +155,7 @@ export default function DashboardScreen() {
 
   const onRefresh = useCallback(async () => {
     try {
-      haptics.select();
+      haptics.threshold();
     } catch {
       // ignore
     }

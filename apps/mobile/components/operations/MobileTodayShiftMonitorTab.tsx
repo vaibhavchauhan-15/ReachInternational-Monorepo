@@ -494,7 +494,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   }, [todayStr]);
 
   const handleRefresh = useCallback(async () => {
-    haptics.tap();
+    haptics.threshold();
     setIsManualRefreshing(true);
     try {
       if (onRefresh) {

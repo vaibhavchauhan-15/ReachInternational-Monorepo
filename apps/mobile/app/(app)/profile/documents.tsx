@@ -204,7 +204,7 @@ export default function MyDocumentsScreen() {
           <RefreshControl
             refreshing={isRefetching}
             onRefresh={() => {
-              haptics.select();
+              haptics.threshold();
               refetch();
             }}
             tintColor={theme.colors.mute}

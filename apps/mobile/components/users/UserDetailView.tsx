@@ -484,7 +484,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    haptics.tap();
+    haptics.threshold();
     try {
       await Promise.all([
         refetchOverview(),

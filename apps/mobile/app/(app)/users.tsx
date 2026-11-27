@@ -463,7 +463,7 @@ export default function UsersScreen() {
   }, [serverTotalCount, kpiStats?.totalCount]);
 
   const onRefresh = useCallback(async () => {
-    haptics.tap();
+    haptics.threshold();
     setLocalUserPatches({});
     setDeletedUserIds(new Set());
     setTotalCountDelta(0);
