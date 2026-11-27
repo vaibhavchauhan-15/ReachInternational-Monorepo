@@ -22,4 +22,7 @@ export * from './contracts/icons';
 export * from './adapters/cssVariables';
 export * from './adapters/reactNative';
 
+// Canonical Machine-Readable Haptic Matrix
+export * from './haptics';
+
 export const DESIGN_TOKENS_PACKAGE = "@reachinternational/design-tokens";

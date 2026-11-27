@@ -30,4 +30,7 @@ export * from './machine-categories.ts';
 export * from './approvals-client.ts';
 export * from './notifications.ts';
 
+// Canonical Shared Tiered Haptics Rate Limiter
+export * from './haptics-limiter';
+
 export const UTILS_PACKAGE = "@reachinternational/utils";

@@ -5,47 +5,18 @@
  * Silent on iOS Safari and desktop browsers where Vibration API is unavailable.
  */
 
-export type SemanticHapticKind =
-  | 'tap'
-  | 'select'
-  | 'toggle'
-  | 'toggleOn'
-  | 'toggleOff'
-  | 'longPress'
-  | 'dragStart'
-  | 'dragEnd'
-  | 'threshold'
-  | 'confirm'
-  | 'reject'
-  | 'warning';
+import {
+  type SemanticHapticKind as DesignTokenHapticKind,
+  WEB_HAPTIC_PATTERNS as TOKEN_WEB_PATTERNS,
+} from '@reachinternational/design-tokens';
+import { sharedHapticLimiter } from '@reachinternational/utils';
 
+export type SemanticHapticKind = DesignTokenHapticKind;
 export type LegacyHapticKind = 'light' | 'success' | 'warning' | 'error' | 'none';
 export type HapticKind = SemanticHapticKind | LegacyHapticKind;
 
-/**
- * Exact matrix millisecond vibration patterns for Android Chrome
- * 0 indicates intentional silence (e.g. longPress / threshold to prevent alarm sounds)
- */
-export const WEB_HAPTIC_PATTERNS: Record<SemanticHapticKind, number> = {
-  tap: 10,
-  select: 15,
-  toggle: 20,
-  toggleOn: 20,
-  toggleOff: 15,
-  longPress: 0,
-  dragStart: 15,
-  dragEnd: 20,
-  threshold: 0,
-  confirm: 35,
-  reject: 50,
-  warning: 30,
-};
+export const WEB_HAPTIC_PATTERNS = TOKEN_WEB_PATTERNS;
 
-const MIN_INTERVAL_MS = 60;
-const DEDUPE_SAME_KIND_MS = 120;
-
-let lastFiredAt = -1000;
-let lastFiredKind: string | null = null;
 let mockVibrate: ((duration: number) => boolean) | null = null;
 let isVibrationDisabledForTesting = false;
 
@@ -57,23 +28,15 @@ export function isVibrationSupported(): boolean {
 }
 
 export function shouldAllowWebHaptic(kind: string, now: number = Date.now()): boolean {
-  if (now - lastFiredAt < MIN_INTERVAL_MS) {
-    return false;
-  }
-  if (kind === lastFiredKind && now - lastFiredAt < DEDUPE_SAME_KIND_MS) {
-    return false;
-  }
-  return true;
+  return sharedHapticLimiter.shouldFire(kind as SemanticHapticKind, now);
 }
 
 export function recordWebHapticFired(kind: string, now: number = Date.now()): void {
-  lastFiredAt = now;
-  lastFiredKind = kind;
+  sharedHapticLimiter.recordFired(kind as SemanticHapticKind, now);
 }
 
 export function resetWebHapticRateLimiter(): void {
-  lastFiredAt = -1000;
-  lastFiredKind = null;
+  sharedHapticLimiter.reset();
 }
 
 function fireWeb(kind: SemanticHapticKind): boolean {
