@@ -482,7 +482,6 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
   }, [logDatePreset, logSortBy]);
 
   const handleResetLogFilters = useCallback(() => {
-    haptics.confirm();
     setLogSearch('');
     setLogDatePreset('all');
     setLogSortBy('date_desc');
@@ -1508,7 +1507,6 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                   haptic="select"
                   hitSlopToMin48
                   onPress={() => {
-                    haptics.select();
                     handleTabChange(tab.id);
                   }}
                   style={[

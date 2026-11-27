@@ -16,7 +16,6 @@ import {
 import { Pressable } from '../ui/touch/Pressable';
 import { SlidersHorizontal, RotateCcw } from '../ui/icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export type RentalFilterType = 'all' | 'available' | 'rented';
 export type HealthFilterType = 'all' | 'active' | 'spare' | 'under_maintenance' | 'breakdown';
@@ -109,7 +108,6 @@ export const MachineFilterPanel = React.memo(function MachineFilterPanel({
       : 'success';
 
   const handleToggleFilterSidebar = useCallback(() => {
-    haptics.select();
     setFilterPanelOpen((prev) => !prev);
   }, [setFilterPanelOpen]);
 

@@ -15,7 +15,6 @@ import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { ChevronLeft, ChevronRight } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export interface PaginationProps<T extends number = number> {
   page: number;
@@ -53,21 +52,18 @@ export function Pagination<T extends number = number>({
 
   const handlePrev = () => {
     if (page > 1 && !disabled) {
-      haptics.select();
       onPageChange(page - 1);
     }
   };
 
   const handleNext = () => {
     if (page < totalPages && !disabled) {
-      haptics.select();
       onPageChange(page + 1);
     }
   };
 
   const handleSizeChange = (size: T) => {
     if (pageSize !== size && !disabled && onPageSizeChange) {
-      haptics.select();
       onPageSizeChange(size);
     }
   };

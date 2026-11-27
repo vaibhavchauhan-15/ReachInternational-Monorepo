@@ -284,7 +284,6 @@ export default function ApprovalsScreen() {
 
   // Reset all filters
   const handleResetFilters = useCallback(() => {
-    haptics.select();
     setStatus("pending");
     setTypeKey(undefined);
     setSearchQuery("");
@@ -877,7 +876,6 @@ export default function ApprovalsScreen() {
             {searchQuery.trim() !== "" ? (
               <Pressable
                 variant="chip"
-                haptic={false}
                 onPress={() => setSearchQuery("")}
                 style={[
                   styles.activeFilterPill,
@@ -893,7 +891,6 @@ export default function ApprovalsScreen() {
             {status !== "pending" ? (
               <Pressable
                 variant="chip"
-                haptic={false}
                 onPress={() => setStatus("pending")}
                 style={[
                   styles.activeFilterPill,
@@ -910,7 +907,6 @@ export default function ApprovalsScreen() {
             {typeKey !== undefined && typeKey !== "all" ? (
               <Pressable
                 variant="chip"
-                haptic={false}
                 onPress={() => setTypeKey(undefined)}
                 style={[
                   styles.activeFilterPill,

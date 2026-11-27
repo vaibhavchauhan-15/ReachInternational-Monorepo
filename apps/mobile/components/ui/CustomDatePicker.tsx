@@ -41,7 +41,6 @@ import {
   Icon,
 } from './icon';
 import { formatDate, getISTDateString } from '@reachinternational/utils';
-import { haptics } from '../../lib/haptics';
 
 export interface CustomDatePickerProps {
   /** Selected date in "YYYY-MM-DD" format */
@@ -273,8 +272,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       return;
     }
 
-    haptics.select();
-
     if (!buttonRef.current) {
       setOpen(true);
       return;
@@ -303,7 +300,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
   // Month navigation handlers
   const handlePrevMonth = () => {
-    haptics.select();
     setViewMonth((prev) => {
       if (prev.month === 0) {
         return { year: prev.year - 1, month: 11 };
@@ -313,7 +309,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   };
 
   const handleNextMonth = () => {
-    haptics.select();
     setViewMonth((prev) => {
       if (prev.month === 11) {
         return { year: prev.year + 1, month: 0 };
@@ -418,13 +413,11 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   }, [viewMonth, value, todayStr, todayParts, maxDaysOld, allowFutureDays, allowAnyPast, allowAnyFuture]);
 
   const handleSelectDay = (dateStr: string) => {
-    haptics.select();
     onChange(dateStr);
     setOpen(false);
   };
 
   const handleSelectToday = () => {
-    haptics.confirm();
     onChange(todayStr);
     const p = parseYMDParts(todayStr);
     setViewMonth({ year: p.year, month: p.month });
@@ -574,7 +567,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               haptic="select"
               hitSlopToMin48
               onPress={() => {
-                haptics.select();
                 onChange('');
                 setOpen(false);
               }}
@@ -590,7 +582,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
           <Pressable
             variant="plain"
-            haptic="confirm"
+            haptic="select"
             hitSlopToMin48
             onPress={handleSelectToday}
             style={styles.selectTodayBtn}
@@ -670,7 +662,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               hitSlopToMin48
               onPress={(e: any) => {
                 e?.stopPropagation?.();
-                haptics.select();
                 onChange('');
               }}
               style={styles.clearTriggerIcon}

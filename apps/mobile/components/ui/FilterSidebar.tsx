@@ -30,7 +30,6 @@ import { Drawer } from './overlay/Drawer';
 import { ScrollArea } from './ScrollArea';
 import { X, RotateCcw, Check } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 // ============================================================================
 // CANONICAL FILTER CATEGORY CARD

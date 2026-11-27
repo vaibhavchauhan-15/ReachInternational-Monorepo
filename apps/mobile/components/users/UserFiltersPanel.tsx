@@ -31,7 +31,6 @@ import {
 import { Pressable } from '../ui/touch/Pressable';
 import { SlidersHorizontal, RotateCcw, X } from '../ui/icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export interface UserFiltersPanelProps {
   search: string;

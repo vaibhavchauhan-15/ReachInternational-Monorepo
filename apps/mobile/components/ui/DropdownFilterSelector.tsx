@@ -26,7 +26,6 @@ import { Pressable } from './touch/Pressable';
 import { SearchInput } from './SearchInput';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { Check, Icon } from './icon';
-import { haptics } from '../../lib/haptics';
 
 export interface FilterOption {
   id: string;
@@ -254,7 +253,6 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
     }
 
     setSearchQuery('');
-    haptics.select();
 
     if (!buttonRef.current) {
       setOpen(true);
@@ -285,7 +283,6 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
   }, [open]);
 
   const handleSelectOption = useCallback((optId: string) => {
-    haptics.select();
     onChange(optId);
     setOpen(false);
   }, [onChange]);
@@ -298,7 +295,6 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
       <View ref={buttonRef} collapsable={false}>
         <Pressable
           variant="outline"
-          haptic="select"
           hitSlopToMin48
           disabled={disabled}
           onPress={measureAndOpen}

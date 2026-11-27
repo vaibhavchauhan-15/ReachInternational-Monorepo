@@ -13,7 +13,6 @@ import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { Clock, RotateCcw, X } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 
 export interface SlowNetworkBannerProps {
   visible: boolean;
@@ -66,16 +65,8 @@ export const SlowNetworkBanner: React.FC<SlowNetworkBannerProps> = ({
         {onRetry && (
           <Pressable
             variant="chip"
-            haptic="select"
             hitSlopToMin48
-            onPress={() => {
-              try {
-                haptics.select();
-              } catch {
-                // ignore
-              }
-              onRetry();
-            }}
+            onPress={onRetry}
             style={[
               styles.retryChip,
               {

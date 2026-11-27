@@ -299,10 +299,8 @@ export default function NotificationsScreen() {
       >
         <View style={styles.pillContainer}>
           <Pressable
-            variant="plain"
-            haptic={false}
+            variant="chip"
             onPress={() => {
-              haptics.select();
               setFilter('all');
             }}
             hitSlopToMin48={true}
@@ -324,10 +322,8 @@ export default function NotificationsScreen() {
           </Pressable>
 
           <Pressable
-            variant="plain"
-            haptic={false}
+            variant="chip"
             onPress={() => {
-              haptics.select();
               setFilter('unread');
             }}
             hitSlopToMin48={true}
