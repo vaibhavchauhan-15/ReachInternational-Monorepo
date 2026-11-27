@@ -3,6 +3,7 @@
  * Centralized mapping of component variants to Android RenderThread ripple,
  * subtle state layers, active opacity, and semantic haptics.
  * Adheres to Material Design 3 and iOS Human Interface Guidelines.
+ * Complies with canonical docs/haptics/HAPTIC-MATRIX.md.
  */
 
 import { radiusNumeric } from '@reachinternational/design-tokens';
@@ -84,7 +85,7 @@ export function getTouchFeedback(
         foreground: true,
         activeOpacity: 0.88,
         scale: 0.98,
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'danger':
@@ -97,7 +98,7 @@ export function getTouchFeedback(
         foreground: true,
         activeOpacity: 0.88,
         scale: 0.98,
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'secondary':
@@ -111,7 +112,7 @@ export function getTouchFeedback(
         activeOpacity: 0.85,
         scale: 0.98,
         pressedBackgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(23, 23, 23, 0.06)',
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'outline':
@@ -124,7 +125,7 @@ export function getTouchFeedback(
         activeOpacity: 0.82,
         scale: 0.98,
         pressedBackgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(23, 23, 23, 0.05)',
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'ghost':
@@ -137,7 +138,7 @@ export function getTouchFeedback(
         activeOpacity: 0.75,
         scale: 0.98,
         pressedBackgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(23, 23, 23, 0.06)',
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'icon':
@@ -150,7 +151,7 @@ export function getTouchFeedback(
         activeOpacity: 0.70,
         scale: 1.0, // Zero distortion of icon glyphs
         pressedBackgroundColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(23, 23, 23, 0.08)',
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'card':
@@ -164,7 +165,7 @@ export function getTouchFeedback(
         activeOpacity: 0.78,
         scale: 1.0, // Strictly 1.0: zero layout shift, zero text blurring, zero shadow clipping
         pressedBackgroundColor: undefined,
-        defaultHaptic: undefined,
+        defaultHaptic: 'select',
       };
 
     case 'cardSelect':
@@ -190,7 +191,7 @@ export function getTouchFeedback(
         activeOpacity: 0.85,
         scale: 1.0, // Preserves dense list alignment
         pressedBackgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(23, 23, 23, 0.04)',
-        defaultHaptic: variant === 'listRow' ? undefined : 'select',
+        defaultHaptic: 'select',
       };
 
     case 'navTab':
@@ -216,7 +217,7 @@ export function getTouchFeedback(
         foreground: false,
         activeOpacity: 0.90,
         scale: 1.0,
-        defaultHaptic: 'toggleOn',
+        defaultHaptic: undefined, // Ownership rule: Handler owns dynamic toggle(on/off)
       };
 
     case 'segmentedOption':
@@ -250,7 +251,7 @@ export function getTouchFeedback(
         foreground: true,
         activeOpacity: 0.88,
         scale: 0.96,
-        defaultHaptic: undefined,
+        defaultHaptic: 'tap',
       };
 
     case 'longPressRow':

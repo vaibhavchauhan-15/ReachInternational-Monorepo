@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -659,6 +660,16 @@ try {
   assert(!docCacheCheck.includes("a.target = '_blank'"), 'documentCache never uses target="_blank" to prevent browser redirects');
   assert(docCacheCheck.includes('shareDocumentReliable'), 'documentCache exports reliable share helper');
   assert(docCacheCheck.includes('localFileCache'), 'documentCache caches local files to avoid duplicate transfers');
+
+  // Test 250: Canonical Press Feedback System & CI Static Guard (Run 2)
+  console.log('\n[Test Runner]: Executing Mobile Press Feedback Verification Suite...');
+  execSync('node test/test-press-feedback.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Mobile Press Feedback Suite passed all verification checks');
+
+  // Test 251: Canonical Haptic Feedback System & CI Static Guards (Run 2)
+  console.log('\n[Test Runner]: Executing Mobile & Web Haptic Guards Verification Suite...');
+  execSync('node test/test-haptics-guards.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Mobile & Web Haptic Guards Suite passed all verification checks');
 
   console.log(`\n✅ Verification Suite Passed: All ${passed}/${passed + failed} test scenarios verified!`);
   process.exit(failed > 0 ? 1 : 0);

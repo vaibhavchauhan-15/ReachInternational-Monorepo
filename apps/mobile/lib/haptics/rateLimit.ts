@@ -7,7 +7,7 @@
 const MIN_INTERVAL_MS = 60;
 const DEDUPE_SAME_KIND_MS = 120;
 
-let lastFiredAt = 0;
+let lastFiredAt = -1000;
 let lastFiredKind: string | null = null;
 
 /**
@@ -39,6 +39,14 @@ export function recordHapticFired(kind: string, now: number = Date.now()): void 
  * Resets the rate limiter state (used in automated unit testing).
  */
 export function resetHapticRateLimiter(): void {
-  lastFiredAt = 0;
+  lastFiredAt = -1000;
   lastFiredKind = null;
+}
+
+export function getLastFiredKind(): string | null {
+  return lastFiredKind;
+}
+
+export function getLastFiredAt(): number {
+  return lastFiredAt;
 }

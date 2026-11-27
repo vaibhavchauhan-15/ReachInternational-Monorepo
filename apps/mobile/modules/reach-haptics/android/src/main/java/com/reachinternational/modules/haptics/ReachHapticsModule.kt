@@ -19,6 +19,7 @@ class ReachHapticsModule : Module() {
         "toggleOff"  -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
         "confirm"    -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
         "reject"     -> if (sdk >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+        "warning"    -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
         "longPress"  -> HapticFeedbackConstants.LONG_PRESS
         "dragStart"  -> if (sdk >= 34) HapticFeedbackConstants.DRAG_START else HapticFeedbackConstants.CLOCK_TICK
         "dragEnd"    -> if (sdk >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CLOCK_TICK

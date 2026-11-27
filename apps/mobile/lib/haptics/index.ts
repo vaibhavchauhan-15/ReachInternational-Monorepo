@@ -7,10 +7,11 @@
 import { Platform, AccessibilityInfo } from 'react-native';
 import * as H from 'expo-haptics';
 import { performNativeHaptic } from './native';
-import { shouldAllowHaptic, recordHapticFired, resetHapticRateLimiter } from './rateLimit';
+import { shouldAllowHaptic, recordHapticFired, resetHapticRateLimiter, getLastFiredKind } from './rateLimit';
 import { isHapticsEnabled } from '../preferences/store';
 
 let isScreenReaderRunning = false;
+let isReducedHapticsActive = false;
 
 // Track screen reader / TalkBack status to avoid audio-haptic collisions
 if (typeof AccessibilityInfo?.isScreenReaderEnabled === 'function') {
@@ -29,6 +30,10 @@ function isScreenReaderHapticsConflict(): boolean {
   return isScreenReaderRunning;
 }
 
+export function isReducedHaptics(): boolean {
+  return isReducedHapticsActive;
+}
+
 export type SemanticHapticKind =
   | 'tap'
   | 'select'
@@ -40,7 +45,8 @@ export type SemanticHapticKind =
   | 'dragEnd'
   | 'threshold'
   | 'confirm'
-  | 'reject';
+  | 'reject'
+  | 'warning';
 
 // Backward compatibility kinds
 export type LegacyHapticKind = 'light' | 'success' | 'warning' | 'error' | 'none';
@@ -73,33 +79,40 @@ async function triggerExpoFallback(kind: SemanticHapticKind): Promise<void> {
     case 'reject':
       await H.notificationAsync(H.NotificationFeedbackType.Error);
       break;
+    case 'warning':
+      await H.notificationAsync(H.NotificationFeedbackType.Warning);
+      break;
   }
 }
 
-function fire(kind: SemanticHapticKind, androidNativeKind?: string): void {
+function fire(kind: SemanticHapticKind, androidNativeKind?: string): boolean {
   // 1. Silent on Web
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web') return false;
 
   // 2. Settings check (in-app toggle)
-  if (!isHapticsEnabled()) return;
+  if (!isHapticsEnabled()) return false;
 
   // 3. Skip when screen reader / TalkBack is announcing
-  if (isScreenReaderHapticsConflict()) return;
+  if (isScreenReaderHapticsConflict()) return false;
 
-  // 4. Rate limit (60ms) and dedupe burst (120ms)
-  if (!shouldAllowHaptic(kind)) return;
+  // 4. Reduced haptics guard (outcome only: confirm & reject)
+  if (isReducedHaptics() && kind !== 'confirm' && kind !== 'reject') return false;
+
+  // 5. Rate limit (60ms) and dedupe burst (120ms)
+  if (!shouldAllowHaptic(kind)) return false;
 
   // Record allowed trigger
   recordHapticFired(kind);
 
-  // 5. Try Android semantic constant via ReachHaptics Kotlin module
+  // 6. Try Android semantic constant via ReachHaptics Kotlin module
   if (Platform.OS === 'android') {
     const performed = performNativeHaptic(androidNativeKind || kind);
-    if (performed) return;
+    if (performed) return true;
   }
 
-  // 6. iOS or Android fallback path
+  // 7. iOS or Android fallback path
   triggerExpoFallback(kind).catch(() => {});
+  return true;
 }
 
 export const haptics = {
@@ -119,7 +132,7 @@ export const haptics = {
    * Switch, checkbox, radio toggle
    * Android: TOGGLE_ON / TOGGLE_OFF (fallback CLOCK_TICK)
    */
-  toggle: (on: boolean) => fire(on ? 'toggleOn' : 'toggleOff'),
+  toggle: (on?: boolean) => fire(on === false ? 'toggleOff' : 'toggleOn'),
   toggleOn: () => fire('toggleOn'),
   toggleOff: () => fire('toggleOff'),
 
@@ -159,12 +172,19 @@ export const haptics = {
    */
   reject: () => fire('reject'),
 
+  /**
+   * Warning alert, destructive modal open, collision detected
+   * Android: CONFIRM (fallback CONTEXT_CLICK)
+   * iOS: notificationAsync(NotificationFeedbackType.Warning)
+   */
+  warning: () => fire('warning'),
+
   // ─── Backward compatibility aliases ───
   light: () => fire('tap'),
   success: () => fire('confirm'),
-  warning: () => fire('select'),
+  warningLegacy: () => fire('warning'),
   error: () => fire('reject'),
-  none: () => {},
+  none: () => false,
 };
 
 /**
@@ -172,6 +192,18 @@ export const haptics = {
  */
 export const _resetThrottleForTesting = () => {
   resetHapticRateLimiter();
+  isReducedHapticsActive = false;
+  isScreenReaderRunning = false;
 };
+
+export const _setScreenReaderForTesting = (enabled: boolean) => {
+  isScreenReaderRunning = enabled;
+};
+
+export const _setReducedHapticsForTesting = (enabled: boolean) => {
+  isReducedHapticsActive = enabled;
+};
+
+export const _getLastFiredKindForTesting = () => getLastFiredKind();
 
 export default haptics;
