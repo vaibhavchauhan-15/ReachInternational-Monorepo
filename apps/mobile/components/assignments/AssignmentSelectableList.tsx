@@ -70,7 +70,6 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
         haptics.reject();
         return;
       }
-      haptics.select();
       onSelect(item.id);
     },
     [onSelect]

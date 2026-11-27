@@ -30,7 +30,6 @@ import {
 } from "lucide-react-native";
 import { useTheme } from "../../lib/theming";
 import { Pressable } from "../ui/touch/Pressable";
-import { haptics } from "../../lib/haptics";
 
 export interface MobileApprovalCardProps {
   item: ApprovalRequestListItem;
@@ -792,27 +791,23 @@ export const MobileApprovalCard = React.memo(function MobileApprovalCard({
   const factKeys = TYPE_FACTS[item.type_key] || FALLBACK_FACTS;
 
   const handleCardPress = () => {
-    haptics.select();
     onPress(item);
   };
 
   const handleApprovePress = () => {
     if (onApprove) {
-      haptics.confirm();
       void onApprove(item.id);
     }
   };
 
   const handleRejectPress = () => {
     if (onRejectPrompt) {
-      haptics.reject();
       onRejectPrompt(item);
     }
   };
 
   const handleDocPress = React.useCallback(
     (doc: AttachedDocumentSummary) => {
-      haptics.select();
       const docUrl = doc.signed_url || doc.thumb_signed_url;
       if (docUrl && onOpenDocViewer) {
         onOpenDocViewer(

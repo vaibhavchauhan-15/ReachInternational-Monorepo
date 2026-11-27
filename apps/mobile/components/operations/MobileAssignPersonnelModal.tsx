@@ -608,7 +608,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     if (type === 'selection') haptics.select();
     else if (type === 'impact') haptics.tap();
     else if (type === 'success') haptics.confirm();
-    else if (type === 'warning') haptics.select();
+    else if (type === 'warning') haptics.warning();
     else if (type === 'error') haptics.reject();
   }, []);
 
@@ -1439,7 +1439,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       variant="ghost"
                       haptic="tap"
                       onPress={() => {
-                        triggerHaptic('selection');
                         setAssignmentDate(todayIst);
                         setSubmitError(null);
                       }}

@@ -29,7 +29,6 @@ import {
   Truck,
   ShieldCheck,
 } from '../../../../components/ui/icon';
-import { haptics } from '../../../../lib/haptics';
 
 export default function SupportContactScreen() {
   const router = useRouter();
@@ -40,32 +39,26 @@ export default function SupportContactScreen() {
   };
 
   const handleRentalCall = () => {
-    haptics.select();
     Linking.openURL('tel:+918800040308');
   };
 
   const handleRentalEmail = () => {
-    haptics.select();
     Linking.openURL('mailto:rental@reachinternational.co.in?subject=Equipment%20Rental%20Inquiry');
   };
 
   const handleSalesCall = () => {
-    haptics.select();
     Linking.openURL('tel:+919867732204');
   };
 
   const handleSalesEmail = () => {
-    haptics.select();
     Linking.openURL('mailto:sale@reachinternational.co.in?subject=Equipment%20Sales%20Inquiry');
   };
 
   const handleEmailPress = () => {
-    haptics.select();
     Linking.openURL(`mailto:${BRAND_EMAIL}?subject=Support%20Inquiry`);
   };
 
   const handleWebsitePress = () => {
-    haptics.select();
     Linking.openURL(BRAND_WEBSITE);
   };
 
@@ -80,7 +73,6 @@ export default function SupportContactScreen() {
       {/* 1. Equipment Rental Desk Card */}
       <Pressable
         variant="card"
-        haptic="select"
         onPress={handleRentalCall}
         accessibilityRole="button"
         accessibilityLabel="Call Equipment Rental Desk"
@@ -129,7 +121,6 @@ export default function SupportContactScreen() {
       {/* 2. Equipment Sales Desk Card */}
       <Pressable
         variant="card"
-        haptic="select"
         onPress={handleSalesCall}
         accessibilityRole="button"
         accessibilityLabel="Call Equipment Sales Desk"
@@ -178,7 +169,6 @@ export default function SupportContactScreen() {
       {/* 3. Official Email Support Card */}
       <Pressable
         variant="card"
-        haptic="select"
         onPress={handleEmailPress}
         accessibilityRole="button"
         accessibilityLabel="Email technical support"
@@ -227,7 +217,6 @@ export default function SupportContactScreen() {
       {/* 2. Official Website Card */}
       <Pressable
         variant="card"
-        haptic="select"
         onPress={handleWebsitePress}
         accessibilityRole="button"
         accessibilityLabel="Visit official website"

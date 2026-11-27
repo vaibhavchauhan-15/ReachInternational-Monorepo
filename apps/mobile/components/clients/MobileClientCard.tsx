@@ -18,7 +18,6 @@ import {
   Settings,
   MoreVertical,
 } from '../ui/icon';
-import { haptics } from '../../lib/haptics';
 
 export interface MobileClientCardProps {
   client: {
@@ -102,13 +101,11 @@ export const MobileClientCard: React.FC<MobileClientCardProps> = ({
       : client.city || client.state || '—';
 
   const handleCardPress = () => {
-    haptics.select();
     onViewDetails(client);
   };
 
   const handleAssignSupervisorPress = (e?: any) => {
     e?.stopPropagation?.();
-    haptics.select();
     if (onAssignSupervisor) {
       onAssignSupervisor(client);
     } else {
@@ -118,7 +115,6 @@ export const MobileClientCard: React.FC<MobileClientCardProps> = ({
 
   const handleAssignMachinePress = (e?: any) => {
     e?.stopPropagation?.();
-    haptics.select();
     if (onAssignMachine) {
       onAssignMachine(client);
     } else {
@@ -128,7 +124,6 @@ export const MobileClientCard: React.FC<MobileClientCardProps> = ({
 
   const handleThreeDotPress = (e?: any) => {
     e?.stopPropagation?.();
-    haptics.select();
     if (onOpenActions) {
       onOpenActions(client);
     } else {
@@ -139,7 +134,6 @@ export const MobileClientCard: React.FC<MobileClientCardProps> = ({
   return (
     <Pressable
       variant="card"
-      haptic={false}
       onPress={handleCardPress}
       accessibilityRole="button"
       accessibilityLabel={`Client ${client.company_name}, ID ${displayId}`}

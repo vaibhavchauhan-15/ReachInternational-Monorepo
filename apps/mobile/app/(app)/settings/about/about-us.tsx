@@ -19,7 +19,6 @@ import {
 import { Pressable } from '../../../../components/ui/touch/Pressable';
 import { SettingsScreenContainer } from '../../../../components/settings';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../../../lib/haptics';
 import {
   Building2,
   Users,
@@ -51,17 +50,14 @@ export default function AboutUsScreen() {
   };
 
   const handleCall = () => {
-    haptics.select();
     Linking.openURL(`tel:${COMPANY_PHONE}`).catch(() => {});
   };
 
   const handleWebsite = () => {
-    haptics.select();
     Linking.openURL(COMPANY_WEBSITE).catch(() => {});
   };
 
   const handleEmail = () => {
-    haptics.select();
     Linking.openURL(`mailto:${COMPANY_EMAIL}?subject=Reach%20International%20Inquiry`).catch(() => {});
   };
 
@@ -369,7 +365,6 @@ export default function AboutUsScreen() {
         {/* Phone Action */}
         <Pressable
           variant="card"
-          haptic="select"
           onPress={handleCall}
           style={[styles.contactRow, { borderColor: theme.colors.hairline }]}
           accessibilityLabel="Call Reach International Support"
@@ -391,7 +386,6 @@ export default function AboutUsScreen() {
         {/* Website Action */}
         <Pressable
           variant="card"
-          haptic="select"
           onPress={handleWebsite}
           style={[styles.contactRow, { borderColor: theme.colors.hairline }]}
           accessibilityLabel="Open official website reachinternational.co.in"
@@ -413,7 +407,6 @@ export default function AboutUsScreen() {
         {/* Email Action */}
         <Pressable
           variant="card"
-          haptic="select"
           onPress={handleEmail}
           style={[styles.contactRow, styles.contactRowLast, { borderColor: theme.colors.hairline }]}
           accessibilityLabel="Send email to Reach International"

@@ -244,7 +244,6 @@ export default function FontSizeScreen() {
   };
 
   const handleSelect = (optId: FontScalePreset) => {
-    haptics.select();
     setSelectedPreset(optId);
   };
 
@@ -291,7 +290,6 @@ export default function FontSizeScreen() {
             <React.Fragment key={opt.id}>
               <Pressable
                 variant="listRow"
-                haptic="select"
                 onPress={() => handleSelect(opt.id)}
                 accessibilityRole="button"
                 accessibilityLabel={`Select ${opt.title} font size (${opt.percentage})`}

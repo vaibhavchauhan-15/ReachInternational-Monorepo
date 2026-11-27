@@ -32,7 +32,6 @@ import {
   LogOut,
   ChevronRight,
 } from '../../../components/ui/icon';
-import { haptics } from '../../../lib/haptics';
 
 interface SettingsNavCardProps {
   icon: React.ReactNode;
@@ -104,7 +103,6 @@ export default function SettingsHomeScreen() {
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const handleSignOutPress = () => {
-    haptics.select();
     setShowSignOutDialog(true);
   };
 

@@ -7,7 +7,6 @@ import React, { useRef } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import { Badge, Text, HighlightText, useTheme } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
-import { haptics } from '../../lib/haptics';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import { getUserInitials, maskAadhaar, formatLicenseNumber } from '@reachinternational/utils';
 import {
@@ -147,7 +146,6 @@ function BaseUserTouchCard({
 
   const handleMorePress = (e?: any) => {
     e?.stopPropagation?.();
-    haptics.select();
     if (Platform.OS === 'web' && moreBtnRef.current) {
       const rect = (moreBtnRef.current as any)?.getBoundingClientRect?.();
       if (rect) {

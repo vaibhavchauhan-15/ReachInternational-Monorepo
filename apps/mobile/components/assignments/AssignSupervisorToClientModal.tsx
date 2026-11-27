@@ -332,7 +332,6 @@ export const AssignSupervisorToClientModal: React.FC<AssignSupervisorToClientMod
         {!isAddingSupervisor && !selectedSupervisorId ? (
           <Pressable
             onPress={() => {
-              haptics.select();
               setIsAddingSupervisor(true);
             }}
             style={[

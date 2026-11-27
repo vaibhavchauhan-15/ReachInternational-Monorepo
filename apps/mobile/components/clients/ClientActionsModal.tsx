@@ -8,7 +8,6 @@ import { View, StyleSheet, ScrollView } from 'react-native';
 import { AppModal, Text, useTheme } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { haptics } from '../../lib/haptics';
 import {
   Building2,
   Edit2,
@@ -87,7 +86,6 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
           variant="card"
           hitSlopToMin48
           onPress={() => {
-            haptics.select();
             onClose();
             onViewDetails(client);
           }}
@@ -118,9 +116,8 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
             variant="card"
             hitSlopToMin48
             onPress={() => {
-              haptics.select();
               onClose();
-              onAssignSupervisor(client);
+            onAssignSupervisor(client);
             }}
             style={[styles.actionRow, { borderColor: theme.colors.hairline }]}
             accessibilityLabel={`Assign supervisor to ${client.company_name}`}
@@ -150,9 +147,8 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
             variant="card"
             hitSlopToMin48
             onPress={() => {
-              haptics.select();
               onClose();
-              onAssignMachine(client);
+            onAssignMachine(client);
             }}
             style={[styles.actionRow, { borderColor: theme.colors.hairline }]}
             accessibilityLabel={`Assign machine to ${client.company_name}`}
@@ -182,9 +178,8 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
             variant="card"
             hitSlopToMin48
             onPress={() => {
-              haptics.select();
               onClose();
-              onEdit(client);
+            onEdit(client);
             }}
             style={[styles.actionRow, { borderColor: theme.colors.hairline }]}
             accessibilityLabel={`Edit details for ${client.company_name}`}
@@ -214,9 +209,8 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
             variant="card"
             hitSlopToMin48
             onPress={() => {
-              haptics.select();
               onClose();
-              onAddSite(client);
+            onAddSite(client);
             }}
             style={[styles.actionRow, { borderColor: theme.colors.hairline }]}
             accessibilityLabel={`Add site for ${client.company_name}`}
@@ -245,7 +239,6 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
           variant="card"
           hitSlopToMin48
           onPress={() => {
-            haptics.tap();
             onClose();
             onCopyId(client);
           }}
@@ -274,9 +267,9 @@ export const ClientActionsModal: React.FC<ClientActionsModalProps> = ({
         {canManageClients && (
           <Pressable
             variant="card"
+            haptic="warning"
             hitSlopToMin48
             onPress={() => {
-              haptics.warning();
               onClose();
               onDelete(client);
             }}

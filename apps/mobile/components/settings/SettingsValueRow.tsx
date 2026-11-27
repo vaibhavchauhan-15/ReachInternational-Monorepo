@@ -5,7 +5,6 @@ import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { useTheme } from '../ui/ThemeProvider';
 import { ChevronRight } from '../ui/icon';
-import { haptics } from '../../lib/haptics';
 
 export interface SettingsValueRowProps {
   icon: React.ReactNode;
@@ -36,7 +35,6 @@ export function SettingsValueRow({
 
   const handlePress = () => {
     if (disabled || !onPress) return;
-    haptics.select();
     onPress();
   };
 

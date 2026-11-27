@@ -807,7 +807,6 @@ export default function ClientsScreen() {
 
   // 3-Dot Actions Modal Open
   const handleOpenActions = useCallback((client: ClientItem) => {
-    haptics.select();
     setClientForActions(client);
   }, []);
 

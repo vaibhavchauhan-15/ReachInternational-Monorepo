@@ -128,8 +128,8 @@ export const AssignmentBottomSheet: React.FC<AssignmentBottomSheetProps> = ({
             ) : null}
           </View>
           <Pressable
+            variant="iconButton"
             onPress={() => {
-              haptics.select();
               onClose();
             }}
             hitSlop={12}

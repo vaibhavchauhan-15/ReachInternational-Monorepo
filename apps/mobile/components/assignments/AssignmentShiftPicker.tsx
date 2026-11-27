@@ -86,7 +86,6 @@ export const AssignmentShiftPicker: React.FC<AssignmentShiftPickerProps> = ({
               key={shift.code}
               onPress={() => {
                 if (disabled) return;
-                haptics.select();
                 onSelectShift(shift.code);
               }}
               disabled={disabled}

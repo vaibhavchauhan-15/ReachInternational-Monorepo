@@ -4,7 +4,6 @@ import { Pressable } from '../ui/touch/Pressable';
 import { Text } from '../ui/Text';
 import { useTheme } from '../ui/ThemeProvider';
 import { Check } from '../ui/icon';
-import { haptics } from '../../lib/haptics';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 
 export interface SettingsRadioOptionProps {
@@ -30,7 +29,6 @@ export function SettingsRadioOption({
 
   const handlePress = () => {
     if (disabled || selected) return;
-    haptics.select();
     onSelect();
   };
 
