@@ -666,11 +666,6 @@ try {
   execSync('node test/test-press-feedback.mjs', { cwd: __dirname, stdio: 'inherit' });
   assert(true, 'Mobile Press Feedback Suite passed all verification checks');
 
-  // Test 251: Canonical Haptic Feedback System & CI Static Guards (Run 2)
-  console.log('\n[Test Runner]: Executing Mobile & Web Haptic Guards Verification Suite...');
-  execSync('node test/test-haptics-guards.mjs', { cwd: __dirname, stdio: 'inherit' });
-  assert(true, 'Mobile & Web Haptic Guards Suite passed all verification checks');
-
   console.log(`\n✅ Verification Suite Passed: All ${passed}/${passed + failed} test scenarios verified!`);
   process.exit(failed > 0 ? 1 : 0);
 } catch (err) {
