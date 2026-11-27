@@ -402,7 +402,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
   const reportError = (msg: string) => {
     if (msg) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Validation Error', msg);
     }
   };

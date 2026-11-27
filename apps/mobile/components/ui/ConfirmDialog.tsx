@@ -71,11 +71,6 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const currentVariant = variantColors[variant] || variantColors.danger;
 
   const handleConfirm = () => {
-    if (variant === 'danger' || variant === 'warning') {
-      haptics.warning();
-    } else {
-      haptics.light();
-    }
     onConfirm();
   };
 

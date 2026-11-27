@@ -92,7 +92,6 @@ export const AssignmentActionBar: React.FC<AssignmentActionBarProps> = ({
           variant="primary"
           label={saveLabel}
           onPress={() => {
-            haptics.confirm();
             onSave();
           }}
           disabled={disabled || isSaving}

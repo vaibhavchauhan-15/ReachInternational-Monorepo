@@ -37,7 +37,6 @@ export const MobileSubmitButton: React.FC<MobileSubmitButtonProps> = ({
   const handlePress = async () => {
     if (isLoading || isExecutingRef.current) return;
     isExecutingRef.current = true;
-    haptics.light();
     try {
       await onPress();
     } finally {

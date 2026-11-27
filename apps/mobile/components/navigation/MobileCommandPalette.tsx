@@ -132,7 +132,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
   const handleToggleTheme = () => {
     const nextMode = isDark ? 'light' : 'dark';
     setMode(nextMode);
-    haptics.confirm();
+    haptics.toggle(nextMode === 'dark');
     toast('info', nextMode === 'dark' ? 'Switched to Dark Theme' : 'Switched to Light Theme');
     onClose();
   };

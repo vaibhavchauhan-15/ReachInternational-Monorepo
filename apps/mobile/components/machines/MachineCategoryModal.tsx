@@ -86,7 +86,7 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
 
   const handleAddCategory = async () => {
     if (!newName.trim()) {
-      haptics.error();
+      haptics.reject();
       showToast('warning', 'Required Field', 'Please enter a category name.');
       return;
     }
@@ -99,7 +99,7 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
       });
 
       if (error) {
-        haptics.error();
+        haptics.reject();
         if (error.code === '23505') {
           showToast('warning', 'Duplicate Category', `Category "${newName.trim()}" already exists.`);
           return;
@@ -107,7 +107,7 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
         throw error;
       }
 
-      haptics.success();
+      haptics.confirm();
       const addedName = newName.trim();
       setNewName('');
       setNewDesc('');
@@ -116,7 +116,7 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
       onCategoriesChanged?.();
       showToast('success', 'Category Added', `Category "${addedName}" added successfully.`);
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Error', err?.message || 'Failed to add category.');
     } finally {
       setIsAdding(false);
@@ -140,13 +140,13 @@ export const MachineCategoryModal: React.FC<MachineCategoryModalProps> = ({
 
       if (error) throw error;
 
-      haptics.success();
+      haptics.confirm();
       showToast('success', 'Category Deleted', `Category "${cat.name}" has been deleted.`);
       setCategoryToDelete(null);
       await fetchCategories();
       onCategoriesChanged?.();
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Error', err?.message || 'Failed to delete category.');
     } finally {
       setDeletingId(null);

@@ -112,8 +112,8 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
         haptics.confirm();
       } else if (type === 'error') {
         haptics.reject();
-      } else {
-        haptics.select();
+      } else if (type === 'warning') {
+        haptics.warning();
       }
     } catch {
       // Haptics safety guard

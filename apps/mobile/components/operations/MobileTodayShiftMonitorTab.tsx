@@ -483,7 +483,6 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   }, [selectedDate, todayStr, statusFilter, clientFilter, shiftFilter, sortBy]);
 
   const handleResetAllFilters = useCallback(() => {
-    haptics.confirm();
     setSelectedDate(todayStr);
     setStatusFilter('all');
     setClientFilter('all');

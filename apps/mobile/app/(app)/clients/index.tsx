@@ -190,7 +190,6 @@ export default function ClientsScreen() {
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
   const handleResetAllFilters = useCallback(() => {
-    haptics.success();
     resetListFilters();
     setCurrentPage(1);
   }, [resetListFilters]);

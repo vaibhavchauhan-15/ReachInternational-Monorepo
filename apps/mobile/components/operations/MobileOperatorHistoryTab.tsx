@@ -341,7 +341,6 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     }, [search, dateFilter, conditionFilter, sortBy]);
 
     const handleResetFilters = useCallback(() => {
-      haptics.success();
       setSearch('');
       setDateFilter('all');
       setConditionFilter('all');
@@ -459,7 +458,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
             showToast('success', 'Export Complete', `Saved to ${fileUri}`);
           }
         }
-        haptics.success();
+        haptics.confirm();
       } catch (err: any) {
         console.error('[MobileOperatorHistoryTab] Export Excel error:', err);
         showToast('error', 'Export Error', err?.message || 'Failed to export logs.');
@@ -692,7 +691,6 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                   haptic="tap"
                   hitSlopToMin48
                   onPress={() => {
-                    haptics.success();
                     handleResetFilters();
                     setSearch('');
                   }}

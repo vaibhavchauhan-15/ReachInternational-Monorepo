@@ -86,7 +86,6 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
   };
 
   const handleReset = () => {
-    haptics.success();
     onResetFilters?.();
   };
 

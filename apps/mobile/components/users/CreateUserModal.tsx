@@ -277,13 +277,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         }
       }
 
-      haptics.success();
+      haptics.confirm();
       notifyUserCreated(fullName.trim(), role);
       showToast('success', 'User Created', `Account for ${fullName} has been created successfully.`);
       onSuccess();
       onClose();
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Creation Failed', err?.message || 'Failed to create user account.');
     } finally {
       setIsLoading(false);

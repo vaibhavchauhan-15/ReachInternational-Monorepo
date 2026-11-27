@@ -265,7 +265,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
 
       // Note: public.users is the canonical single source of truth for all staff records.
 
-      haptics.success();
+      haptics.confirm();
       notifyUserUpdated(fullName.trim(), role);
       showToast('success', 'Account Updated', `Account details for ${fullName} have been saved successfully.`);
       const updatedFields: Partial<UserRecord> = {
@@ -293,7 +293,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
       onSuccess(updatedFields);
       onClose();
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       const sanitized = sanitizeDatabaseError(err);
       showToast('error', 'Update Failed', sanitized.error || 'Failed to update user account details.');
     } finally {

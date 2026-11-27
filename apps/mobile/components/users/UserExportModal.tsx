@@ -330,11 +330,11 @@ export const UserExportModal: React.FC<UserExportModalProps> = ({
             UTI: 'public.comma-separated-values-text',
           });
           notifyUserExported('csv', targetUsers.length);
-          haptics.success();
+          haptics.confirm();
           onClose();
         } else {
           notifyUserExported('csv', targetUsers.length);
-          haptics.success();
+          haptics.confirm();
           showToast('warning', 'Sharing Unavailable', 'Native sharing is not available on this device.');
         }
       } else {
@@ -353,15 +353,15 @@ export const UserExportModal: React.FC<UserExportModalProps> = ({
             dialogTitle: `Export ${targetUsers.length} Users (PDF)`,
             UTI: 'com.adobe.pdf',
           });
-          haptics.success();
+          haptics.confirm();
           onClose();
         } else {
-          haptics.success();
+          haptics.confirm();
           showToast('success', 'PDF Generated', `Report saved to: ${uri}`);
         }
       }
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Export Error', err?.message || 'Failed to export users directory.');
     } finally {
       setIsExporting(false);

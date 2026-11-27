@@ -56,11 +56,7 @@ export const OfflineBanner: React.FC = () => {
   }
 
   const handleActionPress = async () => {
-    try {
-      haptics.light();
-    } catch {
-      // ignore
-    }
+    
 
     // If there are server conflicts, open the collision resolution modal
     if (conflictCount > 0) {
@@ -75,7 +71,7 @@ export const OfflineBanner: React.FC = () => {
 
       if (isNowOnline) {
         try {
-          haptics.success();
+          haptics.confirm();
         } catch {
           // ignore
         }

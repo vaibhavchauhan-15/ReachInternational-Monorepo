@@ -257,7 +257,7 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
       });
 
       notifyMachineExported('pdf', filteredMachines.length);
-      haptics.success();
+      haptics.confirm();
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           UTI: '.pdf',
@@ -268,7 +268,7 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
         showToast('success', 'PDF Generated', `Report saved to: ${uri}`);
       }
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Error', err?.message || 'Failed to export PDF.');
     } finally {
       setIsExportingPdf(false);
@@ -281,9 +281,9 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
       const html = generateReportHtml();
       const Print = require('expo-print');
       await Print.printAsync({ html });
-      haptics.success();
+      haptics.confirm();
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Print Error', err?.message || 'Failed to start print spooler.');
     } finally {
       setIsPrinting(false);
@@ -333,7 +333,7 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
       });
 
       notifyMachineExported('csv', filteredMachines.length);
-      haptics.success();
+      haptics.confirm();
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(fileUri, {
           UTI: 'public.comma-separated-values-text',
@@ -344,7 +344,7 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
         showToast('success', 'Exported', `Spreadsheet saved: ${fileUri}`);
       }
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Error', err?.message || 'Failed to export CSV spreadsheet.');
     } finally {
       setIsExportingCsv(false);

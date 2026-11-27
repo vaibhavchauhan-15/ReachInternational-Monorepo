@@ -44,7 +44,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
     try {
       const status = await requestNotificationPermission();
       if (status === 'granted') {
-        haptics.success();
+        haptics.confirm();
       } else {
         haptics.select();
       }

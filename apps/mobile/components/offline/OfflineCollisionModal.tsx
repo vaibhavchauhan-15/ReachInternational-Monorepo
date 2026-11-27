@@ -116,14 +116,14 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
       // Trigger queue drain in background
       offlineQueueManager.drainQueue().catch(() => {});
 
-      haptics.success();
+      haptics.confirm();
       showToast('success', 'Draft Updated', 'Queued draft updated and scheduled for background sync.');
       if (onResubmitSuccess) {
         onResubmitSuccess();
       }
       onClose();
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       setError(err?.message || 'Failed to update queued draft.');
     } finally {
       setIsSubmitting(false);
@@ -142,12 +142,12 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
     setIsDiscarding(true);
     try {
       await offlineQueueManager.removeMutation(queuedMutation.id);
-      haptics.success();
+      haptics.confirm();
       showToast('success', 'Draft Discarded', 'Offline draft has been discarded.');
       setShowDiscardConfirm(false);
       onClose();
     } catch (err) {
-      haptics.error();
+      haptics.reject();
       console.warn('[OfflineCollisionModal] Discard error:', err);
     } finally {
       setIsDiscarding(false);

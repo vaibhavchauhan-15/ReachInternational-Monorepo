@@ -541,7 +541,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         // On Web: launch the print dialog directly with "Save as PDF" capability
         await Print.printAsync({ html });
         notifyLogsPdfExported(activeLogs.length, new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size);
-        await haptics.success();
+        await haptics.confirm();
         onClose();
       } else {
         // On Native (iOS / Android): compile PDF file, copy to cache, and open system Share sheet
@@ -562,11 +562,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           showToast('success', 'PDF Ready', `Report file created:\n${targetUri}`);
         }
         notifyLogsPdfExported(activeLogs.length, new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size);
-        await haptics.success();
+        await haptics.confirm();
         onClose();
       }
     } catch (err: any) {
-      await haptics.error();
+      await haptics.reject();
       console.error('[OperationsExportModal] PDF export error:', err);
       showToast('error', 'Export Error', err?.message || 'Failed to generate PDF document.');
     } finally {
@@ -639,7 +639,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         } else {
           notifyLogsCsvExported(activeLogs.length);
           showToast('success', 'Export Complete', `Successfully exported ${activeLogs.length} logs to CSV.`);
-          await haptics.success();
+          await haptics.confirm();
           onClose();
         }
       } else {
@@ -661,11 +661,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           showToast('success', 'CSV Created', `Spreadsheet saved to:\n${targetUri}`);
         }
         notifyLogsCsvExported(activeLogs.length);
-        await haptics.success();
+        await haptics.confirm();
         onClose();
       }
     } catch (err: any) {
-      await haptics.error();
+      await haptics.reject();
       console.error('[OperationsExportModal] CSV export error:', err);
       showToast('error', 'Export Error', err?.message || 'Failed to generate spreadsheet file.');
     } finally {

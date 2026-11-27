@@ -714,7 +714,7 @@ export default function SignupScreen() {
     if (!validationRes.isValid) {
       setFieldErrors(validationRes.errors);
       toast('error', 'Please Fill Required Details', 'Highlighted fields below need your attention. Please fill them and tap submit.');
-      haptics.error();
+      haptics.reject();
 
       // Smooth auto-scroll to the first section that contains an error
       const errKeys = Object.keys(validationRes.errors);
@@ -747,7 +747,7 @@ export default function SignupScreen() {
 
     if (!isDocReady) {
       toast('error', 'Documents Required', selectedRole === 'operator' ? 'Please attach bank, Aadhaar, and driving licence document photos.' : 'Please attach required bank and Aadhaar document photos.');
-      haptics.error();
+      haptics.reject();
       return;
     }
 
@@ -857,7 +857,7 @@ export default function SignupScreen() {
 
       isSubmittingRef.current = false;
       setIsLoading(false);
-      haptics.error();
+      haptics.reject();
     }
   };
 

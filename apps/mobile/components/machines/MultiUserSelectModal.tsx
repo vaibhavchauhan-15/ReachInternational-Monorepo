@@ -281,7 +281,6 @@ export const MultiUserSelectModal: React.FC<MultiUserSelectModalProps> = ({
             <Touchable
               preset="button"
               onPress={() => {
-                haptics.confirm();
                 handleSave();
               }}
               style={[styles.confirmBtn, { backgroundColor: theme.colors.primary }]}

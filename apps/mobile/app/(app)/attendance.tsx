@@ -958,7 +958,6 @@ export default function AttendanceScreen() {
                 haptic="tap"
                 hitSlopToMin48
                 onPress={() => {
-                  haptics.success();
                   setStatusFilter('all');
                   setSearchQuery('', true);
                 }}

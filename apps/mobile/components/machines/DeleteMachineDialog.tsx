@@ -50,17 +50,17 @@ export const DeleteMachineDialog: React.FC<DeleteMachineDialogProps> = ({
       setDeleting(true);
       const { error } = await supabase.from('machines').delete().eq('id', targetId);
       if (error) {
-        haptics.error();
+        haptics.reject();
         showToast('error', 'Error', error.message || 'Failed to delete machine');
       } else {
-        haptics.success();
+        haptics.confirm();
         notifyMachineDeleted(displayId);
         showToast('success', 'Machine Deleted', `Machine ${displayId} has been deleted.`);
         onDeleted?.();
         onClose();
       }
     } catch (err: any) {
-      haptics.error();
+      haptics.reject();
       showToast('error', 'Error', err?.message || 'Failed to delete machine');
     } finally {
       setDeleting(false);
