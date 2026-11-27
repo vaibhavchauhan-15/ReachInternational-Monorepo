@@ -148,7 +148,6 @@ export default function LoginScreen() {
   }, []);
 
   const handleRemoveEmailSuggestion = useCallback(async (targetEmail: string) => {
-    haptics.light();
     const updated = await removeSavedEmail(targetEmail);
     setSavedEmailSuggestions(updated);
   }, []);
@@ -487,7 +486,7 @@ export default function LoginScreen() {
                               </Pressable>
                               <Pressable
                                 variant="plain"
-                                haptic="light"
+                                haptic="tap"
                                 style={styles.suggestionRemovePressable}
                                 onPress={() => handleRemoveEmailSuggestion(item)}
                                 accessibilityRole="button"

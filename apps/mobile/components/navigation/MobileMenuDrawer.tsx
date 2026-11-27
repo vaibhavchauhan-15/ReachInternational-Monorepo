@@ -324,7 +324,7 @@ export const MobileMenuDrawer: React.FC<Props> = ({
             <View style={styles.footerRow}>
               <Touchable
                 preset="card"
-                haptic="light"
+                haptic="tap"
                 style={[
                   styles.profileCard,
                   {

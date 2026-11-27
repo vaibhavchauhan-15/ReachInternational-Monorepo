@@ -140,7 +140,7 @@ export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({
 
           <Touchable
             preset="button"
-            haptic="error"
+            haptic="tap"
             style={[
               styles.confirmBtn,
               { backgroundColor: theme.colors.error },

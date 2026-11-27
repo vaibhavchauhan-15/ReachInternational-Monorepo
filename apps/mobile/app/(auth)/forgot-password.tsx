@@ -47,19 +47,15 @@ export default function ForgotPasswordScreen() {
   };
 
   const handleNavigateBack = () => {
-    haptics.select();
     router.replace('/(auth)/login');
   };
 
   const handleToggleTheme = () => {
-    haptics.light();
     setMode(isDark ? 'light' : 'dark');
   };
 
   const handleReset = async () => {
     if (isSubmittingRef.current || isLoading) return;
-
-    haptics.light();
     setFieldError('');
 
     const trimmedEmail = email.trim();
@@ -247,7 +243,6 @@ export default function ForgotPasswordScreen() {
                 {/* Send Reset Link CTA Button */}
                 <Pressable
                   variant="buttonPrimary"
-                  haptic={false}
                   style={[
                     styles.submitButton,
                     { backgroundColor: primarySkyBlue },
