@@ -1,26 +1,38 @@
 # Current Task
 
-## Task: Haptic Feedback System Rebuild (Run 4 — Web Call-Site Migration)
-**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & COMMITTED (Commit: `122a7a8`)
+## Task: Master Haptic Feedback System Rebuild (Runs 1–5 Complete — Web & Native Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED, COMMITTED & FULLY VERIFIED ACROSS MONOREPO
 **Branch**: `feat/haptics-rebuild`
 **Date**: 2026-11-27
 
-### 1. Requirements Delivered
-1. **Ad-Hoc `navigator.vibrate` Replacement**:
-   - `apps/web/app/(app)/users/MobileUserCard.tsx`: Replaced ad-hoc `navigator.vibrate(12)` with canonical `haptics.select()` on long-press multi-select promotion.
-   - `apps/web/components/ui/PullToRefresh.tsx`:
-     - Pull threshold crossing: Replaced `navigator.vibrate(12)` with `haptics.threshold()`.
-     - Pull release trigger / commit: Replaced `navigator.vibrate(15)` with `haptics.dragEnd()`.
-     - Refresh completion checkmark: Replaced `navigator.vibrate(8)` with `haptics.confirm()`.
-2. **Selective Semantic Haptic Wiring (Micro-Tier Restraint per HAPTIC-MATRIX.md)**:
-   - `apps/web/components/ui/Switch.tsx`: Wired `haptics.toggle(e.target.checked)` on state change.
-   - `apps/web/components/ui/SegmentedToggle.tsx`: Wired `haptics.select()` on tab selection tick.
-   - `apps/web/components/ui/Toast.tsx`: Wired outcome commit haptics: `haptics.confirm()` on success toast, `haptics.reject()` on error toast, `haptics.warning()` on warning toast, info toasts silent.
-3. **Permanent CI Grep & ESLint Ban**:
-   - `git grep -n "navigator.vibrate" apps/web` reports ZERO calls outside `apps/web/lib/haptics.ts`.
-   - Permanent ESLint rule `no-restricted-syntax` bans direct `navigator.vibrate` calls outside the canonical wrapper.
-4. **Cross-Platform Parity Invariant**:
-   - Same semantic kinds mapped across platforms; iOS-web / unsupported browsers evaluate safely to silent no-op (`false`), preserving full cross-platform consistency.
+### 1. Requirements Delivered Across All 5 Runs
+1. **Run 1 — Audit & Single Source of Truth Matrix**:
+   - Audited 451 references across monorepo; created `docs/haptics/INVENTORY.md` and `docs/haptics/HAPTIC-MATRIX.md`.
+   - Standardized 12 canonical semantic kinds (`tap`, `select`, `toggleOn`, `toggleOff`, `longPress`, `dragStart`, `dragEnd`, `threshold`, `confirm`, `reject`, `warning`, `none`).
+2. **Run 2 — Canonical Engines, Ownership Fix, CI Guards & Unit Tests**:
+   - `apps/mobile/lib/haptics/*`: Implemented multi-tier rate limiter (60ms floor, 120ms burst dedupe, reset helper), screen reader guard, in-app preference guard, and native Android `ReachHapticsModule.kt` constants (`warning`, `confirm`, `reject`).
+   - `apps/web/lib/haptics.ts`: Built canonical web wrapper mapping semantic kinds to matrix-exact millisecond patterns with SSR safety, feature detection, and burst rate-limiting.
+   - `apps/mobile/components/ui/touch/feedback.ts` & `Pressable.tsx`: Fixed variant default haptics (buttons/cards/rows/toggles `undefined`; dropdowns/chips/segments `'select'`; navTabs `'tap'`).
+   - Added CI test harnesses: `apps/mobile/test/test-haptics-guards.mjs` (50 guards) and `apps/web/test/test-haptics-web.mjs` (39 unit tests).
+3. **Run 3 — Mobile Call-Site Migration by Family**:
+   - Family 1 (Buttons/FAB): Handlers own commit feedback; button touch-down silent.
+   - Family 2 (Cards/Rows): Double-fire eliminated; row presses silent or handler-owned.
+   - Family 3 (Selectors/Chips): Single select tick ownership.
+   - Family 4 (Bottom Navigation/Tabs): Tab selection owned by Pressable navTab defaultHaptic (`tap`).
+   - Family 5 (Toggles/Switches): Dynamic `haptics.toggle(nextVal)` owned exclusively by value change handler.
+   - Family 6 (Drag/PTR/Sheets): Gestures fire `dragStart`, `threshold`, `dragEnd` at physical state boundaries.
+   - Family 7 (Outcome Haptics): `confirm`/`reject`/`warning` fire strictly on COMMIT, never on touch-down.
+   - Family 8 (Sweep & Shims): Eradicated `forgot-password.tsx` bypass, deleted dead shim `lib/interaction/haptics.ts`, cleaned legacy aliases.
+4. **Run 4 — Web Call-Site Migration**:
+   - Eradicated all 4 ad-hoc `navigator.vibrate` calls (`MobileUserCard.tsx`, `PullToRefresh.tsx` x3).
+   - Wired semantic haptics into `Switch.tsx`, `SegmentedToggle.tsx`, and `Toast.tsx`.
+   - Zero raw `navigator.vibrate` calls outside `apps/web/lib/haptics.ts`, enforced by ESLint.
+5. **Run 5 — Verification, Guard Battery & Final Monorepo Evidence**:
+   - Monorepo regression battery: 7 workspace packages typecheck pass with zero errors.
+   - Mobile test suite: 359/359 scenarios verified (100%).
+   - Web haptics test suite: 39/39 tests passed (100%).
+   - Mobile & web haptic guards: 50/50 guards passed (100%).
+   - Grep isolation verified: 0 unauthorized `expo-haptics`, 0 unauthorized `navigator.vibrate`, 0 dead shims, 0 double-fires.
 
 ### 2. Evidence & Verification
 - `apps/web/test/test-haptics-web.mjs`: 39/39 tests passed (100%).
@@ -28,7 +40,9 @@
 - `apps/mobile/test/run-tests.mjs`: 359/359 tests passed (100%).
 - `pnpm --filter @reachinternational/web build`: Clean Turbopack production compilation (exit 0).
 - `pnpm --filter @reachinternational/mobile typecheck`: 0 TypeScript errors (`tsc --noEmit`).
+- `pnpm typecheck`: 7/7 workspace packages passed.
 - Grep sweep: `git grep -n "navigator.vibrate" apps/web` contains 0 unauthorized calls outside `lib/haptics.ts`.
+- Grep sweep: `git grep -n "expo-haptics" apps/mobile` contains 0 unauthorized imports outside `lib/haptics/index.ts`.
 
 ---
 

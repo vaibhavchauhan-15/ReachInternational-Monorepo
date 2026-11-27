@@ -66,11 +66,9 @@ for (const [kind, expectedMs] of Object.entries(EXPECTED_MATRIX)) {
 console.log('\n--- 2. Mock Vibration Execution ---');
 
 let lastVibratedMs = null;
-let vibrateCallCount = 0;
 
 _setMockVibrateForTesting((ms) => {
   lastVibratedMs = ms;
-  vibrateCallCount++;
   return true;
 });
 
@@ -79,7 +77,6 @@ function testFire(fn, expectedMs, name) {
   _resetThrottleForTesting();
   _setMockVibrateForTesting((ms) => {
     lastVibratedMs = ms;
-    vibrateCallCount++;
     return true;
   });
   lastVibratedMs = null;

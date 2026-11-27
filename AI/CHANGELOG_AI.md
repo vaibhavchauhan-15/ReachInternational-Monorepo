@@ -1,3 +1,29 @@
+## [2026-11-27] Haptic Feedback System Rebuild (Runs 1-5 Complete — Web & Native Parity)
+- **Scope**: Complete rebuild of tactile haptic and vibration feedback across apps/mobile (Expo SDK 58 / React Native 0.86) and apps/web (Next.js 16.2 App Router) with 100% matrix compliance, ownership isolation, CI guards, and zero visual/business logic regression.
+- **Run 1 — Audit & Matrix**:
+  - Audited all 451 haptic references across the monorepo; authored docs/haptics/INVENTORY.md and authoritative docs/haptics/HAPTIC-MATRIX.md.
+  - Defined 12 canonical semantic kinds (tap, select, toggleOn, toggleOff, longPress, dragStart, dragEnd, threshold, confirm, reject, warning, none).
+- **Run 2 — Canonical Engines, Ownership Fix, Guards & Tests**:
+  - apps/mobile/lib/haptics/*: Implemented multi-tier rate limiter (60ms floor, 120ms burst dedupe, reset helper), screen reader guard, in-app preference guard, and native Android ReachHapticsModule.kt constants (warning, confirm, reject).
+  - apps/web/lib/haptics.ts: Built canonical web wrapper mapping semantic kinds to matrix-exact millisecond patterns with SSR safety, feature detection, and burst rate-limiting.
+  - apps/mobile/components/ui/touch/feedback.ts & Pressable.tsx: Fixed variant default haptics (buttons/cards/rows/toggles undefined; dropdowns/chips/segments 'select'; navTabs 'tap').
+  - Added CI test harnesses: apps/mobile/test/test-haptics-guards.mjs (50 guards) and apps/web/test/test-haptics-web.mjs (39 unit tests).
+- **Run 3 — Mobile Call-Site Migration by Family**:
+  - Family 1 (Buttons/FAB): Handlers own commit feedback; button touch-down silent.
+  - Family 2 (Cards/Rows): Double-fire eliminated; row presses silent or handler-owned.
+  - Family 3 (Selectors/Chips): Single select tick ownership.
+  - Family 4 (Bottom Navigation/Tabs): Tab selection owned by Pressable navTab defaultHaptic (tap).
+  - Family 5 (Toggles/Switches): Dynamic haptics.toggle(nextVal) owned exclusively by value change handler.
+  - Family 6 (Drag/PTR/Sheets): Gestures fire dragStart, threshold, dragEnd at physical state boundaries.
+  - Family 7 (Outcome Haptics): confirm/reject/warning fire strictly on COMMIT, never on touch-down.
+  - Family 8 (Sweep & Shims): Eradicated forgot-password.tsx bypass, deleted dead shim lib/interaction/haptics.ts, cleaned legacy aliases.
+- **Run 4 — Web Call-Site Migration**:
+  - Eradicated all 4 ad-hoc navigator.vibrate calls (MobileUserCard.tsx, PullToRefresh.tsx x3).
+  - Wired semantic haptics into Switch.tsx, SegmentedToggle.tsx, and Toast.tsx.
+  - Zero raw navigator.vibrate calls outside apps/web/lib/haptics.ts, enforced by ESLint.
+- **Run 5 — Verification & Final Monorepo Evidence**:
+  - Full regression checks, guard verification, table-driven matrix conformance, and physical hardware disclosure.
+
 ## [2026-11-27] Centralized Scrollbar System Rebuild from Scratch (Web & Native Mobile Parity)
 - **Scope**: Rebuilt the scrollbar system from scratch into one centralized, reusable premium scroll primitive for Web + Native Mobile across the monorepo.
 - **Web Changes**:
