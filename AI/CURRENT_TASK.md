@@ -1,5 +1,37 @@
 # Current Task
 
+## Task: Haptic Feedback System Rebuild (Run 4 — Web Call-Site Migration)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & COMMITTED (Commit: `122a7a8`)
+**Branch**: `feat/haptics-rebuild`
+**Date**: 2026-11-27
+
+### 1. Requirements Delivered
+1. **Ad-Hoc `navigator.vibrate` Replacement**:
+   - `apps/web/app/(app)/users/MobileUserCard.tsx`: Replaced ad-hoc `navigator.vibrate(12)` with canonical `haptics.select()` on long-press multi-select promotion.
+   - `apps/web/components/ui/PullToRefresh.tsx`:
+     - Pull threshold crossing: Replaced `navigator.vibrate(12)` with `haptics.threshold()`.
+     - Pull release trigger / commit: Replaced `navigator.vibrate(15)` with `haptics.dragEnd()`.
+     - Refresh completion checkmark: Replaced `navigator.vibrate(8)` with `haptics.confirm()`.
+2. **Selective Semantic Haptic Wiring (Micro-Tier Restraint per HAPTIC-MATRIX.md)**:
+   - `apps/web/components/ui/Switch.tsx`: Wired `haptics.toggle(e.target.checked)` on state change.
+   - `apps/web/components/ui/SegmentedToggle.tsx`: Wired `haptics.select()` on tab selection tick.
+   - `apps/web/components/ui/Toast.tsx`: Wired outcome commit haptics: `haptics.confirm()` on success toast, `haptics.reject()` on error toast, `haptics.warning()` on warning toast, info toasts silent.
+3. **Permanent CI Grep & ESLint Ban**:
+   - `git grep -n "navigator.vibrate" apps/web` reports ZERO calls outside `apps/web/lib/haptics.ts`.
+   - Permanent ESLint rule `no-restricted-syntax` bans direct `navigator.vibrate` calls outside the canonical wrapper.
+4. **Cross-Platform Parity Invariant**:
+   - Same semantic kinds mapped across platforms; iOS-web / unsupported browsers evaluate safely to silent no-op (`false`), preserving full cross-platform consistency.
+
+### 2. Evidence & Verification
+- `apps/web/test/test-haptics-web.mjs`: 39/39 tests passed (100%).
+- `apps/mobile/test/test-haptics-guards.mjs`: 50/50 guards passed (100%).
+- `apps/mobile/test/run-tests.mjs`: 359/359 tests passed (100%).
+- `pnpm --filter @reachinternational/web build`: Clean Turbopack production compilation (exit 0).
+- `pnpm --filter @reachinternational/mobile typecheck`: 0 TypeScript errors (`tsc --noEmit`).
+- Grep sweep: `git grep -n "navigator.vibrate" apps/web` contains 0 unauthorized calls outside `lib/haptics.ts`.
+
+---
+
 ## Task: Centralized Scrollbar System Rebuild (Web + Native Mobile Parity)
 **Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (Web & Native Parity)
 **Date**: 2026-11-27
