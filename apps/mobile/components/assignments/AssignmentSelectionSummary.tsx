@@ -33,8 +33,10 @@ export interface SelectedAssignmentSummaryItem {
   employeeId?: string | null;
   subtitle?: string | null;
   shiftCode?: string;
+  shiftName?: string | null;
   shiftStartTime?: string | null;
   shiftEndTime?: string | null;
+  shiftTiming?: string | null;
   entityType?: 'user' | 'machine';
   assignmentId?: string;
 }
@@ -135,7 +137,7 @@ export const AssignmentSelectionSummary: React.FC<AssignmentSelectionSummaryProp
 
             return (
               <View
-                key={`${item.id}-${item.shiftCode || index}`}
+                key={`${item.id}-${item.shiftCode || 'noshift'}-${index}`}
                 style={[
                   styles.rosterCard,
                   {
@@ -220,11 +222,24 @@ export const AssignmentSelectionSummary: React.FC<AssignmentSelectionSummaryProp
                       ) : null}
                     </View>
 
-                    {Boolean(empId) ? (
-                      <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
-                        {empId}
-                      </Text>
-                    ) : null}
+                    {/* Details row: Employee ID • Shift Name • Shift Timing */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                      {Boolean(empId) ? (
+                        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                          {empId}
+                        </Text>
+                      ) : null}
+                      {Boolean(item.shiftName) ? (
+                        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                          {'• '}{item.shiftName}
+                        </Text>
+                      ) : null}
+                      {Boolean(item.shiftTiming) ? (
+                        <Text variant="micro" weight="medium" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                          {'• '}{item.shiftTiming}
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
                 </View>
 

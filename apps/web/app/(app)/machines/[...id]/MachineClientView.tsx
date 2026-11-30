@@ -10,10 +10,7 @@ import {
   AnimatedLoader,
   AnimatedCheck,
   AnimatedCopy,
-  AnimatedMessageSquare,
   AnimatedUserCheck,
-  AnimatedShield,
-  AnimatedWrench,
   AnimatedUsers,
   AnimatedBuilding,
   AnimatedClock,
@@ -381,10 +378,6 @@ export function MachineClientView({
     billingPincode ? `PIN: ${billingPincode}` : "",
   ].filter(Boolean).join(", ");
 
-  const cleanPhone = clientPhone ? clientPhone.replace(/[^0-9+]/g, "") : "";
-  const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-    `Hello ${clientContactPerson || clientCompanyName || "Client"}, regarding machine ${machineData.model ? `${machineData.model} (${machineData.machine_id})` : machineData.machine_id}.`
-  )}`;
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${clientCompanyName} ${clientAddress} ${clientLocation}`.trim()
   )}`;
@@ -717,10 +710,7 @@ export function MachineClientView({
               className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/40 p-3 sm:p-4 transition-colors"
             >
               <div className="flex items-center justify-between pb-2 mb-3 border-b border-[var(--color-hairline)]">
-                <div className="flex items-center gap-2">
-                  <AnimatedShield size={16} className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                  <span className="text-xs font-bold text-[var(--color-ink)]">Supervisors ({assignedSupervisors.length})</span>
-                </div>
+                <span className="text-xs font-bold text-[var(--color-ink)]">Supervisors ({assignedSupervisors.length})</span>
                 {allowEdit && (
                   <Button
                     variant="secondary"
@@ -752,10 +742,7 @@ export function MachineClientView({
               className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/40 p-3 sm:p-4 transition-colors"
             >
               <div className="flex items-center justify-between pb-2 mb-3 border-b border-[var(--color-hairline)]">
-                <div className="flex items-center gap-2">
-                  <AnimatedWrench size={16} className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="text-xs font-bold text-[var(--color-ink)]">Operators ({assignedOperators.length})</span>
-                </div>
+                <span className="text-xs font-bold text-[var(--color-ink)]">Operators ({assignedOperators.length})</span>
                 {allowPersonnelEdit && (
                   <Button
                     variant="secondary"
@@ -814,13 +801,14 @@ export function MachineClientView({
               )}
               {client?.id && (
                 <Link
-                  href="/clients"
+                  href={`/clients/${client.id}`}
                   className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] text-xs font-semibold transition-colors shadow-2xs"
-                  title="View in Clients Directory"
-                  aria-label="Clients Directory"
+                  title="View Client Details"
+                  aria-label="View Client Details"
                 >
                   <ExternalLink size={13} className="text-[var(--color-mute)] shrink-0" />
-                  <span>Directory</span>
+                  <span className="inline sm:hidden">Details</span>
+                  <span className="hidden sm:inline">Client Details</span>
                 </Link>
               )}
               {allowEdit && (
@@ -841,13 +829,13 @@ export function MachineClientView({
 
           {hasLinkedClient ? (
             <div className="flex flex-col gap-3.5 sm:gap-4 mt-3.5 text-xs sm:text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3.5">
                 {/* Client Name */}
-                <div className="flex flex-col p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
-                  <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-1">CLIENT NAME</span>
-                  <p className="font-bold text-[var(--color-ink)] text-sm sm:text-base">{clientCompanyName}</p>
+                <div className="flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] min-w-0">
+                  <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-0.5 truncate">CLIENT NAME</span>
+                  <p className="font-bold text-[var(--color-ink)] text-xs sm:text-sm truncate" title={clientCompanyName}>{clientCompanyName}</p>
                   {activeRental?.contract_number && (
-                    <span className="inline-block mt-1.5 font-mono text-[11px] text-sky-600 dark:text-sky-400 font-bold bg-sky-500/10 px-2 py-0.5 rounded self-start border border-sky-500/20">
+                    <span className="inline-block mt-1 font-mono text-[10px] sm:text-[11px] text-sky-600 dark:text-sky-400 font-bold bg-sky-500/10 px-1.5 py-0.5 rounded self-start border border-sky-500/20 truncate max-w-full" title={`Contract: ${activeRental.contract_number}`}>
                       Contract: {activeRental.contract_number}
                     </span>
                   )}
@@ -855,20 +843,22 @@ export function MachineClientView({
                 {/* Contact Person */}
                 <InfoCell label="Contact Person" value={clientContactPerson || "—"} />
                 {/* Contact Mobile */}
-                <div className="flex flex-col p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
-                  <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-1">Contact Mobile</span>
+                <div className="flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] min-w-0">
+                  <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-0.5 truncate">Contact Mobile</span>
                   {clientPhone ? (
-                    <a href={`tel:${clientPhone}`} className="font-semibold text-[var(--color-link)] hover:underline inline-flex items-center gap-1.5 text-xs sm:text-sm font-mono">
-                      <AnimatedPhone size={14} className="w-3.5 h-3.5 shrink-0" /> {clientPhone}
+                    <a href={`tel:${clientPhone}`} className="font-semibold text-[var(--color-link)] hover:underline inline-flex items-center gap-1.5 text-xs sm:text-sm font-mono min-w-0" title={clientPhone}>
+                      <AnimatedPhone size={13} className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{clientPhone}</span>
                     </a>
-                  ) : <p className="text-[var(--color-mute)]">—</p>}
+                  ) : <p className="text-[var(--color-mute)] text-xs sm:text-sm">—</p>}
                 </div>
                 {/* Email */}
                 {clientEmail && (
-                  <div className="flex flex-col p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
-                    <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-1">Contact Email</span>
-                    <a href={`mailto:${clientEmail}`} className="font-medium text-[var(--color-link)] hover:underline inline-flex items-center gap-1.5 break-all text-xs sm:text-sm">
-                      <AnimatedMail size={14} className="w-3.5 h-3.5 shrink-0" /> {clientEmail}
+                  <div className="flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] min-w-0">
+                    <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider mb-0.5 truncate">Contact Email</span>
+                    <a href={`mailto:${clientEmail}`} className="font-medium text-[var(--color-link)] hover:underline inline-flex items-center gap-1.5 text-xs sm:text-sm min-w-0" title={clientEmail}>
+                      <AnimatedMail size={13} className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{clientEmail}</span>
                     </a>
                   </div>
                 )}
@@ -894,7 +884,7 @@ export function MachineClientView({
 
               {/* Rental Contract */}
               {activeRental && userRole !== "operator" && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
                   <div>
                     <span className="text-[10px] text-[var(--color-mute)] font-bold uppercase block mb-0.5">Rental Start</span>
                     <span className="font-semibold text-xs sm:text-sm text-[var(--color-ink)]">{formatDate(activeRental.start_date)}</span>
@@ -911,18 +901,6 @@ export function MachineClientView({
                       </span>
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* Quick Action Buttons */}
-              {clientPhone && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <motion.a whileTap={{ scale: 0.96 }} href={`tel:${clientPhone}`} className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 transition-all text-center font-semibold text-xs min-h-[44px]">
-                    <AnimatedPhone size={16} className="w-4 h-4 shrink-0" /> <span className="truncate">Call</span>
-                  </motion.a>
-                  <motion.a whileTap={{ scale: 0.96 }} href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-green-500/10 hover:bg-green-500/20 text-green-700 dark:text-green-400 border border-green-500/20 transition-all text-center font-semibold text-xs min-h-[44px]">
-                    <AnimatedMessageSquare size={16} className="shrink-0" /> <span className="truncate">WhatsApp</span>
-                  </motion.a>
                 </div>
               )}
             </div>
@@ -1047,35 +1025,35 @@ function InfoCell({
   onCopy?: () => void;
 }) {
   return (
-    <div className="flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)]">
-      <div className="flex items-center justify-between gap-1 mb-0.5">
-        <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider">{label}</span>
+    <div className="flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] min-w-0">
+      <div className="flex items-center justify-between gap-1 mb-0.5 min-w-0">
+        <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider truncate">{label}</span>
         {copyable && onCopy && value && value !== "—" && (
           <button
             type="button"
             onClick={onCopy}
             title={`Copy ${label}`}
-            className="text-[10px] text-[var(--color-mute)] hover:text-[var(--color-ink)] inline-flex items-center gap-0.5 cursor-pointer p-0.5 -mr-0.5 rounded transition-colors"
+            className="text-[10px] text-[var(--color-mute)] hover:text-[var(--color-ink)] inline-flex items-center gap-0.5 cursor-pointer p-0.5 -mr-0.5 rounded transition-colors shrink-0"
           >
             {copied ? <AnimatedCheck size={10} className="text-emerald-600" /> : <AnimatedCopy size={10} />}
           </button>
         )}
       </div>
-      <span className={`font-bold text-[var(--color-ink)] text-xs sm:text-sm truncate ${mono ? "font-mono" : ""}`}>{value}</span>
+      <span className={`font-bold text-[var(--color-ink)] text-xs sm:text-sm truncate ${mono ? "font-mono" : ""}`} title={value}>{value}</span>
     </div>
   );
 }
 
 function CopyableInfoCell({ label, value, mono, full, copied, onCopy }: { label: string; value: string; mono?: boolean; full?: boolean; copied: boolean; onCopy: () => void }) {
   return (
-    <div className={`flex flex-col p-3 sm:p-3.5 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] ${full ? "" : ""}`}>
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider">{label}</span>
-        <button type="button" onClick={onCopy} title={copied ? "Copied!" : `Copy ${label}`} className="p-1 -mr-1 -mt-0.5 rounded-md text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] inline-flex items-center justify-center cursor-pointer transition-colors">
+    <div className={`flex flex-col p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/60 border border-[var(--color-hairline)] min-w-0 ${full ? "" : ""}`}>
+      <div className="flex items-center justify-between gap-1 mb-0.5 min-w-0">
+        <span className="text-[10px] font-bold text-[var(--color-mute)] uppercase tracking-wider truncate">{label}</span>
+        <button type="button" onClick={onCopy} title={copied ? "Copied!" : `Copy ${label}`} className="p-1 -mr-1 -mt-0.5 rounded-md text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0">
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
       </div>
-      <p className={`font-semibold text-[var(--color-ink)] text-xs sm:text-sm leading-relaxed ${mono ? "font-mono" : ""}`}>{value}</p>
+      <p className={`font-semibold text-[var(--color-ink)] text-xs sm:text-sm leading-relaxed ${full ? "break-words" : "truncate"} ${mono ? "font-mono" : ""}`} title={value}>{value}</p>
     </div>
   );
 }

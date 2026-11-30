@@ -14,6 +14,7 @@ import {
   Check,
   X,
   CalendarDays,
+  Info,
 } from "lucide-react";
 import { AssignmentDialog } from "./AssignmentDialog";
 import { AssignmentSelectionSummary, type SelectedAssignmentSummaryItem } from "./AssignmentSelectionSummary";
@@ -40,7 +41,7 @@ import {
   ASSIGNMENT_DATE_WINDOW_PAST_DAYS,
   ASSIGNMENT_DATE_WINDOW_FUTURE_DAYS,
 } from "@reachinternational/utils";
-import { DEFAULT_CLIENT_SHIFTS } from "../operations/entry/ShiftInputs";
+import { DEFAULT_CLIENT_SHIFTS, DEFAULT_VARIABLE_SHIFTS } from "../operations/entry/ShiftInputs";
 import { getClientShiftCodesAction } from "@/app/actions/clients";
 import {
   getMachineModalOptionsAction,
@@ -55,6 +56,30 @@ import {
   getCachedClientShifts,
   setCachedClientShifts,
 } from "@/lib/cache/client-shifts-cache";
+
+/** Helper to normalize any time string (12h e.g. "06:00 AM", 24h "06:00:00", or "Flexible") into a clean 24h SQL format */
+export function to24HourTimeString(timeStr?: string | null, fallback = "08:00:00"): string {
+  if (!timeStr) return fallback;
+  const trimmed = timeStr.trim();
+  if (trimmed === "Flexible" || trimmed === "Variable") return fallback;
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+    const parts = trimmed.split(":");
+    const h = parts[0].padStart(2, "0");
+    const m = parts[1].padStart(2, "0");
+    const s = parts[2] ? parts[2].padStart(2, "0") : "00";
+    return `${h}:${m}:${s}`;
+  }
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match) {
+    let hours = parseInt(match[1], 10);
+    const minutes = match[2];
+    const modifier = match[3].toUpperCase();
+    if (modifier === "PM" && hours < 12) hours += 12;
+    if (modifier === "AM" && hours === 12) hours = 0;
+    return `${String(hours).padStart(2, "0")}:${minutes}:00`;
+  }
+  return fallback;
+}
 
 export interface OperatorRosterItem {
   operatorId: string;
@@ -149,25 +174,43 @@ export function AssignOperatorToMachineDialog({
   // Client resolution for active machine
   const clientId = currentMachine?.client_id || currentMachine?.client?.id;
   const clientName = currentMachine?.client?.company_name || currentMachine?.client_name || null;
+  const [clientShiftType, setClientShiftType] = useState<"fixed" | "variable">(() => {
+    return (
+      (currentMachine?.client?.shift_type as "fixed" | "variable") ||
+      (currentMachine?.client_shift_type as "fixed" | "variable") ||
+      "fixed"
+    );
+  });
+  const isVariableClient = clientShiftType === "variable";
+
   const [clientShifts, setClientShifts] = useState<ClientShiftCode[]>(() => {
     if (clientId) {
       const cached = getCachedClientShifts(clientId);
       if (cached && cached.length > 0) return cached;
     }
-    return DEFAULT_CLIENT_SHIFTS;
+    return [];
   });
+
+  const hasConfiguredShifts = !isVariableClient && Boolean(clientId) && clientShifts.length > 0;
 
   // Immediate client shift schedule resolution from local cache when machine/client changes
   useEffect(() => {
-    if (!clientId) {
-      if (currentMachine && !currentMachine.client_id && !currentMachine.client?.id) {
-        setClientShifts(DEFAULT_CLIENT_SHIFTS);
-      }
+    const st =
+      (currentMachine?.client?.shift_type as "fixed" | "variable") ||
+      (currentMachine?.client_shift_type as "fixed" | "variable") ||
+      "fixed";
+    setClientShiftType(st);
+
+    if (st === "variable" || !clientId) {
+      setClientShifts([]);
       return;
     }
+
     const cached = getCachedClientShifts(clientId);
     if (cached && cached.length > 0) {
       setClientShifts(cached);
+    } else {
+      setClientShifts([]);
     }
   }, [clientId, currentMachine]);
 
@@ -354,14 +397,19 @@ export function AssignOperatorToMachineDialog({
           supervisorIds: data.machine?.supervisor_ids || [],
         });
 
-        if (Array.isArray(data.client_shifts) && data.client_shifts.length > 0) {
+        const resolvedSt = (data.client_shift_type as "fixed" | "variable") || (data.is_variable_client ? "variable" : "fixed");
+        setClientShiftType(resolvedSt);
+
+        if (resolvedSt === "variable") {
+          setClientShifts([]);
+        } else if (Array.isArray(data.client_shifts) && data.client_shifts.length > 0) {
           setClientShifts(data.client_shifts);
           const effectiveCId = data.machine?.client_id || clientId;
           if (effectiveCId) {
             setCachedClientShifts(effectiveCId, data.client_shifts);
           }
-        } else if (!data.machine?.client_id && !clientId) {
-          setClientShifts(DEFAULT_CLIENT_SHIFTS);
+        } else {
+          setClientShifts([]);
         }
 
         if (Array.isArray(data.operators) && data.operators.length > 0) {
@@ -410,8 +458,13 @@ export function AssignOperatorToMachineDialog({
             setRoster(loadedRoster);
             setInitialSnapshot({ roster: loadedRoster, supervisorIds: sups });
 
-            if (fresh.client_shifts && fresh.client_shifts.length > 0) {
+            const resolvedSt = (fresh.client_shift_type as "fixed" | "variable") || "fixed";
+            setClientShiftType(resolvedSt);
+
+            if (resolvedSt !== "variable" && fresh.client_shifts && fresh.client_shifts.length > 0) {
               setClientShifts(fresh.client_shifts);
+            } else {
+              setClientShifts([]);
             }
           })
           .catch((fErr) => console.error("[AssignOperatorToMachineDialog] load machine error:", fErr));
@@ -539,6 +592,9 @@ export function AssignOperatorToMachineDialog({
         return;
       }
 
+      // For variable or zero-shift clients, shift timings are recorded dynamically on shift — skip nominal time-overlap collisions
+      if (!hasConfiguredShifts) return;
+
       const targetRanges = shiftToMinuteRanges(shift.start_time, shift.end_time);
 
       // 2. Does shift collide with another shift on THIS machine for this operator?
@@ -561,11 +617,15 @@ export function AssignOperatorToMachineDialog({
     });
 
     return notices;
-  }, [selectedCandidateId, lazyOperators, roster, otherAssignments, clientShifts, takenShiftCodes, selectedMachineId]);
+  }, [selectedCandidateId, lazyOperators, roster, otherAssignments, clientShifts, takenShiftCodes, selectedMachineId, hasConfiguredShifts]);
 
   // Handle adding candidate to roster upon selecting an operator
   const handleSelectCandidate = (opId: string) => {
-    if (!opId || !selectedShiftCode) return;
+    const effectiveShiftCode = hasConfiguredShifts
+      ? selectedShiftCode
+      : ["S1", "S2", "S3"].find((c) => !takenShiftCodes.has(c)) || "S1";
+
+    if (!opId || !effectiveShiftCode) return;
     if (roster.length >= 3) {
       toast("warning", "Capacity full", "This machine already has the maximum of 3 shifts assigned.");
       return;
@@ -574,9 +634,9 @@ export function AssignOperatorToMachineDialog({
     const op = lazyOperators.find((o) => o.id === opId);
     if (!op) return;
 
-    // Shift collision check
-    if (takenShiftCodes.has(selectedShiftCode.trim().toUpperCase())) {
-      toast("error", "Shift taken", `Shift ${selectedShiftCode} is already assigned on this machine.`);
+    // Shift collision check (fixed clients with shifts only)
+    if (hasConfiguredShifts && takenShiftCodes.has(effectiveShiftCode.trim().toUpperCase())) {
+      toast("error", "Shift taken", `Shift ${effectiveShiftCode} is already assigned on this machine.`);
       return;
     }
 
@@ -594,28 +654,39 @@ export function AssignOperatorToMachineDialog({
       return;
     }
 
-    const shift = clientShifts.find(
-      (s) => s.code.trim().toUpperCase() === selectedShiftCode.trim().toUpperCase()
-    );
-    const targetRanges = shiftToMinuteRanges(shift?.start_time, shift?.end_time);
+    const shift = hasConfiguredShifts
+      ? clientShifts.find((s) => s.code.trim().toUpperCase() === effectiveShiftCode.trim().toUpperCase())
+      : null;
 
-    // Overlap check with operator's existing shifts on THIS machine
-    for (const here of opHere) {
-      const hereRanges = shiftToMinuteRanges(here.shiftStartTime, here.shiftEndTime);
-      if (doRangesOverlap(targetRanges, hereRanges)) {
-        toast("error", "Shift Conflict", `Shift ${selectedShiftCode} overlaps with operator's Shift ${here.shiftCode} on this machine.`);
-        return;
+    // For fixed clients with shifts, check nominal time interval collisions; for variable or zero-shift clients, skip nominal overlap
+    if (hasConfiguredShifts) {
+      const targetRanges = shiftToMinuteRanges(shift?.start_time, shift?.end_time);
+
+      // Overlap check with operator's existing shifts on THIS machine
+      for (const here of opHere) {
+        const hereRanges = shiftToMinuteRanges(here.shiftStartTime, here.shiftEndTime);
+        if (doRangesOverlap(targetRanges, hereRanges)) {
+          toast("error", "Shift Conflict", `Shift ${effectiveShiftCode} overlaps with operator's Shift ${here.shiftCode} on this machine.`);
+          return;
+        }
+      }
+
+      // Cross-machine interval collision check
+      for (const other of opOther) {
+        const otherRanges = shiftToMinuteRanges(other.shiftStartTime, other.shiftEndTime);
+        if (doRangesOverlap(targetRanges, otherRanges)) {
+          toast("error", "Shift Conflict", `Operator has an overlapping shift on ${other.machineCode || "another machine"}.`);
+          return;
+        }
       }
     }
 
-    // Cross-machine interval collision check
-    for (const other of opOther) {
-      const otherRanges = shiftToMinuteRanges(other.shiftStartTime, other.shiftEndTime);
-      if (doRangesOverlap(targetRanges, otherRanges)) {
-        toast("error", "Shift Conflict", `Operator has an overlapping shift on ${other.machineCode || "another machine"}.`);
-        return;
-      }
-    }
+    const shiftStart = !hasConfiguredShifts
+      ? "08:00:00"
+      : to24HourTimeString(shift?.raw_start_time || shift?.start_time, "08:00:00");
+    const shiftEnd = !hasConfiguredShifts
+      ? "16:00:00"
+      : to24HourTimeString(shift?.raw_end_time || shift?.end_time, "16:00:00");
 
     const newItem: OperatorRosterItem = {
       operatorId: op.id,
@@ -623,11 +694,11 @@ export function AssignOperatorToMachineDialog({
       employeeId: op.employee_id || null,
       phone: op.phone || null,
       email: op.email || null,
-      shiftCode: selectedShiftCode,
-      shiftName: shift?.name || `Shift ${selectedShiftCode}`,
-      shiftStartTime: shift?.start_time || null,
-      shiftEndTime: shift?.end_time || null,
-      notes: "Assigned via personnel dialog",
+      shiftCode: effectiveShiftCode,
+      shiftName: hasConfiguredShifts ? (shift?.name || `Shift ${effectiveShiftCode}`) : "Variable Assignment",
+      shiftStartTime: shiftStart,
+      shiftEndTime: shiftEnd,
+      notes: hasConfiguredShifts ? "Assigned via personnel dialog" : "Variable client equipment assignment",
     };
 
     const nextRoster = [...roster, newItem];
@@ -636,44 +707,99 @@ export function AssignOperatorToMachineDialog({
     setSelectedCandidateId("");
 
     // Advance selected shift to next available
-    const nextTaken = new Set(nextRoster.map((r) => r.shiftCode.trim().toUpperCase()));
-    const nextAvailable = clientShifts.find((s) => !nextTaken.has(s.code.trim().toUpperCase()));
-    if (nextAvailable) setSelectedShiftCode(nextAvailable.code);
+    if (hasConfiguredShifts) {
+      const nextTaken = new Set(nextRoster.map((r) => r.shiftCode.trim().toUpperCase()));
+      const nextAvailable = clientShifts.find((s) => !nextTaken.has(s.code.trim().toUpperCase()));
+      if (nextAvailable) setSelectedShiftCode(nextAvailable.code);
+    }
 
-    toast("info", "Added to roster", `${newItem.operatorName} assigned to Shift ${newItem.shiftCode}. Save changes to confirm.`);
+    toast(
+      "info",
+      "Added to roster",
+      hasConfiguredShifts
+        ? `${newItem.operatorName} assigned to Shift ${newItem.shiftCode}. Save changes to confirm.`
+        : `${newItem.operatorName} assigned to machinery. Save changes to confirm.`
+    );
   };
 
   // Handle removing operator from roster
-  const handleRemoveFromRoster = (opId: string, shiftCode?: string) => {
-    setRoster((prev) =>
-      prev.filter((r) => !(r.operatorId === opId && (!shiftCode || r.shiftCode === shiftCode)))
-    );
+  const handleRemoveFromRoster = (targetId: string, shiftCode?: string) => {
+    setSubmitError(null);
+    setRoster((prev) => {
+      // 1. If targetId matches an existing assignmentId
+      const byAssignmentId = prev.find((r) => r.assignmentId && r.assignmentId === targetId);
+      if (byAssignmentId) {
+        return prev.filter((r) => r !== byAssignmentId);
+      }
+
+      // 2. Normalized shift code
+      const targetShiftNorm = shiftCode ? shiftCode.trim().toUpperCase() : null;
+
+      // 3. Match by operatorId + shiftCode (or just operatorId if shiftCode omitted/variable)
+      const byOpAndShift = prev.find((r) => {
+        if (r.operatorId !== targetId) return false;
+        if (!targetShiftNorm) return true;
+        return r.shiftCode.trim().toUpperCase() === targetShiftNorm;
+      });
+      if (byOpAndShift) {
+        return prev.filter((r) => r !== byOpAndShift);
+      }
+
+      // 4. Match composite string `${r.operatorId}-${r.shiftCode}` or prefix
+      const byComposite = prev.find((r, idx) => {
+        if (targetId === `${r.operatorId}-${r.shiftCode}`) return true;
+        if (targetId === `${r.operatorId}-${r.shiftCode || 'slot'}-${idx}`) return true;
+        if (targetId.startsWith(`${r.operatorId}-`)) {
+          if (!targetShiftNorm) return true;
+          return r.shiftCode.trim().toUpperCase() === targetShiftNorm;
+        }
+        return false;
+      });
+      if (byComposite) {
+        return prev.filter((r) => r !== byComposite);
+      }
+
+      // 5. Fallback: filter out if operatorId matches targetId
+      return prev.filter(
+        (r) =>
+          !(
+            r.operatorId === targetId &&
+            (!targetShiftNorm || r.shiftCode.trim().toUpperCase() === targetShiftNorm)
+          )
+      );
+    });
   };
 
   // Roster summary items displaying already assigned operators
   const summaryItems: SelectedAssignmentSummaryItem[] = useMemo(() => {
-    return roster.map((r) => {
-      const shift = clientShifts.find(
-        (s) => s.code.trim().toUpperCase() === r.shiftCode.trim().toUpperCase()
-      );
-      const start = shift?.start_time || r.shiftStartTime;
-      const end = shift?.end_time || r.shiftEndTime;
-      const timingStr = start && end ? `${formatTo12Hour(start) || start} – ${formatTo12Hour(end) || end}` : null;
-      const shiftName = r.shiftName || shift?.name || null;
+    return roster.map((r, idx) => {
+      const shift = hasConfiguredShifts
+        ? clientShifts.find(
+            (s) => s.code.trim().toUpperCase() === r.shiftCode.trim().toUpperCase()
+          )
+        : null;
+      const start = shift?.raw_start_time || shift?.start_time || r.shiftStartTime;
+      const end = shift?.raw_end_time || shift?.end_time || r.shiftEndTime;
+      const timingStr = hasConfiguredShifts && start && end
+        ? `${formatTo12Hour(start) || start} – ${formatTo12Hour(end) || end}`
+        : null;
+      const shiftName = hasConfiguredShifts
+        ? (shift?.name || r.shiftName || `Shift ${r.shiftCode}`)
+        : null;
 
       return {
         id: r.operatorId,
         title: r.operatorName,
         subtitle: r.employeeId ? formatEmployeeId(r.employeeId) : formatEmployeeId(r.operatorId),
         employeeId: r.employeeId ? formatEmployeeId(r.employeeId) : formatEmployeeId(r.operatorId),
-        shiftCode: r.shiftCode,
-        shiftName: shiftName && shiftName.toLowerCase() !== `shift ${r.shiftCode}`.toLowerCase() ? shiftName : null,
-        shiftTiming: timingStr,
+        shiftCode: hasConfiguredShifts ? r.shiftCode : undefined,
+        shiftName: hasConfiguredShifts ? shiftName : null,
+        shiftTiming: hasConfiguredShifts ? timingStr : null,
         avatarInitials: getUserInitials(r.operatorName),
         phone: r.phone || null,
       };
     });
-  }, [roster, clientShifts]);
+  }, [roster, clientShifts, hasConfiguredShifts]);
 
   // Is dirty calculation
   const isDirty = useMemo(() => {
@@ -705,13 +831,15 @@ export function AssignOperatorToMachineDialog({
       employee_id: item.employeeId || null,
       phone: item.phone || null,
       email: item.email || null,
-      shift_time: item.shiftStartTime && item.shiftEndTime
+      shift_time: !hasConfiguredShifts
+        ? "Flexible Daily Hours"
+        : item.shiftStartTime && item.shiftEndTime
         ? `${item.shiftStartTime} - ${item.shiftEndTime}`
         : "08:00 AM - 04:00 PM",
       shift_code: item.shiftCode || `S${idx + 1}`,
-      shift_name: item.shiftName || `Shift ${item.shiftCode}`,
-      shift_start_time: item.shiftStartTime || null,
-      shift_end_time: item.shiftEndTime || null,
+      shift_name: !hasConfiguredShifts ? "Variable Assignment" : (item.shiftName || `Shift ${item.shiftCode}`),
+      shift_start_time: !hasConfiguredShifts ? "08:00:00" : (item.shiftStartTime || null),
+      shift_end_time: !hasConfiguredShifts ? "16:00:00" : (item.shiftEndTime || null),
       role: "operator",
     }));
 
@@ -741,9 +869,13 @@ export function AssignOperatorToMachineDialog({
         operators: roster.map((item) => ({
           operatorId: item.operatorId,
           shiftCode: item.shiftCode,
-          shiftStartTime: item.shiftStartTime,
-          shiftEndTime: item.shiftEndTime,
-          notes: item.notes || "Assigned via personnel dialog",
+          shiftStartTime: !hasConfiguredShifts
+            ? "08:00:00"
+            : to24HourTimeString(item.shiftStartTime, "08:00:00"),
+          shiftEndTime: !hasConfiguredShifts
+            ? "16:00:00"
+            : to24HourTimeString(item.shiftEndTime, "16:00:00"),
+          notes: item.notes || (!hasConfiguredShifts ? "Variable client equipment assignment" : "Assigned via personnel dialog"),
         })),
       };
 
@@ -839,13 +971,14 @@ export function AssignOperatorToMachineDialog({
   };
 
   // Determine whether to show single machine banner or machine switcher dropdown
-  const isSingleMachineFixed = Boolean(machine?.id || initialMachineId || availableMachines.length <= 1);
+  // Only show fixed single machine banner when a specific machine was passed without a machine list
+  const isSingleMachineFixed = Boolean(machine?.id && (!availableMachines || availableMachines.length <= 1) && !machines?.length);
 
   return (
     <AssignmentDialog
       open={isOpen}
       onClose={onClose}
-      title="Assign Operator to Shift"
+      title={hasConfiguredShifts ? "Assign Operator to Shift" : "Assign Operator to Machinery"}
       size="lg"
       footer={
         <AssignmentActions
@@ -976,7 +1109,7 @@ export function AssignOperatorToMachineDialog({
                   type="button"
                   onClick={() => setAssignmentDate(todayIst)}
                   disabled={isSaving}
-                  className="shrink-0 h-9 px-2.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-canvas-elevated)] text-xs font-semibold text-[var(--color-ink)] hover:border-sky-500/40 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50"
+                  className="shrink-0 h-10 sm:h-[44px] px-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-canvas-elevated)] text-xs font-semibold text-[var(--color-ink)] hover:border-sky-500/40 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 flex items-center justify-center"
                   title="Jump to Today"
                 >
                   Today
@@ -995,7 +1128,7 @@ export function AssignOperatorToMachineDialog({
                 required
                 disabled={isSaving}
                 placeholder="Select assignment date..."
-                className="flex-1 sm:w-[210px]"
+                className="flex-1 sm:w-auto sm:min-w-[240px]"
               />
             </div>
           </div>
@@ -1016,29 +1149,39 @@ export function AssignOperatorToMachineDialog({
           </div>
         )}
 
-        {/* SECTION 3: Active 24h Coverage Roster (Displays already assigned operators) */}
+        {/* SECTION 3: Active Roster (Displays already assigned operators) */}
         <AssignmentSelectionSummary
           items={summaryItems}
           onRemoveItem={handleRemoveFromRoster}
           maxCapacity={3}
           capacityLabel={
-            isTodayAssignment
-              ? "24h Operator Shift Coverage"
-              : `24h Operator Shift Coverage • ${assignmentDate}`
+            hasConfiguredShifts
+              ? (isTodayAssignment ? "24h Operator Shift Coverage" : `24h Operator Shift Coverage • ${assignmentDate}`)
+              : (isTodayAssignment ? "Assigned Equipment Operators" : `Assigned Equipment Operators • ${assignmentDate}`)
           }
           emptyTitle={
-            isPastAssignment
-              ? "No Operators Assigned on that Date"
-              : isTomorrowPlan
-              ? "No Operators Planned for Tomorrow"
-              : "No Operators Assigned to this Machine"
+            hasConfiguredShifts
+              ? (isPastAssignment
+                ? "No Operators Assigned on that Date"
+                : isTomorrowPlan
+                ? "No Operators Planned for Tomorrow"
+                : "No Operators Assigned to Shift")
+              : (isPastAssignment
+                ? "No Operators Assigned on that Date"
+                : isTomorrowPlan
+                ? "No Operators Planned for Tomorrow"
+                : "No Operators Assigned to this Machine")
           }
-          emptyDescription="Click 'Assign Operator to Shift' below to assign an operator to an open shift slot."
+          emptyDescription={
+            hasConfiguredShifts
+              ? "Click 'Assign Operator to Shift' below to assign an operator to an open shift slot."
+              : "Click 'Assign Operator to Machinery' below to assign an operator to this machinery."
+          }
           disabled={isSaving}
           isLoading={isLoadingMachinePersonnel}
         />
 
-        {/* SECTION 4: Assign Operator to Shift Interaction */}
+        {/* SECTION 4: Assign Operator Interaction */}
         {roster.length < 3 && (
           <div className="pt-0.5">
             {!isAddingToShift ? (
@@ -1052,10 +1195,10 @@ export function AssignOperatorToMachineDialog({
                   <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] shrink-0">
                     <Plus className="h-3.5 w-3.5" />
                   </span>
-                  <span>Assign Operator to Shift</span>
+                  <span>{hasConfiguredShifts ? "Assign Operator to Shift" : "Assign Operator to Machinery"}</span>
                 </span>
                 <span className="text-[10px] font-mono text-[var(--color-mute)]">
-                  {3 - roster.length} slot{3 - roster.length === 1 ? "" : "s"} open
+                  {3 - roster.length} {hasConfiguredShifts ? "slot" : "operator"}{3 - roster.length === 1 ? "" : "s"} open
                 </span>
               </button>
             ) : (
@@ -1072,7 +1215,7 @@ export function AssignOperatorToMachineDialog({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[var(--color-ink)] flex items-center gap-1.5">
                         <Plus className="h-3.5 w-3.5 text-[var(--color-primary)]" />
-                        Assign Operator to Shift
+                        {hasConfiguredShifts ? "Assign Operator to Shift" : "Assign Operator to Machinery"}
                       </span>
                       <button
                         type="button"
@@ -1087,20 +1230,23 @@ export function AssignOperatorToMachineDialog({
                       </button>
                     </div>
 
-                    {/* Shift Picker — Displays shift code, shift name, and shift time */}
-                    <AssignmentShiftPicker
-                      shifts={clientShifts}
-                      selectedCode={selectedShiftCode}
-                      onSelectShift={setSelectedShiftCode}
-                      disabledCodes={Array.from(takenShiftCodes)}
-                      conflictNotice={shiftConflictNotice}
-                      disabled={isSaving}
-                    />
+                    {/* Shift Picker — ONLY for fixed-shift clients with created shifts */}
+                    {hasConfiguredShifts && (
+                      <AssignmentShiftPicker
+                        shifts={clientShifts}
+                        selectedCode={selectedShiftCode}
+                        onSelectShift={setSelectedShiftCode}
+                        disabledCodes={Array.from(takenShiftCodes)}
+                        conflictNotice={shiftConflictNotice}
+                        disabled={isSaving}
+                        isVariable={false}
+                      />
+                    )}
 
                     {/* Operator Dropdown Selection */}
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center justify-between">
-                        <span>Select Operator for Shift {selectedShiftCode}</span>
+                        <span>{hasConfiguredShifts ? `Select Operator for Shift ${selectedShiftCode}` : "Select Operator"}</span>
                         <span className="text-[10px] font-mono text-[var(--color-mute)]">
                           {candidateUserSelectItems.length} available
                         </span>

@@ -351,8 +351,13 @@ export class OfflineQueueManager {
     operatorId?: string;
     logDate?: string;
     shiftCode?: string;
+    isVariableShift?: boolean;
     existingLogs?: Array<{ machine_id?: string; operator_id?: string; log_date?: string; shift_code?: string; shift?: string }>;
   }): { isDuplicate: boolean; reason?: string; existingItem?: QueuedMutation } {
+    if (params.isVariableShift) {
+      return { isDuplicate: false };
+    }
+
     const normShift = normalizeShiftCode(params.shiftCode);
     const cleanDate = (params.logDate || '').trim();
     const cleanMachine = (params.machineId || '').trim();
@@ -742,6 +747,9 @@ export class OfflineQueueManager {
       msg.includes('client id does not match') ||
       msg.includes('assigned to shift') ||
       msg.includes('cannot exceed 24 hours') ||
+      msg.includes('standby') ||
+      msg.includes('running + breakdown exceeds shift duration') ||
+      msg.includes('shift duration must be at least 15 minutes') ||
       code === '23514' || // check_violation
       code === '23505' || // unique_violation (for conflicting data)
       code === 'P0001'    // raise_exception (trigger error)
@@ -810,6 +818,10 @@ export class OfflineQueueManager {
         p_remarks: payload.remarks || null,
         p_idempotency_key: effectiveKey,
         p_entered_by: effectiveEnteredBy,
+        p_is_standby: Boolean(payload.is_standby),
+        p_standby_reason: (payload.standby_reason as string) || null,
+        p_standby_minutes: Number(payload.standby_minutes) || 0,
+        p_replaces_log_id: (payload.replaces_log_id as string) || null,
       };
 
       // 1. Try atomic PostgreSQL RPC execution first
@@ -893,6 +905,10 @@ export class OfflineQueueManager {
           idempotency_key: effectiveKey,
           entered_by: effectiveEnteredBy,
           entry_source: payload.entry_source || 'operator',
+          is_standby: Boolean(payload.is_standby),
+          standby_reason: (payload.standby_reason as string) || null,
+          standby_minutes: Number(payload.standby_minutes) || 0,
+          replaces_log_id: (payload.replaces_log_id as string) || null,
         };
 
         // Remove any undefined keys to avoid SQL syntax/column mismatches

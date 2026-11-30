@@ -33,13 +33,16 @@ assert(
   'ShiftCardSelector: Strips parenthesized descriptions from shift names'
 );
 assert(
-  selectorContent.includes("if (code === 'S1' || code === 'A' || code === 'SHIFT A' || code === 'SHIFT-A') return 'Shift A';") &&
-  selectorContent.includes("if (code === 'S2' || code === 'B' || code === 'SHIFT B' || code === 'SHIFT-B') return 'Shift B';") &&
-  selectorContent.includes("if (code === 'S3' || code === 'C' || code === 'SHIFT C' || code === 'SHIFT-C') return 'Shift C';"),
-  'ShiftCardSelector: Formats S1/S2/S3 and A/B/C cleanly to Shift A / Shift B / Shift C'
+  selectorContent.includes("if (code === 'S1' || code === 'SHIFT S1' || code === 'SHIFT-S1') return 'Shift S1';") &&
+  selectorContent.includes("if (code === 'S2' || code === 'SHIFT S2' || code === 'SHIFT-S2') return 'Shift S2';") &&
+  selectorContent.includes("if (code === 'S3' || code === 'SHIFT S3' || code === 'SHIFT-S3') return 'Shift S3';") &&
+  selectorContent.includes("if (code === 'A' || code === 'SHIFT A' || code === 'SHIFT-A') return 'Shift A';") &&
+  selectorContent.includes("if (code === 'B' || code === 'SHIFT B' || code === 'SHIFT-B') return 'Shift B';") &&
+  selectorContent.includes("if (code === 'C' || code === 'SHIFT C' || code === 'SHIFT-C') return 'Shift C';"),
+  'ShiftCardSelector: Preserves S1/S2/S3 as Shift S1/S2/S3 and A/B/C as Shift A/B/C'
 );
 console.log('  ✓ Shift titles stripped of parenthesized qualifications like (Morning), (Evening), (Night)');
-console.log('  ✓ Short & clean "Shift A", "Shift B", "Shift C" titles enforced');
+console.log('  ✓ Short & clean titles (Shift S1..S3 or Shift A..C) enforced without clobbering');
 
 console.log('\n--- 2. Compact Shift Time Range Invariants ---');
 assert(

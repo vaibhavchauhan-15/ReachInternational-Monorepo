@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Bell } from "lucide-react";
@@ -13,23 +20,34 @@ import { cn } from "@/lib/utils";
 
 export interface NotificationBellProps {
   className?: string;
+  count?: number;
   initialUnreadCount?: number;
   placement?: "header" | "sidebar";
 }
 
 export function NotificationBell({
   className = "",
+  count: propCount,
   placement,
 }: NotificationBellProps) {
   const { role } = useCurrentUser();
   const {
-    unreadCount,
+    unreadCount: contextUnreadCount,
     setUnreadCount,
+    totalCount,
+    setTotalCount,
     realtimeNewItems,
     consumeRealtimeItems,
   } = useNotification();
 
+  // Use prop count if explicitly provided, otherwise live context count
+  const unreadCount = typeof propCount === "number" ? propCount : contextUnreadCount;
+
   const [isOpen, setIsOpen] = useState(false);
+  const [isSwinging, setIsSwinging] = useState(false);
+  const [direction, setDirection] = useState<"up" | "down">("up");
+  const hasMountedRef = useRef(false);
+  const prevCountRef = useRef(unreadCount);
 
   // Desktop vs Mobile/Tablet detection via useSyncExternalStore to avoid hydration mismatch and setState in effect
   const mounted = useSyncExternalStore(
@@ -50,6 +68,28 @@ export function NotificationBell({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
+
+  // Trigger bell swing and rolling direction only on genuinely new notifications
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      prevCountRef.current = unreadCount;
+      return;
+    }
+
+    if (unreadCount > prevCountRef.current) {
+      setDirection("up");
+      if (!shouldReduceMotion) {
+        setIsSwinging(true);
+        const timer = setTimeout(() => setIsSwinging(false), 700);
+        return () => clearTimeout(timer);
+      }
+    } else if (unreadCount < prevCountRef.current) {
+      setDirection("down");
+    }
+
+    prevCountRef.current = unreadCount;
+  }, [unreadCount, shouldReduceMotion]);
 
   // Dynamic Popover Coordinates for Desktop (adaptive to sidebar or header placement)
   const [popoverPos, setPopoverPos] = useState<{
@@ -139,9 +179,13 @@ export function NotificationBell({
   };
 
   const badgeText = capNotificationCount(unreadCount);
-  const accessibleLabel = `Notifications, ${
-    unreadCount > 0 ? `${unreadCount} unread` : "no unread"
-  }`;
+  const accessibleLabel = useMemo(
+    () =>
+      `Notifications, ${
+        unreadCount > 0 ? `${unreadCount} unread` : "no unread"
+      }`,
+    [unreadCount]
+  );
 
   return (
     <>
@@ -163,16 +207,78 @@ export function NotificationBell({
           className
         )}
       >
-        <Bell className="h-4.5 w-4.5" />
+        {/* Swinging Bell Container */}
+        <motion.div
+          animate={
+            isSwinging && !shouldReduceMotion
+              ? {
+                  rotate: [0, 18, -14, 10, -6, 2, 0],
+                }
+              : { rotate: 0 }
+          }
+          transition={{
+            duration: 0.65,
+            ease: "easeOut",
+          }}
+          style={{ transformOrigin: "top center" }}
+          className="flex items-center justify-center shrink-0"
+        >
+          <Bell className="h-4.5 w-4.5" />
+        </motion.div>
 
-        {/* Unread Badge */}
-        {unreadCount > 0 && (
-          <span
-            className="absolute -top-0.5 -right-0.5 flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-sky-500 text-[10px] font-bold text-white font-mono shadow-xs ring-2 ring-[var(--color-canvas)] leading-none select-none pointer-events-none"
-          >
-            {badgeText}
-          </span>
-        )}
+        {/* Spring-based Unread Badge with Rolling Count */}
+        <AnimatePresence mode="wait">
+          {unreadCount > 0 && (
+            <motion.span
+              key="unread-badge"
+              initial={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : { scale: 0, opacity: 0 }
+              }
+              animate={{ scale: 1, opacity: 1 }}
+              exit={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : { scale: 0, opacity: 0 }
+              }
+              transition={{
+                type: "spring",
+                stiffness: 500,
+                damping: 25,
+              }}
+              className="absolute -top-0.5 -right-0.5 flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-sky-500 text-[10px] font-bold text-white font-mono shadow-xs ring-2 ring-[var(--color-canvas)] leading-none select-none pointer-events-none"
+            >
+              {/* Rolling Count Animation */}
+              <span className="relative overflow-hidden h-[12px] flex items-center justify-center">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={badgeText}
+                    initial={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { y: direction === "up" ? 8 : -8, opacity: 0 }
+                    }
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { y: direction === "up" ? -8 : 8, opacity: 0 }
+                    }
+                    transition={{
+                      type: "spring",
+                      stiffness: 450,
+                      damping: 26,
+                    }}
+                    className="inline-block leading-none"
+                  >
+                    {badgeText}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
+            </motion.span>
+          )}
+        </AnimatePresence>
 
         {/* Screen Reader Live Count Announcement */}
         <span className="sr-only" aria-live="polite">
@@ -220,8 +326,11 @@ export function NotificationBell({
                       userRole={role || undefined}
                       unreadCount={unreadCount}
                       onUnreadCountChange={setUnreadCount}
+                      totalCount={totalCount}
+                      onTotalCountChange={setTotalCount}
                       realtimeNewItems={realtimeNewItems}
                       onConsumeRealtimeItems={consumeRealtimeItems}
+                      isMobile={false}
                     />
                   </motion.div>
                 </div>
@@ -236,7 +345,9 @@ export function NotificationBell({
             onClose={() => setIsOpen(false)}
             position="right"
             size="md"
-            className="p-0 sm:max-w-md"
+            hideHeader={true}
+            bodyClassName="p-0 flex-1 flex flex-col h-full overflow-hidden"
+            className="p-0 sm:max-w-md w-full"
           >
             <div className="h-full w-full flex flex-col bg-[var(--color-canvas)]">
               <NotificationPanel
@@ -245,8 +356,11 @@ export function NotificationBell({
                 userRole={role || undefined}
                 unreadCount={unreadCount}
                 onUnreadCountChange={setUnreadCount}
+                totalCount={totalCount}
+                onTotalCountChange={setTotalCount}
                 realtimeNewItems={realtimeNewItems}
                 onConsumeRealtimeItems={consumeRealtimeItems}
+                isMobile={true}
               />
             </div>
           </Drawer>

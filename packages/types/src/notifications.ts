@@ -54,6 +54,7 @@ export interface NotificationListResult {
   next_cursor: NotificationCursor | null;
   has_more: boolean;
   unread_count: number;
+  total_count?: number;
 }
 
 export interface NotificationListParams {

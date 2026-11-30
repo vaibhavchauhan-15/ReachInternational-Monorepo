@@ -42,8 +42,8 @@ export function formatCompactShiftRange(start?: string | null, end?: string | nu
   return s || e || "";
 }
 
-import { getShiftDisplayTitle, getShiftSubtitle } from "@reachinternational/utils";
-export { getShiftDisplayTitle, getShiftSubtitle };
+import { getShiftDisplayTitle, getShiftSubtitle, isShiftCodeEqual } from "@reachinternational/utils";
+export { getShiftDisplayTitle, getShiftSubtitle, isShiftCodeEqual };
 
 
 export function ShiftCardSelector({
@@ -67,17 +67,9 @@ export function ShiftCardSelector({
       )}
     >
       {shiftCodes.map((sc) => {
-        const scNorm = sc.code.replace(/^shift\s+/i, "").trim().toUpperCase();
-        const selNorm = (selectedCode || "").replace(/^shift\s+/i, "").trim().toUpperCase();
-        const isSelected =
-          (selectedCode || "").toUpperCase() === sc.code.toUpperCase() ||
-          (selNorm !== "" && selNorm === scNorm);
+        const isSelected = isShiftCodeEqual(selectedCode, sc.code);
         const compactRange = formatCompactShiftRange(sc.start_time, sc.end_time);
-        const isLoggedToday = todayLoggedShiftCodes.some(
-          (c) =>
-            c.toUpperCase() === sc.code.toUpperCase() ||
-            c.replace(/^shift\s+/i, "").trim().toUpperCase() === scNorm
-        );
+        const isLoggedToday = todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code));
 
         return (
           <button

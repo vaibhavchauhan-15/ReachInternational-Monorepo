@@ -110,7 +110,7 @@ export async function GET(
           supervisor_ids,
           current_operator_id,
           operator_ids,
-          client:clients!machines_client_id_fkey(id, company_name)
+          client:clients!machines_client_id_fkey(id, company_name, shift_type)
         `)
         .eq("id", id)
         .maybeSingle(),
@@ -157,13 +157,18 @@ export async function GET(
     }
 
     const machine = machineRes.data;
+    const clientData = Array.isArray(machine.client) ? machine.client[0] : machine.client;
+    const clientShiftType = (clientData as any)?.shift_type || "fixed";
+    const isVariableClient = clientShiftType === "variable";
 
     // Load client shifts if machine has a client
     const queryClientId = req.nextUrl.searchParams.get("client_id");
     const effectiveClientId = machine.client_id || (isValidUuid(queryClientId) ? queryClientId : null);
 
-    let clientShifts = DEFAULT_CLIENT_SHIFTS;
-    if (effectiveClientId) {
+    let clientShifts: any[] = [];
+
+    // Only load and expose shifts if client operates under fixed shifts model
+    if (!isVariableClient && effectiveClientId) {
       const { data: shifts } = await supabase
         .from("client_shift_codes")
         .select("id, client_id, code, name, start_time, end_time, scheduled_minutes, normal_minutes, crosses_midnight, display_order, is_active")
@@ -183,11 +188,19 @@ export async function GET(
       }
     }
 
+    const hasShifts = !isVariableClient && Boolean(effectiveClientId) && clientShifts.length > 0;
+
     // Build active roster items for this machine on the selected date
     const roster = (assignmentsRes.data || []).map((a: any, idx: number) => {
       const op = Array.isArray(a.operator) ? a.operator[0] : a.operator || {};
-      const shiftCode = a.shift_code || `S${idx + 1}`;
-      const shiftObj = clientShifts.find((s) => s.code.toUpperCase() === shiftCode.toUpperCase());
+      const rawShiftCode = a.shift_code || `S${idx + 1}`;
+      const shiftObj = clientShifts.find((s) => s.code.toUpperCase() === rawShiftCode.toUpperCase());
+
+      const start = a.shift_start_time || shiftObj?.raw_start_time || shiftObj?.start_time || null;
+      const end = a.shift_end_time || shiftObj?.raw_end_time || shiftObj?.end_time || null;
+      const timingStr = start && end
+        ? `${formatTo12Hour(start) || start} – ${formatTo12Hour(end) || end}`
+        : null;
 
       return {
         operatorId: a.operator_id || op.id,
@@ -195,21 +208,28 @@ export async function GET(
         employeeId: op.employee_id || null,
         phone: op.phone || null,
         email: op.email || null,
-        shiftCode,
-        shiftName: shiftObj?.name || `Shift ${shiftCode}`,
-        shiftStartTime: a.shift_start_time || shiftObj?.start_time || null,
-        shiftEndTime: a.shift_end_time || shiftObj?.end_time || null,
+        shiftCode: hasShifts ? rawShiftCode : null,
+        shiftName: hasShifts ? (shiftObj?.name || `Shift ${rawShiftCode}`) : null,
+        shiftStartTime: hasShifts ? start : null,
+        shiftEndTime: hasShifts ? end : null,
+        shiftTiming: hasShifts ? timingStr : null,
         assignmentId: a.id || null,
         validFrom: a.valid_from || null,
         validTo: a.valid_to || null,
-        notes: "Assigned via personnel dialog",
+        notes: isVariableClient ? "Variable shift assignment" : "Assigned via personnel dialog",
       };
     });
 
     return NextResponse.json(
       {
         success: true,
-        machine,
+        machine: {
+          ...machine,
+          client_shift_type: clientShiftType,
+        },
+        client_shift_type: clientShiftType,
+        is_variable_client: isVariableClient,
+        has_shifts: hasShifts,
         roster,
         assignment_date: assignmentDate,
         window: getAssignmentDateWindow(),
@@ -240,6 +260,29 @@ export async function GET(
   }
 }
 
+function sanitizeSqlTime(timeStr?: string | null, fallback = "08:00:00"): string {
+  if (!timeStr) return fallback;
+  const trimmed = String(timeStr).trim();
+  if (trimmed === "Flexible" || trimmed === "Variable") return fallback;
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+    const parts = trimmed.split(":");
+    const h = parts[0].padStart(2, "0");
+    const m = parts[1].padStart(2, "0");
+    const s = parts[2] ? parts[2].padStart(2, "0") : "00";
+    return `${h}:${m}:${s}`;
+  }
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match) {
+    let hours = parseInt(match[1], 10);
+    const minutes = match[2];
+    const modifier = match[3].toUpperCase();
+    if (modifier === "PM" && hours < 12) hours += 12;
+    if (modifier === "AM" && hours === 12) hours = 0;
+    return `${String(hours).padStart(2, "0")}:${minutes}:00`;
+  }
+  return fallback;
+}
+
 /**
  * POST /api/machines/[id]/operators
  * High-speed atomic operator roster assignment endpoint for equipment.
@@ -265,6 +308,13 @@ export async function POST(
     const rawOperators = body.operators || [];
     const activateMachine = Boolean(body.activateMachine);
 
+    // Sanitize any placeholder non-time strings and normalize to SQL TIME (HH:MM:SS)
+    const sanitizedOperators = (rawOperators || []).map((op: any) => ({
+      ...op,
+      shiftStartTime: sanitizeSqlTime(op.shiftStartTime, "08:00:00"),
+      shiftEndTime: sanitizeSqlTime(op.shiftEndTime, "16:00:00"),
+    }));
+
     // Date-based assignment target (today - 7 days .. today + 1 day, IST)
     const requestedDateRaw =
       body.assignmentDate ?? body.assignment_date ?? body.date ?? req.nextUrl.searchParams.get("date") ?? null;
@@ -283,7 +333,7 @@ export async function POST(
 
     // Delegate to canonical updateMachinePersonnelAction with atomic ACID execution
     const res = await updateMachinePersonnelAction(id, {
-      operators: rawOperators,
+      operators: sanitizedOperators,
       activateMachine,
       supervisorIds: undefined,
       assignmentDate,

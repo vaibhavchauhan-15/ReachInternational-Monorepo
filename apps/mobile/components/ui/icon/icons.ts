@@ -99,6 +99,7 @@ export const Unlock = createIconComponent('unlock');
 export const Upload = createIconComponent('upload');
 export const User = createIconComponent('user');
 export const UserCheck = createIconComponent('user-check');
+export const UserMinus = createIconComponent('user-minus');
 export const UserPlus = createIconComponent('user-plus');
 export const UserX = createIconComponent('user-x');
 export const Users = createIconComponent('users');
@@ -114,3 +115,5 @@ export const Zap = createIconComponent('zap');
 // Special aliases
 export const ImageIcon = createIconComponent('image');
 export const Close = createIconComponent('x');
+export const PauseCircle = createIconComponent('pause-circle');
+export const Coffee = createIconComponent('coffee');

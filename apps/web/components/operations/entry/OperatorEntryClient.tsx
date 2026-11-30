@@ -11,6 +11,8 @@ import {
   resolveDefaultOperatorShift,
   formatTo12Hour,
   calculateEffectiveShiftDurationHours,
+  isShiftCodeEqual,
+  estimateShiftHoursAndOvertime,
 } from "@reachinternational/utils";
 import type { User, OperatorEntryContext, Machine, OperatorLastLogSummary, ClientShiftCode } from "@reachinternational/types";
 import { submitOperatorHourLogAction, getOperatorEntryContextAction } from "@/app/actions/operators";
@@ -115,34 +117,32 @@ export function OperatorEntryClient({
     let hasSyncedNotifications = false;
     let isSyncing = false;
 
-    // 1. Sync notifications persisted while the operator was offline (at most ONCE per
-    //    mount — previously re-fired on every channel re-SUBSCRIBE event).
+    // 1. Sync assisted shift entries recorded while the operator was offline (at most ONCE per
+    //    mount). General in-app notifications (shift reminders, lock alerts, approvals)
+    //    belong strictly inside the NotificationBell inbox and are NEVER toasted on page mount.
     const syncOfflineNotifications = async () => {
       if (isSyncing || hasSyncedNotifications || !isActive) return;
       isSyncing = true;
       try {
-        const { data: unreadNotifications } = await supabase
+        const { data: assistedNotifications } = await supabase
           .from("notifications")
           .select("id, title, message, metadata")
           .eq("user_id", user.id)
           .eq("is_read", false)
-          .order("created_at", { ascending: true })
-          .limit(20);
+          .or("category.eq.assisted_entry,category.eq.assisted_shift,metadata->>type.eq.assisted_shift")
+          .order("created_at", { ascending: false })
+          .limit(1);
 
         if (!isActive) return;
         hasSyncedNotifications = true;
 
-        if (unreadNotifications && unreadNotifications.length > 0) {
-          const ids: string[] = [];
-          for (const item of unreadNotifications) {
-            ids.push(item.id);
-            toast("info", item.title || "Shift Logged on Your Behalf", item.message);
-          }
-          await supabase
-            .from("notifications")
-            .update({ is_read: true, read_at: new Date().toISOString() })
-            .in("id", ids);
-
+        if (assistedNotifications && assistedNotifications.length > 0) {
+          const item = assistedNotifications[0];
+          toast(
+            "info",
+            item.title || "Shift Logged on Your Behalf",
+            item.message || "A supervisor recorded a shift entry on your behalf."
+          );
           if (isActive) router.refresh();
         }
       } catch (err) {
@@ -232,21 +232,44 @@ export function OperatorEntryClient({
     async function syncDateContext() {
       setIsContextLoading(true);
       try {
-        const res = await getOperatorEntryContextAction(user.id, logDate);
+        const res = await getOperatorEntryContextAction(user.id, logDate, context.machine?.id);
         if (!isCancelled && res.success && res.data) {
           const newCtx = res.data;
           setContext(newCtx);
-          setTodayLoggedCodes(newCtx.today_logged_shift_codes || []);
+          const logged = newCtx.today_logged_shift_codes || [];
+          setTodayLoggedCodes(logged);
           setTodayLogs(newCtx.today_logs || []);
           if (newCtx.last_hmr !== undefined && newCtx.last_hmr !== null) {
             const hmrStr = String(newCtx.last_hmr);
             setStartMeter(hmrStr);
             setEndMeter(hmrStr);
           }
-          if (newCtx.assigned_shift_code) {
-            setSelectedShiftCode(newCtx.assigned_shift_code);
-          } else if (newCtx.assigned_shift_codes && newCtx.assigned_shift_codes.length > 0) {
-            setSelectedShiftCode(newCtx.assigned_shift_codes[0]);
+          if (newCtx.today_logs && newCtx.today_logs.length > 0) {
+            const highestEnd = Math.max(...newCtx.today_logs.map((l: any) => Number(l.end_meter) || 0));
+            if (highestEnd > 0) {
+              setStartMeter(String(highestEnd));
+              setEndMeter(String(highestEnd));
+            }
+          }
+          const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0 ? newCtx.shift_codes : DEFAULT_CLIENT_SHIFTS;
+          const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
+          const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
+          let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || "S1";
+          if (isAssignedLogged) {
+            const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+            if (unlogged) targetShiftCode = unlogged.code;
+          }
+          setSelectedShiftCode(targetShiftCode);
+          const targetShift = effShifts.find((s) => isShiftCodeEqual(s.code, targetShiftCode));
+          if (targetShift) {
+            const s = formatTo12Hour(targetShift.start_time || targetShift.raw_start_time);
+            if (s) setStartTime(s);
+            const e = formatTo12Hour(targetShift.end_time || targetShift.raw_end_time);
+            if (e) setEndTime(e);
+            const otHours = targetShift.default_ot_minutes && targetShift.default_ot_minutes > 0
+              ? (targetShift.default_ot_minutes / 60).toString()
+              : "0";
+            setOvertimeHours(otHours);
           }
         }
       } catch (err) {
@@ -260,7 +283,61 @@ export function OperatorEntryClient({
     return () => {
       isCancelled = true;
     };
-  }, [logDate, user.id]);
+  }, [logDate, user.id, context.machine?.id]);
+
+  // Handle equipment selection change from the site fleet dropdown
+  const handleSelectMachine = useCallback(async (machineId: string) => {
+    if (!machineId || machineId === context.machine?.id) return;
+    setIsContextLoading(true);
+    try {
+      const res = await getOperatorEntryContextAction(user.id, logDate, machineId);
+      if (res.success && res.data) {
+        const newCtx = res.data;
+        setContext(newCtx);
+        const logged = newCtx.today_logged_shift_codes || [];
+        setTodayLoggedCodes(logged);
+        setTodayLogs(newCtx.today_logs || []);
+        if (newCtx.last_hmr !== undefined && newCtx.last_hmr !== null) {
+          const hmrStr = String(newCtx.last_hmr);
+          setStartMeter(hmrStr);
+          setEndMeter(hmrStr);
+        }
+        if (newCtx.today_logs && newCtx.today_logs.length > 0) {
+          const highestEnd = Math.max(...newCtx.today_logs.map((l: any) => Number(l.end_meter) || 0));
+          if (highestEnd > 0) {
+            setStartMeter(String(highestEnd));
+            setEndMeter(String(highestEnd));
+          }
+        }
+        const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0 ? newCtx.shift_codes : DEFAULT_CLIENT_SHIFTS;
+        const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
+        const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
+        let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || "S1";
+        if (isAssignedLogged) {
+          const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+          if (unlogged) targetShiftCode = unlogged.code;
+        }
+        setSelectedShiftCode(targetShiftCode);
+        const targetShift = effShifts.find((s) => isShiftCodeEqual(s.code, targetShiftCode));
+        if (targetShift) {
+          const s = formatTo12Hour(targetShift.start_time || targetShift.raw_start_time);
+          if (s) setStartTime(s);
+          const e = formatTo12Hour(targetShift.end_time || targetShift.raw_end_time);
+          if (e) setEndTime(e);
+          const otHours = targetShift.default_ot_minutes && targetShift.default_ot_minutes > 0
+            ? (targetShift.default_ot_minutes / 60).toString()
+            : "0";
+          setOvertimeHours(otHours);
+        }
+        toast("info", "Machine Selected", `Switched to ${newCtx.machine?.machine_id || "equipment"}.`);
+      }
+    } catch (err) {
+      console.error("Failed to load machine context:", err);
+      toast("error", "Error", "Could not load equipment details.");
+    } finally {
+      setIsContextLoading(false);
+    }
+  }, [user.id, logDate, context.machine?.id, toast]);
 
   const handleStartMeterChange = useCallback((val: string) => {
     // If endMeter is equal to startMeter or empty, auto-fill/keep in sync
@@ -302,7 +379,12 @@ export function OperatorEntryClient({
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>(() => {
     const paramShift = searchParams?.get("shift");
     if (paramShift) return paramShift;
-    return resolvedInitialShift?.code || context.assigned_shift_code || "S1";
+    const logged = context.today_logged_shift_codes || [];
+    if (resolvedInitialShift && !logged.some((c: string) => isShiftCodeEqual(c, resolvedInitialShift.code))) {
+      return resolvedInitialShift.code;
+    }
+    const unlogged = availableShifts.find((s) => !logged.some((c: string) => isShiftCodeEqual(c, s.code)));
+    return unlogged?.code || resolvedInitialShift?.code || context.assigned_shift_code || "S1";
   });
 
   // Deep Link Parameter Handlers (?date=YYYY-MM-DD&shift=CODE&machine=UUID)
@@ -315,7 +397,11 @@ export function OperatorEntryClient({
     if (paramShift && paramShift !== selectedShiftCode) {
       setSelectedShiftCode(paramShift);
     }
-  }, [searchParams, logDate, selectedShiftCode]);
+    const paramMachine = searchParams?.get("machine");
+    if (paramMachine && paramMachine !== context.machine?.id) {
+      handleSelectMachine(paramMachine);
+    }
+  }, [searchParams, logDate, selectedShiftCode, context.machine?.id, handleSelectMachine]);
 
   const [startTime, setStartTime] = useState<string>(() => {
     const raw = resolvedInitialShift?.start_time || resolvedInitialShift?.raw_start_time || context.operator?.shift_start;
@@ -379,14 +465,13 @@ export function OperatorEntryClient({
     }
 
     if (resolvedInitialShift) {
-      setSelectedShiftCode(resolvedInitialShift.code);
-      const s = formatTo12Hour(resolvedInitialShift.start_time || resolvedInitialShift.raw_start_time);
-      if (s) setStartTime(s);
-      const e = formatTo12Hour(resolvedInitialShift.end_time || resolvedInitialShift.raw_end_time);
-      if (e) setEndTime(e);
-      if (resolvedInitialShift.default_ot_minutes && resolvedInitialShift.default_ot_minutes > 0) {
-        setOvertimeHours((resolvedInitialShift.default_ot_minutes / 60).toString());
+      const isAssignedLogged = todayLoggedCodes.some((c: string) => isShiftCodeEqual(c, resolvedInitialShift.code));
+      let targetShift = resolvedInitialShift;
+      if (isAssignedLogged) {
+        const unlogged = availableShifts.find((s) => !todayLoggedCodes.some((c: string) => isShiftCodeEqual(c, s.code)));
+        if (unlogged) targetShift = unlogged;
       }
+      handleSelectShiftCode(targetShift.code);
     }
   }, [resolvedInitialShift, searchParams, availableShifts, handleSelectShiftCode]);
 
@@ -400,6 +485,17 @@ export function OperatorEntryClient({
   const [breakdownStartTime, setBreakdownStartTime] = useState<string>("02:00 PM");
   const [breakdownEndTime, setBreakdownEndTime] = useState<string>("03:00 PM");
   const [breakdownReason, setBreakdownReason] = useState<string>("");
+
+  // Variable shift detection from client context
+  const isVariableShift = Boolean(
+    context.client_shift_type === "variable" ||
+    (context.client as any)?.shift_type === "variable"
+  );
+
+  // Standby state
+  const [isStandby, setIsStandby] = useState<boolean>(false);
+  const [standbyReason, setStandbyReason] = useState<string>("heavy_rain");
+  const [standbyMinutes, setStandbyMinutes] = useState<number>(0);
 
   // Submission & Draft State
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -454,8 +550,44 @@ export function OperatorEntryClient({
     });
   }, [availableShifts, selectedShiftCode]);
 
+  // Live calculation of duration, cumulative daily overtime, and mechanical plausibility
+  const shiftEstimate = useMemo(() => {
+    if (isStandby) {
+      return {
+        durationMinutes: 0,
+        durationHours: 0,
+        regularMinutes: 0,
+        regularHours: 0,
+        overtimeMinutes: 0,
+        overtimeHours: 0,
+        isOvernight: false,
+        isMechanicalPlausible: true,
+        mechanicalWarning: null,
+      };
+    }
+
+    const existingTodayMinutes = (todayLogs || []).reduce((acc: number, l: any) => {
+      return acc + (Number(l.running_hours) || 0) * 60;
+    }, 0);
+
+    const bkdMin = isBreakdown && breakdownStats ? breakdownStats.totalMinutes : 0;
+
+    return estimateShiftHoursAndOvertime({
+      startTime,
+      endTime,
+      existingShiftsTodayMinutes: existingTodayMinutes,
+      standardDailyMinutes: 480,
+      breakdownMinutes: bkdMin,
+      standbyMinutes,
+      startMeter: startNum,
+      endMeter: endNum,
+    });
+  }, [isStandby, startTime, endTime, todayLogs, isBreakdown, breakdownStats, standbyMinutes, startNum, endNum]);
+
   // Shift duration hours calculation (Robust to 12h, 24h, seconds, shift template fallback, and overtime)
   const shiftDurationHours = useMemo(() => {
+    if (isStandby) return 0;
+    if (isVariableShift) return shiftEstimate.durationHours;
     return calculateEffectiveShiftDurationHours({
       startTime,
       endTime,
@@ -463,7 +595,7 @@ export function OperatorEntryClient({
       normalMinutes: activeShift?.normal_minutes,
       overtimeHours,
     });
-  }, [startTime, endTime, activeShift, overtimeHours]);
+  }, [isStandby, isVariableShift, shiftEstimate.durationHours, startTime, endTime, activeShift, overtimeHours]);
 
   // Save Draft
   const handleSaveDraft = useCallback(() => {
@@ -508,17 +640,8 @@ export function OperatorEntryClient({
     if (submitting || submittingRef.current) return;
 
     // Strict Unassigned Operator Guard
-    if (user.role === "operator" && (!context.machine?.id || assignedShiftCodes.length === 0)) {
-      toast(
-        "error",
-        "Not Assigned On This Date",
-        `You were not assigned to any equipment or shift on ${logDate}. Operators cannot submit shift logs for dates they were not assigned.`
-      );
-      return;
-    }
-
     if (!context.machine?.id) {
-      toast("error", "No Machine Assigned", "You cannot submit a log without an assigned machine.");
+      toast("error", "No Machine Selected", "Please select an operated machine to submit a shift log.");
       return;
     }
 
@@ -527,45 +650,49 @@ export function OperatorEntryClient({
       return;
     }
 
-    if (!endMeter.trim() || endNum < startNum) {
-      toast("error", "Invalid Meter", `End meter must be ≥ start meter (${startNum.toFixed(1)}).`);
-      return;
-    }
-
-    if (runningHours > 24) {
-      toast("error", "Excessive Hours", "Running hours cannot exceed 24h per shift.");
-      return;
-    }
-
-    if (isBreakdown) {
-      if (!breakdownStartTime || !breakdownEndTime) {
-        toast("error", "Window Required", "Enter breakdown start and end times.");
-        return;
-      }
-      const maxAllowedDuration = shiftDurationHours > 0 ? shiftDurationHours : 24;
-      if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowedDuration) {
-        toast(
-          "error",
-          "Breakdown Exceeds Shift",
-          `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowedDuration}h).`
-        );
-        return;
-      }
-    }
-
-    // Strict Assigned Shift Validation: Operator can only log for their assigned shift(s) on this machine
-    if (assignedShiftCodes.length > 0 && selectedShiftCode) {
-      const selectedNorm = selectedShiftCode.replace(/^shift\s*/i, "").trim().toUpperCase();
-      const isAssigned = assignedShiftCodes.some(
-        (c) => c.replace(/^shift\s*/i, "").trim().toUpperCase() === selectedNorm
+    if (!isVariableShift && !isStandby && todayLoggedCodes.some((code) => isShiftCodeEqual(code, selectedShiftCode))) {
+      toast(
+        "error",
+        "Shift Conflict",
+        `Shift ${selectedShiftCode} has already been recorded for ${context.machine?.machine_id || "this machine"} on ${logDate}. Duplicate entries on the same shift are not permitted.`
       );
-      if (!isAssigned) {
-        toast(
-          "error",
-          "Unassigned Shift",
-          `Assigned to Shift ${assignedShiftCodes.join(", ")} only.`
-        );
+      return;
+    }
+
+    if (isStandby) {
+      if (startNum !== endNum) {
+        toast("error", "Invalid Standby Reading", "For standby entries, starting and ending meters must be identical.");
         return;
+      }
+      if (!standbyReason) {
+        toast("error", "Reason Required", "Please select a reason for machine standby.");
+        return;
+      }
+    } else {
+      if (!endMeter.trim() || endNum < startNum) {
+        toast("error", "Invalid Meter", `End meter must be ≥ start meter (${startNum.toFixed(1)}).`);
+        return;
+      }
+
+      if (runningHours > 24) {
+        toast("error", "Excessive Hours", "Running hours cannot exceed 24h per shift.");
+        return;
+      }
+
+      if (isBreakdown) {
+        if (!breakdownStartTime || !breakdownEndTime) {
+          toast("error", "Window Required", "Enter breakdown start and end times.");
+          return;
+        }
+        const maxAllowedDuration = shiftDurationHours > 0 ? shiftDurationHours : 24;
+        if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowedDuration) {
+          toast(
+            "error",
+            "Breakdown Exceeds Shift",
+            `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowedDuration}h).`
+          );
+          return;
+        }
       }
     }
 
@@ -574,16 +701,19 @@ export function OperatorEntryClient({
 
     let bkdDurationStr: string | undefined;
     let bkdHours = 0;
-    if (isBreakdown && breakdownStats?.isValid) {
+    if (!isStandby && isBreakdown && breakdownStats?.isValid) {
       bkdDurationStr = breakdownStats.fullBreakdownString;
       bkdHours = breakdownStats.durationDecimalHours;
     }
 
-    const finalRemarks =
-      isBreakdown && breakdownReason.trim() ? `[Breakdown: ${breakdownReason.trim()}]` : undefined;
+    const finalRemarks = isStandby
+      ? `[Standby: ${standbyReason}]`
+      : (isBreakdown && breakdownReason.trim() ? `[Breakdown: ${breakdownReason.trim()}]` : undefined);
 
     const effectiveShift = (selectedShiftCode || "").replace(/^shift\s*/i, "").trim().toUpperCase();
-    const deterministicKey = `ihl_web_${context.machine.id}_${user.id}_${logDate}_${effectiveShift || "S1"}`;
+    const deterministicKey = isStandby
+      ? `ihl_web_${context.machine.id}_${user.id}_${logDate}_standby`
+      : `ihl_web_${context.machine.id}_${user.id}_${logDate}_${effectiveShift || "S1"}_${(startTime || "").replace(/\s+/g, "")}`;
 
     // Resolve shift-matched assignment ID to prevent multi-shift collision on same machine
     const matchedAss = context.assigned_shifts?.find(
@@ -599,19 +729,22 @@ export function OperatorEntryClient({
         location: context.client?.site || undefined,
         startDate: logDate,
         startMeter: startNum,
-        endMeter: endNum,
-        startTime,
-        endTime,
-        overtimeHours: parseFloat(overtimeHours) || 0,
-        isBreakdown,
-        breakdownStartTime: isBreakdown ? breakdownStartTime : undefined,
-        breakdownEndTime: isBreakdown ? breakdownEndTime : undefined,
-        breakdownDuration: bkdDurationStr,
-        breakdownHours: bkdHours,
+        endMeter: isStandby ? startNum : endNum,
+        startTime: isStandby ? undefined : startTime,
+        endTime: isStandby ? undefined : endTime,
+        overtimeHours: isStandby ? 0 : (isVariableShift ? shiftEstimate.overtimeHours : (parseFloat(overtimeHours) || 0)),
+        isBreakdown: isStandby ? false : isBreakdown,
+        breakdownStartTime: !isStandby && isBreakdown ? breakdownStartTime : undefined,
+        breakdownEndTime: !isStandby && isBreakdown ? breakdownEndTime : undefined,
+        breakdownDuration: !isStandby ? bkdDurationStr : undefined,
+        breakdownHours: !isStandby ? bkdHours : 0,
         shiftCode: effectiveShift || undefined,
-        machineCondition: isBreakdown ? "breakdown" : "good",
+        machineCondition: isStandby ? "good" : (isBreakdown ? "breakdown" : "good"),
         remarks: finalRemarks,
         idempotencyKey: deterministicKey,
+        isStandby,
+        standbyReason: isStandby ? standbyReason : undefined,
+        standbyMinutes: isStandby ? 0 : standbyMinutes,
       });
 
       if (res.success) {
@@ -711,17 +844,21 @@ export function OperatorEntryClient({
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {user.role === "operator" && (!context.machine?.id || assignedShiftCodes.length === 0) && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/20 p-3 text-xs text-amber-800 dark:text-amber-200">
-                <span className="font-semibold">No Active Assignment:</span> You were not assigned to any equipment or shift on {logDate}. Operators cannot submit shift logs for dates without an active assignment.
+            {!context.assigned_machine?.id && (
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
+                <span className="font-semibold">Unassigned Shift Entry:</span> No formal assignment recorded for {logDate}. You can select an operated machine from your worksite and log your shift.
               </div>
             )}
 
             {/* Section A: Assigned Machine & Client Info */}
             <OperatorMachineInfo
               machine={context.machine}
+              assignedMachine={context.assigned_machine}
               client={context.client}
               operator={context.operator}
+              siteMachines={context.site_machines}
+              onSelectMachine={handleSelectMachine}
+              isLoading={isContextLoading}
             />
 
             {/* Section B: HMR Meter Inputs & Live RT Calculation */}
@@ -749,29 +886,44 @@ export function OperatorEntryClient({
               endTime={endTime}
               onStartTimeChange={setStartTime}
               onEndTimeChange={setEndTime}
-              overtimeHours={overtimeHours}
+              overtimeHours={isVariableShift ? shiftEstimate.overtimeHours.toString() : overtimeHours}
               onOvertimeChange={setOvertimeHours}
-              shiftDurationHours={shiftDurationHours}
+              shiftDurationHours={isStandby ? 0 : (isVariableShift ? shiftEstimate.durationHours : shiftDurationHours)}
               shiftCodes={availableShifts}
               selectedShiftCode={selectedShiftCode}
               onSelectShiftCode={handleSelectShiftCode}
               assignedShiftCodes={assignedShiftCodes}
               todayLoggedShiftCodes={todayLoggedCodes}
               todayLogs={todayLogs}
+              isVariableShift={isVariableShift}
+              isStandby={isStandby}
+              onToggleStandby={(val) => {
+                setIsStandby(val);
+                if (val) {
+                  setEndMeter(startMeter);
+                  setIsBreakdown(false);
+                }
+              }}
+              standbyReason={standbyReason}
+              onStandbyReasonChange={setStandbyReason}
+              mechanicalWarning={shiftEstimate.mechanicalWarning}
+              regularHoursToday={shiftEstimate.regularHours}
             />
 
-            {/* Section D: Machine Breakdown (Code-Split / Lazy) */}
-            <BreakdownSection
-              isBreakdown={isBreakdown}
-              onToggleBreakdown={setIsBreakdown}
-              breakdownStartTime={breakdownStartTime}
-              breakdownEndTime={breakdownEndTime}
-              onBreakdownStartTimeChange={setBreakdownStartTime}
-              onBreakdownEndTimeChange={setBreakdownEndTime}
-              breakdownDurationText={breakdownStats?.fullBreakdownString}
-              breakdownReason={breakdownReason}
-              onBreakdownReasonChange={setBreakdownReason}
-            />
+            {/* Section E: Machine Breakdown (Code-Split / Lazy, hidden on Standby) */}
+            {!isStandby && (
+              <BreakdownSection
+                isBreakdown={isBreakdown}
+                onToggleBreakdown={setIsBreakdown}
+                breakdownStartTime={breakdownStartTime}
+                breakdownEndTime={breakdownEndTime}
+                onBreakdownStartTimeChange={setBreakdownStartTime}
+                onBreakdownEndTimeChange={setBreakdownEndTime}
+                breakdownDurationText={breakdownStats?.fullBreakdownString}
+                breakdownReason={breakdownReason}
+                onBreakdownReasonChange={setBreakdownReason}
+              />
+            )}
 
 
             {/* Form Footer Actions */}
@@ -794,7 +946,7 @@ export function OperatorEntryClient({
                   type="submit"
                   variant="primary"
                   loading={submitting || isContextLoading}
-                  disabled={!context.machine?.id || (user.role === "operator" && assignedShiftCodes.length === 0) || !endMeter.trim() || endNum < startNum}
+                  disabled={!context.machine?.id || !endMeter.trim() || endNum < startNum}
                   icon={<Send className="h-3.5 w-3.5" />}
                   className="flex-1 sm:flex-none text-xs font-semibold"
                 >

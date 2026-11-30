@@ -74,6 +74,7 @@ export async function createClient(
       billing_pincode: data.isBillingAddressDifferent ? data.billingPincode?.trim() || null : null,
       status: data.status || "active",
       maintenance_allowance_minutes: data.maintenanceAllowanceMinutes ?? 0,
+      shift_type: data.shiftType || "fixed",
     };
 
     const supabase = await createSupabaseServerClient();
@@ -255,6 +256,7 @@ export async function updateClient(
       billing_pincode: data.isBillingAddressDifferent ? data.billingPincode?.trim() || null : null,
       status: data.status || "active",
       maintenance_allowance_minutes: data.maintenanceAllowanceMinutes ?? 0,
+      ...(data.shiftType ? { shift_type: data.shiftType } : {}),
       updated_at: new Date().toISOString(),
     };
 

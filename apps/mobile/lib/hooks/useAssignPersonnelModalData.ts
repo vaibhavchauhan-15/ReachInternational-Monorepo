@@ -38,7 +38,7 @@ export interface MachineOptionItem {
   current_supervisor_id?: string | null;
   health_status?: string | null;
   status?: string | null;
-  client?: { id: string; company_name: string } | null;
+  client?: { id: string; company_name: string; shift_type?: string | null } | null;
 }
 
 export interface OperatorOptionItem {
@@ -71,6 +71,12 @@ export const DEFAULT_MODAL_SHIFTS: ClientShiftOption[] = [
   { code: 'S1', name: 'Shift S1', start_time: '06:00 AM', end_time: '02:00 PM' },
   { code: 'S2', name: 'Shift S2', start_time: '02:00 PM', end_time: '10:00 PM' },
   { code: 'S3', name: 'Shift S3', start_time: '10:00 PM', end_time: '06:00 AM', crosses_midnight: true },
+];
+
+export const DEFAULT_VARIABLE_MODAL_SHIFTS: ClientShiftOption[] = [
+  { code: 'S1', name: 'Shift S1', start_time: '08:00 AM', end_time: '04:00 PM' },
+  { code: 'S2', name: 'Shift S2', start_time: '04:00 PM', end_time: '12:00 AM' },
+  { code: 'S3', name: 'Shift S3', start_time: '12:00 AM', end_time: '08:00 AM', crosses_midnight: true },
 ];
 
 export interface UseAssignPersonnelModalDataOptions {
@@ -162,7 +168,7 @@ export function useAssignPersonnelMachines({
     queryFn: async ({ signal }) => {
       let query = supabase
         .from('machines')
-        .select('id, machine_id, model, serial_number, client_id, supervisor_ids, current_supervisor_id, health_status, status, client:clients(id, company_name)')
+        .select('id, machine_id, model, serial_number, client_id, supervisor_ids, current_supervisor_id, health_status, status, client:clients(id, company_name, shift_type)')
         .neq('status', 'scrapped')
         .order('machine_id', { ascending: true })
         .abortSignal(signal);
@@ -434,9 +440,20 @@ export function useClientShiftCodes(clientId?: string | null, enabled: boolean =
     enabled: Boolean(clientId) && enabled,
     staleTime: 60_000,
     gcTime: 10 * 60_000,
-    placeholderData: DEFAULT_MODAL_SHIFTS,
     queryFn: async ({ signal }) => {
-      if (!clientId) return DEFAULT_MODAL_SHIFTS;
+      if (!clientId) return [];
+
+      // Check if client operates under variable shift model
+      const { data: clientData } = await supabase
+        .from('clients')
+        .select('shift_type')
+        .eq('id', clientId)
+        .abortSignal(signal)
+        .maybeSingle();
+
+      if (clientData?.shift_type === 'variable') {
+        return [];
+      }
 
       const { data, error } = await supabase
         .from('client_shift_codes')
@@ -447,7 +464,7 @@ export function useClientShiftCodes(clientId?: string | null, enabled: boolean =
         .abortSignal(signal);
 
       if (error || !data || data.length === 0) {
-        return DEFAULT_MODAL_SHIFTS;
+        return [];
       }
 
       return data.map((s) => ({

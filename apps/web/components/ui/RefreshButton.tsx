@@ -6,7 +6,7 @@ import { AnimatedRefresh } from "./animated-icons";
 import { Button, type ButtonVariant } from "./Button";
 import { useToast } from "./Toast";
 import { InfoTooltip } from "./Tooltip";
-import { refreshPageDataAction } from "@/app/actions/refresh";
+import { triggerClientRefresh } from "@/lib/refresh";
 
 export interface RefreshButtonProps {
   path?: string;
@@ -39,8 +39,9 @@ export function RefreshButton({
       try {
         if (onRefresh) {
           await onRefresh();
+        } else {
+          await triggerClientRefresh(path, tag);
         }
-        await refreshPageDataAction(path, tag);
         router.refresh();
 
         const nowTime = new Date().toLocaleTimeString([], {

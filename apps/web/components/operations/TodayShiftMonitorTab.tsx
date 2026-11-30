@@ -466,16 +466,28 @@ export function TodayShiftMonitorTab({
     });
     rows.forEach((r) => {
       if (r.machine_id && !map.has(r.machine_id)) {
+        const clientShiftType =
+          (r as any).client_shift_type ||
+          (r.shift_name === "Variable Shift" || r.shift_code === "VAR" ? "variable" : "fixed");
+
         map.set(r.machine_id, {
           id: r.machine_id,
           machine_id: r.machine_code,
           serial_number: r.machine_serial_number,
           model: r.machine_model,
           client_id: r.client_id,
-          client: r.client_name ? { company_name: r.client_name, code: r.client_code } : undefined,
+          client_shift_type: clientShiftType,
+          client: r.client_name
+            ? {
+                id: r.client_id,
+                company_name: r.client_name,
+                code: r.client_code,
+                shift_type: clientShiftType,
+              }
+            : undefined,
           status: (r.machine_status as any) || "active",
           health_status: (r.machine_health_status as any) || "active",
-        } as Machine);
+        } as unknown as Machine);
       }
     });
     return Array.from(map.values());

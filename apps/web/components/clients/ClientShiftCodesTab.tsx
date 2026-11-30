@@ -26,6 +26,7 @@ import { invalidateClientShiftsCache } from "@/lib/cache/client-shifts-cache";
 export interface ClientShiftCodesTabProps {
   clientId: string;
   clientName: string;
+  clientShiftType?: "fixed" | "variable";
   initialShiftCodes?: ClientShiftCode[];
   canManage?: boolean;
 }
@@ -33,6 +34,7 @@ export interface ClientShiftCodesTabProps {
 export function ClientShiftCodesTab({
   clientId,
   clientName,
+  clientShiftType = "fixed",
   initialShiftCodes = [],
   canManage = true,
 }: ClientShiftCodesTabProps) {
@@ -85,12 +87,12 @@ export function ClientShiftCodesTab({
     setEditingShift(null);
     setCode(
       shiftCodes.length === 0
-        ? "A"
+        ? "S1"
         : shiftCodes.length === 1
-        ? "B"
+        ? "S2"
         : shiftCodes.length === 2
-        ? "C"
-        : String.fromCharCode(65 + shiftCodes.length)
+        ? "S3"
+        : `S${shiftCodes.length + 1}`
     );
     setName("");
     setStartTime("06:00");
@@ -124,7 +126,7 @@ export function ClientShiftCodesTab({
   const handleSaveShift = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim()) {
-      setFormError("Shift code is required (e.g. A, B, C).");
+      setFormError("Shift code is required (e.g. S1, S2, S3).");
       return;
     }
     if (!startTime || !endTime) {
@@ -225,7 +227,9 @@ export function ClientShiftCodesTab({
             </span>
           </div>
           <p className="text-xs text-[var(--color-mute)] mt-0.5">
-            Configured shift windows (A/B/C) and built-in overtime policies for {clientName}. Active machine assignments dynamically reflect these shifts.
+            {clientShiftType === "variable"
+              ? `Variable Shift Operating Model Active for ${clientName}. Daily shift hours vary per site work; operators record actual clock times dynamically upon shift completion.`
+              : `Configured shift windows and built-in overtime policies for ${clientName}. Active machine assignments dynamically reflect these shifts.`}
           </p>
         </div>
 
@@ -244,91 +248,154 @@ export function ClientShiftCodesTab({
         )}
       </div>
 
-      {/* ─── Shift Codes List / Empty State with 1-Click Presets ─── */}
+      {/* ─── Shift Codes List / Empty State with 1-Click Presets or Variable Operating Model ─── */}
       {shiftCodes.length === 0 ? (
-        <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-5 space-y-4">
-          <div className="text-center max-w-lg mx-auto space-y-1.5">
-            <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
-              <Sparkles size={22} />
+        clientShiftType === "variable" ? (
+          <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-5 space-y-4">
+            <div className="text-center max-w-lg mx-auto space-y-1.5">
+              <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
+                <Clock size={22} />
+              </div>
+              <h4 className="text-sm font-bold text-[var(--color-ink)]">
+                Variable Shift Operating Model Active
+              </h4>
+              <p className="text-xs text-[var(--color-mute)] leading-relaxed">
+                Daily shift timings for {clientName} vary per site requirements and are not fixed in advance. Nominal duty slots (S1, S2, S3) are enabled by default, and operators record their exact start and end clock times upon completing work.
+              </p>
             </div>
-            <h4 className="text-sm font-bold text-[var(--color-ink)]">
-              Configure Operational Shifts for {clientName}
-            </h4>
-            <p className="text-xs text-[var(--color-mute)] leading-relaxed">
-              Standardize shift selection for operators and supervisors. Click any 1-click industry template below to provision immediately, or configure custom timings.
-            </p>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
-            {CLIENT_SHIFT_PRESETS.filter((p) => p.shifts.length > 0).map((preset) => {
-              const isThisApplying = isApplyingPreset === preset.id;
-              return (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              {[
+                { code: "S1", name: "Shift S1", desc: "Primary Day Duty Slot", timing: "Flexible Start • Dynamic End" },
+                { code: "S2", name: "Shift S2", desc: "Secondary Duty Slot", timing: "Flexible Start • Dynamic End" },
+                { code: "S3", name: "Shift S3", desc: "Night / Relief Duty Slot", timing: "Flexible Start • Dynamic End" },
+              ].map((slot) => (
                 <div
-                  key={preset.id}
-                  data-hover-parent
-                  className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 flex flex-col justify-between hover:border-sky-500/40 transition-all shadow-xs space-y-3"
+                  key={slot.code}
+                  className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 space-y-2 shadow-xs"
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/20">
-                        {preset.badge}
-                      </span>
-                    </div>
-                    <h5 className="text-xs font-bold text-[var(--color-ink)] leading-snug">
-                      {preset.name}
-                    </h5>
-                    <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
-                      {preset.description}
-                    </p>
-
-                    <div className="flex flex-wrap gap-1 pt-1.5 border-t border-[var(--color-hairline)]">
-                      {preset.shifts.map((s) => (
-                        <span
-                          key={s.code}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--color-canvas)] border border-[var(--color-hairline)] text-[var(--color-ink)]"
-                        >
-                          <strong className="text-sky-600 dark:text-sky-400">{s.code}:</strong>
-                          <span>{s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</span>
-                          {s.crossesMidnight && <Moon size={9} className="text-purple-500 shrink-0" />}
-                        </span>
-                      ))}
-                    </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/20">
+                      Duty Slot {slot.code}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      Active
+                    </span>
                   </div>
-
-                  {canManage && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      loading={isThisApplying}
-                      disabled={Boolean(isApplyingPreset)}
-                      onClick={() => handleApplyPreset(preset.id, "replace")}
-                      className="w-full text-xs font-bold gap-1 mt-2"
-                    >
-                      <Sparkles size={12} />
-                      <span>1-Click Apply</span>
-                    </Button>
-                  )}
+                  <h5 className="text-xs font-bold text-[var(--color-ink)]">
+                    {slot.name}
+                  </h5>
+                  <p className="text-[11px] text-[var(--color-mute)]">
+                    {slot.desc}
+                  </p>
+                  <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between text-[10px] font-mono text-[var(--color-mute)]">
+                    <span>{slot.timing}</span>
+                    <span className="text-sky-600 dark:text-sky-400 font-semibold">8h Normal</span>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-
-          {canManage && (
-            <div className="text-center pt-2 border-t border-[var(--color-hairline)]">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={openCreateModal}
-                className="gap-1.5 text-xs font-semibold"
-              >
-                <Plus size={13} />
-                <span>Configure Custom Shift Manually</span>
-              </Button>
+              ))}
             </div>
-          )}
-        </div>
+
+            {canManage && (
+              <div className="text-center pt-2 border-t border-[var(--color-hairline)]">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={openCreateModal}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Plus size={13} />
+                  <span>Add Custom Duty Slot Override</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-5 space-y-4">
+            <div className="text-center max-w-lg mx-auto space-y-1.5">
+              <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
+                <Sparkles size={22} />
+              </div>
+              <h4 className="text-sm font-bold text-[var(--color-ink)]">
+                Configure Operational Shifts for {clientName}
+              </h4>
+              <p className="text-xs text-[var(--color-mute)] leading-relaxed">
+                Standardize shift selection for operators and supervisors. Click any 1-click industry template below to provision immediately, or configure custom timings.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+              {CLIENT_SHIFT_PRESETS.filter((p) => p.shifts.length > 0).map((preset) => {
+                const isThisApplying = isApplyingPreset === preset.id;
+                return (
+                  <div
+                    key={preset.id}
+                    data-hover-parent
+                    className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 flex flex-col justify-between hover:border-sky-500/40 transition-all shadow-xs space-y-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/20">
+                          {preset.badge}
+                        </span>
+                      </div>
+                      <h5 className="text-xs font-bold text-[var(--color-ink)] leading-snug">
+                        {preset.name}
+                      </h5>
+                      <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                        {preset.description}
+                      </p>
+
+                      <div className="flex flex-wrap gap-1 pt-1.5 border-t border-[var(--color-hairline)]">
+                        {preset.shifts.map((s) => (
+                          <span
+                            key={s.code}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--color-canvas)] border border-[var(--color-hairline)] text-[var(--color-ink)]"
+                          >
+                            <strong className="text-sky-600 dark:text-sky-400">{s.code}:</strong>
+                            <span>{s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</span>
+                            {s.crossesMidnight && <Moon size={9} className="text-purple-500 shrink-0" />}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {canManage && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        loading={isThisApplying}
+                        disabled={Boolean(isApplyingPreset)}
+                        onClick={() => handleApplyPreset(preset.id, "replace")}
+                        className="w-full text-xs font-bold gap-1 mt-2"
+                      >
+                        <Sparkles size={12} />
+                        <span>1-Click Apply</span>
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {canManage && (
+              <div className="text-center pt-2 border-t border-[var(--color-hairline)]">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={openCreateModal}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Plus size={13} />
+                  <span>Configure Custom Shift Manually</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {shiftCodes.map((shift) => {

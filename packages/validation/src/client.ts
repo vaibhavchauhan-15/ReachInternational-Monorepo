@@ -19,6 +19,7 @@ export const CreateClientSchema = z.object({
   billingDistrict: z.string().trim().max(100, "Billing district cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingState: z.string().trim().max(100, "Billing state cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingPincode: z.string().trim().max(20, "Billing pincode cannot exceed 20 characters").optional().nullable().or(z.literal("")),
+  shiftType: z.enum(["fixed", "variable"]).default("fixed"),
   status: z.enum(["active", "inactive"]).default("active"),
   /**
    * Monthly maintenance allowance in integer minutes per machine (per calendar month).
@@ -84,6 +85,7 @@ export const UpdateClientSchema = z.object({
   billingDistrict: z.string().trim().max(100, "Billing district cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingState: z.string().trim().max(100, "Billing state cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingPincode: z.string().trim().max(20, "Billing pincode cannot exceed 20 characters").optional().nullable().or(z.literal("")),
+  shiftType: z.enum(["fixed", "variable"]).default("fixed"),
   status: z.enum(["active", "inactive"]).default("active"),
   /** Monthly maintenance allowance in integer minutes per machine (per calendar month). 0 = no allowance. */
   maintenanceAllowanceMinutes: z.number().int("Must be a whole number").min(0, "Cannot be negative").max(44640, "Cannot exceed 31 days (44640 minutes)").optional().default(0),

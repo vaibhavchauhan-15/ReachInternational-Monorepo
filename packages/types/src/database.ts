@@ -643,6 +643,18 @@ export interface MachineHourLog {
   conflict_resolution_notes?: string | null;
   entered_by?: string | null;
   entry_source?: "operator" | "supervisor" | "manager" | "admin" | "super_admin" | string | null;
+  is_standby?: boolean;
+  standby_reason?: "weather_heavy_rain" | "client_site_stoppage" | "client_no_material" | "client_requested_standby" | null;
+  standby_minutes?: number;
+  ot_basis?: "stored" | "daily";
+  replaces_log_id?: string | null;
+  effective_shift_label?: string;
+  review_status?: "unflagged" | "flagged" | "approved" | "rejected";
+  review_reasons?: string[];
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_notes?: string | null;
+  is_payable?: boolean;
   created_at: string;
   operator?: Pick<User, "id" | "full_name" | "phone" | "email"> | null;
   supervisor?: Pick<User, "id" | "full_name" | "phone" | "email"> | null;
@@ -707,12 +719,38 @@ export interface OperatorEntryContext {
     machine_id: string;
     model?: string | null;
     serial_number?: string | null;
+    client_id?: string | null;
+    site_id?: string | null;
+    hour_meter?: number | null;
+    status?: string | null;
+  } | null;
+  assigned_machine?: {
+    id: string;
+    machine_id: string;
+    model?: string | null;
+    serial_number?: string | null;
+    hour_meter?: number;
   } | null;
   client: {
     id: string;
     company_name: string;
     site: string;
+    shift_type?: "fixed" | "variable";
   } | null;
+  client_shift_type?: "fixed" | "variable";
+  site_machines?: Array<{
+    id: string;
+    machine_id: string;
+    model?: string | null;
+    serial_number?: string | null;
+    hour_meter?: number;
+    status?: string | null;
+    client_id?: string | null;
+    site_id?: string | null;
+    client_name?: string | null;
+    site_name?: string | null;
+    site_city?: string | null;
+  }>;
   last_hmr: number;
   last_log?: OperatorLastLogSummary | null;
   shift_codes?: ClientShiftCode[];
@@ -744,7 +782,22 @@ export interface OperatorEntryContext {
     start_time: string;
     end_time: string;
     is_breakdown?: boolean;
+    is_standby?: boolean;
+    standby_reason?: string | null;
   }>;
+  has_standby_today?: boolean;
+}
+
+export interface MachineLogReview {
+  id: string;
+  log_id: string;
+  status: "flagged" | "approved" | "rejected";
+  flagged_reasons: string[];
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_notes?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface TodayShiftMonitorRow {
@@ -779,6 +832,11 @@ export interface TodayShiftMonitorRow {
   remarks: string | null;
   machine_status?: string | null;
   machine_health_status?: "active" | "under_maintenance" | "breakdown" | "spare" | string | null;
+  is_standby?: boolean | null;
+  standby_reason?: string | null;
+  standby_minutes?: number | null;
+  is_flagged_for_review?: boolean | null;
+  review_status?: "pending" | "approved" | "rejected" | null;
 }
 
 export interface ShiftTaskRow {
@@ -1292,6 +1350,7 @@ export interface CRMClient {
    * Breakdowns up to this total per machine per month are classified as Maintenance.
    */
   maintenance_allowance_minutes?: number;
+  shift_type?: "fixed" | "variable";
   status: "active" | "inactive";
   deleted_at?: string | null;
   created_at: string;

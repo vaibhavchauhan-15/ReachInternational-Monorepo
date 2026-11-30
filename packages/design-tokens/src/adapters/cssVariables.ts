@@ -116,6 +116,12 @@ export function generateRootCssVariables(): string {
   --color-success: ${colorsLight.success};
   --color-success-deep: ${colorsLight.successDeep};
 
+  /* Notification priority strips */
+  --color-priority-critical: ${colorsLight.priorityCritical};
+  --color-priority-high: ${colorsLight.priorityHigh};
+  --color-priority-normal: ${colorsLight.priorityNormal};
+  --color-priority-low: ${colorsLight.priorityLow};
+
   /* Elevation */
   --shadow-none: ${elevationLight.none};
   --shadow-whisper: ${elevationLight.whisper};
@@ -171,6 +177,12 @@ export function generateRootCssVariables(): string {
   --color-warning-deep: ${colorsDark.warningDeep};
   --color-success: ${colorsDark.success};
   --color-success-deep: ${colorsDark.successDeep};
+
+  /* Notification priority strips */
+  --color-priority-critical: ${colorsDark.priorityCritical};
+  --color-priority-high: ${colorsDark.priorityHigh};
+  --color-priority-normal: ${colorsDark.priorityNormal};
+  --color-priority-low: ${colorsDark.priorityLow};
 
   --shadow-whisper: ${elevationDark.whisper};
   --shadow-floating: ${elevationDark.floating};

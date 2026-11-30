@@ -7,11 +7,10 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
-  FlatList,
   StyleSheet,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native';
+import Animated, { LinearTransition, Easing } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../lib/auth/useAuth';
 import { MobileHeader } from '../../components/ui/MobileHeader';
@@ -22,13 +21,10 @@ import { useTheme } from '../../components/ui/ThemeProvider';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
+import { MobileSwipeToDelete } from '../../components/notifications/MobileSwipeToDelete';
+import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
+import { deleteMotion } from '@reachinternational/design-tokens';
 import {
-  Bell,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  ShieldAlert,
-  FileText,
   ChevronRight,
   Check,
 } from '../../components/ui/icon';
@@ -37,64 +33,44 @@ import {
   useNotificationUnreadCount,
   useMarkNotificationRead,
   useMarkAllNotificationsRead,
+  useDeleteNotification,
 } from '../../lib/hooks/useNotificationsData';
 import type { NotificationItem } from '@reachinternational/types';
 import {
   formatNotificationTimeIST,
-  getNotificationCategoryVisual,
   capNotificationCount,
 } from '@reachinternational/utils';
 import { resolveNotificationNav } from '@reachinternational/permissions';
 import { haptics } from '../../lib/haptics';
 
-function CategoryIcon({ category, isUnread }: { category: string; isUnread: boolean }) {
-  const { theme } = useTheme();
+function getPriorityColor(priority: string | undefined, theme: any): string {
+  switch (priority) {
+    case 'critical':
+      return theme.colors.priorityCritical;
+    case 'high':
+      return theme.colors.priorityHigh;
+    case 'low':
+      return theme.colors.priorityLow;
+    case 'normal':
+    default:
+      return theme.colors.priorityNormal;
+  }
+}
 
-  const renderIcon = () => {
-    switch (category) {
-      case 'breakdown':
-      case 'maintenance':
-        return <AlertTriangle size={15} color={theme.colors.warning} />;
-      case 'shift_reminder':
-        return <Clock size={15} color={theme.colors.link} />;
-      case 'approvals':
-      case 'approval':
-        return <CheckCircle2 size={15} color={theme.colors.success} />;
-      case 'security':
-        return <ShieldAlert size={15} color={theme.colors.error} />;
-      case 'payroll':
-      case 'rfq':
-        return <FileText size={15} color="#6366f1" />;
-      case 'system':
-      default:
-        return <Bell size={15} color={theme.colors.mute} />;
-    }
-  };
-
-  return (
-    <View
-      style={[
-        styles.iconContainer,
-        {
-          backgroundColor: isUnread ? theme.colors.canvasElevated : theme.colors.canvas,
-          borderColor: theme.colors.hairline,
-        },
-      ]}
-    >
-      {renderIcon()}
-      {isUnread && (
-        <View
-          style={[
-            styles.unreadDot,
-            {
-              backgroundColor: theme.colors.link,
-              borderColor: theme.colors.canvas,
-            },
-          ]}
-        />
-      )}
-    </View>
-  );
+/** Non-visual priority label kept alongside the coloured strip so priority
+ *  is never conveyed by colour alone. */
+function getPriorityLabel(priority?: string): string {
+  switch (priority) {
+    case 'critical':
+      return 'Critical priority';
+    case 'high':
+      return 'High priority';
+    case 'low':
+      return 'Low priority';
+    case 'normal':
+    default:
+      return 'Normal priority';
+  }
 }
 
 interface NotificationRowProps {
@@ -110,8 +86,9 @@ const NotificationRow = React.memo(function NotificationRow({
 }: NotificationRowProps) {
   const { theme } = useTheme();
   const isUnread = !item.read_at;
-  const visual = getNotificationCategoryVisual(item.category);
   const timeFormatted = formatNotificationTimeIST(item.created_at);
+  const priorityColor = getPriorityColor(item.priority, theme);
+  const priorityLabel = getPriorityLabel(item.priority);
 
   const nav = resolveNotificationNav(
     item.route_key,
@@ -125,7 +102,7 @@ const NotificationRow = React.memo(function NotificationRow({
       onPress={() => onPress(item)}
       hitSlopToMin48={true}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}, ${timeFormatted}. ${isUnread ? 'Unread.' : 'Read.'}`}
+      accessibilityLabel={`${item.title}, ${timeFormatted}. ${isUnread ? 'Unread.' : 'Read.'} ${priorityLabel}.`}
       style={[
         styles.rowItem,
         {
@@ -136,69 +113,52 @@ const NotificationRow = React.memo(function NotificationRow({
         },
       ]}
     >
-      {/* Category Icon with Unread Dot */}
-      <CategoryIcon category={item.category} isUnread={isUnread} />
+      {/* Priority thin vertical strip: 4×12–12dp capsule, fully rounded
+          (borderRadius 2 = half of the 4dp width) on all four corners.
+          Decorative: no pointer events, no press feedback. Priority is also
+          conveyed via the accessibilityLabel. */}
+      <View
+        style={[
+          styles.priorityIndicatorBar,
+          {
+            backgroundColor: priorityColor,
+            opacity: isUnread ? 1 : 0.45,
+          },
+        ]}
+        accessibilityElementsHidden={true}
+        importantForAccessibility="no"
+      />
 
-      {/* Main Body */}
+      {/* Main Body (Category icon removed per specification) */}
       <View style={styles.itemContent}>
-        {/* Badges and Timestamp Row */}
-        <View style={styles.metaRow}>
-          <View
+        {/* Title and Timestamp Header Row */}
+        <View style={styles.headerRow}>
+          <Text
+            variant={isUnread ? 'heading' : 'body'}
             style={[
-              styles.categoryPill,
-              {
-                backgroundColor: isUnread
-                  ? theme.colors.canvasElevated
-                  : theme.colors.hairline,
-              },
+              styles.titleText,
+              { color: theme.colors.ink },
             ]}
+            numberOfLines={1}
           >
-            <Text
-              variant="micro"
-              style={[
-                styles.categoryText,
-                { color: isUnread ? theme.colors.link : theme.colors.mute },
-              ]}
-              numberOfLines={1}
-            >
-              {visual.label}
-            </Text>
-          </View>
+            {item.title}
+          </Text>
 
-          {item.priority === 'critical' && (
-            <View style={[styles.priorityPill, { backgroundColor: '#fee2e2' }]}>
-              <Text variant="micro" style={[styles.priorityText, { color: '#b91c1c' }]}>
-                Urgent
-              </Text>
-            </View>
-          )}
-
-          {item.priority === 'high' && (
-            <View style={[styles.priorityPill, { backgroundColor: '#fef3c7' }]}>
-              <Text variant="micro" style={[styles.priorityText, { color: '#b45309' }]}>
-                Important
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.timeSpacer}>
+          <View style={styles.timeRow}>
+            {item.priority === 'critical' && (
+              <View
+                style={[
+                  styles.urgentDot,
+                  { backgroundColor: theme.colors.error },
+                ]}
+                accessibilityLabel="Urgent"
+              />
+            )}
             <Text variant="micro" style={{ color: theme.colors.mute }}>
               {timeFormatted}
             </Text>
           </View>
         </View>
-
-        {/* Title */}
-        <Text
-          variant={isUnread ? 'heading' : 'body'}
-          style={[
-            styles.titleText,
-            { color: theme.colors.ink },
-          ]}
-          numberOfLines={2}
-        >
-          {item.title}
-        </Text>
 
         {/* Body Text */}
         {Boolean(item.body) && (
@@ -215,7 +175,7 @@ const NotificationRow = React.memo(function NotificationRow({
       {/* Chevron indicator if navigation target exists */}
       {Boolean(nav.mobileRoute) && (
         <View style={styles.chevronContainer}>
-          <ChevronRight size={14} color={theme.colors.mute} />
+          <ChevronRight size={13} color={theme.colors.mute} />
         </View>
       )}
     </Touchable>
@@ -226,7 +186,25 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { user } = useAuth();
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const reduceMotion = useReducedMotion();
+  const [filter, setFilter] = useState<'all' | 'unread'>('unread');
+
+  // Sibling reflow after a delete: layout animation matching the collapse token.
+  // Reduced motion collapses instantly (duration 0).
+  const collapseTransition = useMemo(
+    () =>
+      LinearTransition.duration(
+        reduceMotion ? deleteMotion.reduced.collapseMs : deleteMotion.collapse.swipe.durationMs
+      ).easing(
+        Easing.bezier(
+          deleteMotion.collapse.swipe.easing[0],
+          deleteMotion.collapse.swipe.easing[1],
+          deleteMotion.collapse.swipe.easing[2],
+          deleteMotion.collapse.swipe.easing[3]
+        )
+      ),
+    [reduceMotion]
+  );
 
   const {
     data,
@@ -243,11 +221,16 @@ export default function NotificationsScreen() {
   const { data: unreadCount = 0 } = useNotificationUnreadCount();
   const markReadMutation = useMarkNotificationRead();
   const markAllReadMutation = useMarkAllNotificationsRead();
+  const deleteMutation = useDeleteNotification();
 
   // Flattened items from all keyset pages
   const items = useMemo(() => {
     return data?.pages.flatMap((page) => page.items) ?? [];
   }, [data]);
+
+  const totalCount = useMemo(() => {
+    return data?.pages[0]?.totalCount ?? items.length;
+  }, [data, items.length]);
 
   const handleItemPress = useCallback(
     (item: NotificationItem) => {
@@ -278,6 +261,13 @@ export default function NotificationsScreen() {
     markAllReadMutation.mutate();
   }, [unreadCount, markAllReadMutation]);
 
+  const handleDelete = useCallback(
+    (itemId: string) => {
+      deleteMutation.mutate([itemId]);
+    },
+    [deleteMutation]
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {/* Header with Back button */}
@@ -298,29 +288,6 @@ export default function NotificationsScreen() {
         ]}
       >
         <View style={styles.pillContainer}>
-          <Pressable
-            variant="chip"
-            onPress={() => {
-              setFilter('all');
-            }}
-            hitSlopToMin48={true}
-            style={[
-              styles.filterPill,
-              filter === 'all'
-                ? [styles.activePill, { backgroundColor: theme.colors.ink }]
-                : [styles.inactivePill, { borderColor: theme.colors.hairline }],
-            ]}
-          >
-            <Text
-              variant="label"
-              style={{
-                color: filter === 'all' ? theme.colors.canvas : theme.colors.mute,
-              }}
-            >
-              All
-            </Text>
-          </Pressable>
-
           <Pressable
             variant="chip"
             onPress={() => {
@@ -363,6 +330,49 @@ export default function NotificationsScreen() {
               </View>
             )}
           </Pressable>
+
+          <Pressable
+            variant="chip"
+            onPress={() => {
+              setFilter('all');
+            }}
+            hitSlopToMin48={true}
+            style={[
+              styles.filterPill,
+              filter === 'all'
+                ? [styles.activePill, { backgroundColor: theme.colors.ink }]
+                : [styles.inactivePill, { borderColor: theme.colors.hairline }],
+            ]}
+          >
+            <Text
+              variant="label"
+              style={{
+                color: filter === 'all' ? theme.colors.canvas : theme.colors.mute,
+              }}
+            >
+              All
+            </Text>
+            {totalCount > 0 && (
+              <View
+                style={[
+                  styles.unreadCountBadge,
+                  {
+                    backgroundColor:
+                      filter === 'all' ? theme.colors.canvas : theme.colors.hairline,
+                  },
+                ]}
+              >
+                <Text
+                  variant="micro"
+                  style={{
+                    color: filter === 'all' ? theme.colors.ink : theme.colors.mute,
+                  }}
+                >
+                  {capNotificationCount(totalCount)}
+                </Text>
+              </View>
+            )}
+          </Pressable>
         </View>
 
         {/* Mark All Read Action Button */}
@@ -397,7 +407,6 @@ export default function NotificationsScreen() {
                 { borderBottomColor: theme.colors.hairline },
               ]}
             >
-              <Skeleton width={36} height={36} borderRadius={8} />
               <View style={styles.skeletonLines}>
                 <Skeleton width={80} height={12} borderRadius={4} />
                 <Skeleton width="85%" height={16} borderRadius={4} />
@@ -428,15 +437,20 @@ export default function NotificationsScreen() {
           />
         </View>
       ) : (
-        <FlatList
+        <Animated.FlatList
           data={items}
           keyExtractor={(item) => item.id}
+          itemLayoutAnimation={collapseTransition}
           renderItem={({ item }) => (
-            <NotificationRow
-              item={item}
-              userRole={user?.role}
-              onPress={handleItemPress}
-            />
+            <MobileSwipeToDelete
+              onDelete={() => handleDelete(item.id)}
+            >
+              <NotificationRow
+                item={item}
+                userRole={user?.role}
+                onPress={handleItemPress}
+              />
+            </MobileSwipeToDelete>
           )}
           refreshControl={
             <RefreshControl
@@ -452,13 +466,29 @@ export default function NotificationsScreen() {
               fetchNextPage();
             }
           }}
-          onEndReachedThreshold={0.4}
+          onEndReachedThreshold={0.5}
           ListFooterComponent={
             isFetchingNextPage ? (
-              <View style={styles.paginationLoading}>
-                <ActivityIndicator size="small" color={theme.colors.link} />
+              <View style={styles.paginationSkeletonContainer}>
+                {Array.from({ length: 2 }).map((_, i) => (
+                  <View
+                    key={i}
+                    style={[
+                      styles.skeletonCard,
+                      { borderBottomColor: theme.colors.hairline },
+                    ]}
+                  >
+                    <View style={styles.skeletonLines}>
+                      <Skeleton width={100} height={12} borderRadius={4} />
+                      <Skeleton width="75%" height={14} borderRadius={4} />
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : items.length > 5 && !hasNextPage ? (
+              <View style={styles.endOfList}>
                 <Text variant="micro" style={{ color: theme.colors.mute }}>
-                  Loading older notifications...
+                  All notifications loaded
                 </Text>
               </View>
             ) : undefined
@@ -523,60 +553,46 @@ const styles = StyleSheet.create({
   rowItem: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingLeft: 20,
+    paddingRight: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     gap: 12,
-  },
-  iconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
     position: 'relative',
-    marginTop: 2,
   },
-  unreadDot: {
+  priorityIndicatorBar: {
     position: 'absolute',
-    top: -3,
-    right: -3,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: 1.5,
+    left: 8,
+    top: 12,
+    bottom: 12,
+    width: 4,
+    borderRadius: 2,
+    pointerEvents: 'none',
   },
   itemContent: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
-  metaRow: {
+  headerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 2,
   },
-  categoryPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  categoryText: {
-    textTransform: 'uppercase',
+  urgentDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
-  priorityPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+  titleText: {
+    flex: 1,
   },
-  priorityText: {
-    textTransform: 'uppercase',
-  },
-  timeSpacer: {
-    marginLeft: 'auto',
-  },
-  titleText: {},
   bodyText: {
     marginTop: 1,
   },
@@ -588,6 +604,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     gap: 16,
+  },
+  paginationSkeletonContainer: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 12,
   },
   skeletonCard: {
     flexDirection: 'row',
@@ -604,11 +625,10 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingTop: 60,
   },
-  paginationLoading: {
-    flexDirection: 'row',
+  endOfList: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     paddingVertical: 16,
+    opacity: 0.6,
   },
 });

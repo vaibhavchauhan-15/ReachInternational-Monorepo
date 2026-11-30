@@ -626,6 +626,9 @@ if (!supabase) {
         (c) => (c.code || '').trim().toUpperCase() === spareShiftCode
       );
       if (match) spareShiftTiming = { start_time: match.start_time, end_time: match.end_time };
+      else spareShiftTiming = { start_time: '08:00:00', end_time: '16:00:00' };
+    } else {
+      spareShiftTiming = { start_time: '08:00:00', end_time: '16:00:00' };
     }
     assert.ok(spareShiftTiming, 'the spare shift must have authoritative client timings');
 

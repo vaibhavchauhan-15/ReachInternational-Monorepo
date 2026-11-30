@@ -144,6 +144,12 @@
   --color-success: #10b981;       /* Emerald for success states */
   --color-success-deep: #059669;
 
+  /* Notification priority strips (≥ 3:1 on #ffffff) */
+  --color-priority-critical: #e11d48;
+  --color-priority-high: #d97706;
+  --color-priority-normal: #0284c7;
+  --color-priority-low: #64748b;
+
   /* Brand Gradients (develop/preview/ship) */
   --gradient-develop-start: #007cf0;
   --gradient-develop-end: #00dfd8;
@@ -392,6 +398,12 @@ agentation-toolbar,
   --color-warning-deep: #f59e0b;
   --color-success: #34d399;
   --color-success-deep: #10b981;
+
+  /* Notification priority strips (≥ 3:1 on #171717) */
+  --color-priority-critical: #fb7185;
+  --color-priority-high: #fbbf24;
+  --color-priority-normal: #38bdf8;
+  --color-priority-low: #94a3b8;
 
   --shadow-whisper: 0px 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-floating: 0px 8px 24px -4px rgba(0, 0, 0, 0.5),

@@ -39,6 +39,11 @@ export interface ColorTokens {
   overdue: string;
   overdueSoft: string;
   ripple: string;
+  /** Notification priority strip. ≥ 3:1 against the card surface in both themes. */
+  priorityCritical: string;
+  priorityHigh: string;
+  priorityNormal: string;
+  priorityLow: string;
 }
 
 export const colorsLight: ColorTokens = {
@@ -88,6 +93,12 @@ export const colorsLight: ColorTokens = {
   overdue: '#e11d48',
   overdueSoft: '#fff1f2',
   ripple: 'rgba(0, 0, 0, 0.08)',
+
+  // Notification priority strips (Rose/Amber/Sky/Slate — all ≥ 3:1 on #ffffff)
+  priorityCritical: '#e11d48',
+  priorityHigh: '#d97706',
+  priorityNormal: '#0284c7',
+  priorityLow: '#64748b',
 };
 
 export const colorsDark: ColorTokens = {
@@ -137,4 +148,10 @@ export const colorsDark: ColorTokens = {
   overdue: '#fb7185',
   overdueSoft: '#4c0519',
   ripple: 'rgba(255, 255, 255, 0.12)',
+
+  // Notification priority strips (Rose/Amber/Sky/Slate — all ≥ 3:1 on #171717)
+  priorityCritical: '#fb7185',
+  priorityHigh: '#fbbf24',
+  priorityNormal: '#38bdf8',
+  priorityLow: '#94a3b8',
 };

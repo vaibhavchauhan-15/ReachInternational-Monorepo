@@ -616,8 +616,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     const effectiveEntrySource = isAssisted ? (currentUserRole || 'admin') : 'operator';
 
     const isUnassigned = assignedShiftCodes.length > 0 && selectedShiftCode && !assignedShiftCodes.includes(selectedShiftCode);
-    if (isUnassigned && !isAssisted) {
-      reportError(`Operator is assigned to Shift ${assignedShiftCodes.join(', ')} on this equipment, but attempted to log for Shift ${selectedShiftCode}. Please select your assigned shift.`);
+
+    // Shift Conflict Prevention: Check against today's logged shifts on this machine
+    const effectiveShiftCode = (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase();
+    if (todayLoggedCodes.some((code) => (code || '').replace(/^shift\s*/i, '').trim().toUpperCase() === effectiveShiftCode)) {
+      reportError(`Shift ${effectiveShiftCode} has already been recorded for this machine on ${formatDate(logDate)}. Duplicate shift entries on the same machine are not permitted.`);
       submittingRef.current = false;
       setIsSubmitting(false);
       return;
@@ -735,8 +738,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
       let remarksPayload = remarks.trim();
-      if (isUnassigned && isAssisted) {
-        remarksPayload = `[Assisted Override: Shift ${selectedShiftCode}] ${remarksPayload}`.trim();
+      if (isUnassigned) {
+        remarksPayload = `[${isAssisted ? 'Assisted Override' : 'Dynamic Shift'}: Shift ${selectedShiftCode}] ${remarksPayload}`.trim();
       }
 
       const effectiveDate = shiftStats.resolvedStartDate || logDate;
@@ -985,20 +988,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       // 2. Resilient Fallback Path (if RPC is not yet migrated on remote environment)
       if (!rpcSucceeded) {
-        if (machineId && effectiveOperatorId && selectedShiftCode) {
-          const { data: assignData } = await supabase
-            .from('operator_machine_assignments')
-            .select('shift_code')
-            .eq('machine_id', machineId)
-            .eq('operator_id', effectiveOperatorId)
-            .eq('is_active', true);
-          if (assignData && assignData.length > 0) {
-            const codes = assignData.map((r: any) => r.shift_code).filter(Boolean);
-            if (codes.length > 0 && !codes.includes(selectedShiftCode)) {
-              throw new Error(`Operator is assigned to Shift ${codes.join(', ')} on this equipment, but attempted to log for Shift ${selectedShiftCode}. Please select your assigned shift.`);
-            }
-          }
-        }
 
         const payload: any = {
           machine_id: machineId || null,

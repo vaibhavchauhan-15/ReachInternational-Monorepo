@@ -16,6 +16,8 @@ import type { NotificationItem } from "@reachinternational/types";
 export interface NotificationContextValue {
   unreadCount: number;
   setUnreadCount: React.Dispatch<React.SetStateAction<number>>;
+  totalCount: number;
+  setTotalCount: React.Dispatch<React.SetStateAction<number>>;
   realtimeNewItems: NotificationItem[];
   consumeRealtimeItems: () => void;
   refreshUnreadCount: () => Promise<void>;
@@ -34,17 +36,24 @@ export function NotificationProvider({
 }: NotificationProviderProps) {
   const { user } = useCurrentUser();
   const [unreadCount, setUnreadCount] = useState<number>(initialUnreadCount);
+  const [totalCount, setTotalCount] = useState<number>(0);
   const [realtimeNewItems, setRealtimeNewItems] = useState<NotificationItem[]>([]);
 
-  // Sync unread count on mount and on visibility/focus
+  // Sync unread and total count on mount and on visibility/focus
   const refreshUnreadCount = useCallback(async () => {
     if (!user?.id) return;
 
     try {
       const supabase = createSupabaseBrowserClient();
-      const { data, error } = await supabase.rpc("notification_unread_count");
-      if (!error && typeof data === "number") {
-        setUnreadCount(data);
+      const [{ data: unreadData, error: unreadErr }, { count: totalData }] = await Promise.all([
+        supabase.rpc("notification_unread_count"),
+        supabase.from("notifications").select("id", { count: "exact", head: true }),
+      ]);
+      if (!unreadErr && typeof unreadData === "number") {
+        setUnreadCount(unreadData);
+      }
+      if (typeof totalData === "number") {
+        setTotalCount(totalData);
       }
     } catch {
       // ignore network errors during background sync
@@ -103,6 +112,7 @@ export function NotificationProvider({
           if (!isMounted) return;
           const newItem = payload.new as unknown as NotificationItem;
           setUnreadCount((prev) => prev + 1);
+          setTotalCount((prev) => prev + 1);
           setRealtimeNewItems((prev) => [newItem, ...prev]);
         }
       )
@@ -140,11 +150,13 @@ export function NotificationProvider({
     () => ({
       unreadCount,
       setUnreadCount,
+      totalCount,
+      setTotalCount,
       realtimeNewItems,
       consumeRealtimeItems,
       refreshUnreadCount,
     }),
-    [unreadCount, realtimeNewItems, consumeRealtimeItems, refreshUnreadCount]
+    [unreadCount, totalCount, realtimeNewItems, consumeRealtimeItems, refreshUnreadCount]
   );
 
   return (
@@ -161,6 +173,8 @@ export function useNotification(): NotificationContextValue {
     return {
       unreadCount: 0,
       setUnreadCount: () => {},
+      totalCount: 0,
+      setTotalCount: () => {},
       realtimeNewItems: [],
       consumeRealtimeItems: () => {},
       refreshUnreadCount: async () => {},

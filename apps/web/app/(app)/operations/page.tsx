@@ -16,6 +16,8 @@ export const metadata: Metadata = {
 export interface OperationsPageSearchParams {
   tab?: string;
   date?: string;
+  machine?: string;
+  shift?: string;
 }
 
 export default async function OperationsPage(props: {
@@ -34,9 +36,12 @@ export default async function OperationsPage(props: {
   const parsedDate = typeof rawDate === "string" ? rawDate : Array.isArray(rawDate) ? rawDate[0] : undefined;
   const currentDate = parsedDate && /^\d{4}-\d{2}-\d{2}$/.test(parsedDate) ? parsedDate : undefined;
 
+  const rawMachine = searchParams?.machine;
+  const currentMachine = typeof rawMachine === "string" ? rawMachine : Array.isArray(rawMachine) ? rawMachine[0] : undefined;
+
   // Fast Path: Operator Entry/History landing loads ONLY the lightweight entry context
   if (user?.role === "operator") {
-    const entryContext = await getOperatorEntryContext(user.id);
+    const entryContext = await getOperatorEntryContext(user.id, currentDate, currentMachine);
     return (
       <OperatorEntryClient
         initialContext={entryContext}

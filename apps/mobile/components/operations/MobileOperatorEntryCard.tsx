@@ -46,6 +46,8 @@ import {
   Check,
   X,
   AlertCircle,
+  PauseCircle,
+  Coffee,
 } from '../ui/icon';
 import {
   computeShiftTiming,
@@ -56,7 +58,9 @@ import {
   addDaysToDateStr,
   resolveDefaultOperatorShift,
   calculateEffectiveShiftDurationHours,
+  estimateShiftHoursAndOvertime,
   parseOperationalErrorMessage,
+  isShiftCodeEqual,
   type ShiftMatchTarget,
 } from '@reachinternational/utils';
 import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, type SelectOption } from '../ui';
@@ -84,6 +88,14 @@ import {
 } from '../../lib/hooks/useOperationsData';
 
 const DRAFT_STORAGE_KEY = '@reach_operator_log_draft';
+
+export const STANDBY_REASONS = [
+  { id: 'heavy_rain', label: 'Heavy Rain / Adverse Weather' },
+  { id: 'site_stoppage', label: 'Site Work Stoppage' },
+  { id: 'no_material', label: 'No Material / Supply Wait' },
+  { id: 'client_request', label: 'Client Directed Standby' },
+  { id: 'site_access', label: 'Site Inaccessible / Road Blocked' },
+] as const;
 
 export const DEFAULT_CLIENT_SHIFTS: ClientShiftCode[] = [
   {
@@ -141,6 +153,8 @@ export interface MobileOperatorEntryCardProps {
   onRetry?: () => void;
   onSuccess?: () => void | Promise<void>;
   initialShift?: string;
+  initialMachine?: string;
+  initialDate?: string;
 }
 
 export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = React.memo(
@@ -152,6 +166,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     onRetry,
     onSuccess,
     initialShift,
+    initialMachine,
+    initialDate,
   }) {
   const { theme, isDark } = useTheme();
   const { toast } = useToast();
@@ -161,11 +177,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const monoTypeStyle = useTypeStyle('mono');
   const microTypeStyle = useTypeStyle('micro');
 
-  const [logDate, setLogDate] = useState<string>(() => getISTDateString());
+  const [logDate, setLogDate] = useState<string>(() => initialDate || getISTDateString());
   const effectiveOperatorId = entryContext?.operator?.id || user?.id;
 
-  // Dynamically query date-specific assignment context whenever selected logDate changes
-  const { data: dateContext } = useOperatorEntryContext(effectiveOperatorId, logDate);
+  // Machine and Client Selection State
+  const [selectedMachineId, setSelectedMachineId] = useState<string>(() => initialMachine || entryContext?.machine?.id || '');
+  const [selectedClientId, setSelectedClientId] = useState<string>(() => entryContext?.client?.id || '');
+  const [hasOpenedMachineSelect, setHasOpenedMachineSelect] = useState<boolean>(false);
+  const [hasOpenedClientSelect, setHasOpenedClientSelect] = useState<boolean>(false);
+
+  // Dynamically query date-specific assignment context whenever selected logDate or selectedMachineId changes
+  const { data: dateContext } = useOperatorEntryContext(effectiveOperatorId, logDate, selectedMachineId);
   const currentContext = dateContext !== undefined ? dateContext : entryContext;
 
   // 1. Initial State from context
@@ -177,12 +199,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const [startMeter, setStartMeter] = useState<string>(() => initialHmrStr);
   const [endMeter, setEndMeter] = useState<string>(() => initialHmrStr);
 
-  // Machine and Client Selection State (Interactive Dropdown with Lazy Loading per user feedback)
-  const [selectedMachineId, setSelectedMachineId] = useState<string>(() => currentContext?.machine?.id || '');
-  const [selectedClientId, setSelectedClientId] = useState<string>(() => currentContext?.client?.id || '');
-  const [hasOpenedMachineSelect, setHasOpenedMachineSelect] = useState<boolean>(false);
-  const [hasOpenedClientSelect, setHasOpenedClientSelect] = useState<boolean>(false);
-
   // Sync state whenever dateContext updates
   useEffect(() => {
     if (dateContext) {
@@ -191,15 +207,24 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         setStartMeter(val);
         setEndMeter(val);
       }
-      setSelectedMachineId(dateContext.machine?.id || '');
-      setSelectedClientId(dateContext.client?.id || '');
-      if (dateContext.assigned_shift_code) {
-        setSelectedShiftCode(dateContext.assigned_shift_code);
-      } else if (dateContext.assigned_shift_codes && dateContext.assigned_shift_codes.length > 0) {
-        setSelectedShiftCode(dateContext.assigned_shift_codes[0]);
+      if (dateContext.machine?.id && !selectedMachineId) {
+        setSelectedMachineId(dateContext.machine.id);
       }
+      if (dateContext.client?.id && !selectedClientId) {
+        setSelectedClientId(dateContext.client.id);
+      }
+      const effShifts = (dateContext.shift_codes && dateContext.shift_codes.length > 0) ? dateContext.shift_codes : availableShifts;
+      const resolved = resolveDefaultOperatorShift(dateContext, effShifts);
+      const logged = dateContext.today_logged_shift_codes || [];
+      const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
+      let targetCode = resolved?.code || dateContext.assigned_shift_code || 'S1';
+      if (isAssignedLogged) {
+        const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+        if (unlogged) targetCode = unlogged.code;
+      }
+      setSelectedShiftCode(targetCode);
     }
-  }, [dateContext]);
+  }, [dateContext, selectedMachineId, selectedClientId]);
 
   const isSupervisorOrAdmin = ['super_admin', 'admin', 'manager', 'supervisor'].includes(user?.role || '');
 
@@ -314,6 +339,18 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const [breakdownEndTime, setBreakdownEndTime] = useState<string>('03:00 PM');
   const [breakdownReason, setBreakdownReason] = useState<string>('');
 
+  // Variable shift detection from client context
+  const isVariableShift = Boolean(
+    (activeClient as any)?.shift_type === 'variable' ||
+    (currentContext?.client as any)?.shift_type === 'variable' ||
+    (currentContext as any)?.client_shift_type === 'variable'
+  );
+
+  // Standby State
+  const [isStandby, setIsStandby] = useState<boolean>(false);
+  const [standbyReason, setStandbyReason] = useState<string>('heavy_rain');
+  const [standbyMinutes, setStandbyMinutes] = useState<number>(0);
+
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const submittingRef = useRef<boolean>(false);
@@ -334,13 +371,20 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       }
 
       if (resolvedInitialShift) {
-        setSelectedShiftCode(resolvedInitialShift.code);
-        const s = formatTo12Hour(resolvedInitialShift.start_time || resolvedInitialShift.raw_start_time);
+        const logged = currentContext.today_logged_shift_codes || [];
+        const isAssignedLogged = logged.some((lc: string) => isShiftCodeEqual(lc, resolvedInitialShift.code));
+        let targetShift = resolvedInitialShift;
+        if (isAssignedLogged) {
+          const unlogged = availableShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+          if (unlogged) targetShift = unlogged;
+        }
+        setSelectedShiftCode(targetShift.code);
+        const s = formatTo12Hour(targetShift.start_time || (targetShift as any).raw_start_time);
         if (s) setStartTime(s);
-        const e = formatTo12Hour(resolvedInitialShift.end_time || resolvedInitialShift.raw_end_time);
+        const e = formatTo12Hour(targetShift.end_time || (targetShift as any).raw_end_time);
         if (e) setEndTime(e);
-        if (resolvedInitialShift.default_ot_minutes && resolvedInitialShift.default_ot_minutes > 0) {
-          setOvertimeHours((resolvedInitialShift.default_ot_minutes / 60).toString());
+        if ((targetShift as any).default_ot_minutes && (targetShift as any).default_ot_minutes > 0) {
+          setOvertimeHours(((targetShift as any).default_ot_minutes / 60).toString());
         }
       }
     }
@@ -388,6 +432,18 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
   const handleSelectMachine = useCallback((machineId: string) => {
     setSelectedMachineId(machineId);
+    const sm = currentContext?.site_machines?.find((x) => x.id === machineId);
+    if (sm) {
+      if (typeof (sm as any).hour_meter === 'number') {
+        const hmrStr = String((sm as any).hour_meter);
+        setStartMeter(hmrStr);
+        setEndMeter(hmrStr);
+      }
+      if (sm.client_id) {
+        setSelectedClientId(sm.client_id);
+      }
+      return;
+    }
     const m = (lazyMachines || []).find((x) => x.id === machineId) || (currentContext?.machine?.id === machineId ? (currentContext.machine as any) : null);
     if (m) {
       if (typeof (m as any).hour_meter === 'number') {
@@ -399,7 +455,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         setSelectedClientId((m as any).client_id);
       }
     }
-  }, [lazyMachines, entryContext?.machine]);
+  }, [currentContext?.site_machines, currentContext?.machine, lazyMachines]);
 
   const handleSelectClient = useCallback((clientId: string) => {
     setSelectedClientId(clientId);
@@ -416,20 +472,34 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     const seenIds = new Set<string>();
 
     const formatMachineOption = (m: any, isAssigned: boolean): SelectOption => {
-      const model = m.model || m.machine_id;
+      const model = m.model ? `${m.model} (${m.machine_id})` : m.machine_id;
       const serial = m.serial_number ? `S/N: ${m.serial_number}` : undefined;
-      const isRented = m.status === 'rented';
 
       return {
         value: m.id,
         label: model,
         code: m.machine_id,
         description: serial,
-        badge: isAssigned ? 'ASSIGNED' : isRented ? 'RENTED' : undefined,
-        badgeVariant: isAssigned ? 'success' : isRented ? 'info' : 'neutral',
+        badge: isAssigned ? 'ASSIGNED' : 'SITE FLEET',
+        badgeVariant: isAssigned ? 'success' : 'neutral',
       };
     };
 
+    // 1. Strictly scope to worksite machinery if available
+    if (currentContext?.site_machines && currentContext.site_machines.length > 0) {
+      currentContext.site_machines.forEach((sm) => {
+        if (!seenIds.has(sm.id)) {
+          seenIds.add(sm.id);
+          const isAssigned = Boolean(
+            currentContext.assigned_machine?.id && sm.id === currentContext.assigned_machine.id
+          );
+          list.push(formatMachineOption(sm, isAssigned));
+        }
+      });
+      return list;
+    }
+
+    // 2. Fallback: current machine & lazy machines
     if (currentContext?.machine?.id) {
       seenIds.add(currentContext.machine.id);
       list.push(formatMachineOption(currentContext.machine, true));
@@ -443,7 +513,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     });
 
     return list;
-  }, [currentContext?.machine, lazyMachines]);
+  }, [currentContext?.site_machines, currentContext?.assigned_machine, currentContext?.machine, lazyMachines]);
 
   const clientSelectOptions = useMemo<SelectOption[]>(() => {
     const list: SelectOption[] = [];
@@ -562,16 +632,18 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     haptics.select();
     setSelectedShiftCode(sc.code);
 
-    const s = formatTo12Hour(sc.start_time || (sc as any).raw_start_time);
-    if (s) setStartTime(s);
-    const e = formatTo12Hour(sc.end_time || (sc as any).raw_end_time);
-    if (e) setEndTime(e);
+    if (!isVariableShift) {
+      const s = formatTo12Hour(sc.start_time || (sc as any).raw_start_time);
+      if (s) setStartTime(s);
+      const e = formatTo12Hour(sc.end_time || (sc as any).raw_end_time);
+      if (e) setEndTime(e);
 
-    const otHours =
-      (sc as any).default_ot_minutes && (sc as any).default_ot_minutes > 0
-        ? ((sc as any).default_ot_minutes / 60).toString()
-        : '0';
-    setOvertimeHours(otHours);
+      const otHours =
+        (sc as any).default_ot_minutes && (sc as any).default_ot_minutes > 0
+          ? ((sc as any).default_ot_minutes / 60).toString()
+          : '0';
+      setOvertimeHours(otHours);
+    }
   };
 
   // Auto-select initial shift when passed via navigation params
@@ -588,22 +660,36 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     }
   }, [initialShift, availableShifts]);
 
+  // Sync initialMachine and initialDate if passed via navigation params
+  useEffect(() => {
+    if (initialMachine && initialMachine !== selectedMachineId) {
+      handleSelectMachine(initialMachine);
+    }
+  }, [initialMachine, selectedMachineId, handleSelectMachine]);
+
+  useEffect(() => {
+    if (initialDate && initialDate !== logDate) {
+      setLogDate(initialDate);
+    }
+  }, [initialDate, logDate]);
+
   // Derived Meters and Running Hours
   const startNum = parseFloat(startMeter) || 0;
   const endNum = parseFloat(endMeter) || 0;
   const runningHours = useMemo(() => {
+    if (isStandby) return 0;
     if (endMeter === '' || isNaN(endNum) || endNum < startNum) return 0;
     return Math.max(0, Math.round((endNum - startNum) * 10) / 10);
-  }, [startNum, endNum, endMeter]);
+  }, [isStandby, startNum, endNum, endMeter]);
 
-  const isMeterRegressed = endMeter !== '' && !isNaN(endNum) && endNum < startNum;
-  const isOver24Hours = runningHours > 24;
+  const isMeterRegressed = !isStandby && endMeter !== '' && !isNaN(endNum) && endNum < startNum;
+  const isOver24Hours = !isStandby && runningHours > 24;
 
   // Breakdown duration calculation
   const breakdownStats = useMemo(() => {
-    if (!isBreakdown || !breakdownStartTime || !breakdownEndTime) return null;
+    if (isStandby || !isBreakdown || !breakdownStartTime || !breakdownEndTime) return null;
     return computeBreakdownDuration(breakdownStartTime, breakdownEndTime);
-  }, [isBreakdown, breakdownStartTime, breakdownEndTime]);
+  }, [isStandby, isBreakdown, breakdownStartTime, breakdownEndTime]);
 
   // Active shift resolution for duration calculation
   const activeShift = useMemo(() => {
@@ -614,7 +700,43 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     });
   }, [availableShifts, selectedShiftCode]);
 
+  // Live calculation of duration, cumulative daily overtime, and mechanical plausibility
+  const shiftEstimate = useMemo(() => {
+    if (isStandby) {
+      return {
+        durationMinutes: 0,
+        durationHours: 0,
+        regularMinutes: 0,
+        regularHours: 0,
+        overtimeMinutes: 0,
+        overtimeHours: 0,
+        isOvernight: false,
+        isMechanicalPlausible: true,
+        mechanicalWarning: null,
+      };
+    }
+
+    const existingTodayMinutes = (currentContext?.today_logs || []).reduce((acc: number, l: any) => {
+      return acc + (Number(l.running_hours) || 0) * 60;
+    }, 0);
+
+    const bkdMin = !isStandby && isBreakdown && breakdownStats ? breakdownStats.totalMinutes : 0;
+
+    return estimateShiftHoursAndOvertime({
+      startTime,
+      endTime,
+      existingShiftsTodayMinutes: existingTodayMinutes,
+      standardDailyMinutes: 480,
+      breakdownMinutes: bkdMin,
+      standbyMinutes,
+      startMeter: startNum,
+      endMeter: endNum,
+    });
+  }, [isStandby, startTime, endTime, currentContext?.today_logs, isBreakdown, breakdownStats, standbyMinutes, startNum, endNum]);
+
   const shiftDurationHours = useMemo(() => {
+    if (isStandby) return 0;
+    if (isVariableShift) return shiftEstimate.durationHours;
     return calculateEffectiveShiftDurationHours({
       startTime,
       endTime,
@@ -622,7 +744,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       normalMinutes: activeShift?.normal_minutes,
       overtimeHours,
     });
-  }, [startTime, endTime, activeShift, overtimeHours]);
+  }, [isStandby, isVariableShift, shiftEstimate.durationHours, startTime, endTime, activeShift, overtimeHours]);
 
   const shiftTiming = useMemo(() => {
     return computeShiftTiming({
@@ -633,7 +755,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }, [logDate, startTime, endTime]);
 
   const isFutureShift = Boolean(
-    shiftTiming?.endDateTime && shiftTiming.endDateTime.getTime() > Date.now() + 60 * 1000
+    !isStandby &&
+    shiftTiming?.endDateTime &&
+    shiftTiming.endDateTime.getTime() > Date.now() + 60 * 1000
   );
 
   // Unassigned shift warning check
@@ -701,21 +825,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
     const effectiveMachine = activeMachine || currentContext?.machine;
 
-    // Strict Unassigned Past Date Guard for Operators
-    if (!isSupervisorOrAdmin && (!effectiveMachine?.id || assignedShiftCodes.length === 0)) {
-      haptics.reject();
-      const err = {
-        title: 'Not Assigned On This Date',
-        message: `You were not assigned to any equipment or shift on ${formatDate(logDate)}. Operators cannot submit shift logs for dates without an active assignment.`,
-      };
-      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-      toast('error', err.title, err.message);
-      return;
-    }
-
     if (!effectiveMachine?.id) {
       haptics.reject();
-      const err = { title: 'No Machine Assigned', message: 'No machine assigned to your account.' };
+      const err = { title: 'No Machine Selected', message: 'Please select an operated machine from your worksite.' };
       postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
       toast('error', err.title, err.message);
       return;
@@ -729,55 +841,78 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       return;
     }
 
-    if (isCurrentShiftUnassigned) {
-      haptics.reject();
-      const shiftsStr = assignedShiftCodes.join(', ');
-      const err = {
-        title: 'Unassigned Shift',
-        message: `Operator is assigned to Shift ${shiftsStr} on this equipment, but attempted to log for Shift ${selectedShiftCode}. Please select your assigned shift.`,
-      };
-      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-      toast('error', err.title, err.message);
-      return;
-    }
-
-    if (!endMeter.trim() || isNaN(endNum) || endNum < startNum) {
-      haptics.reject();
-      const err = {
-        title: 'Invalid Meter Reading',
-        message: `End meter must be ≥ start meter (${startNum.toFixed(1)}).`,
-      };
-      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-      toast('error', err.title, err.message);
-      return;
-    }
-
-    if (runningHours > 24) {
-      haptics.reject();
-      const err = { title: 'Operating Limit Exceeded', message: 'Running hours cannot exceed 24h per shift.' };
-      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-      toast('error', err.title, err.message);
-      return;
-    }
-
-    if (isBreakdown) {
-      if (!breakdownStartTime || !breakdownEndTime) {
-        haptics.reject();
-        const err = { title: 'Breakdown Incomplete', message: 'Enter breakdown start and end times.' };
-        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-        toast('error', err.title, err.message);
-        return;
-      }
-      const maxAllowed = shiftDurationHours > 0 ? shiftDurationHours : 24;
-      if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowed) {
+    // Shift Conflict Prevention: Check against today's logged shifts on this machine (fixed shifts only)
+    if (!isVariableShift && !isStandby) {
+      const todayLogged = currentContext?.today_logged_shift_codes || [];
+      if (todayLogged.some((c) => isShiftCodeEqual(c, selectedShiftCode))) {
         haptics.reject();
         const err = {
-          title: 'Invalid Breakdown Time',
-          message: `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowed}h).`,
+          title: 'Shift Conflict',
+          message: `Shift ${selectedShiftCode} has already been recorded for ${effectiveMachine.machine_id || 'this machine'} on ${formatDate(logDate)}. Duplicate shift entries on the same machine are not permitted.`,
         };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
         return;
+      }
+    }
+
+    if (isStandby) {
+      if (startNum !== endNum) {
+        haptics.reject();
+        const err = {
+          title: 'Invalid Standby Reading',
+          message: 'For standby entries, starting and ending meters must be identical.',
+        };
+        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+        toast('error', err.title, err.message);
+        return;
+      }
+      if (!standbyReason) {
+        haptics.reject();
+        const err = { title: 'Reason Required', message: 'Please select a reason for machine standby.' };
+        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+        toast('error', err.title, err.message);
+        return;
+      }
+    } else {
+      if (!endMeter.trim() || isNaN(endNum) || endNum < startNum) {
+        haptics.reject();
+        const err = {
+          title: 'Invalid Meter Reading',
+          message: `End meter must be ≥ start meter (${startNum.toFixed(1)}).`,
+        };
+        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+        toast('error', err.title, err.message);
+        return;
+      }
+
+      if (runningHours > 24) {
+        haptics.reject();
+        const err = { title: 'Operating Limit Exceeded', message: 'Running hours cannot exceed 24h per shift.' };
+        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+        toast('error', err.title, err.message);
+        return;
+      }
+
+      if (isBreakdown) {
+        if (!breakdownStartTime || !breakdownEndTime) {
+          haptics.reject();
+          const err = { title: 'Breakdown Incomplete', message: 'Enter breakdown start and end times.' };
+          postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+          toast('error', err.title, err.message);
+          return;
+        }
+        const maxAllowed = shiftDurationHours > 0 ? shiftDurationHours : 24;
+        if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowed) {
+          haptics.reject();
+          const err = {
+            title: 'Invalid Breakdown Time',
+            message: `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowed}h).`,
+          };
+          postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+          toast('error', err.title, err.message);
+          return;
+        }
       }
     }
 
@@ -805,7 +940,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       // Future Shift End Validation (Shift is in progress)
       // 1-minute grace margin accommodates minor client-server clock drift
       const nowWithGrace = Date.now() + 60 * 1000;
-      if (shiftTiming?.endDateTime && shiftTiming.endDateTime.getTime() > nowWithGrace) {
+      if (!isStandby && shiftTiming?.endDateTime && shiftTiming.endDateTime.getTime() > nowWithGrace) {
         const formattedEndTime = formatTo12Hour(endTime) || endTime;
         const errTitle = 'Shift In Progress';
         const errMessage = `Shift has not ended yet. You can submit logs after ${formattedEndTime}.`;
@@ -825,33 +960,38 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       const effectiveClient = activeClient || currentContext?.client;
       const effectiveLocation = (effectiveClient as any)?.site || (effectiveClient as any)?.city || (effectiveClient as any)?.address || null;
       const effectiveDate = shiftTiming?.resolvedStartDate || logDate;
-      const effectiveShift = selectedShiftCode || 'S1';
-      const idempotencyKey = `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_${effectiveShift}`;
+      const effectiveShift = (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase();
+      const idempotencyKey = isStandby
+        ? `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_standby`
+        : `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_${effectiveShift}_${(startTime || '').replace(/\s+/g, '')}`;
 
       // Pre-queue duplicate validation against local offline queue and cached server records
-      const cachedOperatorLogs = queryClient.getQueryData<any[]>(['operator', 'history-logs', effectiveOperatorId]) || [];
-      const dupCheck = offlineQueueManager.checkDuplicateShiftLog({
-        machineId: effectiveMachine.id,
-        operatorId: effectiveOperatorId,
-        logDate: effectiveDate,
-        shiftCode: effectiveShift,
-        existingLogs: cachedOperatorLogs,
-      });
-
-      if (dupCheck.isDuplicate) {
-        haptics.reject();
-        const dupTitle = 'Shift Already Logged';
-        const dupMessage = dupCheck.reason || `A log for Shift ${effectiveShift} on ${effectiveDate} has already been recorded or queued.`;
-        postNotification({
-          category: 'log_entry',
-          title: dupTitle,
-          body: dupMessage,
-          severity: 'warning',
+      if (!isVariableShift && !isStandby) {
+        const cachedOperatorLogs = queryClient.getQueryData<any[]>(['operator', 'history-logs', effectiveOperatorId]) || [];
+        const dupCheck = offlineQueueManager.checkDuplicateShiftLog({
+          machineId: effectiveMachine.id,
+          operatorId: effectiveOperatorId,
+          logDate: effectiveDate,
+          shiftCode: effectiveShift,
+          isVariableShift,
+          existingLogs: cachedOperatorLogs,
         });
-        toast('warning', dupTitle, dupMessage);
-        submittingRef.current = false;
-        setIsSubmitting(false);
-        return;
+
+        if (dupCheck.isDuplicate) {
+          haptics.reject();
+          const dupTitle = 'Shift Already Logged';
+          const dupMessage = dupCheck.reason || `A log for Shift ${effectiveShift} on ${effectiveDate} has already been recorded or queued.`;
+          postNotification({
+            category: 'log_entry',
+            title: dupTitle,
+            body: dupMessage,
+            severity: 'warning',
+          });
+          toast('warning', dupTitle, dupMessage);
+          submittingRef.current = false;
+          setIsSubmitting(false);
+          return;
+        }
       }
 
       // Resolve shift-matched assignment ID to prevent multi-shift collision on same machine
@@ -861,6 +1001,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       );
       const effectiveAssignmentId = matchedAss?.assignment_id || currentContext?.assignment_id || entryContext?.assignment_id || null;
 
+      const finalRemarks = isStandby
+        ? `[Standby: ${standbyReason}]`
+        : (isBreakdown && breakdownReason.trim() ? `[Breakdown: ${breakdownReason.trim()}]` : null);
+
       const rpcParams = {
         p_assignment_id: effectiveAssignmentId,
         p_machine_id: effectiveMachine.id,
@@ -868,26 +1012,30 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         p_client_id: effectiveClient?.id || null,
         p_shift_code: selectedShiftCode || null,
         p_log_date: shiftTiming.resolvedStartDate || logDate,
-        p_end_date: shiftTiming.resolvedEndDate || logDate,
-        p_start_datetime: shiftTiming.startDateTime?.toISOString() || null,
-        p_end_datetime: shiftTiming.endDateTime?.toISOString() || null,
+        p_end_date: isStandby ? (shiftTiming.resolvedStartDate || logDate) : (shiftTiming.resolvedEndDate || logDate),
+        p_start_datetime: isStandby ? null : (shiftTiming.startDateTime?.toISOString() || null),
+        p_end_datetime: isStandby ? null : (shiftTiming.endDateTime?.toISOString() || null),
         p_start_meter: startNum,
-        p_end_meter: endNum,
-        p_start_time: startTime.trim(),
-        p_end_time: endTime.trim(),
-        p_overtime_hours: parseFloat(overtimeHours) || shiftTiming.overtimeHours || 0,
-        p_normal_working_hours: shiftTiming.normalWorkingHours || 8,
-        p_is_breakdown: isBreakdown,
-        p_breakdown_start_time: isBreakdown ? breakdownStartTime : null,
-        p_breakdown_end_time: isBreakdown ? breakdownEndTime : null,
-        p_breakdown_duration: isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
-        p_breakdown_hours: isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
+        p_end_meter: isStandby ? startNum : endNum,
+        p_start_time: isStandby ? null : startTime.trim(),
+        p_end_time: isStandby ? null : endTime.trim(),
+        p_overtime_hours: isStandby ? 0 : (isVariableShift ? shiftEstimate.overtimeHours : (parseFloat(overtimeHours) || shiftTiming.overtimeHours || 0)),
+        p_normal_working_hours: isStandby ? 0 : (shiftTiming.normalWorkingHours || 8),
+        p_is_breakdown: isStandby ? false : isBreakdown,
+        p_breakdown_start_time: !isStandby && isBreakdown ? breakdownStartTime : null,
+        p_breakdown_end_time: !isStandby && isBreakdown ? breakdownEndTime : null,
+        p_breakdown_duration: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
+        p_breakdown_hours: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
         p_shift: selectedShiftCode ? `Shift ${selectedShiftCode}` : null,
-        p_machine_condition: isBreakdown ? 'breakdown' : 'good',
+        p_machine_condition: isStandby ? 'good' : (isBreakdown ? 'breakdown' : 'good'),
         p_location: effectiveLocation,
-        p_remarks: breakdownReason.trim() || null,
+        p_remarks: finalRemarks,
         p_idempotency_key: idempotencyKey,
         p_entered_by: user?.id || effectiveOperatorId,
+        p_is_standby: isStandby,
+        p_standby_reason: isStandby ? standbyReason : null,
+        p_standby_minutes: isStandby ? 0 : standbyMinutes,
+        p_replaces_log_id: null,
       };
 
       logPayload = {
@@ -897,27 +1045,31 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         client_id: effectiveClient?.id || null,
         location: effectiveLocation,
         start_meter: startNum,
-        end_meter: endNum,
-        start_time: startTime.trim(),
-        end_time: endTime.trim(),
-        overtime_hours: parseFloat(overtimeHours) || shiftTiming.overtimeHours || 0,
-        normal_working_hours: shiftTiming.normalWorkingHours || 8,
-        is_breakdown: isBreakdown,
-        breakdown_start_time: isBreakdown ? breakdownStartTime : null,
-        breakdown_end_time: isBreakdown ? breakdownEndTime : null,
-        breakdown_duration: isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
-        breakdown_hours: isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
+        end_meter: isStandby ? startNum : endNum,
+        start_time: isStandby ? null : startTime.trim(),
+        end_time: isStandby ? null : endTime.trim(),
+        overtime_hours: isStandby ? 0 : (isVariableShift ? shiftEstimate.overtimeHours : (parseFloat(overtimeHours) || shiftTiming.overtimeHours || 0)),
+        normal_working_hours: isStandby ? 0 : (shiftTiming.normalWorkingHours || 8),
+        is_breakdown: isStandby ? false : isBreakdown,
+        breakdown_start_time: !isStandby && isBreakdown ? breakdownStartTime : null,
+        breakdown_end_time: !isStandby && isBreakdown ? breakdownEndTime : null,
+        breakdown_duration: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
+        breakdown_hours: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
         shift: selectedShiftCode ? `Shift ${selectedShiftCode}` : null,
-        machine_condition: isBreakdown ? 'breakdown' : 'good',
-        remarks: breakdownReason.trim() || null,
+        machine_condition: isStandby ? 'good' : (isBreakdown ? 'breakdown' : 'good'),
+        remarks: finalRemarks,
         operator_id: effectiveOperatorId,
         entered_by: user?.id || effectiveOperatorId,
         entry_source: 'operator',
         log_date: shiftTiming.resolvedStartDate || logDate,
-        end_date: shiftTiming.resolvedEndDate || logDate,
-        start_datetime: shiftTiming.startDateTime?.toISOString(),
-        end_datetime: shiftTiming.endDateTime?.toISOString(),
+        end_date: isStandby ? (shiftTiming.resolvedStartDate || logDate) : (shiftTiming.resolvedEndDate || logDate),
+        start_datetime: isStandby ? null : shiftTiming.startDateTime?.toISOString(),
+        end_datetime: isStandby ? null : shiftTiming.endDateTime?.toISOString(),
         idempotency_key: idempotencyKey,
+        is_standby: isStandby,
+        standby_reason: isStandby ? standbyReason : null,
+        standby_minutes: isStandby ? 0 : standbyMinutes,
+        replaces_log_id: null,
       };
 
       // Canonical shared Zod validation guard (@reachinternational/validation)
@@ -1260,9 +1412,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }
 
   // Progressive skeleton gate: show "No Equipment" state only once we know for certain
-  // there is no assignment (context loaded, no machine). While loading, fall through to the
+  // there is no assignment and no site fleet available. While loading, fall through to the
   // full form so the static shell is instantly visible with inline skeleton placeholders.
-  if (!isLoading && (!currentContext?.machine || !currentContext.machine.id || (!entryContext?.machine || !entryContext.machine.id && !currentContext))) {
+  const hasAvailableMachines = Boolean(
+    (currentContext?.machine && currentContext.machine.id) ||
+    (currentContext?.site_machines && currentContext.site_machines.length > 0)
+  );
+  if (!isLoading && !hasAvailableMachines) {
     return (
       <View
         style={[
@@ -1287,7 +1443,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         <EmptyState
           variant="empty"
           title="No Equipment Assigned"
-          description="You do not have any machine assigned to your account for this date. Please contact your site supervisor to assign equipment."
+          description="You do not have any machine assigned, and no machinery is rented at your worksite for this date. Please contact your site supervisor."
           actionLabel="Refresh Assignment"
           onAction={onSuccess || onRetry}
           icon={<Truck size={28} color={theme.colors.mute} />}
@@ -1320,7 +1476,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       <View style={[styles.titleDivider, { backgroundColor: theme.colors.hairline }]} />
 
-      {/* 1. ASSIGNED MACHINE & SITE SECTION (Screenshot 1) */}
+      {/* 1. OPERATED MACHINE & SITE SECTION */}
       <View
         style={[
           styles.sectionBox,
@@ -1330,16 +1486,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           },
         ]}
       >
-        <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
-          ASSIGNED MACHINE & SITE
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute, marginBottom: 0 }]}>
+            OPERATED MACHINE &amp; SITE
+          </Text>
+          {Boolean(activeMachine?.id && currentContext?.assigned_machine?.id && activeMachine.id === currentContext.assigned_machine.id) ? (
+            <Badge variant="success" size="sm" icon={<CheckCircle2 size={12} color="#16a34a" />} label="Assigned Equipment" />
+          ) : activeMachine ? (
+            <Badge variant="neutral" size="sm" label="Site Equipment (Unassigned)" />
+          ) : null}
+        </View>
 
-        {/* Machine Dropdown Selection with Lazy Loading */}
+        {/* Machine Dropdown Selection Scoped Exclusively to Worksite Machinery */}
         <SearchableSelect
-          label="Assigned Machine"
+          label="Select Machine (Site Fleet)"
           required
           options={machineSelectOptions}
-          value={selectedMachineId}
+          value={selectedMachineId || activeMachine?.id || ''}
           onChange={(val) => handleSelectMachine(val)}
           onDropdownOpen={() => setHasOpenedMachineSelect(true)}
           placeholder={isLoadingMachines ? 'Loading machinery...' : 'Select machine...'}
@@ -1349,22 +1512,90 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           searchPlaceholder="Search machine ID, model, serial..."
         />
 
-        {/* Client & Site Dropdown Selection with Lazy Loading */}
-        <View style={{ marginTop: 12 }}>
-          <SearchableSelect
-            label="Client & Site Location"
-            required
-            options={clientSelectOptions}
-            value={selectedClientId}
-            onChange={(val) => handleSelectClient(val)}
-            onDropdownOpen={() => setHasOpenedClientSelect(true)}
-            placeholder={isLoadingClients ? 'Loading clients...' : 'Select client & site...'}
-            leftIcon={<Building2 size={16} color={isDark ? '#4ade80' : '#16a34a'} />}
-            presentation="dropdown"
-            searchable={true}
-            searchPlaceholder="Search client name or site..."
-          />
-        </View>
+        {/* Selected Machine Card & Client Details Card */}
+        {activeMachine && (
+          <View style={{ gap: 8, marginTop: 10 }}>
+            {/* Machine Card */}
+            <View
+              style={[
+                styles.infoCard,
+                {
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: isDark ? 'rgba(56,189,248,0.1)' : '#f0f9ff',
+                    borderColor: isDark ? 'rgba(56,189,248,0.2)' : '#bae6fd',
+                  },
+                ]}
+              >
+                <Truck size={18} color={isDark ? '#38bdf8' : '#0284c7'} />
+              </View>
+              <View style={styles.infoContent}>
+                <Text variant="body" weight="semibold" style={[styles.infoTitle, { color: theme.colors.ink }]}>
+                  {activeMachine.model ? `${activeMachine.model} (${activeMachine.machine_id})` : activeMachine.machine_id}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                  <View
+                    style={[
+                      styles.serialBadge,
+                      {
+                        backgroundColor: theme.colors.canvas,
+                        borderColor: theme.colors.hairline,
+                      },
+                    ]}
+                  >
+                    <Text variant="mono" style={[styles.serialBadgeText, { color: theme.colors.mute }]}>
+                      S/N: {activeMachine.serial_number || '—'}
+                    </Text>
+                  </View>
+                  {Boolean(currentContext?.assigned_machine?.id && activeMachine.id === currentContext.assigned_machine.id) && (
+                    <Badge variant="success" size="sm" label="Assigned" />
+                  )}
+                </View>
+              </View>
+            </View>
+
+            {/* Client & Site Card */}
+            <View
+              style={[
+                styles.infoCard,
+                {
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: isDark ? 'rgba(74,222,128,0.1)' : '#f0fdf4',
+                    borderColor: isDark ? 'rgba(74,222,128,0.2)' : '#bbf7d0',
+                  },
+                ]}
+              >
+                <Building2 size={18} color={isDark ? '#4ade80' : '#16a34a'} />
+              </View>
+              <View style={styles.infoContent}>
+                <Text variant="body" weight="semibold" style={[styles.infoTitle, { color: theme.colors.ink }]}>
+                  {activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name || 'Worksite Client'}
+                </Text>
+                <View style={styles.locationRow}>
+                  <MapPin size={12} color="#f43f5e" style={{ marginRight: 4, marginTop: 2 }} />
+                  <Text variant="caption" style={[styles.locationText, { color: theme.colors.mute }]} numberOfLines={2}>
+                    {(activeClient as any)?.site || (activeMachine as any)?.site_name || currentContext?.client?.site || 'Base Worksite'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
 
       {/* 2. HMR SECTION (Screenshot 1) */}
@@ -1384,7 +1615,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           </Text>
 
           {/* Running Hours Dynamic Badge */}
-          {isMeterRegressed ? (
+          {isStandby ? (
+            <Badge variant="warning" size="sm" label="Standby: 0.0 hrs" />
+          ) : isMeterRegressed ? (
             <Badge variant="error" size="sm" label="Invalid Meter" />
           ) : isOver24Hours ? (
             <Badge variant="warning" size="sm" label=">24 hrs" />
@@ -1459,19 +1692,25 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             autoCorrect={false}
             spellCheck={false}
             aria-autocomplete="none"
-            value={endMeter}
-            onChangeText={setEndMeter}
+            value={isStandby ? startMeter : endMeter}
+            onChangeText={isStandby ? undefined : setEndMeter}
+            editable={!isStandby}
             error={isMeterRegressed}
             style={[
               styles.meterInput,
               monoTypeStyle,
               {
-                backgroundColor: theme.colors.canvasElevated,
+                backgroundColor: isStandby ? (isDark ? 'rgba(255,255,255,0.05)' : '#f8fafc') : theme.colors.canvasElevated,
                 borderColor: isMeterRegressed ? '#ef4444' : theme.colors.hairline,
                 color: theme.colors.ink,
               },
             ]}
           />
+          {isStandby && (
+            <Text variant="caption" style={[styles.helperText, { color: theme.colors.mute }]}>
+              Meters locked identical for machine idle standby.
+            </Text>
+          )}
           {isMeterRegressed && (
             <FormError message={`End meter must be ≥ ${startNum.toFixed(1)}.`} />
           )}
@@ -1571,28 +1810,95 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         style={[
           styles.sectionBox,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
-            borderColor: theme.colors.hairline,
+            backgroundColor: isStandby
+              ? isDark ? 'rgba(245, 158, 11, 0.08)' : '#fffbeb'
+              : isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
+            borderColor: isStandby
+              ? isDark ? 'rgba(245, 158, 11, 0.4)' : '#fde68a'
+              : theme.colors.hairline,
             marginTop: 12,
           },
         ]}
       >
         {/* Shift Header Row */}
         <View style={styles.shiftHeaderRow}>
-          <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
-            SHIFT
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
+              {isStandby ? 'STANDBY MODE' : 'SHIFT'}
+            </Text>
+            {isStandby ? (
+              <Badge variant="warning" size="sm" label="Machine Idle" />
+            ) : isVariableShift ? (
+              <Badge variant="info" size="sm" label="Variable Shift" />
+            ) : null}
+          </View>
 
-          {/* Duration Badge */}
-          {shiftDurationHours > 0 && (
-            <Badge variant="neutral" size="sm" label={`${shiftDurationHours.toFixed(1)} hrs`} />
-          )}
+          {/* Standby toggle / Duration Badge */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {!isStandby ? (
+              <Pressable
+                variant="buttonSecondary"
+                haptic="toggle"
+                onPress={() => {
+                  haptics.toggle(true);
+                  setIsStandby(true);
+                  setEndMeter(startMeter);
+                }}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7',
+                  borderWidth: 1,
+                  borderColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#fde68a',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <PauseCircle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
+                <Text variant="caption" weight="semibold" style={{ color: isDark ? '#fbbf24' : '#b45309' }}>
+                  + Standby (Idle)
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                variant="buttonSecondary"
+                haptic="toggle"
+                onPress={() => {
+                  haptics.toggle(false);
+                  setIsStandby(false);
+                }}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe',
+                  borderWidth: 1,
+                  borderColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#bae6fd',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Text variant="caption" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
+                  Switch to Regular Shift
+                </Text>
+              </Pressable>
+            )}
+
+            {!isStandby && shiftDurationHours > 0 && (
+              <Badge variant="neutral" size="sm" label={`${shiftDurationHours.toFixed(1)} hrs`} />
+            )}
+          </View>
         </View>
 
         {/* Date Selector Popover (SearchableSelect Dropdown) */}
         <View style={{ marginTop: 10 }}>
           <SearchableSelect
-            label="Select Date"
+            label={isStandby ? 'Standby Date' : 'Select Date'}
             required
             options={dateSelectOptions}
             value={logDate}
@@ -1604,65 +1910,190 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           />
         </View>
 
-        {/* Shift Card Selector (Shift A / B / C badges) */}
-        <View style={{ marginTop: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-            <Clock size={15} color="#0284c7" />
-            <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
-              Select Shift <Text style={{ color: '#ef4444' }}>*</Text>
-            </Text>
-          </View>
-
-          <ShiftCardSelector
-            shiftCodes={availableShifts as unknown as ShiftCardItem[]}
-            selectedCode={selectedShiftCode}
-            onSelect={handleSelectShift}
-          />
-
-          {/* Warning if operator has no assignment on selected work date */}
-          {!isSupervisorOrAdmin && (!currentContext?.machine?.id || assignedShiftCodes.length === 0) && (
-            <View
-              style={[
-                styles.unassignedWarningBanner,
-                {
-                  backgroundColor: isDark ? '#451a03' : '#fffbeb',
-                  borderColor: isDark ? '#92400e' : '#fde68a',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  marginTop: 8,
-                },
-              ]}
-            >
-              <AlertTriangle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
-              <Text
-                variant="micro"
-                style={{
-                  color: isDark ? '#fbbf24' : '#92400e',
-                  flex: 1,
-                }}
-              >
-                No active assignment on {formatDate(logDate)}. Operators cannot submit shift logs for unassigned dates.
+        {isStandby ? (
+          /* Standby Reasons Section */
+          <View style={{ marginTop: 12, gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <PauseCircle size={15} color={isDark ? '#fbbf24' : '#d97706'} />
+              <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+                Select Standby Reason <Text style={{ color: '#ef4444' }}>*</Text>
               </Text>
             </View>
-          )}
 
-          {/* Warning if unassigned shift selected */}
-          {isCurrentShiftUnassigned && (
-            <View
-              style={[
-                styles.unassignedWarningBanner,
-                {
-                  backgroundColor: isDark ? '#451a03' : '#fffbeb',
-                  borderColor: isDark ? '#92400e' : '#fde68a',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                },
-              ]}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                <AlertTriangle size={13} color={isDark ? '#fbbf24' : '#d97706'} />
+            <View style={{ gap: 6 }}>
+              {STANDBY_REASONS.map((r) => {
+                const isSelected = standbyReason === r.id;
+                return (
+                  <Pressable
+                    key={r.id}
+                    haptic="select"
+                    onPress={() => {
+                      haptics.select();
+                      setStandbyReason(r.id);
+                    }}
+                    style={{
+                      minHeight: 44,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      backgroundColor: isSelected
+                        ? isDark ? 'rgba(245, 158, 11, 0.2)' : '#fef3c7'
+                        : isDark ? 'rgba(255,255,255,0.03)' : '#ffffff',
+                      borderColor: isSelected
+                        ? isDark ? '#f59e0b' : '#d97706'
+                        : theme.colors.hairline,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Text
+                      variant="body"
+                      weight={isSelected ? 'semibold' : 'regular'}
+                      style={{
+                        color: isSelected
+                          ? isDark ? '#fbbf24' : '#92400e'
+                          : theme.colors.ink,
+                      }}
+                    >
+                      {r.label}
+                    </Text>
+                    {isSelected ? (
+                      <CheckCircle2 size={16} color={isDark ? '#fbbf24' : '#d97706'} />
+                    ) : (
+                      <View
+                        style={{
+                          width: 16,
+                          height: 16,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: theme.colors.hairline,
+                        }}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 4 }}>
+              Machine idle log preserves operator attendance and customer contract availability. Operating meters remain unchanged (0.0 running hours). This entry will be submitted for supervisor review.
+            </Text>
+          </View>
+        ) : isVariableShift ? (
+          /* Variable Shift Timings: Clean Start & End Clock Times (No Shift Codes) */
+          <View style={{ marginTop: 12, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Clock size={14} color="#0284c7" />
+                <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+                  Shift Timings
+                </Text>
+              </View>
+              <Text variant="caption" style={{ color: theme.colors.mute }}>
+                Enter real start & end times
+              </Text>
+            </View>
+
+            {/* Shift Start Time */}
+            <TimeInput
+              label="Shift Start Time"
+              value={startTime}
+              onChangeText={setStartTime}
+              toggleLayout="side-by-side"
+              required
+            />
+
+            {/* Shift End Time */}
+            <View style={{ marginTop: 4 }}>
+              <TimeInput
+                label="Shift End Time"
+                value={endTime}
+                onChangeText={setEndTime}
+                toggleLayout="side-by-side"
+                required
+              />
+            </View>
+
+            {/* Live Hours Calculation Feedback Strip */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+              <Badge
+                variant="info"
+                size="sm"
+                label={`Total Duration: ${shiftEstimate.durationHours.toFixed(1)} hrs`}
+              />
+              <Badge
+                variant="success"
+                size="sm"
+                label={`Regular Pay: ${shiftEstimate.regularHours.toFixed(1)} hrs`}
+              />
+              {shiftEstimate.overtimeHours > 0 && (
+                <Badge
+                  variant="warning"
+                  size="sm"
+                  label={`Daily Overtime: ${shiftEstimate.overtimeHours.toFixed(1)} hrs`}
+                />
+              )}
+            </View>
+
+            {/* Mechanical Plausibility Warning */}
+            {shiftEstimate.mechanicalWarning && (
+              <View
+                style={[
+                  styles.unassignedWarningBanner,
+                  {
+                    backgroundColor: isDark ? '#451a03' : '#fffbeb',
+                    borderColor: isDark ? '#92400e' : '#fde68a',
+                    marginTop: 4,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
+                <Text
+                  variant="caption"
+                  style={{
+                    color: isDark ? '#fbbf24' : '#92400e',
+                    flex: 1,
+                  }}
+                >
+                  {shiftEstimate.mechanicalWarning}
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : (
+          /* Normal Fixed Shift Selection */
+          <View style={{ marginTop: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+              <Clock size={15} color="#0284c7" />
+              <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+                Select Shift Slot <Text style={{ color: '#ef4444' }}>*</Text>
+              </Text>
+            </View>
+
+            <ShiftCardSelector
+              shiftCodes={availableShifts as unknown as ShiftCardItem[]}
+              selectedCode={selectedShiftCode}
+              onSelect={handleSelectShift}
+            />
+
+            {/* Informative notice if operator has no formal assignment on selected work date */}
+            {!currentContext?.assigned_machine?.id && (
+              <View
+                style={[
+                  styles.unassignedWarningBanner,
+                  {
+                    backgroundColor: isDark ? '#451a03' : '#fffbeb',
+                    borderColor: isDark ? '#92400e' : '#fde68a',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    marginTop: 8,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
                 <Text
                   variant="micro"
                   style={{
@@ -1670,174 +2101,206 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                     flex: 1,
                   }}
                 >
-                  Assigned to Shift {assignedShiftCodes.join(', ')} only.
-                </Text>
-              </View>
-              {resolvedInitialShift && (
-                <Pressable
-                  haptic="select"
-                  onPress={() => handleSelectShift(resolvedInitialShift)}
-                  style={{
-                    backgroundColor: isDark ? '#78350f' : '#fef3c7',
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    borderRadius: 6,
-                  }}
-                >
-                  <Text variant="caption" weight="medium" style={{ color: isDark ? '#fef08a' : '#b45309' }}>
-                    Switch to Shift {assignedShiftCodes.join(', ')}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
-
-          {/* In-progress shift advisory banner */}
-          {isFutureShift && (
-            <View
-              style={[
-                styles.unassignedWarningBanner,
-                {
-                  backgroundColor: isDark ? '#082f49' : '#f0f9ff',
-                  borderColor: isDark ? '#0284c7' : '#bae6fd',
-                  marginTop: 8,
-                },
-              ]}
-            >
-              <Clock size={11} color={isDark ? '#38bdf8' : '#0284c7'} />
-              <Text
-                variant="micro"
-                style={{
-                  color: isDark ? '#38bdf8' : '#0369a1',
-                  flex: 1,
-                }}
-              >
-                Shift in progress · Submit logs after {formatTo12Hour(endTime) || endTime}.
-              </Text>
-            </View>
-          )}
-        </View>
-      </View>
-
-      {/* 5. MACHINE BREAKDOWN SECTION (Smooth Transition, White Button Text) */}
-      <View
-        style={[
-          styles.breakdownCard,
-          {
-            backgroundColor: isBreakdown
-              ? isDark ? '#450a0a' : '#fff1f2'
-              : theme.colors.canvas,
-            borderColor: isBreakdown
-              ? isDark ? '#991b1b' : '#fecdd3'
-              : theme.colors.hairline,
-            marginTop: 12,
-          },
-        ]}
-      >
-        <View style={styles.breakdownHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : theme.colors.mute} />
-            <Text variant="subheading" style={[styles.breakdownTitle, { color: theme.colors.ink }]}>
-              Machine Breakdown
-            </Text>
-          </View>
-
-          <Pressable
-            variant="buttonDanger"
-            haptic="toggle"
-            onPress={handleToggleBreakdown}
-            style={[
-              styles.breakdownToggleBtn,
-              {
-                backgroundColor: isBreakdown ? '#e11d48' : '#0284c7',
-                borderColor: isBreakdown ? '#e11d48' : '#0284c7',
-              },
-            ]}
-          >
-            <Text
-              variant="label"
-              style={{
-                color: '#ffffff',
-              }}
-            >
-              {isBreakdown ? 'Remove' : '+ Add'}
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Expanded Breakdown Fields with Smooth Animation */}
-        {isBreakdown && (
-          <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.breakdownExpandedContent}>
-            {/* Breakdown Start */}
-            <TimeInput
-              label="Breakdown Start"
-              value={breakdownStartTime}
-              onChangeText={setBreakdownStartTime}
-              toggleLayout="side-by-side"
-              required
-            />
-
-            {/* Breakdown End */}
-            <View style={{ marginTop: 8 }}>
-              <TimeInput
-                label="Breakdown End"
-                value={breakdownEndTime}
-                onChangeText={setBreakdownEndTime}
-                toggleLayout="side-by-side"
-                required
-              />
-            </View>
-
-            {/* Duration Window Pink Badge */}
-            {breakdownStats && (
-              <View
-                style={[
-                  styles.durationWindowBadge,
-                  {
-                    backgroundColor: isDark ? '#450a0a' : '#ffe4e6',
-                    borderColor: isDark ? '#991b1b' : '#fecdd3',
-                  },
-                ]}
-              >
-                <Text
-                  variant="mono"
-                  style={{
-                    color: isDark ? '#fb7185' : '#e11d48',
-                  }}
-                >
-                  Duration: {breakdownStartTime} - {breakdownEndTime} ({breakdownStats.durationDecimalHours} hrs)
+                  Unassigned Shift Entry: No formal assignment recorded for {formatDate(logDate)}. You can select an operated machine from your worksite and log your shift.
                 </Text>
               </View>
             )}
 
-            {/* Reason Textarea */}
-            <View style={{ marginTop: 8 }}>
-              <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink, marginBottom: 4 }]}>
-                Breakdown Reason & Action Taken
-              </Text>
-              <Textarea
-                numberOfLines={2}
-                value={breakdownReason}
-                onChangeText={setBreakdownReason}
-                placeholder="e.g. Hydraulic pipe leakage replaced..."
-                placeholderTextColor={theme.colors.mute}
+            {/* Optional notice if another shift was assigned */}
+            {isCurrentShiftUnassigned && (
+              <View
                 style={[
-                  styles.reasonInput,
-                  microTypeStyle,
+                  styles.unassignedWarningBanner,
                   {
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
-                    color: theme.colors.ink,
+                    backgroundColor: isDark ? '#1e293b' : '#f8fafc',
+                    borderColor: isDark ? '#334155' : '#e2e8f0',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginTop: 8,
                   },
                 ]}
-              />
-              {isBreakdown && !breakdownReason.trim() && (
-                <FormError message="Breakdown reason & action taken is required when reporting a breakdown." />
-              )}
-            </View>
-          </Animated.View>
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                  <AlertCircle size={13} color={isDark ? '#94a3b8' : '#64748b'} />
+                  <Text
+                    variant="micro"
+                    style={{
+                      color: theme.colors.mute,
+                      flex: 1,
+                    }}
+                  >
+                    Assigned: Shift {assignedShiftCodes.join(', ')} · Logging: Shift {selectedShiftCode}
+                  </Text>
+                </View>
+                {resolvedInitialShift && (
+                  <Pressable
+                    haptic="select"
+                    onPress={() => handleSelectShift(resolvedInitialShift)}
+                    style={{
+                      backgroundColor: isDark ? '#334155' : '#e2e8f0',
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: 6,
+                    }}
+                  >
+                    <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+                      Switch to Shift {assignedShiftCodes.join(', ')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {/* In-progress shift advisory banner */}
+            {isFutureShift && (
+              <View
+                style={[
+                  styles.unassignedWarningBanner,
+                  {
+                    backgroundColor: isDark ? '#082f49' : '#f0f9ff',
+                    borderColor: isDark ? '#0284c7' : '#bae6fd',
+                    marginTop: 8,
+                  },
+                ]}
+              >
+                <Clock size={11} color={isDark ? '#38bdf8' : '#0284c7'} />
+                <Text
+                  variant="micro"
+                  style={{
+                    color: isDark ? '#38bdf8' : '#0369a1',
+                    flex: 1,
+                  }}
+                >
+                  Shift in progress · Submit logs after {formatTo12Hour(endTime) || endTime}.
+                </Text>
+              </View>
+            )}
+          </View>
         )}
       </View>
+
+      {/* 5. MACHINE BREAKDOWN SECTION (Hidden in Standby mode) */}
+      {!isStandby && (
+        <View
+          style={[
+            styles.breakdownCard,
+            {
+              backgroundColor: isBreakdown
+                ? isDark ? '#450a0a' : '#fff1f2'
+                : theme.colors.canvas,
+              borderColor: isBreakdown
+                ? isDark ? '#991b1b' : '#fecdd3'
+                : theme.colors.hairline,
+              marginTop: 12,
+            },
+          ]}
+        >
+          <View style={styles.breakdownHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : theme.colors.mute} />
+              <Text variant="subheading" style={[styles.breakdownTitle, { color: theme.colors.ink }]}>
+                Machine Breakdown
+              </Text>
+            </View>
+
+            <Pressable
+              variant="buttonDanger"
+              haptic="toggle"
+              onPress={handleToggleBreakdown}
+              style={[
+                styles.breakdownToggleBtn,
+                {
+                  backgroundColor: isBreakdown ? '#e11d48' : '#0284c7',
+                  borderColor: isBreakdown ? '#e11d48' : '#0284c7',
+                },
+              ]}
+            >
+              <Text
+                variant="label"
+                style={{
+                  color: '#ffffff',
+                }}
+              >
+                {isBreakdown ? 'Remove' : '+ Add'}
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Expanded Breakdown Fields with Smooth Animation */}
+          {isBreakdown && (
+            <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.breakdownExpandedContent}>
+              {/* Breakdown Start */}
+              <TimeInput
+                label="Breakdown Start"
+                value={breakdownStartTime}
+                onChangeText={setBreakdownStartTime}
+                toggleLayout="side-by-side"
+                required
+              />
+
+              {/* Breakdown End */}
+              <View style={{ marginTop: 8 }}>
+                <TimeInput
+                  label="Breakdown End"
+                  value={breakdownEndTime}
+                  onChangeText={setBreakdownEndTime}
+                  toggleLayout="side-by-side"
+                  required
+                />
+              </View>
+
+              {/* Duration Window Pink Badge */}
+              {breakdownStats && (
+                <View
+                  style={[
+                    styles.durationWindowBadge,
+                    {
+                      backgroundColor: isDark ? '#450a0a' : '#ffe4e6',
+                      borderColor: isDark ? '#991b1b' : '#fecdd3',
+                    },
+                  ]}
+                >
+                  <Text
+                    variant="mono"
+                    style={{
+                      color: isDark ? '#fb7185' : '#e11d48',
+                    }}
+                  >
+                    Duration: {breakdownStartTime} - {breakdownEndTime} ({breakdownStats.durationDecimalHours} hrs)
+                  </Text>
+                </View>
+              )}
+
+              {/* Reason Textarea */}
+              <View style={{ marginTop: 8 }}>
+                <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink, marginBottom: 4 }]}>
+                  Breakdown Reason & Action Taken
+                </Text>
+                <Textarea
+                  numberOfLines={2}
+                  value={breakdownReason}
+                  onChangeText={setBreakdownReason}
+                  placeholder="e.g. Hydraulic pipe leakage replaced..."
+                  placeholderTextColor={theme.colors.mute}
+                  style={[
+                    styles.reasonInput,
+                    microTypeStyle,
+                    {
+                      backgroundColor: theme.colors.canvasElevated,
+                      borderColor: theme.colors.hairline,
+                      color: theme.colors.ink,
+                    },
+                  ]}
+                />
+                {isBreakdown && !breakdownReason.trim() && (
+                  <FormError message="Breakdown reason & action taken is required when reporting a breakdown." />
+                )}
+              </View>
+            </Animated.View>
+          )}
+        </View>
+      )}
 
       {/* Footer Auto-save Notice & CTAs (Screenshot 2 & 3) */}
       <Text variant="caption" style={[styles.draftNotice, { color: theme.colors.mute }]}>
@@ -1867,10 +2330,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         <Pressable
           variant="fab"
           onPress={handleSubmit}
-          disabled={isSubmitting || (!isSupervisorOrAdmin && (!currentContext?.machine?.id || assignedShiftCodes.length === 0))}
+          disabled={isSubmitting || !activeMachine?.id || isMeterRegressed || isOver24Hours}
           style={[
             styles.submitBtn,
-            (!isSupervisorOrAdmin && (!currentContext?.machine?.id || assignedShiftCodes.length === 0)) && { opacity: 0.5 },
+            (!activeMachine?.id || isMeterRegressed || isOver24Hours) && { opacity: 0.5 },
           ]}
         >
           {isSubmitting ? (
@@ -1879,7 +2342,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             <>
               <Send size={15} color="#ffffff" style={{ marginRight: 6 }} />
               <Text variant="label" style={styles.submitBtnText}>
-                Submit Daily Log
+                {isStandby ? 'Submit Standby Log' : 'Submit Daily Log'}
               </Text>
             </>
           )}

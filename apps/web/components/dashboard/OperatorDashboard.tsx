@@ -570,10 +570,22 @@ export function OperatorDashboard({
 
   // Continuous 24h Shift Switching: Available operational shifts for equipment
   const [activeShiftCode, setActiveShiftCode] = useState<string>(() => {
-    return (assignedMachine as any)?.shift_code || user?.shift_code || "A";
+    return (assignedMachine as any)?.shift_code || user?.shift_code || "S1";
   });
 
   const availableShifts = useMemo(() => {
+    const isVariable =
+      (assignedMachine as any)?.client?.shift_type === "variable" ||
+      (assignedMachine as any)?.client_shift_type === "variable";
+
+    if (isVariable) {
+      return [
+        { code: "S1", name: "Shift S1", start_time: "Flexible", end_time: "Variable" },
+        { code: "S2", name: "Shift S2", start_time: "Flexible", end_time: "Variable" },
+        { code: "S3", name: "Shift S3", start_time: "Flexible", end_time: "Variable" },
+      ];
+    }
+
     const customShifts = (assignedMachine as any)?.client_shifts as Array<{
       code: string;
       name: string;
@@ -583,9 +595,9 @@ export function OperatorDashboard({
     }> | undefined;
     if (customShifts && customShifts.length > 0) return customShifts;
     return [
-      { code: "A", name: "Shift A (Morning)", start_time: "06:00 AM", end_time: "02:00 PM" },
-      { code: "B", name: "Shift B (Evening)", start_time: "02:00 PM", end_time: "10:00 PM" },
-      { code: "C", name: "Shift C (Night)", start_time: "10:00 PM", end_time: "06:00 AM", crosses_midnight: true },
+      { code: "S1", name: "Shift S1", start_time: "06:00 AM", end_time: "02:00 PM" },
+      { code: "S2", name: "Shift S2", start_time: "02:00 PM", end_time: "10:00 PM" },
+      { code: "S3", name: "Shift S3", start_time: "10:00 PM", end_time: "06:00 AM", crosses_midnight: true },
     ];
   }, [assignedMachine]);
 

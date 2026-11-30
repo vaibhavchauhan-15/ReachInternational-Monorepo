@@ -540,7 +540,7 @@ export function CustomDatePicker({
           type="button"
           disabled={disabled}
           onClick={handleOpenToggle}
-          className={`w-full px-3.5 py-2.5 rounded-xl border bg-[var(--color-canvas)] text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[44px] ${
+          className={`w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border bg-[var(--color-canvas)] text-xs sm:text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[40px] sm:min-h-[44px] touch-manipulation transition-all ${
             isCalendarOpen
               ? "border-sky-500 ring-2 ring-sky-500/20 bg-[var(--color-canvas-elevated)]"
               : "border-[var(--color-hairline)] hover:border-sky-500/50"
@@ -548,14 +548,17 @@ export function CustomDatePicker({
           aria-expanded={isCalendarOpen}
           aria-haspopup="dialog"
         >
-          <div className="flex items-center gap-2 min-w-0 truncate">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 mr-1.5 sm:mr-2">
             <Calendar size={16} className="h-4 w-4 text-sky-500 shrink-0" />
-            <span className="truncate font-bold font-mono text-sm text-[var(--color-ink)] leading-none">
+            <span className="truncate font-bold font-mono text-xs sm:text-sm text-[var(--color-ink)] leading-none shrink min-w-0">
               {formattedDisplayValue}
             </span>
             {relativeBadge && (
               <span
-                className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 leading-none ${relativeBadge.colorClass}`}
+                className={cn(
+                  "px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-xs font-bold shrink-0 leading-none tracking-tight",
+                  relativeBadge.colorClass
+                )}
               >
                 {relativeBadge.label}
               </span>
@@ -564,7 +567,7 @@ export function CustomDatePicker({
 
           <ChevronDown
             size={14}
-            className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-200 ml-1.5 ${
+            className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-200 ml-auto ${
               isCalendarOpen ? "rotate-180 text-sky-500" : ""
             }`}
           />

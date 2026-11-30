@@ -43,6 +43,7 @@ import {
   RefreshCw,
   Calendar,
   UserPlus,
+  UserMinus,
   Trash2,
 } from '../ui/icon';
 import {
@@ -53,6 +54,7 @@ import { ClientDetailSkeleton } from './ClientDetailSkeleton';
 import { ClientModal } from './ClientModal';
 import { ClientSiteModal } from './ClientSiteModal';
 import { AssignClientSupervisorModal } from './AssignClientSupervisorModal';
+import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
 import { MobileMachineCard } from '../machines/MobileMachineCard';
 
 export interface ClientDetailViewProps {
@@ -61,6 +63,45 @@ export interface ClientDetailViewProps {
   canManageClients?: boolean;
   initialTab?: ClientDetailTabKey;
   initialAction?: string;
+}
+
+function formatAuditAction(action: string): string {
+  if (!action) return 'System Event';
+  const normalized = action.toLowerCase().trim();
+  const map: Record<string, string> = {
+    'client.created': 'Client Created',
+    'client_create': 'Client Created',
+    'client.updated': 'Client Updated',
+    'client_update': 'Client Updated',
+    'client.status_toggled': 'Status Updated',
+    'client.status_changed': 'Status Updated',
+    'client.deleted': 'Client Deleted',
+    'client_delete': 'Client Deleted',
+    'client.supervisor_assigned': 'Supervisor Assigned',
+    'client_supervisor.assigned': 'Supervisor Assigned',
+    'client.supervisor_removed': 'Supervisor Removed',
+    'client_supervisor.removed': 'Supervisor Removed',
+    'shift_code.created': 'Shift Code Created',
+    'shift_code.updated': 'Shift Code Updated',
+    'shift_code.deleted': 'Shift Code Removed',
+    'site.created': 'Site Added',
+    'site.updated': 'Site Updated',
+    'site.deleted': 'Site Removed',
+    'assignment.created': 'Operator Assigned',
+    'assignment.ended': 'Operator Assignment Ended',
+    'operator_machine_assignment.created': 'Operator Assigned',
+    'operator_machine_assignment.ended': 'Assignment Ended',
+    'machine.assigned': 'Machine Allocated',
+    'machine.allocated': 'Machine Allocated',
+    'machine.deallocated': 'Machine Deallocated',
+  };
+
+  if (map[normalized]) return map[normalized];
+
+  return action
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
 }
 
 export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
@@ -117,6 +158,10 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const [assignSupervisorModalVisible, setAssignSupervisorModalVisible] = useState(false);
   const [supervisorToRemove, setSupervisorToRemove] = useState<{ id: string; name: string } | null>(null);
   const [isRemovingSupervisor, setIsRemovingSupervisor] = useState(false);
+
+  // Assign Operator Modal state
+  const [assignOperatorModalVisible, setAssignOperatorModalVisible] = useState(false);
+  const [selectedMachineForAssign, setSelectedMachineForAssign] = useState<string | undefined>(undefined);
 
   // Pull server data via TanStack Query
   const {
@@ -734,7 +779,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                 { id: 'machines', label: 'Machines', icon: Truck, count: machines.length || kpis?.fleetCount || 0 },
                 { id: 'sites', label: 'Sites', icon: MapPin, count: sites.length || kpis?.sitesCount || 0 },
                 { id: 'logs', label: 'Running Logs', icon: Clock, count: runningLogs.length || kpis?.runningLogsCount || 0 },
-                { id: 'assignments', label: 'Assignments', icon: UserCheck, count: (supervisors.length + assignments.length) || kpis?.activeAssignmentsCount || 0 },
+                { id: 'assignments', label: 'Personnel', icon: UserCheck, count: (supervisors.length + assignments.length) || kpis?.activeAssignmentsCount || 0 },
                 { id: 'shifts', label: 'Shifts', icon: Calendar, count: shiftCodes.length },
                 { id: 'history', label: 'History', icon: History, count: history.length },
                 { id: 'audit', label: 'Audit', icon: ShieldCheck, count: audits.length },
@@ -1067,9 +1112,12 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                                   setSupervisorToRemove({ id: s.supervisor_id, name: s.supervisor_name });
                                 }}
                                 style={styles.removeSupBtn}
-                                accessibilityLabel={`Remove ${s.supervisor_name} from this client`}
+                                accessibilityLabel={`Unassign ${s.supervisor_name} from this client`}
                               >
-                                <Trash2 size={16} color="#ef4444" />
+                                <UserMinus size={14} color="#ef4444" />
+                                <Text variant="caption" weight="semibold" style={{ color: '#ef4444' }}>
+                                  Unassign
+                                </Text>
                               </Pressable>
                             )}
                           </View>
@@ -1085,7 +1133,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                     <View style={styles.sectionHeaderLeft}>
                       <View style={styles.sectionTitleRow}>
                         <Text variant="subheading" weight="bold" style={{ color: theme.colors.ink }}>
-                          {'Equipment & Operator Deployments'}
+                          {'Assigned Operators'}
                         </Text>
                         <Badge
                           variant="outline"
@@ -1096,6 +1144,19 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         Active machinery operators and shift assignments deployed under this client
                       </Text>
                     </View>
+
+                    {canManageClients && (
+                      <Button
+                        variant="primary"
+                        label="Assign Operator"
+                        icon={<UserPlus size={14} color="#ffffff" />}
+                        onPress={() => {
+                          setSelectedMachineForAssign(machines[0]?.id);
+                          setAssignOperatorModalVisible(true);
+                        }}
+                        style={styles.assignSupBtn}
+                      />
+                    )}
                   </View>
 
                   {isAssignmentsLoading ? (
@@ -1105,8 +1166,19 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                     </View>
                   ) : assignments.length === 0 ? (
                     <EmptyState
-                      title="No Active Equipment Deployments"
+                      title="No Operators Assigned"
                       description="No machinery operators are currently assigned to machinery under this client account."
+                      action={
+                        canManageClients
+                          ? {
+                              label: 'Assign Operator',
+                              onPress: () => {
+                                setSelectedMachineForAssign(machines[0]?.id);
+                                setAssignOperatorModalVisible(true);
+                              },
+                            }
+                          : undefined
+                      }
                     />
                   ) : (
                     assignments.map((a) => (
@@ -1125,18 +1197,37 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                             {a.operator_name}
                           </Text>
                           <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
-                            {a.machine_code} • {a.shift_name}
+                            {a.machine_code} • {(client as any)?.shift_type === 'variable' ? 'Variable Shift' : a.shift_name}
                           </Text>
-                          {Boolean(a.shift_start_time && a.shift_end_time) && (
+                          {Boolean(a.shift_start_time && a.shift_end_time && (client as any)?.shift_type !== 'variable') && (
                             <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 1 }}>
                               Timing: {a.shift_start_time?.slice(0, 5)} - {a.shift_end_time?.slice(0, 5)}
                             </Text>
                           )}
                         </View>
-                        <Badge
-                          status={a.is_active ? 'active' : 'inactive'}
-                          customLabel={a.is_active ? 'ACTIVE' : 'ENDED'}
-                        />
+                        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                          <Badge
+                            status={a.is_active ? 'active' : 'inactive'}
+                            customLabel={a.is_active ? 'ACTIVE' : 'ENDED'}
+                          />
+                          {canManageClients && (
+                            <Pressable
+                              variant="buttonGhost"
+                              hitSlopToMin48
+                              onPress={() => {
+                                setSelectedMachineForAssign(a.machine_id);
+                                setAssignOperatorModalVisible(true);
+                              }}
+                              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 4 }}
+                              accessibilityLabel={`Reassign operator on ${a.machine_code}`}
+                            >
+                              <UserCheck size={12} color={theme.colors.primary} />
+                              <Text variant="caption" weight="semibold" style={{ color: theme.colors.primary }}>
+                                Reassign
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
                       </Card>
                     ))
                   )}
@@ -1265,7 +1356,10 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                       ]}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text variant="mono" weight="bold" style={{ color: theme.colors.primary }}>
+                        <Text variant="body" weight="semibold" style={{ color: theme.colors.ink }}>
+                          {formatAuditAction(a.action)}
+                        </Text>
+                        <Text variant="micro" style={{ color: theme.colors.mute, marginTop: 1 }}>
                           {a.action}
                         </Text>
                         <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
@@ -1363,6 +1457,20 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           onClose={() => setAssignSupervisorModalVisible(false)}
           onSuccess={() => {
             refetchAll();
+          }}
+        />
+      )}
+
+      {/* Assign Operator to Client Equipment Modal */}
+      {client && (
+        <MobileAssignPersonnelModal
+          visible={assignOperatorModalVisible}
+          initialMachineId={selectedMachineForAssign || machines[0]?.id}
+          onClose={() => setAssignOperatorModalVisible(false)}
+          onSuccess={() => {
+            setAssignOperatorModalVisible(false);
+            refetchAll();
+            toast('success', 'Assignment Saved', 'Operator assignment roster updated successfully.');
           }}
         />
       )}

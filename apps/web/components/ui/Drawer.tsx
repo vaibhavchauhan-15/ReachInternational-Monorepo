@@ -15,6 +15,8 @@ export interface DrawerProps {
   size?: "sm" | "md" | "lg" | "xl";
   position?: "right" | "bottom";
   className?: string;
+  hideHeader?: boolean;
+  bodyClassName?: string;
 }
 
 const sizeClasses = {
@@ -34,6 +36,8 @@ export function Drawer({
   size = "md",
   position = "right",
   className = "",
+  hideHeader = false,
+  bodyClassName,
 }: DrawerProps) {
   const [mounted, setMounted] = React.useState(false);
   const shouldReduceMotion = useReducedMotion();
@@ -102,30 +106,37 @@ export function Drawer({
             } ${className}`}
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shrink-0">
-              <div className="flex flex-col space-y-1 min-w-0 flex-1 pr-4">
-                {title && (
-                  <h3 className="text-base sm:text-lg font-bold text-[var(--color-ink)] truncate">
-                    {title}
-                  </h3>
-                )}
-                {description && (
-                  <p className="text-xs text-[var(--color-mute)]">{description}</p>
-                )}
-              </div>
+            {!hideHeader && (
+              <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shrink-0">
+                <div className="flex flex-col space-y-1 min-w-0 flex-1 pr-4">
+                  {title && (
+                    <h3 className="text-base sm:text-lg font-bold text-[var(--color-ink)] truncate">
+                      {title}
+                    </h3>
+                  )}
+                  {description && (
+                    <p className="text-xs text-[var(--color-mute)]">{description}</p>
+                  )}
+                </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="motion-press p-1.5 rounded-lg border border-[var(--color-hairline)] text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer shrink-0"
-                aria-label="Close drawer"
-              >
-                <AnimatedX size={16} />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="motion-press p-1.5 rounded-lg border border-[var(--color-hairline)] text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer shrink-0"
+                  aria-label="Close drawer"
+                >
+                  <AnimatedX size={16} />
+                </button>
+              </div>
+            )}
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+            <div
+              className={
+                bodyClassName ||
+                "flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
+              }
+            >
               {children}
             </div>
 

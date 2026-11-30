@@ -15,7 +15,8 @@ import type { OperatorEntryContext } from "@reachinternational/types";
  */
 async function fetchOperatorEntryContextFromDb(
   operatorId: string,
-  targetDate?: string
+  targetDate?: string,
+  machineId?: string
 ): Promise<OperatorEntryContext> {
   const supabase = createSupabaseAdminClient();
 
@@ -23,6 +24,7 @@ async function fetchOperatorEntryContextFromDb(
     const { data, error } = await supabase.rpc("get_operator_entry_context", {
       p_operator_id: operatorId,
       p_target_date: targetDate || null,
+      p_machine_id: machineId || null,
     });
 
     if (error) {
@@ -33,7 +35,9 @@ async function fetchOperatorEntryContextFromDb(
       return {
         operator: null,
         machine: null,
+        assigned_machine: null,
         client: null,
+        site_machines: [],
         last_hmr: 0,
         last_log: null,
       };
@@ -44,7 +48,15 @@ async function fetchOperatorEntryContextFromDb(
       assignment_id: (res?.assignment_id as string | null) || null,
       operator: (res?.operator as OperatorEntryContext["operator"]) || null,
       machine: (res?.machine as OperatorEntryContext["machine"]) || null,
+      assigned_machine: (res?.assigned_machine as OperatorEntryContext["assigned_machine"]) || null,
       client: (res?.client as OperatorEntryContext["client"]) || null,
+      client_shift_type:
+        (res?.client_shift_type as "fixed" | "variable") ||
+        ((res?.client as any)?.shift_type as "fixed" | "variable") ||
+        "fixed",
+      site_machines: Array.isArray(res?.site_machines)
+        ? (res.site_machines as OperatorEntryContext["site_machines"])
+        : [],
       last_hmr: typeof res?.last_hmr === "number" ? res.last_hmr : Number(res?.last_hmr) || 0,
       last_log: (res?.last_log as OperatorEntryContext["last_log"]) || null,
       shift_codes: (res?.shift_codes as OperatorEntryContext["shift_codes"]) || [],
@@ -74,7 +86,9 @@ async function fetchOperatorEntryContextFromDb(
     return {
       operator: null,
       machine: null,
+      assigned_machine: null,
       client: null,
+      site_machines: [],
       last_hmr: 0,
       last_log: null,
     };
@@ -91,17 +105,19 @@ async function fetchOperatorEntryContextFromDb(
  * - Tagged with `operator-entry:${operatorId}` for instant targeted revalidation on log submit
  */
 export const getOperatorEntryContext = cache(
-  async (operatorId: string, targetDate?: string): Promise<OperatorEntryContext> => {
+  async (operatorId: string, targetDate?: string, machineId?: string): Promise<OperatorEntryContext> => {
     const dateKey = targetDate || "today";
+    const mchKey = machineId || "default";
     return unstable_cache(
-      async () => fetchOperatorEntryContextFromDb(operatorId, targetDate),
-      [`operator-entry-context-${operatorId}-${dateKey}`],
+      async () => fetchOperatorEntryContextFromDb(operatorId, targetDate, machineId),
+      [`operator-entry-context-${operatorId}-${dateKey}-${mchKey}`],
       {
         revalidate: 15,
         tags: [
           CACHE_TAGS.operations,
           `operator-entry:${operatorId}`,
           `operator-entry:${operatorId}:${dateKey}`,
+          `operator-entry:${operatorId}:${dateKey}:${mchKey}`,
         ],
       }
     )();

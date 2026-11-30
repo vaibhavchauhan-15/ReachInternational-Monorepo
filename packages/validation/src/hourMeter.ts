@@ -25,10 +25,28 @@ export const CreateHourLogSchema = z.object({
   breakdown_end_time: z.string().max(20, "Breakdown end time string cannot exceed 20 characters").optional().nullable(),
   breakdown_duration: z.string().max(100, "Breakdown duration string cannot exceed 100 characters").optional().nullable(),
   breakdown_hours: z.number().min(0).optional().nullable(),
+  is_standby: z.boolean().optional().nullable(),
+  standby_reason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
+  standby_minutes: z.number().min(0).optional().nullable(),
+  ot_basis: z.enum(["stored", "daily"]).optional().nullable(),
+  replaces_log_id: z.string().uuid("Invalid replaces log ID format").optional().nullable(),
   idempotency_key: z.string().max(128, "Idempotency key cannot exceed 128 characters").optional().nullable(),
-}).refine((data) => data.end_meter >= data.start_meter, {
-  message: "End meter reading cannot be less than start meter reading",
+}).refine((data) => {
+  if (data.is_standby) {
+    return data.end_meter === data.start_meter;
+  }
+  return data.end_meter >= data.start_meter;
+}, {
+  message: "End meter reading cannot be less than start meter reading (or must match start meter on standby)",
   path: ["end_meter"],
+}).refine((data) => {
+  if (data.is_standby) {
+    return Boolean(data.standby_reason);
+  }
+  return true;
+}, {
+  message: "Standby reason is required when equipment is idle/standby",
+  path: ["standby_reason"],
 }).refine((data) => (data.end_meter - data.start_meter) <= 24, {
   message: "Machine running hours cannot exceed 24 hours in a single log.",
   path: ["end_meter"],
@@ -84,15 +102,33 @@ export const SubmitHourLogSchema = z.object({
   breakdownEndTime: z.string().max(20).optional().nullable(),
   breakdownDuration: z.string().max(100).optional().nullable(),
   breakdownHours: z.number().min(0).optional().nullable(),
+  isStandby: z.boolean().optional().nullable(),
+  standbyReason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
+  standbyMinutes: z.number().min(0).optional().nullable(),
+  otBasis: z.enum(["stored", "daily"]).optional().nullable(),
+  replacesLogId: z.string().uuid("Invalid replaces log ID format").optional().nullable(),
   shift: z.string().max(50).optional().nullable(),
   shiftCode: z.string().max(20).optional().nullable(),
   machineCondition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
   location: z.string().max(255).optional().nullable(),
   remarks: z.string().max(500).optional().nullable(),
   idempotencyKey: z.string().max(128).optional().nullable(),
-}).refine((data) => data.endMeter >= data.startMeter, {
-  message: "Ending hour meter reading cannot be less than starting hour meter reading.",
+}).refine((data) => {
+  if (data.isStandby) {
+    return data.endMeter === data.startMeter;
+  }
+  return data.endMeter >= data.startMeter;
+}, {
+  message: "Ending hour meter reading cannot be less than starting hour meter reading (or must match starting meter on standby).",
   path: ["endMeter"],
+}).refine((data) => {
+  if (data.isStandby) {
+    return Boolean(data.standbyReason);
+  }
+  return true;
+}, {
+  message: "Standby reason is required when equipment is idle/standby.",
+  path: ["standbyReason"],
 }).refine((data) => (data.endMeter - data.startMeter) <= 24, {
   message: "Machine running hours cannot exceed 24 hours in a single log.",
   path: ["endMeter"],
@@ -154,3 +190,19 @@ export const DeleteHourLogSchema = z.object({
 });
 
 export type DeleteHourLogInput = z.infer<typeof DeleteHourLogSchema>;
+
+export const ReviewMachineLogSchema = z.object({
+  logId: z.string().uuid("Invalid log ID format"),
+  status: z.enum(["approved", "rejected"]),
+  notes: z.string().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
+});
+
+export type ReviewMachineLogInput = z.infer<typeof ReviewMachineLogSchema>;
+
+export const SetClientShiftTypeSchema = z.object({
+  clientId: z.string().uuid("Invalid client ID format"),
+  shiftType: z.enum(["fixed", "variable"]),
+});
+
+export type SetClientShiftTypeInput = z.infer<typeof SetClientShiftTypeSchema>;
+

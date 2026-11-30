@@ -964,7 +964,7 @@ export async function updateOperatorMachineAssignmentsAction(
     const machineIds = Array.from(new Set(assignments.map((a) => a.machineId)));
     const { data: mRows } = await supabase
       .from("machines")
-      .select("id, machine_id, client_id")
+      .select("id, machine_id, client_id, client:clients!machines_client_id_fkey(id, shift_type)")
       .in("id", machineIds);
 
     const clientIds = Array.from(new Set((mRows || []).map((m: any) => m.client_id).filter(Boolean)));
@@ -988,14 +988,18 @@ export async function updateOperatorMachineAssignmentsAction(
 
     // Resolve authoritative start & end times for each assignment
     const resolvedAssignments = assignments.map((a) => {
-      const machine = machineMap.get(a.machineId);
+      const machine = machineMap.get(a.machineId) as any;
+      const isVariableClient = (machine?.client as any)?.shift_type === "variable";
       const shiftCode = a.shiftCode || "S1";
-      const cs = machine?.client_id ? csMap.get(`${machine.client_id}:${shiftCode.trim().toUpperCase()}`) : null;
-      const start = cs?.start_time || (a.shiftStartTime ? normalizeTimeTo24Hour(a.shiftStartTime) : "06:00:00");
-      const end = cs?.end_time || (a.shiftEndTime ? normalizeTimeTo24Hour(a.shiftEndTime) : "14:00:00");
+      const cs = machine?.client_id && !isVariableClient ? csMap.get(`${machine.client_id}:${shiftCode.trim().toUpperCase()}`) : null;
+      const rawStart = a.shiftStartTime === "Flexible" ? null : a.shiftStartTime;
+      const rawEnd = a.shiftEndTime === "Variable" ? null : a.shiftEndTime;
+      const start = cs?.start_time || (rawStart ? normalizeTimeTo24Hour(rawStart) : "08:00:00");
+      const end = cs?.end_time || (rawEnd ? normalizeTimeTo24Hour(rawEnd) : "16:00:00");
       return {
         ...a,
         shiftCode,
+        isVariable: isVariableClient,
         machineCode: machine?.machine_id || "Machine",
         shiftStartTime: String(start).slice(0, 8),
         shiftEndTime: String(end).slice(0, 8),
@@ -1015,11 +1019,12 @@ export async function updateOperatorMachineAssignmentsAction(
       seenMachineShifts.add(shiftKey);
     }
 
-    // 3. Validation: Ensure shift windows between shifts assigned to THIS operator do NOT collide
+    // 3. Validation: Ensure shift windows between shifts assigned to THIS operator do NOT collide (Fixed clients only)
     for (let i = 0; i < resolvedAssignments.length; i++) {
       for (let j = i + 1; j < resolvedAssignments.length; j++) {
         const m1 = resolvedAssignments[i];
         const m2 = resolvedAssignments[j];
+        if (m1.isVariable || m2.isVariable) continue;
         if (m1.shiftStartTime && m1.shiftEndTime && m2.shiftStartTime && m2.shiftEndTime) {
           const r1 = shiftToMinuteRangesLocal(m1.shiftStartTime, m1.shiftEndTime);
           const r2 = shiftToMinuteRangesLocal(m2.shiftStartTime, m2.shiftEndTime);

@@ -64,10 +64,10 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
         <View style={styles.section}>
           <EmptyState
             variant="empty"
-            title="No Shifts or Equipment Assigned"
-            description="You do not have an active machine or shift assigned for today. Contact your site supervisor to receive your daily deployment."
-            actionLabel="View Operations"
-            onAction={() => handleNavigate('/operations')}
+            title="No Shifts or Equipment Pre-Assigned"
+            description="You do not have a pre-assigned machine or shift for today. You can select an operated machine from your worksite directly on the Operations screen."
+            actionLabel="Enter Daily Shift Log"
+            onAction={() => handleNavigate('/operations?tab=entry')}
             compact
           />
         </View>

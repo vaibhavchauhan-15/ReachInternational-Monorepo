@@ -17,6 +17,7 @@ import {
   Search,
   Wrench,
   UserPlus,
+  UserMinus,
   Trash2,
   ShieldCheck,
   UserCheck,
@@ -60,6 +61,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll";
 import { ClientModal } from "@/components/clients/ClientModal";
 import { ClientSupervisorModal } from "./ClientSupervisorModal";
+import { AssignOperatorToMachineDialog } from "@/components/assignments/AssignOperatorToMachineDialog";
 import { ClientShiftCodesTab } from "./ClientShiftCodesTab";
 import { SitesList } from "./SitesList";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
@@ -98,7 +100,46 @@ export interface ClientDetailClientProps {
   currentUserRole?: string;
 }
 
-export type ClientDetailTabKey = "machines" | "sites" | "logs" | "assignments" | "shifts" | "history" | "audit";
+export type ClientDetailTabKey = "machines" | "sites" | "logs" | "assignments" | "personnel" | "shifts" | "history" | "audit";
+
+function formatAuditAction(action: string): string {
+  if (!action) return "System Event";
+  const normalized = action.toLowerCase().trim();
+  const map: Record<string, string> = {
+    "client.created": "Client Created",
+    "client_create": "Client Created",
+    "client.updated": "Client Updated",
+    "client_update": "Client Updated",
+    "client.status_toggled": "Status Updated",
+    "client.status_changed": "Status Updated",
+    "client.deleted": "Client Deleted",
+    "client_delete": "Client Deleted",
+    "client.supervisor_assigned": "Supervisor Assigned",
+    "client_supervisor.assigned": "Supervisor Assigned",
+    "client.supervisor_removed": "Supervisor Removed",
+    "client_supervisor.removed": "Supervisor Removed",
+    "shift_code.created": "Shift Code Created",
+    "shift_code.updated": "Shift Code Updated",
+    "shift_code.deleted": "Shift Code Removed",
+    "site.created": "Site Added",
+    "site.updated": "Site Updated",
+    "site.deleted": "Site Removed",
+    "assignment.created": "Operator Assigned",
+    "assignment.ended": "Operator Assignment Ended",
+    "operator_machine_assignment.created": "Operator Assigned",
+    "operator_machine_assignment.ended": "Assignment Ended",
+    "machine.assigned": "Machine Allocated",
+    "machine.allocated": "Machine Allocated",
+    "machine.deallocated": "Machine Deallocated",
+  };
+
+  if (map[normalized]) return map[normalized];
+
+  return action
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
 
 export function ClientDetailClient({
   client: initialClient,
@@ -135,11 +176,33 @@ export function ClientDetailClient({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
+  const [isAssignOperatorOpen, setIsAssignOperatorOpen] = useState(false);
+  const [selectedMachineIdForAssign, setSelectedMachineIdForAssign] = useState<string | undefined>(undefined);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [tabSearch, setTabSearch] = useState("");
 
   const canManage = ["super_admin", "admin", "manager"].includes(currentUserRole);
   const isSuperAdmin = currentUserRole === "super_admin";
+
+  const handleOpenAssignOperator = useCallback(
+    (machineId?: string) => {
+      setSelectedMachineIdForAssign(machineId || initialMachines[0]?.id);
+      setIsAssignOperatorOpen(true);
+    },
+    [initialMachines]
+  );
+
+  const clientMachinesForAssign = useMemo(() => {
+    return initialMachines.map((m) => ({
+      ...m,
+      client_id: client.id,
+      client: {
+        id: client.id,
+        company_name: client.company_name || client.client_name,
+        shift_type: client.shift_type || "fixed",
+      },
+    }));
+  }, [initialMachines, client]);
 
   // Toggle client status (active <-> inactive)
   const handleToggleStatus = useCallback(async () => {
@@ -773,7 +836,7 @@ export function ClientDetailClient({
               { key: "logs" as const, label: "Running Logs", count: initialLogs.length },
               {
                 key: "assignments" as const,
-                label: "Assignments",
+                label: "Personnel",
                 count: supervisors.length + initialAssignments.length,
               },
               { key: "shifts" as const, label: "Shift Codes", count: initialShiftCodes.length },
@@ -781,7 +844,9 @@ export function ClientDetailClient({
               { key: "audit" as const, label: "Audit Trail", count: initialAuditLogs.length },
             ]
           ).map((tab) => {
-            const isActive = activeTab === tab.key;
+            const isActive = tab.key === "assignments"
+              ? activeTab === "assignments" || (activeTab as string) === "personnel"
+              : activeTab === tab.key;
             return (
               <button
                 key={tab.key}
@@ -890,9 +955,10 @@ export function ClientDetailClient({
                             <TableCell className="py-3 px-3 text-right">
                               <Link
                                 href={`/machines/${m.machine_id || m.id}`}
-                                className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline inline-flex items-center gap-1"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 transition-colors"
+                                title={`View machine details for ${m.machine_id}`}
                               >
-                                <span>Inspect</span>
+                                <span>View Machine</span>
                                 <ArrowRight size={12} />
                               </Link>
                             </TableCell>
@@ -1059,8 +1125,8 @@ export function ClientDetailClient({
             </div>
           )}
 
-          {/* TAB 3: ASSIGNMENTS (CLIENT SUPERVISORS + OPERATORS) */}
-          {activeTab === "assignments" && (
+          {/* TAB 3: PERSONNEL (CLIENT SUPERVISORS + OPERATORS) */}
+          {(activeTab === "assignments" || (activeTab as string) === "personnel") && (
             <div className="space-y-8">
               {/* SECTION A: CLIENT SUPERVISORS */}
               <div className="space-y-4">
@@ -1072,6 +1138,9 @@ export function ClientDetailClient({
                     </h3>
                     <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
                       {supervisors.length}
+                    </span>
+                    <span className="hidden sm:inline text-xs text-[var(--color-mute)]">
+                      • Supervisors holding operational oversight over this client
                     </span>
                   </div>
                   {canManage && (
@@ -1159,15 +1228,16 @@ export function ClientDetailClient({
                                     type="button"
                                     onClick={() => handleRequestRemoveSupervisor(s.supervisor_id, s.supervisor_name)}
                                     disabled={removingSupervisorId === s.supervisor_id}
-                                    className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors disabled:opacity-50 cursor-pointer"
-                                    title="Remove supervisor assignment"
-                                    aria-label={`Remove supervisor ${s.supervisor_name}`}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-red-200 dark:border-red-800/80 bg-red-50/60 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                                    title={`Unassign supervisor ${s.supervisor_name} from this client`}
+                                    aria-label={`Unassign supervisor ${s.supervisor_name}`}
                                   >
                                     {removingSupervisorId === s.supervisor_id ? (
-                                      <Loader2 className="h-4 w-4 animate-spin text-red-600" />
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-red-600" />
                                     ) : (
-                                      <Trash2 className="h-4 w-4" />
+                                      <UserMinus className="h-3.5 w-3.5" />
                                     )}
+                                    <span>Unassign</span>
                                   </button>
                                 </TableCell>
                               )}
@@ -1208,14 +1278,14 @@ export function ClientDetailClient({
                                 onClick={() => handleRequestRemoveSupervisor(s.supervisor_id, s.supervisor_name)}
                                 disabled={removingSupervisorId === s.supervisor_id}
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
-                                aria-label={`Remove supervisor ${s.supervisor_name}`}
+                                aria-label={`Unassign supervisor ${s.supervisor_name}`}
                               >
                                 {removingSupervisorId === s.supervisor_id ? (
                                   <Loader2 className="h-3 w-3 animate-spin" />
                                 ) : (
-                                  <Trash2 className="h-3 w-3" />
+                                  <UserMinus className="h-3 w-3" />
                                 )}
-                                <span>Remove</span>
+                                <span>Unassign</span>
                               </button>
                             </div>
                           )}
@@ -1226,27 +1296,54 @@ export function ClientDetailClient({
                 )}
               </div>
 
-              {/* SECTION B: OPERATOR MACHINE ASSIGNMENTS */}
-              <div className="space-y-3 sm:space-y-4 pt-3 border-t border-[var(--color-hairline)]">
+              {/* SECTION B: ASSIGNED OPERATORS */}
+              <div className="space-y-4 pt-4 border-t border-[var(--color-hairline)]">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-hairline)]/60">
                   <div className="flex items-center gap-2 min-w-0">
+                    <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <h3 className="text-xs sm:text-sm font-bold text-[var(--color-ink)] truncate">
-                      Operator Machine Assignments
+                      Assigned Operators
                     </h3>
+                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                      {filteredAssignments.length}
+                    </span>
                     <span className="hidden sm:inline text-xs text-[var(--color-mute)]">
-                      • Operators allocated to machines
+                      • Operators deployed to equipment allocated to this client
                     </span>
                   </div>
-                  <span className="text-[11px] sm:text-xs font-mono text-[var(--color-mute)] shrink-0 font-medium">
-                    {filteredAssignments.length} {filteredAssignments.length === 1 ? "assignment" : "assignments"}
-                  </span>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAssignOperator()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Assign Operators</span>
+                      <span className="sm:hidden">Assign</span>
+                    </button>
+                  )}
                 </div>
 
                 {filteredAssignments.length === 0 ? (
-                  <EmptyState
-                    title="No Operator Assignments"
-                    description="No operators are currently assigned to equipment allocated to this client."
-                  />
+                  <div className="rounded-xl border border-dashed border-[var(--color-hairline)] p-4 sm:p-6 text-center bg-[var(--color-canvas)] space-y-2">
+                    <UserCheck className="h-7 w-7 text-[var(--color-mute)] mx-auto opacity-50" />
+                    <p className="text-xs font-semibold text-[var(--color-ink)]">
+                      No Operators Assigned to Client Equipment
+                    </p>
+                    <p className="text-[11px] text-[var(--color-mute)] max-w-md mx-auto">
+                      Assign certified operators to equipment deployed under this client account to track shift running hours and machine rosters.
+                    </p>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAssignOperator()}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        <span>Assign First Operator</span>
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <>
                     {/* Desktop Table View */}
@@ -1259,7 +1356,10 @@ export function ClientDetailClient({
                             <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider">Machine Code</TableHead>
                             <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider">Shift Schedule</TableHead>
                             <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider">Assigned Date</TableHead>
-                            <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider text-right">Status</TableHead>
+                            <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider">Status</TableHead>
+                            {canManage && (
+                              <TableHead className="py-2.5 px-3 text-[11px] font-bold text-[var(--color-mute)] uppercase tracking-wider text-right">Action</TableHead>
+                            )}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -1278,12 +1378,18 @@ export function ClientDetailClient({
                                 {a.machine_code}
                               </TableCell>
                               <TableCell className="py-3 px-3 font-mono text-[var(--color-mute)]">
-                                {a.shift_start_time?.slice(0, 5)} – {a.shift_end_time?.slice(0, 5)}
+                                {client.shift_type === "variable" ? (
+                                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                                    Variable Hours
+                                  </span>
+                                ) : (
+                                  `${a.shift_start_time?.slice(0, 5) || "—"} – ${a.shift_end_time?.slice(0, 5) || "—"}`
+                                )}
                               </TableCell>
-                              <TableCell className="py-3 px-3 text-[var(--color-mute)]">
+                              <TableCell className="py-3 px-3 text-xs text-[var(--color-mute)]">
                                 <span suppressHydrationWarning>{a.assigned_at ? formatDate(a.assigned_at) : "—"}</span>
                               </TableCell>
-                              <TableCell className="py-3 px-3 text-right">
+                              <TableCell className="py-3 px-3">
                                 <span
                                   className={`inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold border ${
                                     a.is_active
@@ -1294,6 +1400,19 @@ export function ClientDetailClient({
                                   {a.is_active ? "ACTIVE" : "ENDED"}
                                 </span>
                               </TableCell>
+                              {canManage && (
+                                <TableCell className="py-3 px-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenAssignOperator(a.machine_id)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--color-hairline-soft-surface)] hover:bg-[var(--color-hairline)] text-[var(--color-ink)] border border-[var(--color-hairline)] transition-colors cursor-pointer"
+                                    title={`Reassign or modify operators on machine ${a.machine_code}`}
+                                  >
+                                    <UserCheck className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+                                    <span>Reassign</span>
+                                  </button>
+                                </TableCell>
+                              )}
                             </TableRow>
                           ))}
                         </TableBody>
@@ -1305,7 +1424,7 @@ export function ClientDetailClient({
                       {filteredAssignments.map((a) => (
                         <div
                           key={a.id}
-                          className="p-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-1.5"
+                          className="p-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2"
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-xs text-[var(--color-ink)]">
@@ -1322,14 +1441,32 @@ export function ClientDetailClient({
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)]">
-                            <span className="font-mono text-sky-600">{a.machine_code}</span>
-                            <span className="font-mono">
-                              {a.shift_start_time?.slice(0, 5)} – {a.shift_end_time?.slice(0, 5)}
-                            </span>
+                            <span className="font-mono text-sky-600 font-semibold">{a.machine_code}</span>
+                            {client.shift_type === "variable" ? (
+                              <span className="rounded-full px-1.5 py-0.2 text-[9px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                                Variable
+                              </span>
+                            ) : (
+                              <span className="font-mono">
+                                {a.shift_start_time?.slice(0, 5)} – {a.shift_end_time?.slice(0, 5)}
+                              </span>
+                            )}
                           </div>
                           {a.operator_phone && (
                             <div className="text-[10px] font-mono text-[var(--color-mute)]">
                               Phone: {a.operator_phone}
+                            </div>
+                          )}
+                          {canManage && (
+                            <div className="flex justify-end pt-1 border-t border-[var(--color-hairline)]">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAssignOperator(a.machine_id)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                              >
+                                <UserCheck className="h-3 w-3" />
+                                <span>Reassign</span>
+                              </button>
                             </div>
                           )}
                         </div>
@@ -1346,6 +1483,7 @@ export function ClientDetailClient({
             <ClientShiftCodesTab
               clientId={client.id}
               clientName={client.company_name || client.client_name || ""}
+              clientShiftType={(client.shift_type as "fixed" | "variable") || "fixed"}
               initialShiftCodes={filteredShiftCodes}
               canManage={canManage}
             />
@@ -1449,8 +1587,15 @@ export function ClientDetailClient({
                             <TableCell className="py-3 px-3 font-mono text-xs text-[var(--color-mute)] whitespace-nowrap">
                               <span suppressHydrationWarning>{formatExactTimestamp(a.created_at, false)}</span>
                             </TableCell>
-                            <TableCell className="py-3 px-3 font-mono font-bold text-sky-600 dark:text-sky-400">
-                              {a.action}
+                            <TableCell className="py-3 px-3">
+                              <div className="flex flex-col">
+                                <span className="font-semibold text-xs text-[var(--color-ink)]">
+                                  {formatAuditAction(a.action)}
+                                </span>
+                                <span className="font-mono text-[10px] text-[var(--color-mute)]">
+                                  {a.action}
+                                </span>
+                              </div>
                             </TableCell>
                             <TableCell className="py-3 px-3 font-medium text-[var(--color-ink)]">
                               <div>{a.actor_name || "System"}</div>
@@ -1488,7 +1633,14 @@ export function ClientDetailClient({
                         className="p-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-1.5"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono font-bold text-sky-600">{a.action}</span>
+                          <div className="flex flex-col">
+                            <span className="font-semibold text-xs text-[var(--color-ink)]">
+                              {formatAuditAction(a.action)}
+                            </span>
+                            <span className="font-mono text-[10px] text-[var(--color-mute)]">
+                              {a.action}
+                            </span>
+                          </div>
                           <span
                             className={`rounded px-1.5 py-0.2 text-[9px] font-bold uppercase border ${
                               a.severity === "critical"
@@ -1549,6 +1701,21 @@ export function ClientDetailClient({
           toast("error", err);
         }}
       />
+
+      {/* ─── 8B. ASSIGN OPERATOR TO MACHINE DIALOG ─── */}
+      {isAssignOperatorOpen && (
+        <AssignOperatorToMachineDialog
+          isOpen={isAssignOperatorOpen}
+          onClose={() => setIsAssignOperatorOpen(false)}
+          machines={clientMachinesForAssign}
+          initialMachineId={selectedMachineIdForAssign || initialMachines[0]?.id}
+          userRole={currentUserRole}
+          onSuccess={() => {
+            setIsAssignOperatorOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
 
       {/* ─── 9. REMOVE CLIENT SUPERVISOR CONFIRMATION DIALOG ─── */}
       <ConfirmationDialog

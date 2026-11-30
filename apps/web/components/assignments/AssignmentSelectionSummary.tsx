@@ -9,7 +9,7 @@ export interface SelectedAssignmentSummaryItem {
   title: string; // Operator name or Machine code
   subtitle?: string | null;
   employeeId?: string | null;
-  shiftCode: string;
+  shiftCode?: string;
   shiftName?: string | null;
   shiftTiming?: string | null;
   avatarInitials?: string | null;
@@ -34,15 +34,15 @@ export interface AssignmentSelectionSummaryProps {
   isLoading?: boolean;
 }
 
-export function formatShiftBadge(shiftCode: string, shiftName?: string | null): string {
+export function formatShiftBadge(shiftCode?: string | null, shiftName?: string | null): string {
+  const code = (shiftCode || "").trim();
+  if (!code) return "";
   if (shiftName) {
     const cleaned = shiftName.replace(/\s*\([^)]*\)/g, "").trim();
     if (cleaned.toLowerCase().startsWith("shift")) {
       return cleaned;
     }
   }
-  const code = (shiftCode || "").trim();
-  if (!code) return "Shift";
   if (code.toLowerCase().startsWith("shift")) {
     return code;
   }
@@ -133,14 +133,15 @@ export function AssignmentSelectionSummary({
       ) : (
         /* List of Assigned Roster Cards */
         <div className="divide-y divide-[var(--color-hairline)] rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] overflow-hidden text-xs">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const shiftBadgeText = formatShiftBadge(item.shiftCode, item.shiftName);
             const empId = item.employeeId || item.subtitle;
             const initials = item.avatarInitials || (item.title ? item.title.slice(0, 2).toUpperCase() : "OP");
+            const itemKey = item.id ? `${item.id}-${item.shiftCode || "noshift"}-${idx}` : `assignment-${idx}`;
 
             return (
               <div
-                key={`${item.id}-${item.shiftCode}`}
+                key={itemKey}
                 className={cn(
                   "flex items-center justify-between gap-3 p-3 transition-colors hover:bg-[var(--color-hairline-soft-surface)]/30",
                   item.conflict && "bg-rose-50/60 dark:bg-rose-950/30"
@@ -167,17 +168,27 @@ export function AssignmentSelectionSummary({
                       <span className="font-semibold text-xs text-[var(--color-ink)] truncate max-w-[200px] sm:max-w-none">
                         {item.title}
                       </span>
-                      <span className="inline-flex items-center font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
-                        {shiftBadgeText}
-                      </span>
+                      {shiftBadgeText ? (
+                        <span className="inline-flex items-center font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
+                          {shiftBadgeText}
+                        </span>
+                      ) : null}
                     </div>
 
-                    {/* Emp ID Only */}
-                    {empId && (
-                      <div className="text-[11px] text-[var(--color-mute)] font-mono truncate">
-                        {empId}
-                      </div>
-                    )}
+                    {/* Details: Emp ID, Shift Name, and Shift Timing */}
+                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-mute)] flex-wrap">
+                      {empId && (
+                        <span className="font-mono truncate">{empId}</span>
+                      )}
+                      {item.shiftName && (
+                        <span className="truncate">• {item.shiftName}</span>
+                      )}
+                      {item.shiftTiming && (
+                        <span className="font-mono text-[10.5px] text-[var(--color-ink)] font-medium shrink-0">
+                          • {item.shiftTiming}
+                        </span>
+                      )}
+                    </div>
 
                     {item.conflict && (
                       <div className="flex items-center gap-1 text-[10px] text-rose-600 dark:text-rose-400 font-semibold mt-0.5">
@@ -194,8 +205,8 @@ export function AssignmentSelectionSummary({
                   disabled={disabled}
                   onClick={() => onRemoveItem(item.id, item.shiftCode)}
                   className="p-1.5 rounded-lg text-[var(--color-mute)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                  title={`Remove ${item.title} from ${shiftBadgeText}`}
-                  aria-label={`Remove ${item.title} from ${shiftBadgeText}`}
+                  title={shiftBadgeText ? `Remove ${item.title} from ${shiftBadgeText}` : `Remove ${item.title}`}
+                  aria-label={shiftBadgeText ? `Remove ${item.title} from ${shiftBadgeText}` : `Remove ${item.title}`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

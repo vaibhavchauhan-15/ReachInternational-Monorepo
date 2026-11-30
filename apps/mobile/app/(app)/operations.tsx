@@ -74,7 +74,7 @@ export default function OperationsScreen() {
   const isSuperAdmin = userRoleLower === 'super_admin';
   const isManagerTier = isManagerOrAbove(userRoleLower);
   const canFillShiftEntry = isSupervisorOrAbove(userRoleLower);
-  const params = useLocalSearchParams<{ tab?: string; shift?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; shift?: string; machine?: string; date?: string }>();
 
   const [activeTab, setActiveTab] = useState<OpsTab>(() => {
     if (params.tab === 'entry' || params.tab === 'history' || params.tab === 'today') {
@@ -89,7 +89,11 @@ export default function OperationsScreen() {
     isError: isEntryError,
     error: entryError,
     refetch: refetchEntryContext,
-  } = useOperatorEntryContext(isOperator ? user?.id : undefined);
+  } = useOperatorEntryContext(
+    isOperator ? user?.id : undefined,
+    typeof params.date === 'string' ? params.date : undefined,
+    typeof params.machine === 'string' ? params.machine : undefined
+  );
 
   // Ultra-lightweight HEAD count query for tab badge (transfers ZERO row payload, ~10ms)
   const { data: operatorHistoryCount, isLoading: isHistoryCountLoading } = useOperatorHistoryCount(isOperator ? user?.id : undefined);
@@ -386,6 +390,8 @@ export default function OperationsScreen() {
               onRetry={refetchEntryContext}
               onSuccess={handleDataRefresh}
               initialShift={typeof params.shift === 'string' ? params.shift : undefined}
+              initialMachine={typeof params.machine === 'string' ? params.machine : undefined}
+              initialDate={typeof params.date === 'string' ? params.date : undefined}
             />
           </ScrollArea>
         </View>

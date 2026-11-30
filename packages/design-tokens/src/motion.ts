@@ -58,6 +58,69 @@ export const motion = {
 
 export type MotionToken = typeof motion;
 
+/**
+ * Notification delete animation — single canonical token table consumed by
+ * Web (Framer Motion) and Native Mobile (Reanimated / Gesture Handler).
+ * Values are exact; equal values reuse `motion.*` tokens. Differences are
+ * only by input type (swipe vs pointer/keyboard), never by viewport.
+ *
+ * Swipe keyframe clock (opacity starts at 60ms, ends at 200ms; collapse runs
+ * 120→340ms): total ≤ 340ms.
+ * Pointer keyframe clock (exit 160ms; collapse 80→280ms): total ≤ 280ms.
+ * Reduced motion: transform 0ms, opacity 120ms linear, collapse instant.
+ */
+export const deleteMotion = {
+  commit: {
+    /** Swipe commits when the card has translated ≥ 40% of its own width */
+    distanceFraction: 0.4,
+    /** … or when the leftward velocity magnitude is ≥ 800 px/s */
+    velocityXPerSecond: 800,
+  },
+  /** Cancel: critically damped release spring — reuses the canonical press spring */
+  cancel: {
+    spring: motion.spring.press,
+  },
+  exit: {
+    swipe: {
+      durationMs: 200,
+      easing: [0.4, 0, 1, 1],
+      opacityDelayMs: 60,
+      opacityDurationMs: 140,
+    },
+    pointer: {
+      durationMs: 160,
+      translateXPx: 16,
+      easing: [0.4, 0, 1, 1],
+    },
+  },
+  collapse: {
+    swipe: {
+      durationMs: motion.duration.base,
+      delayMs: 120,
+      easing: motion.easing.standard,
+    },
+    pointer: {
+      durationMs: 200,
+      delayMs: 80,
+      easing: motion.easing.standard,
+    },
+  },
+  reduced: {
+    transformMs: 0,
+    opacityDurationMs: 120,
+    opacityEasing: [0, 0, 1, 1],
+    collapseMs: 0,
+  },
+  totalsMs: { swipe: 340, pointer: 280 },
+} as const;
+
+export type DeleteMotionToken = typeof deleteMotion;
+
+// ─── Constants ─────────────────────────────────────────────────────────────
+// The delete action zone reveal threshold: the card must move at least 4dp
+// before any delete colour becomes visible (zero red at rest).
+export const DELETE_ZONE_REVEAL_DP = 4 as const;
+
 export type CanonicalPressVariant =
   | 'buttonPrimary'
   | 'buttonSecondary'

@@ -1,5 +1,644 @@
 # AI State
 
+## Task: Console Duplicate Key Fix & Strict Fixed vs. Variable / Null / Zero Shift Display Parity
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: `apps/web` (`AssignmentSelectionSummary.tsx`, `AssignOperatorToMachineDialog.tsx`, `TodayShiftMonitorTab.tsx`, `api/machines/[id]/operators/route.ts`, `app/actions/machines.ts`), `apps/mobile` (`AssignmentSelectionSummary.tsx`, `MobileAssignPersonnelModal.tsx`, `AssignMachineToOperatorModal.tsx`, `useAssignPersonnelModalData.ts`), Dev DB (`vlmxciuogczumumrwyot`)
+
+### 1. Requirements & Deliverables Addressed
+1. **Console Duplicate Key Error Resolution**:
+   - Diagnosed root cause: In `AssignmentSelectionSummary.tsx`, `key={`${item.id}-${item.shiftCode}`}` collided on `${operatorId}-undefined` when multiple entries or slots existed with an undefined `shiftCode` (such as variable-shift equipment).
+   - Solution: Generated composite unique key fallback `key={item.id ? `${item.id}-${item.shiftCode || "noshift"}-${idx}` : `assignment-${idx}`}` in both Web and Native Mobile components, eliminating the error completely.
+2. **Strict Fixed vs. Variable / Null / Zero Shift Logic**:
+   - **Rule**:
+     - If client's shift is `variable`, OR if client has null shifts (e.g. unassigned yard equipment), OR if client has zero created shifts (`clientShifts.length === 0`):
+       - Do **NOT** show any shift code, shift name, or shift timing for assigned personnel (displays clean operator name and employee ID only).
+       - Modal title is **"Assign Operator to Machinery"**.
+       - Section header is **"Assigned Equipment Operators"**.
+       - Primary button is **"+ Assign Operator to Machinery"** with open operator count (`X operators open`).
+       - Form label is **"Select Operator"**.
+       - `AssignmentShiftPicker` / `ShiftCardSelector` is **hidden**.
+     - If client's shift is `fixed` AND client has created shifts (`shift_type === 'fixed' && clientShifts.length > 0`):
+       - Show all created shifts with shift code badge (e.g. `Shift B`), shift name (e.g. `Shift B (Evening)`), and 12h clock timings (e.g. `02:00 PM – 10:00 PM`) alongside employee ID (`EMP-0336 • Shift B (Evening) • 02:00 PM – 10:00 PM`).
+       - Modal title is **"Assign Operator to Shift"**.
+       - Section header is **"24h Operator Shift Coverage"**.
+       - Primary button is **"+ Assign Operator to Shift"** with open slot count (`X slots open`).
+       - Form label is **"Select Operator for Shift [Code]"**.
+       - `AssignmentShiftPicker` / `ShiftCardSelector` is **visible and populated with client's created shifts**.
+3. **Web & Native Synchronization**:
+   - Updated `TodayShiftMonitorTab.tsx`: `combinedMachines` maps `client_shift_type` and full client object with `id` and `shift_type`.
+   - Updated `AssignOperatorToMachineDialog.tsx`: Uses dynamic `hasConfiguredShifts` across title, header, badges, empty states, and shift picker.
+   - Updated `useAssignPersonnelModalData.ts`: `useClientShiftCodes` returns `[]` for variable or zero-shift clients instead of fabricating synthetic shifts.
+   - Updated `MobileAssignPersonnelModal.tsx`: Uses `hasConfiguredShifts` across modal title, header, cards, and shift selector.
+   - Updated `AssignMachineToOperatorModal.tsx`: Passes `shiftName` and `shiftTiming` to summary items.
+4. **100% Quality & Compliance Gate**:
+   - `pnpm --filter web typecheck`: PASSED (0 errors).
+   - `pnpm --filter mobile typecheck`: PASSED (0 errors).
+   - `node scripts/check-typography.mjs`: PASSED (0 raw typography violations).
+   - `node tests/operations/test-fixed-and-variable-parity.mjs`: PASSED (100%).
+
+---
+
+## Task: Client Detail Shift Assignment Optimization, Date Picker Polish & Variable/Fixed Roster Hardening (/clients/[id])
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: `apps/web` (AssignOperatorToMachineDialog, AssignMachineToOperatorDialog, CustomDatePicker, ClientDetailClient, ShiftInputs, actions, APIs), `apps/mobile` (ClientDetailView, MobileAssignPersonnelModal), test scripts (`test-client-shift-feedback.mjs`)
+
+### 1. Requirements & Deliverables Addressed
+1. **Feedback 1: Removal of Variable Shift Banner & Dynamic Equipment Selection**:
+   - Completely removed the redundant informational Variable Shift Model Context Banner (`Variable Shift Client: Daily shift hours vary dynamically...`) from `AssignOperatorToMachineDialog.tsx`.
+   - Fixed `isSingleMachineFixed` logic so that when equipment list is passed (from `/clients/[id]` or `/operations`), `MachineSelect` is rendered rather than statically locking to a single card just because `initialMachineId` is passed, allowing seamless equipment selection under any client.
+2. **Feedback 2: CustomDatePicker Mobile & Desktop Viewport Optimization**:
+   - Sizing & touch targets: `px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm min-h-[40px] sm:min-h-[44px]`.
+   - Layout & text safety: Replaced `min-w-0 truncate` on the trigger flex container with `flex-1 min-w-0 mr-1.5 sm:mr-2`.
+   - Badges: `shrink-0 px-1.5 sm:px-2 py-0.5 rounded text-[10.5px] sm:text-xs font-bold leading-none` preventing text or badge truncation on narrow screens.
+   - Dynamic width: In `AssignOperatorToMachineDialog` and `AssignMachineToOperatorDialog`, updated trigger width from rigid `sm:w-[210px]` to responsive `flex-1 sm:w-auto sm:min-w-[240px]`.
+   - Action button alignment: Updated "Today" jump button height to `h-10 sm:h-[44px]` with matching borders, radius, and vertical alignment.
+3. **Feedback 3: Fixed vs Variable Client Shift Assignment Operation**:
+   - Built universal time sanitizer `to24HourTimeString` converting 12h formats ("06:00 AM", "02:00 PM"), 24h formats, and flexible strings to SQL TIME (`HH:MM:SS`) in `AssignOperatorToMachineDialog.tsx`, `/api/machines/[id]/operators/route.ts`, and `app/actions/machines.ts`.
+   - Variable clients: Modal title dynamically switches to "Assign Operator to Machinery", hides `AssignmentShiftPicker`, automatically resolves internal slots with safe fallback times, and skips fixed-interval overlap blocks.
+   - Fixed clients: Modal title renders "Assign Operator to Shift", exposes `AssignmentShiftPicker` with shift codes, names, and timings, and enforces slot conflict checks.
+   - Client Detail Personnel tab: Formats variable client shifts as "Variable Hours" (Web) / "Variable Shift" (Mobile) rather than hardcoded nominal "08:00 – 16:00" times.
+   - Re-aligned `DEFAULT_CLIENT_SHIFTS` raw start and end times to valid 24h SQL format (`06:00:00`, `14:00:00`, `22:00:00`).
+
+### 2. Evidence & Verification
+- `node apps/web/scripts/test-client-shift-feedback.mjs`: 15/15 checks PASSED (100%).
+- `node apps/web/scripts/test-assignment-standardization.mjs`: 34/34 checks PASSED (100%).
+- `node tests/operations/test-date-based-assignment.mjs`: 57/57 checks PASSED (100%).
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+- `node scripts/check-typography.mjs`: PASSED (0 raw typography violations).
+
+---
+
+## Task: Variable-Shift Client Architecture, Shift Slot Abstraction & Operator Shift Entry Parity
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: Database (`supabase/migrations/251_fix_variable_shift_roster_and_operator_assignment.sql`), Dev DB (`vlmxciuogczumumrwyot`), `apps/web` (AssignOperatorToMachineDialog, AssignMachineToOperatorDialog, AssignmentSelectionSummary, ShiftInputs, OperatorEntryClient, actions, APIs), `apps/mobile` (MobileAssignPersonnelModal, AssignMachineToOperatorModal, AssignmentSelectionSummary, MobileOperatorEntryCard, useAssignPersonnelModalData)
+
+### 1. Requirements & Deliverables Addressed
+1. **Database Migration 251 & Dev DB Sync (`251_fix_variable_shift_roster_and_operator_assignment.sql`)**:
+   - Fixed Postgres `invalid input syntax for type time: "Flexible"`.
+   - Updated `save_machine_roster_on_date_atomic`: Checks client `shift_type`. When `'variable'`, sanitizes placeholder strings (`"Flexible"`, `"Variable"`) to `'08:00:00'` / `'16:00:00'` and bypasses fixed interval `public.do_shifts_overlap` checks.
+   - Updated `assign_operator_machine_on_date_atomic`: Detects client shift type, sanitizes times, and gracefully handles Postgres exclusion violations.
+   - Updated `submit_operator_hour_log_atomic`: Relaxes assigned shift code mismatch exception for variable clients and auto-populates `shift_code` to `'S1'` or assigned code.
+   - Applied migration automatically to Dev DB (`vlmxciuogczumumrwyot`) without asking the user.
+2. **Zero Shift Code/Slot Exposure for Variable Clients (Web & Native Parity)**:
+   - Completely hid `ShiftCardSelector`, `AssignmentShiftPicker`, shift codes (S1/S2/S3/A/B/C), shift names, and duty slots when clients operate under variable shift models.
+   - In Operator Assignment dialogs:
+     - For variable clients, assignments auto-select open slots internally in the background without exposing slot radios or pills.
+     - Assigned operator/equipment summaries display pure operator/equipment identity (name, employee ID, avatar, remove action) without shift code pills or "Flexible" timing badges.
+     - Re-labeled modal headers, section titles, and action buttons to "Assign Operator to Machinery", "ASSIGNED EQUIPMENT OPERATORS", and "Save Shift Roster".
+3. **Streamlined Operator Shift Entry (/operations)**:
+   - For variable-shift machines (`ShiftInputs.tsx`, `MobileOperatorEntryCard.tsx`):
+     - Hid `ShiftCardSelector` and "Select Shift Slot *" prompts completely.
+     - Operators simply select/view the machine, pick the date, enter Start/End HRM, and enter real Start/End Clock Times.
+     - Section header shows `<Badge variant="info" label="Variable Shift" />` without shift codes or slots.
+     - Real-time hours feedback (Total Duration, Regular Pay, Overtime) updates dynamically as clock times change.
+4. **100% Cross-Platform Parity**:
+   - Identical UX, behavior, tokens, and data handling across Next.js 16.2 App Router (`apps/web`) and React Native / Expo SDK 58 (`apps/mobile`).
+   - Zero raw typography property violations (`node scripts/check-typography.mjs`: 0 violations).
+
+### 2. Evidence & Verification
+- `node tests/operations/test-fixed-and-variable-parity.mjs`: ALL 9/9 TEST SCENARIOS PASSED (100%)
+  - Fixed client roster assignment with explicit shift codes (S1, S2) passed.
+  - Fixed client duplicate shift slot assignment correctly rejected (MACHINE_SHIFT_OCCUPIED).
+  - Fixed client shift log submitted successfully.
+  - Fixed client duplicate log on slot S1 correctly rejected (slot uniqueness enforced).
+  - Variable client assignment with placeholder/auto times passed.
+  - Variable client morning log (08:00–12:00) submitted with real clock times.
+  - Variable client afternoon log (12:30–16:00) submitted without slot uniqueness blockage.
+  - Variable client continuous clock interval collision (10:00–11:00 overlapping 08:00–12:00) correctly rejected.
+  - Read-time `machine_hour_log_effective` view resolved 3 cumulative running & regular hours entries.
+- `node supabase/tests/test_variable_shift_architecture.mjs`: 32/32 PASSED (100%).
+- `node tests/operations/test-date-based-assignment.mjs`: 57/57 PASSED (100%).
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+- `node scripts/check-typography.mjs`: PASSED (0 raw typography violations).
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios PASSED (100%).
+
+---
+
+## Task: Client Detail Personnel Tab & Specific User-Friendly Action Standardization (/clients/[id])
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: `apps/web` (ClientDetailClient.tsx), `apps/mobile` (ClientDetailView.tsx, icons.ts)
+
+### 1. Requirements & Deliverables Addressed
+1. **Renamed Assignments Tab to Personnel (`ClientDetailClient.tsx`, `ClientDetailView.tsx`)**:
+   - Updated tab label from "Assignments" to **"Personnel"** in both Web horizontal tab strip and Mobile tab bar.
+   - Backward-compatible tab key mapping ensures seamless navigation.
+2. **Personnel Tab: Unified Supervisors & Operators with Dedicated Assignment Actions**:
+   - **Supervisors Sub-Panel**: Shows assigned client supervisors holding inherited operational oversight, with a prominent **"Assign Supervisor"** button (opens `ClientSupervisorModal`) and a clear, readable **"Unassign"** action button (replaces ambiguous icon-only delete).
+   - **Operators Sub-Panel**: Shows all active/historical operator machine assignments deployed under this client, with a dedicated **"Assign Operators"** button in the header (and in empty state) that opens `AssignOperatorToMachineDialog` pre-filtered to client machines.
+   - Added specific **"Reassign"** action button on each operator row/card to allow direct equipment roster adjustment.
+3. **Understandable, Readable & Specific User-Friendly Actions**:
+   - **Machines Table Action**: Replaced vague "Inspect" link with a prominent, specific, and user-friendly **"View Machine"** action pill with arrow indicator and clear title.
+   - **Audit Trail Table Action**: Implemented `formatAuditAction()` converting raw programmatic event strings (e.g. `client.supervisor_assigned`, `CLIENT_CREATE`, `client.status_toggled`) into clean, human-readable Title Case labels ("Supervisor Assigned", "Client Created", "Status Updated") with subtle mono event identifiers beneath.
+   - **Supervisors Action**: Replaced icon-only trash button with a clear, specific, and readable **"Unassign"** button (`UserMinus` icon + "Unassign" label) with accessible ARIA descriptions.
+4. **100% Web and Mobile Parity**:
+   - Synchronized all changes in `apps/mobile/components/clients/ClientDetailView.tsx`: tab renamed to "Personnel", "Assign Operator" header button and empty-state action opening `MobileAssignPersonnelModal`, "Reassign" action on operator cards, "Unassign" on supervisor cards, and human-readable audit actions via `formatAuditAction()`.
+   - Added `UserMinus` icon in `apps/mobile/components/ui/icon/icons.ts`.
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+- `node scripts/check-typography.mjs`: PASSED (0 raw typography violations).
+- `node apps/web/scripts/test-assignment-standardization.mjs`: 34/34 PASSED (100%).
+- `node apps/web/scripts/test-machines-web-rbac.mjs`: 85/85 PASSED (100%).
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios PASSED (100%).
+
+---
+
+## Task: Machine Client View UI Refinement & Mobile Responsive Polish (/machines/[id])
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: `apps/web` (MachineClientView.tsx), `apps/mobile` (MachineDetailView.tsx)
+
+### 1. Requirements & Deliverables Addressed
+1. **Client Details 2-Column Mobile Grid (`MachineClientView.tsx`)**:
+   - Replaced single-column mobile stacking (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`) with a responsive 2-column mobile layout (`grid-cols-2 sm:grid-cols-2 lg:grid-cols-3`).
+   - Added `min-w-0` and `truncate` to all cells in `InfoCell` and `CopyableInfoCell` so values never cause horizontal overflow on viewports down to 320px.
+   - Guaranteed full-width address wrapping for Site Location and Billing Address.
+2. **Removed Call and WhatsApp Action Links (`MachineClientView.tsx`)**:
+   - Removed the quick action Call and WhatsApp button strip at the bottom of the Client Details card.
+   - Cleaned up unused `cleanPhone` and `whatsappUrl` variables and unused `AnimatedMessageSquare` icon import.
+   - Preserved accessible `tel:` dialer link on the Contact Mobile field.
+3. **Directed Client Details Link (`MachineClientView.tsx`, `MachineDetailView.tsx`)**:
+   - Updated header button from pointing to the generic `/clients` directory to directly pointing to the specific client's detail page `/clients/${client.id}`.
+   - Updated label to "Details" ("Client Details" on larger screens) with updated title and accessibility label.
+   - Aligned Native Mobile (`MachineDetailView.tsx`) button label from "Directory" to "Details".
+4. **Removed Personnel Header Icons (`MachineClientView.tsx`, `MachineDetailView.tsx`)**:
+   - Removed `AnimatedShield` (`ShieldCheckIcon`) from the Supervisors sub-panel header.
+   - Removed `AnimatedWrench` (`WrenchIcon`) from the Operators sub-panel header.
+   - Aligned Native Mobile (`MachineDetailView.tsx`) by removing `<Shield>` and `<Wrench>` icons from Supervisors and Operators headers for 100% cross-platform parity.
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+- `node apps/web/scripts/test-assignment-standardization.mjs`: 34/34 PASSED (100%).
+- `node apps/web/scripts/test-machines-web-rbac.mjs`: 85/85 PASSED (100%).
+- `node scripts/check-typography.mjs`: 0 raw typography violations (100% PASS).
+
+---
+
+## Task: Variable-Shift Client Shift Code Naming (S1/S2/S3 vs A/B/C) & Dynamic Operator Assignment
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: Database (`get_operator_entry_context`, `save_machine_roster_on_date_atomic` on Dev DB `vlmxciuogczumumrwyot`), `apps/web` (AssignOperatorToMachineDialog, AssignMachineToOperatorDialog, ClientShiftCodesTab, ClientDetailClient, OperatorDashboard), `apps/mobile` (ShiftCardSelector, useAssignPersonnelModalData, MobileAssignPersonnelModal, AssignMachineToOperatorModal)
+
+### 1. Requirements & Deliverables Addressed
+1. **Root Cause Analysis (A/B/C vs S1/S2/S3)**:
+   - Fixed `ClientShiftCodesTab.tsx` hardcoded `(A/B/C)` copy and updated default shift code generation to `S1`, `S2`, `S3`.
+   - Fixed `apps/mobile/components/ui/ShiftCardSelector.tsx` forced conversion that renamed `S1` $\to$ `Shift A`, `S2` $\to$ `Shift B`, and `S3` $\to$ `Shift C`. Preserved canonical `Shift S1..S3` and `Shift A..C`.
+   - Updated `apps/web/components/dashboard/OperatorDashboard.tsx` to align default shift code to `S1` and return flexible slots for variable clients.
+2. **Variable Shift Operating Model in Assignment Dialogs**:
+   - `AssignOperatorToMachineDialog.tsx` & `AssignMachineToOperatorDialog.tsx`:
+     - Detect `isVariableClient` from machine data and `/api/machines/[id]/operators`.
+     - Display slots as nominal duty slots: `Shift S1`, `Shift S2`, `Shift S3` with `"Flexible • Logged on shift"`.
+     - Render informative Variable Shift Client context banner.
+     - Skip nominal time-range collision checks (`doRangesOverlap`) at assignment time since real clock hours are recorded dynamically upon shift completion.
+3. **Variable Operating Model Tab on Client Detail**:
+   - `ClientShiftCodesTab.tsx`: When `clientShiftType === "variable"` and `shiftCodes.length === 0`, renders a dedicated "Variable Shift Operating Model Active" state displaying default nominal duty slots (S1, S2, S3) with "Flexible Start • Dynamic End" badges instead of prompting for rigid 8h 1-click industry templates.
+4. **Mobile Hooks & Modals Parity**:
+   - `useAssignPersonnelModalData.ts`: `useClientShiftCodes` detects client `shift_type = 'variable'` and returns `DEFAULT_VARIABLE_MODAL_SHIFTS`.
+   - `MobileAssignPersonnelModal.tsx` & `AssignMachineToOperatorModal.tsx`: Skip nominal time collision check when shifts or client are marked variable.
+
+### 2. Evidence & Verification
+- `node scripts/check-typography.mjs`: PASSED (0 raw typography violations).
+- `node supabase/tests/test_variable_shift_architecture.mjs`: 32/32 tests PASSED.
+- `node apps/mobile/test/test-shift-card-selector-compact.mjs`: PASSED.
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios PASSED.
+- `pnpm --filter @reachinternational/types typecheck`: PASSED (0 errors).
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+
+---
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
+**Date**: 2026-11-30
+**Scope**: Database (Migration 250 on Dev DB `vlmxciuogczumumrwyot`), Shared Packages (`@reachinternational/types`, `@reachinternational/validation`, `@reachinternational/utils`), `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native)
+
+### 1. Requirements & Deliverables Addressed
+1. **Client Shift Operating Model (`clients.shift_type: 'fixed' | 'variable'`)**:
+   - Fixed clients: Standard 1-tap shift slot selection preserved without disruption; shifts lock to nominal slot times.
+   - Variable clients: Operators select slot and specify actual start and end clock times.
+   - Web: Added Segmented Control in `ClientModal.tsx` for Fixed vs Variable shift operating model, backed by `shiftType` in Zod schemas and Server Actions.
+2. **Multi-Log Per Nominal Slot for Variable Clients**:
+   - `submit_operator_hour_log_atomic` and scoped partial unique indexes (`WHERE ot_basis = 'stored' AND is_standby = false`) permit multiple logs on the same assigned slot per day for variable clients.
+   - Continuous interval overlap check (`tstzrange`) in PostgreSQL serves as the sole authoritative physical guard against equipment collision.
+3. **Read-Time Cumulative Overtime Evaluation**:
+   - Built SQL window function in `public.machine_hour_log_effective` partitioned by `(operator_id, log_date)` ordered by `start_datetime ASC`.
+   - Correctly attributes 8h daily regular hours and overtime across split shifts (e.g. 5h + 5h -> Shift 1: 5h reg / 0h OT, Shift 2: 3h reg / 2h OT) regardless of entry order.
+4. **Machine Standby & Idle Support**:
+   - Full-day standby: `is_standby = true`, `standby_reason` required, `start_datetime = end_datetime = 00:00 IST`, meters identical. Auto-flagged for supervisor review in `machine_log_reviews` with `status = 'flagged'`. Mutually exclusive with operational logs on that machine and date.
+   - Partial-day standby: Logged inside normal operational shifts via `standby_minutes`.
+5. **Decoupled Supervisor Review & Immutability**:
+   - Machine hour logs remain strictly immutable (`trg_enforce_machine_hour_logs_immutable`).
+   - Supervisor review outcomes (`approved` / `rejected`) and notes stored in decoupled `public.machine_log_reviews` via `public.review_machine_log()`.
+   - Rejected logs automatically excluded from payable hours (`is_payable = false`) in `machine_hour_log_effective`.
+6. **Mechanical Plausibility Guard**:
+   - Trigger invariant raises exception `23514` if mechanical meter run + breakdown + standby exceeds shift duration by > 30 minutes on variable clients.
+7. **Cross-Platform Web & Native UI/UX Parity**:
+   - Web: `ShiftInputs.tsx` and `OperatorEntryClient.tsx` render actual Start & End time pickers, mechanical plausibility warning banner, live calculation strip (`estimateShiftHoursAndOvertime`), and full-day Standby mode with reason chips. `TodayShiftMonitorCard.tsx` renders Standby badges and Needs Review indicators.
+   - Mobile: `MobileOperatorEntryCard.tsx` renders actual Start & End `TimeInput` pickers, mechanical warning banner, live calculation strip, full-day Standby mode with reason selector chips, and hides machine breakdown in standby mode. `MobileTodayShiftCard.tsx` renders Standby badges and Review indicators.
+   - Mobile offline sync: `OfflineQueueManager.ts` persists standby fields and skips duplicate slot checks for variable clients.
+
+### 2. Evidence & Verification
+- `node supabase/tests/test_variable_shift_architecture.mjs`: 32/32 tests PASSED (100% exit code 0).
+- `pnpm --filter @reachinternational/types typecheck`: Passed (0 errors).
+- `pnpm --filter @reachinternational/validation typecheck`: Passed (0 errors).
+- `pnpm --filter @reachinternational/utils typecheck`: Passed (0 errors).
+- `pnpm --filter web typecheck`: Passed (0 errors).
+- `pnpm --filter mobile typecheck`: Passed (0 errors).
+- `node scripts/check-typography.mjs`: Passed (0 raw typography violations).
+
+---
+
+
+## Task: Notification Card Polish — Priority Pill Strip, Zero-Red-Bleed Delete Layer & Shared Premium Delete Animation (Web & Native Parity)
+**Status**: 🟢 IMPLEMENTED — automated verification PASS; device/visual checks NOT VERIFIED (no simulator on this machine)
+**Date**: 2026-11-30
+**Branch**: `fix/notification-card-polish`
+**Scope**: `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 RN), `packages/design-tokens`
+
+### 1. Deliverables
+1. **Priority strip**: dedicated absolute 4×12–12px capsule, `border-radius 9999` (web) / `borderRadius: 2` (RN), left inset 8, vertical inset 12, `pointer-events: none`, colours from new semantic tokens `priorityCritical/High/Normal/Low` (light+dark, unit-tested ≥ 3:1 on card), priority also conveyed via row `aria-label`/`accessibilityLabel` (never colour alone).
+2. **Delete-layer bleed**: root cause = full-bleed red zone sibling of card gated only by a ~0.5px opacity motion value; no shared radius'd clip wrapper. Fixed with 4dp (`DELETE_ZONE_REVEAL_DP`) reveal threshold, opaque card surfaces in both themes, and ONE shared clipping wrapper per platform (`contain: paint` + `isolation: isolate` + overflow hidden on web; `overflow: hidden` + shared radius on RN). Layer radius = card radius.
+3. **Delete animation**: single token table `deleteMotion` in `packages/design-tokens/src/motion.ts` consumed by both apps (structural parity — no range divergence). Swipe: exit 200ms `cubic-bezier(0.4,0,1,1)` + opacity 140ms delayed 60ms; collapse 220ms `cubic-bezier(0.2,0,0,1)` delayed 120ms (≤340ms). Pointer: exit 160ms + translateX 16px; collapse 200ms delayed 80ms (≤280ms). Cancel spring mass 1 / stiffness 400 / damping 40 (reuses canonical press spring). Reduced motion: transform 0ms, opacity 120ms linear, collapse instant. State machine per item (idle→dragging→exiting→removed), idempotent repeat delete, pointer events disabled during exit. Web: AnimatePresence `popLayout` + `layout` FLIP sibling reflow; focus handoff to list container after removal; live region unchanged. Mobile: Gesture Handler `activeOffsetX(-10)`/`failOffsetY`, UI-thread worklets, `Animated.FlatList` + `itemLayoutAnimation` (LinearTransition 220ms) for sibling reflow.
+
+### 2. Evidence
+- `pnpm --filter @reachinternational/web exec tsc --noEmit`: PASS (0 errors).
+- `pnpm --filter @reachinternational/mobile exec tsc --noEmit`: PASS (0 errors).
+- `pnpm --filter @reachinternational/design-tokens typecheck`: PASS.
+- `pnpm --filter @reachinternational/design-tokens test`: 8/8 PASS (incl. deleteMotion parity + ≥3:1 priority contrast).
+- `pnpm --filter @reachinternational/web build` (Turbopack): PASS (pre-existing dev-DB public-job RPC warnings only).
+- `node apps/mobile/test/run-tests.mjs`: 358/358 PASS.
+- `node scripts/check-typography.mjs`: PASS (0 raw typography properties).
+- Static: no `border-left` strip remnants in notification components; no hardcoded danger hex in card/delete layer; both apps import `deleteMotion`.
+- NOT VERIFIED: device/browser visual checks (DPR 1/2/3, Android/iOS, reduced-motion runtimes, 200+ item frame metrics) — no simulator on this machine.
+
+---
+
+## Task: Notifications Priority Capsule Strip & Zero-Red-Bleed Smooth Delete Animation (Web & Native Mobile Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-30
+**Scope**: `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native)
+
+### 1. Requirements & Deliverables Addressed
+1. **Priority Colour Strip Rounded Edges on All Corners (`NotificationItemRow`, `app/(app)/notifications.tsx`)**:
+   - Web: Replaced sharp boundary-glued strip with a floating `left-1.5 top-2.5 bottom-2.5 w-[3.5px] rounded-full` capsule. All 4 corners (top-left, top-right, bottom-left, bottom-right) are completely rounded (`rounded-full` / `9999px`). Added subtle luminous glow shadow on active priorities.
+   - Mobile: Replaced flat `left: 0, top: 0, bottom: 0` strip with floating capsule at `left: 5, top: 10, bottom: 10, width: 3.5, borderRadius: 9999` with `paddingLeft: 20` on row items for clean clearance.
+2. **Eradication of Red Background Bleed Under Main Notification Card (`swipe-to-delete.tsx`, `MobileSwipeToDelete.tsx`)**:
+   - Web: Dynamically bound delete zone opacity and pointer events to gesture translation `x` (`deleteZoneOpacity` is `0` when `x >= -0.5`). When notification is idle/at rest, delete zone is 100% transparent and invisible, preventing any red background bleed-through via subpixel margins, hairline borders, or transparent tints.
+   - Mobile: Decoupled container layout from gesture translation. Foreground `surface` moves with `translateX.value`, while `actionZone` is pinned and animated with `actionZoneAnimatedStyle` (opacity interpolated `[0, -20] -> [0, 1]`, clamped to `0` when `translateX >= -1`). Zero red bleed when idle.
+3. **Smooth, Light, Premium Delete Animation Across Mobile & Desktop Devices**:
+   - Web Desktop: Connected desktop hover delete button to `SwipeToDeleteContext.triggerDelete()`. Clicking the trash button smoothly slides the card left (`x: -actionWidth * 1.25`) with a soft fade (`opacity: 0`), and collapses container height to 0 in 220ms (`COLLAPSE_EASE: [0.22, 1, 0.36, 1]`) before triggering state removal.
+   - Web Mobile Swipe: Smooth horizontal drag with responsive action reveal, trash icon spring pop, and 220ms height collapse.
+   - Native Mobile: Reanimated spring and timing animations: foreground slides away, trash icon scales with spring (`interpolate(translateX, [-20, -COMMIT_THRESHOLD], [0.85, 1.1])`), container collapses smoothly to 0 in 220ms, accompanied by tactile `haptics.dragEnd()`.
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: Passed (0 errors).
+- `pnpm --filter mobile typecheck`: Passed (0 errors).
+- `node scripts/check-typography.mjs`: Passed (0 raw typography properties).
+- `node apps/web/test/test-web-push-notifications.mjs`: Passed (100%).
+- `node apps/mobile/test/test-mobile-push-notifications.mjs`: Passed (100%).
+- `node apps/mobile/test/run-tests.mjs`: Passed (358/358 scenarios).
+
+---
+
+## Task: Operations Shift Entry Enhancement & Notifications Swipe-to-Delete / Infinite Skeleton Redesign (Web & Native Mobile Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-28
+**Scope**: `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native), `packages/utils`, `packages/types`, Database (Migration 249)
+
+### 1. Requirements & Deliverables Addressed
+1. **Operator Equipment Scoping & Selection (`OperatorMachineInfo`, `OperatorEntryClient`)**:
+   - By default shows the assigned machine with an "Assigned Equipment" badge.
+   - Allows operator to switch to any machine rented at their worksite via the integrated dropdown.
+   - Scopes equipment choices strictly to machines rented at that worksite (`status === 'rented'` on that site or assigned).
+   - In `OperatorEntryClient.tsx`, handles machine switching dynamically: resets context, auto-handoffs highest end meter from previous shift logs on that date.
+2. **Shift Entry Conflict Prevention (`ShiftInputs`, `ShiftCardSelector`, `OperatorEntryClient`)**:
+   - By default selects the operator's assigned shift if unlogged. If the assigned shift is already logged on that machine for that date, auto-selects the first available unlogged shift to prevent immediate conflict.
+   - Bidirectional shift normalization (`isShiftCodeEqual`) between numeric (`S1`, `S2`, `S3`, `S4`) and alphabetical (`A`, `B`, `C`, `D`) shift systems in `@reachinternational/utils`.
+   - On selecting an already-logged shift, shows an amber conflict notice banner and blocks submission with a clear explanatory error toast and haptic rejection.
+3. **Infinite Pagination & Loading All 70 Notifications (`NotificationPanel`, `public.notification_list`)**:
+   - Fixed infinite scroll in transformed/modal container with `rootMargin: 350px`, scroll listener fallback, and manual "Load more notifications" button.
+   - Displays skeleton card loaders during background pagination fetch (`isLoadingMore`).
+   - Ensures all 70 notifications load smoothly to completion.
+4. **Notification Row UI/UX & Priority Thin Color Strip (`NotificationItemRow`, `app/(app)/notifications.tsx`)**:
+   - Added responsive 3.5px priority color strip on the left edge (`critical`: rose, `high`: amber, `low`: slate, `normal`: sky).
+   - Removed category icon containers from rows across both Web and Native Mobile for an ultra-clean, information-dense layout.
+   - Preserves subtle unread background tint and unread blue accent bar.
+5. **Swipe-to-Delete & Desktop Hover Trash Button (`SpectrumUI SwipeToDelete`, `MobileSwipeToDelete`)**:
+   - Reused Spectrum UI's `<SwipeToDelete>` template (`@/components/spectrumui/swipe-to-delete.tsx`) on Web.
+   - On Desktop: displays delete icon (`Trash2`) on row hover with accessible keyboard focus.
+   - On Mobile: left-swipe gesture with action reveal, threshold snap, Reanimated spring physics, and semantic haptics (`haptics.dragEnd()`).
+   - Database Migration 249: created `public.notification_delete(p_notification_ids, p_user_id)` RPC and `DELETE` RLS policy on `public.notifications`, deployed to Dev DB.
+   - Optimistic cache update on both Web and Mobile.
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: Passed (0 errors).
+- `pnpm --filter mobile typecheck`: Passed (0 errors).
+- `node scripts/check-typography.mjs`: Passed (0 raw typography properties).
+- `node apps/web/test/test-web-push-notifications.mjs`: Passed (100%).
+- `node apps/mobile/test/test-mobile-push-notifications.mjs`: Passed (100%).
+- `node apps/mobile/test/run-tests.mjs`: Passed (358/358 scenarios).
+
+---
+
+## Task: Unified Notification Experience Redesign (Web & Native Mobile Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-28
+**Scope**: `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native)
+
+### 1. Requirements & Deliverables
+1. **Notification Bell Animation & Parity**:
+   - Implemented `@/components/spectrumui/notification-bell` and updated `apps/web/components/notifications/NotificationBell.tsx`:
+     - Subtle bell swinging animation (`rotate: [0, 18, -14, 10, -6, 2, 0]`) triggered exclusively when a genuinely new notification arrives (not on initial mount or static re-renders).
+     - Spring-based badge entry and exit with spring physics (`stiffness: 500, damping: 25`).
+     - Rolling unread count animation with vertical directional odometer slide (`AnimatePresence mode="popLayout"`).
+     - Hides badge when unread count is 0, formats large counts cleanly (`99+`).
+     - Respects system reduced motion (`useReducedMotion()`).
+   - Implemented `apps/mobile/components/notifications/MobileNotificationBell.tsx` using `react-native-reanimated`:
+     - Reanimated bell swinging keyframe sequence via `withSequence` on new notification arrival.
+     - Spring-based badge entry (`withSpring(1, { damping: 14, stiffness: 220 })`) and exit (`withSpring(0)`).
+     - Rolling count vertical slide animation.
+     - Min 44px touch target (`hitSlopToMin48`), tactile haptic feedback (`haptics.select()`), and routing to `/(app)/notifications`.
+2. **Notification Screen Redesign (Web & Native)**:
+   - Web (`NotificationItemRow.tsx`, `NotificationPanel.tsx`):
+     - Eradicated redundant category micro-pills and bulky priority badges, eliminating visual clutter per specification.
+     - Subtle unread indicators: left 3px vertical accent bar (`bg-sky-500`) and subtle unread background tint (`bg-sky-500/[0.03]`), with medium/semi-bold typography contrast.
+     - Streamlined category icon (32px rounded container with tinted accent, no heavy glowing outer border rings).
+     - Compact layout with clean IST timestamp and subtle urgent micro-dot indicator for critical items.
+     - Subtle list-item enter transitions (`motion.div` with duration 0.15s).
+   - Mobile (`app/(app)/notifications.tsx`):
+     - 100% design and visual parity with Web.
+     - Compact `NotificationRow` with left vertical accent bar (`theme.colors.link`) for unread items.
+     - Clean 32px rounded `CategoryIcon` without overlapping unread dots.
+     - Title and timestamp neatly aligned with subtle urgent micro-dot for critical alerts.
+     - Simplified Unread / All tabs with live accurate count pills (`capNotificationCount(unreadCount)` and `capNotificationCount(totalCount)`).
+     - Clean "Mark all read" action button.
+     - Strict monorepo invariant: 0 raw typography property violations (`check-typography.mjs` clean).
+
+### 2. Evidence & Verification
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter mobile typecheck`: 0 errors.
+- `node scripts/check-typography.mjs`: 0 raw typography properties across mobile.
+- `pnpm typecheck` (all 7 monorepo packages): 7/7 successful (0 errors).
+- `node apps/web/test/test-web-push-notifications.mjs`: 6/6 suites passed (100%).
+- `node apps/mobile/test/test-mobile-push-notifications.mjs`: 7/7 suites passed (100%).
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios passed (100%).
+
+---
+
+## Task: Fix Operator In-App Notifications 6-Item Limit, Real Tab Numbers & Infinite Scroll Pagination (Web & Native Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-28
+**Scope**: Database (Migration 248), `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native)
+
+### 1. Root Cause Analysis
+1. **Premature 24-Hour Expiration Backfill**:
+   - `public.notifications` trigger `trg_sync_notification_route()` defaulted `NEW.expires_at := NEW.created_at + (COALESCE(NEW.ttl_seconds, 86400) || ' seconds')::interval`.
+   - Migration 242 had backfilled all historical notifications with `expires_at = created_at + 86400 seconds` (conflating push delivery TTL with inbox message lifetime).
+   - In `public.notification_list` and `public.notification_unread_count`, queries filtered with `AND (expires_at IS NULL OR expires_at > now())`.
+   - As a result, for operator accounts (e.g. `vaibhavchauhadsn.ri@gmail.com` with 69 total notifications and 29 unread), only 6 notifications were within the 24-hour window. All remaining 63 notifications were completely invisible, and unread counts returned 6 instead of 29.
+   - Furthermore, `LIMIT 100` caps in `notification_list` and `notification_unread_count` prevented displaying true exact counts.
+2. **Infinite Pagination & Web/Native Scrolling**:
+   - `notification_list` returned `has_more: false` due to the 24-hour expiration filter.
+   - Cursor resolution in PostgreSQL re-scanned the table in a second subquery `c2`.
+   - On Web (`NotificationPanel.tsx`), `IntersectionObserver` lacked a container reference (`root: scrollContainerRef.current`), causing missed trigger boundaries in modal/drawer contexts.
+   - On Mobile (`notifications.tsx`), tab badges capped at `99+` instead of displaying real counts.
+
+### 2. Architectural Solution Delivered
+1. **Database Migration 248 (`supabase/migrations/248_fix_notifications_inbox_expiration_and_real_counts.sql`)**:
+   - Updated trigger `trg_sync_notification_route()`: removed the automatic 24-hour `expires_at` default. In-app inbox notifications remain valid until dismissed or pruned by retention.
+   - Reset historical `expires_at` on existing notifications to `NULL`.
+   - Hardened `public.notification_unread_count()` to return exact, un-capped count of active unread notifications (index-only scan on `idx_notifications_user_unread_keyset`).
+   - Hardened `public.notification_list()`:
+     - Exact `unread_count` and `total_count` computed in single RPC invocation.
+     - Single-pass keyset pagination fetching `v_limit + 1` rows and resolving cursor via `MAX(c.created_at) FILTER (WHERE c.rn = v_limit)` and `(MAX(c.id::text) FILTER (WHERE c.rn = v_limit))::uuid` without redundant subqueries.
+     - Applied and verified immediately on Development Database (`vlmxciuogczumumrwyot`).
+2. **Web Implementation (`apps/web`)**:
+   - `apps/web/app/actions/notifications.ts`: Streamlined `getNotificationsAction` to leverage single-roundtrip RPC counts, eliminating 2 redundant `count(*)` queries on every scroll page.
+   - `apps/web/components/notifications/NotificationContext.tsx`: Added `totalCount` and `setTotalCount`, syncing real unread and total counts on mount, focus, and realtime `INSERT`/`UPDATE` events.
+   - `apps/web/components/notifications/NotificationBell.tsx`: Passed `totalCount` and `setTotalCount` to `NotificationPanel` for both desktop popover and mobile drawer.
+   - `apps/web/components/notifications/NotificationPanel.tsx`:
+     - Displays exact real numbers in Unread (`unreadCount`) and All (`totalCount`) badges.
+     - Bound `scrollContainerRef` to the scrollable list with dual-trigger `IntersectionObserver` (`rootMargin: 250px`) and `handleScroll` threshold listener.
+     - Keyset cursor pagination smoothly appends pages, displaying loading spinner and clean "All notifications loaded" footer.
+3. **Native Mobile Implementation (`apps/mobile`)**:
+   - `apps/mobile/lib/hooks/useNotificationsData.ts`: Streamlined `useNotificationsInfiniteList` to consume keyset pagination with `getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextCursor : undefined)`.
+   - `apps/mobile/app/(app)/notifications.tsx`:
+     - Displays exact real numbers in Unread and All tab pill badges.
+     - Optimized `FlatList` with `onEndReachedThreshold={0.5}`, activity spinner footer when fetching next page, and `endOfList` footer.
+
+### 3. Verification & Evidence
+- **PostgreSQL Dev Database RPC Execution**:
+  - `notification_list(p_limit := 20, p_filter := 'all')` for operator `9dea5fc3-7846-48fa-a799-55b6bc10d00d`:
+    - Page 1: 20 items, `has_more: true`, `total_count: 69`, `unread_count: 29`.
+    - Page 2: 20 items, `has_more: true`, cursor advanced.
+    - Page 3: 20 items, `has_more: true`, cursor advanced.
+    - Page 4: 9 items, `has_more: false`, cursor `null`. Total = 69 items.
+  - `notification_list(p_limit := 20, p_filter := 'unread')`:
+    - Page 1: 20 items, `has_more: true`.
+    - Page 2: 9 items, `has_more: false`. Total = 29 items.
+  - `notification_unread_count`: returns exact count `29`.
+- **Type Safety**: `turbo run typecheck` passed with 0 errors across all 7 workspace packages.
+- **Mobile Rule Invariants**: `node scripts/check-typography.mjs` passed with 0 raw typography property violations.
+- **Automated Tests**:
+  - `apps/mobile/test/run-tests.mjs`: 358/358 test scenarios passed (100%).
+  - `apps/web/test/test-web-push-notifications.mjs`: 6/6 test suites passed (100%).
+
+---
+
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-28
+**Scope**: `apps/web` (Next.js 16.2.12 Turbopack)
+
+### 1. Root Cause Analysis
+1. **Module Factory Unavailable in Client Runtime**:
+   - `RefreshButton.tsx` and `PullToRefresh.tsx` statically imported Server Action `refreshPageDataAction` from `@/app/actions/refresh`.
+   - In Next.js App Router (with Turbopack), Server Action imports in client components are transformed into virtual client proxy modules (`[project]/apps/web/app/actions/data:<action_id>`).
+   - Both components were exported via the central UI barrel (`apps/web/components/ui/index.ts`). Every consumer importing any primitive from `@/components/ui` (`Button`, `Badge`, `useToast`, layout components, etc.) transitively evaluated `RefreshButton.tsx`.
+   - Because Server Action client chunks are route-scoped and dynamically compiled, loading client components on pages without that action in the active chunk or during dev HMR resulted in Turbopack failing with:
+     `Module [project]/apps/web/app/actions/data:... was instantiated because it was required from module [project]/apps/web/components/ui/RefreshButton.tsx [app-client], but the module factory is not available.`
+2. **Cascading React 19 Runtime TypeError**:
+   - When module evaluation failed in the fiber work loop, React's ErrorBoundary caught the error and attempted to unmount the failing tree to render the error overlay.
+   - During unmounting of the unattached / partially hydrated DOM nodes, React DOM crashed with:
+     `Runtime TypeError: Cannot read properties of null (reading 'parentNode')`.
+
+### 2. Architectural Solution Delivered
+1. **Decoupled Server Revalidation via Dedicated Route Handler**:
+   - Created `apps/web/app/api/refresh/route.ts` (`POST /api/refresh`):
+     - Authenticates user session using `getCurrentUserOrNull()`.
+     - Revalidates specific `tag` and `path` via `revalidateTag(tag, "max")` and `revalidatePath(path, "page")`.
+     - Revalidates domain-scoped cache tags (`/machines`, `/clients`, `/users`, `/operations`, `/dashboard`).
+     - Returns `{ success: true, timestamp: Date.now() }`.
+2. **Lightweight Client Revalidation Utility**:
+   - Created `apps/web/lib/refresh.ts` exporting `triggerClientRefresh(path?: string, tag?: string)`.
+   - Calls `/api/refresh` over standard HTTP POST, completely eliminating virtual Server Action client proxy dependencies.
+3. **Refactored UI Primitives**:
+   - `apps/web/components/ui/RefreshButton.tsx`: Replaced Server Action import with `triggerClientRefresh()`.
+   - `apps/web/components/ui/PullToRefresh.tsx`: Replaced Server Action import with `triggerClientRefresh()`.
+   - `apps/web/app/actions/refresh.ts`: Maintained `refreshPageDataAction` for full backward compatibility with any server-side callers.
+   - Cleaned stale `.next/dev` cache.
+
+### 3. Evidence & Verification
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter mobile typecheck`: 0 errors.
+- `pnpm typecheck` (all 7 workspace packages via Turbo): 7/7 successful (0 errors).
+- `pnpm --filter web build` (Next.js 16.2.12 Turbopack production build): Clean compilation across 100+ routes with zero warnings/errors.
+
+---
+
+## Task: Optimize In-App Notification Drawer & Header UI/UX (Web & Native Mobile Parity)
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED
+**Date**: 2026-11-27
+**Target Viewport**: Mobile (440×956) & Desktop Responsive
+
+### 1. Root Cause & Delivered Architecture
+1. **Drawer Header Optimization & Multi-Header Suppression**:
+   - `apps/web/components/ui/Drawer.tsx`: Added `hideHeader?: boolean` and `bodyClassName?: string`. When `hideHeader` is true, Drawer's default empty title bar and `<AnimatedX>` icon button are omitted, and `bodyClassName` allows full-bleed, edge-to-edge layout without awkward double borders or unwanted padding.
+   - `apps/web/components/notifications/NotificationBell.tsx`: Configured mobile Drawer with `hideHeader={true}` and `bodyClassName="p-0 flex-1 flex flex-col h-full overflow-hidden"`, eliminating the redundant top Drawer header and extra `X` icon.
+2. **Unified Mobile-First Notification Header with Back Navigation**:
+   - `apps/web/components/notifications/NotificationPanel.tsx`:
+     - Mobile View (`isMobile = true`): Renders a streamlined top bar with an icon-only Back button (`<ArrowLeft className="h-4.5 w-4.5" />`, `onClick={onClose}`), clean `"Notifications"` title without redundant icon clutter, and the `"Mark all read"` button (`<CheckCheck className="h-3.5 w-3.5" />`).
+     - Eradicated the redundant bell icon next to the title and removed the text label `"Back"` (preserving purely the back arrow) per user specification.
+     - Eradicated redundant subtitle `<p className="text-[11px] font-mono">All caught up</p>` under the header title to reclaim vertical real estate and present a clean, compact header.
+3. **Responsive Unread & All Notification Count Badges & Fix for Empty List on 99+**:
+   - Root Cause of 99+ Empty List: The database RPC `notification_list` was filtering rows with `(n.expires_at IS NULL OR n.expires_at > now())`. Because existing notifications were created with a legacy 24-hour push TTL (`expires_at = created_at + 86400s`), notifications older than 24h were silently dropped by the RPC, while count queries accurately counted them.
+   - Resolution: Added a resilient direct query fallback in `getNotificationsAction` (and native `useNotificationsData.ts`) that fetches the user's notifications directly from `public.notifications` whenever the RPC returns 0 items for a non-zero count, mapping them cleanly to canonical `NotificationItem` objects with keyset pagination preserved.
+   - "Unread" Tab: Shows responsive badge pill with the active unread count (e.g. `0`, `5`, `99+`) in monospace font, maintaining stable dimensions without layout shifts.
+   - "All" Tab: Shows responsive badge pill with the total active notifications count (e.g. `0`, `12`, `99+`) with the actual list of notifications populated and fully scrollable.
+4. **Web + Native Mobile Parity**:
+   - Updated `apps/mobile/lib/hooks/useNotificationsData.ts` and `apps/mobile/app/(app)/notifications.tsx` to display the total notification count badge on the "All" tab in the mobile app, ensuring 100% parity across both clients.
+
+### 2. Evidence & Verification
+- `pnpm typecheck`: Clean across all 7 workspace packages (0 errors).
+- `node scripts/check-typography.mjs`: 0 raw typography property violations.
+- `node apps/web/test/test-web-push-notifications.mjs`: 100% passed (6/6 suites).
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios passed (100%).
+
+---
+
+## Task: Operator Operations Dynamic Machine Selection, Worksite Fleet Scoping & Unassigned Shift Entry
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (100% Web & Native Mobile Parity)
+**Date**: 2026-11-27
+
+### 1. Requirements Delivered
+1. **Default Assigned Machine & Unassigned Shift Entry**:
+   - Operators by default see their assigned equipment, but can dynamically select any machine rented at their worksite.
+   - Removed strict blocking guards (PostgreSQL 42501 and frontend/backend exceptions) for non-assigned shift entries, supporting dynamic operational realities where daily shifts change and supervisors could not pre-assign equipment in advance.
+   - Preserved assignment auto-linking: if a formal assignment exists for that machine, operator, and shift, `assignment_id` is automatically linked.
+2. **Worksite Fleet Scoping & Machinery Dropdown Selection**:
+   - Machinery dropdown list is strictly scoped to machinery currently deployed and rented at that specific worksite (`site_machines`), preventing cross-site clutter.
+   - Reused existing searchable dropdown component (`<MachineSelect>` on Web, `<SearchableSelect>` on Mobile) supporting search by machine ID, model, serial number, etc.
+   - Shows selected machine client details card (company name, worksite location with MapPin) alongside selected machine card.
+3. **Default Assigned Shift with Dynamic Shift Entry**:
+   - By default, selects the assigned shift (or initial available shift).
+   - Allows operator to switch to any shift without shift or time mismatch exceptions.
+4. **Strict Conflict Prevention Preserved**:
+   - Duplicate shift submission prevention: duplicate shift entry for the same machine on `log_date` is strictly prevented both at UI level and database engine level (`uq_machine_hour_logs_machine_date_shift`).
+   - Cross-machine operator multi-logging prevention: prevents an operator from concurrently logging on multiple machines on overlapping hours (`check_machine_hour_log_shift_overlap`).
+   - Timeline overlap prevention and non-regressing meter (`GREATEST(hour_meter, p_end_meter)`) maintained.
+5. **Database Migrations 246 & 247 with Rollbacks**:
+   - `supabase/migrations/246_allow_unassigned_operator_shift_entry_and_site_machines.sql`:
+     - Upgraded `get_operator_entry_context(p_operator_id, p_target_date, p_machine_id DEFAULT NULL)`: resolves operator worksite, returns `site_machines`, `assigned_machine`, client details, shift codes, last HMR, and `today_logged_shift_codes`.
+     - Upgraded `submit_operator_hour_log_atomic` and trigger `trg_fn_enforce_operator_assignment_exists` to auto-link assignment without raising 42501 for unassigned entries.
+   - `supabase/rollbacks/246_rollback_allow_unassigned_operator_shift_entry_and_site_machines.sql`: matching clean rollback.
+   - `supabase/migrations/247_notification_list_total_count.sql`:
+     - Enhances `public.notification_list` to return `total_count` alongside `unread_count` for dual-tab pagination.
+   - `supabase/rollbacks/247_rollback_notification_list_total_count.sql`: matching clean rollback reverting to migration 242.
+   - **Applied to Dev Database (`vlmxciuogczumumrwyot`)**: verified live with rollbacks tested and PostgREST schema cache reloaded.
+6. **100% Web & Native Mobile Parity**:
+   - Web: `OperatorEntryClient.tsx`, `OperatorMachineInfo.tsx`, `operator-entry.ts` DAL, `operators.ts` Server Action.
+   - Mobile: `MobileOperatorEntryCard.tsx`, `useOperationsData.ts`.
+   - Both platforms exhibit identical visual hierarchy, badge styling, worksite fleet scoping, and error handling.
+
+### 2. Evidence & Verification
+- `tests/operations/test-shift-entry-comprehensive.mjs`: 14/14 tests PASSED (100%).
+- `pnpm --filter @reachinternational/types typecheck`: 0 errors.
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter mobile typecheck`: 0 errors.
+- Live Dev DB (`vlmxciuogczumumrwyot`) verified against active assignments and unassigned worksite machines.
+
+---
+
+## Task: Operator Operations Dynamic Machine Selection, Worksite Fleet Scoping & Unassigned Shift Entry
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (100% Web & Native Mobile Parity)
+**Date**: 2026-11-27
+
+### 1. Requirements Delivered
+1. **Default Assigned Machine & Unassigned Shift Entry**:
+   - Operators by default see their assigned equipment, but can dynamically select any machine rented at their worksite.
+   - Removed strict blocking guards (PostgreSQL 42501 and frontend/backend exceptions) for non-assigned shift entries, supporting dynamic operational realities where daily shifts change and supervisors could not pre-assign equipment in advance.
+   - Preserved assignment auto-linking: if a formal assignment exists for that machine, operator, and shift, `assignment_id` is automatically linked.
+2. **Worksite Fleet Scoping & Machinery Dropdown Selection**:
+   - Machinery dropdown list is strictly scoped to machinery currently deployed and rented at that specific worksite (`site_machines`), preventing cross-site clutter.
+   - Reused existing searchable dropdown component (`<MachineSelect>` on Web, `<SearchableSelect>` on Mobile) supporting search by machine ID, model, serial number, etc.
+   - Shows selected machine client details card (company name, worksite location with MapPin) alongside selected machine card.
+3. **Default Assigned Shift with Dynamic Shift Entry**:
+   - By default, selects the assigned shift (or initial available shift).
+   - Allows operator to switch to any shift without shift or time mismatch exceptions.
+4. **Strict Conflict Prevention Preserved**:
+   - Duplicate shift submission prevention: duplicate shift entry for the same machine on `log_date` is strictly prevented both at UI level and database engine level (`uq_machine_hour_logs_machine_date_shift`).
+   - Cross-machine operator multi-logging prevention: prevents an operator from concurrently logging on multiple machines on overlapping hours (`check_machine_hour_log_shift_overlap`).
+   - Timeline overlap prevention and non-regressing meter (`GREATEST(hour_meter, p_end_meter)`) maintained.
+5. **Database Migrations 246 & 247 with Rollbacks**:
+   - `supabase/migrations/246_allow_unassigned_operator_shift_entry_and_site_machines.sql`:
+     - Upgraded `get_operator_entry_context(p_operator_id, p_target_date, p_machine_id DEFAULT NULL)`: resolves operator worksite, returns `site_machines`, `assigned_machine`, client details, shift codes, last HMR, and `today_logged_shift_codes`.
+     - Upgraded `submit_operator_hour_log_atomic` and trigger `trg_fn_enforce_operator_assignment_exists` to auto-link assignment without raising 42501 for unassigned entries.
+   - `supabase/rollbacks/246_rollback_allow_unassigned_operator_shift_entry_and_site_machines.sql`: matching clean rollback.
+   - `supabase/migrations/247_notification_list_total_count.sql`:
+     - Enhances `public.notification_list` to return `total_count` alongside `unread_count` for dual-tab pagination.
+   - `supabase/rollbacks/247_rollback_notification_list_total_count.sql`: matching clean rollback reverting to migration 242.
+   - **Applied to Dev Database (`vlmxciuogczumumrwyot`)**: verified live with rollbacks tested and PostgREST schema cache reloaded.
+6. **100% Web & Native Mobile Parity**:
+   - Web: `OperatorEntryClient.tsx`, `OperatorMachineInfo.tsx`, `operator-entry.ts` DAL, `operators.ts` Server Action.
+   - Mobile: `MobileOperatorEntryCard.tsx`, `useOperationsData.ts`.
+   - Both platforms exhibit identical visual hierarchy, badge styling, worksite fleet scoping, and error handling.
+
+### 2. Evidence & Verification
+- `tests/operations/test-shift-entry-comprehensive.mjs`: 14/14 tests PASSED (100%).
+- `pnpm --filter @reachinternational/types typecheck`: 0 errors.
+- `pnpm --filter web typecheck`: 0 errors.
+- `pnpm --filter mobile typecheck`: 0 errors.
+- Live Dev DB (`vlmxciuogczumumrwyot`) verified against active assignments and unassigned worksite machines.
+
+---
+
+## Task: Fix Operations Notification Toast Flood & Polish In-App Notification Bell UI/UX
+**Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & VERIFIED (Web & Native Parity)
+**Date**: 2026-11-27
+
+### 1. Root Cause & Architecture Delivered
+1. **Root Cause Analysis (Toast Flood on `/operations`)**:
+   - `apps/web/components/operations/entry/OperatorEntryClient.tsx` contained an offline sync routine (`syncOfflineNotifications`) that queried up to 20 unread notifications from `public.notifications` without category discrimination and iterated through each one firing `toast("info", item.title, item.message)`.
+   - As a result, when an operator opened `/operations`, all in-app notifications (shift reminders, lock notices, closing meter prompts) were being dumped onto the right side of the screen as a stack of floating UI toasts.
+   - **Resolution**: Refactored `syncOfflineNotifications` to strictly filter for assisted shift entries entered on the operator's behalf while offline (`category = 'assisted_entry'` / `assisted_shift`), showing at most 1 toast for the latest assisted entry and triggering `router.refresh()` to update shift context. All general notifications remain quietly in the in-app `NotificationBell` inbox where they belong.
+2. **NotificationPanel Default Tab & Memoization**:
+   - Set `"unread"` as the default selected filter tab (placing "Unread" first with live unread badge, followed by "All") across both Web (`NotificationPanel.tsx`) and Mobile (`notifications.tsx`).
+   - Implemented high-performance dual-tab memoized caching: `tabsData` maintains separate cached lists and pagination cursors for `unread` and `all`. Switching between tabs is 100% instantaneous with zero network re-fetch, zero layout shift, and memoized selectors (`memoizedUnreadItems`, `memoizedAllItems`, `activeItems` via `useMemo`).
+   - Optimistic mark-as-read and mark-all-read updates both memoized collections immediately before dispatching Server Actions in the background.
+3. **NotificationItemRow Premium UI/UX Polish**:
+   - Upgraded card design adhering to Vercel Geist design tokens:
+     - Left accent indicator bar (`3px rounded-r-full bg-sky-500`) for crisp unread affordance with subtle unread background (`bg-sky-500/[0.03]`).
+     - Category-tailored icon container with tinted micro-glass styling (`border`, subtle background, glowing micro-dot when unread).
+     - Refined micro-pills for category and priority badges (`Urgent` rose, `Important` amber) with 10px uppercase typography.
+     - Monospace IST timestamp and high-legibility title/body typography.
+     - Smooth hover transition with forward-nudging chevron deep-link affordance.
+4. **Web + Native Mobile Parity**:
+   - Synchronized `apps/mobile/app/(app)/notifications.tsx` to default to `'unread'` filter and display `Unread` first in the pill switcher.
+
+### 2. Evidence & Verification
+- `apps/web/test/test-web-push-notifications.mjs`: All 6 test suites passed (100%).
+- `pnpm typecheck`: Clean across all 7 workspace packages (0 errors).
+- `node scripts/check-typography.mjs`: 0 raw typography property violations.
+- `node apps/mobile/test/run-tests.mjs`: 358/358 test scenarios passed (100%).
+- `apps/web/components/operations/entry/OperatorEntryClient.tsx`: General inbox notifications excluded from toast flood.
+
+---
+
 ## Task: Master Haptic Feedback System Rebuild (Runs 1–5 Complete — Web & Native Parity)
 **Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED, COMMITTED & FULLY VERIFIED ACROSS MONOREPO
 **Branch**: `feat/haptics-rebuild`

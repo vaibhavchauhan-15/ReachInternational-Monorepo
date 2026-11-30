@@ -35,6 +35,7 @@ export interface NotificationsPageData {
   nextCursor: NotificationCursor | null;
   hasMore: boolean;
   unreadCount: number;
+  totalCount?: number;
 }
 
 /**
@@ -61,11 +62,54 @@ export function useNotificationsInfiniteList(filter: "all" | "unread" = "all") {
       }
 
       const res = data as NotificationListResult;
+      let items = (res?.items as NotificationItem[]) ?? [];
+      let nextCursor = res?.next_cursor ?? null;
+      let hasMore = res?.has_more ?? false;
+      let unreadCount = res?.unread_count ?? 0;
+      let totalCount = res?.total_count;
+
+      if (items.length === 0 && !cursor && userId) {
+        let query = supabase
+          .from("notifications")
+          .select("id, title, message, body, category, priority, severity, is_read, read_at, created_at, route_key, route_params, deep_link, metadata")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(21);
+
+        if (filter === "unread") {
+          query = query.is("read_at", null);
+        }
+
+        const { data: directItems } = await query;
+        if (directItems && directItems.length > 0) {
+          hasMore = directItems.length > 20;
+          const sliced = hasMore ? directItems.slice(0, 20) : directItems;
+          items = sliced.map((item: any) => ({
+            id: item.id,
+            title: item.title,
+            body: item.body || item.message || "",
+            category: item.category,
+            priority: item.priority || "normal",
+            severity: item.severity || "info",
+            is_read: Boolean(item.read_at) || Boolean(item.is_read),
+            read_at: item.read_at,
+            created_at: item.created_at,
+            route_key: item.route_key,
+            route_params: item.route_params || {},
+            deep_link: item.deep_link,
+            metadata: item.metadata || {},
+          }));
+          nextCursor = hasMore && sliced.length > 0 ? { created_at: sliced[sliced.length - 1].created_at, id: sliced[sliced.length - 1].id } : null;
+        }
+      }
+
       return {
-        items: res?.items ?? [],
-        nextCursor: res?.next_cursor ?? null,
-        hasMore: res?.has_more ?? false,
-        unreadCount: res?.unread_count ?? 0,
+        items,
+        nextCursor,
+        hasMore,
+        unreadCount,
+        totalCount,
       };
     },
     initialPageParam: null,
@@ -253,6 +297,65 @@ export function useMarkAllNotificationsRead() {
     onSettled: () => {
       queryClient.invalidateQueries({
         queryKey: NOTIFICATIONS_QUERY_KEYS.unreadCount(userId),
+      });
+    },
+  });
+}
+
+/**
+ * Optimistic mutation to delete one or more notification IDs.
+ */
+export function useDeleteNotification() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  return useMutation({
+    mutationFn: async (notificationIds: string[]) => {
+      if (notificationIds.length === 0) return { deleted_count: 0 };
+
+      const { data, error } = await supabase.rpc("notification_delete", {
+        p_notification_ids: notificationIds,
+      });
+
+      if (error) {
+        throw new Error(error.message || "Failed to delete notification");
+      }
+
+      return { deleted_count: typeof data === "number" ? data : 0 };
+    },
+    onMutate: async (notificationIds: string[]) => {
+      haptics.select();
+
+      await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_QUERY_KEYS.all });
+
+      const targetIds = new Set(notificationIds);
+
+      // Optimistically remove items from all active list queries
+      queryClient.setQueriesData<InfiniteData<NotificationsPageData>>(
+        { queryKey: NOTIFICATIONS_QUERY_KEYS.lists() },
+        (oldData) => {
+          if (!oldData) return oldData;
+          return {
+            ...oldData,
+            pages: oldData.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((item) => !targetIds.has(item.id)),
+              totalCount: typeof page.totalCount === "number" ? Math.max(0, page.totalCount - notificationIds.length) : undefined,
+            })),
+          };
+        }
+      );
+
+      // Decrement unread count
+      queryClient.setQueryData<number>(
+        NOTIFICATIONS_QUERY_KEYS.unreadCount(userId),
+        (prev) => (typeof prev === "number" ? Math.max(0, prev - notificationIds.length) : 0)
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({
+        queryKey: NOTIFICATIONS_QUERY_KEYS.all,
       });
     },
   });

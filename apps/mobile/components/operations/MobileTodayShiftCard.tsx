@@ -114,7 +114,10 @@ function areShiftCardPropsEqual(
     pr.operator_phone === nr.operator_phone &&
     pr.entered_by === nr.entered_by &&
     pr.entered_by_name === nr.entered_by_name &&
-    pr.entry_source === nr.entry_source
+    pr.entry_source === nr.entry_source &&
+    pr.is_standby === nr.is_standby &&
+    pr.is_flagged_for_review === nr.is_flagged_for_review &&
+    pr.review_status === nr.review_status
   );
 }
 
@@ -288,10 +291,17 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
 
         {/* Right Header: Shift Log Status Badge */}
         <View style={styles.cardHeaderRight}>
+          {row.is_flagged_for_review && (
+            <Badge
+              variant="warning"
+              size="sm"
+              label="Review"
+            />
+          )}
           <Badge
             status={
               isEntered
-                ? 'entered'
+                ? (row.is_standby ? 'warning' : 'entered')
                 : isBreakdown
                 ? 'breakdown'
                 : isMaintenance
@@ -303,7 +313,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             dot
             label={
               isEntered
-                ? 'Entered'
+                ? (row.is_standby ? 'Standby' : 'Entered')
                 : isBreakdown
                 ? 'Breakdown'
                 : isMaintenance

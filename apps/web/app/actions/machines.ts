@@ -1671,10 +1671,44 @@ export async function updateMachinePersonnelAction(
     let rpcRes: any = null;
     let rpcErr: any = null;
 
+    const sanitizedOperators = payload.operators !== undefined
+      ? payload.operators.map((op: any) => {
+          const rawStart = String(op.shiftStartTime || "").trim();
+          const rawEnd = String(op.shiftEndTime || "").trim();
+
+          const sanitizeTime = (val: string, fallback: string): string => {
+            if (!val || val === "Flexible" || val === "Variable") return fallback;
+            if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(val)) {
+              const parts = val.split(":");
+              const h = parts[0].padStart(2, "0");
+              const m = parts[1].padStart(2, "0");
+              const s = parts[2] ? parts[2].padStart(2, "0") : "00";
+              return `${h}:${m}:${s}`;
+            }
+            const match = val.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+            if (match) {
+              let hours = parseInt(match[1], 10);
+              const minutes = match[2];
+              const modifier = match[3].toUpperCase();
+              if (modifier === "PM" && hours < 12) hours += 12;
+              if (modifier === "AM" && hours === 12) hours = 0;
+              return `${String(hours).padStart(2, "0")}:${minutes}:00`;
+            }
+            return fallback;
+          };
+
+          return {
+            ...op,
+            shiftStartTime: sanitizeTime(rawStart, "08:00:00"),
+            shiftEndTime: sanitizeTime(rawEnd, "16:00:00"),
+          };
+        })
+      : null;
+
     try {
       const res = await supabaseAdmin.rpc("save_machine_roster_on_date_atomic", {
         p_machine_id: machineId,
-        p_operators: payload.operators !== undefined ? payload.operators : null,
+        p_operators: sanitizedOperators,
         p_supervisor_ids: payload.supervisorIds !== undefined ? payload.supervisorIds : null,
         p_activate_machine: payload.activateMachine ?? false,
         p_caller_id: caller.id,
@@ -1804,6 +1838,9 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
     current_operator: any | null;
     active_assignments?: any[];
     client_shifts?: any[];
+    client_shift_type?: "fixed" | "variable";
+    is_variable_client?: boolean;
+    has_shifts?: boolean;
     client_id?: string | null;
   };
 }> {
@@ -1817,7 +1854,7 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
     const [machineRes, assignmentsRes] = await Promise.all([
       supabaseAdmin
         .from("machines")
-        .select("supervisor_ids, current_supervisor_id, operator_ids, current_operator_id, client_id")
+        .select("supervisor_ids, current_supervisor_id, operator_ids, current_operator_id, client_id, client:clients!machines_client_id_fkey(id, company_name, shift_type)")
         .eq("id", machineId)
         .maybeSingle(),
       supabaseAdmin
@@ -1875,6 +1912,11 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
       clientShifts.map((cs: any) => [String(cs.code || "").trim().toUpperCase(), cs])
     );
 
+    const clientData = Array.isArray((machine as any).client) ? (machine as any).client[0] : (machine as any).client;
+    const clientShiftType = clientData?.shift_type || "fixed";
+    const isVariableClient = clientShiftType === "variable";
+    const hasShifts = !isVariableClient && Boolean(machine.client_id) && clientShifts.length > 0;
+
     const usersMap = new Map((usersRes.data || []).map((u) => [u.id, u]));
 
     const seenSupIds = new Set<string>();
@@ -1928,11 +1970,11 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
           employee_id: u?.employee_id || null,
           phone: u?.phone || null,
           email: u?.email || null,
-          shift_time,
-          shift_code: assign.shift_code || null,
-          shift_name,
-          shift_start_time: start || null,
-          shift_end_time: end || null,
+          shift_time: hasShifts ? shift_time : null,
+          shift_code: hasShifts ? (assign.shift_code || null) : null,
+          shift_name: hasShifts ? shift_name : null,
+          shift_start_time: hasShifts ? (start || null) : null,
+          shift_end_time: hasShifts ? (end || null) : null,
           role: "operator",
         };
       });
@@ -1956,11 +1998,11 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
             employee_id: u.employee_id || null,
             phone: u.phone || null,
             email: u.email || null,
-            shift_time,
-            shift_code: rawShiftCode,
-            shift_name,
-            shift_start_time: start || null,
-            shift_end_time: end || null,
+            shift_time: hasShifts ? shift_time : null,
+            shift_code: hasShifts ? rawShiftCode : null,
+            shift_name: hasShifts ? shift_name : null,
+            shift_start_time: hasShifts ? (start || null) : null,
+            shift_end_time: hasShifts ? (end || null) : null,
             role: "operator",
           };
         })
@@ -1987,7 +2029,10 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
         operators: operators as any[],
         current_operator: (operators[0] as any) || null,
         active_assignments: activeAssignmentsWithShiftNames,
-        client_shifts: clientShifts,
+        client_shifts: hasShifts ? clientShifts : [],
+        client_shift_type: clientShiftType,
+        is_variable_client: isVariableClient,
+        has_shifts: hasShifts,
         client_id: machine.client_id || null,
       },
     };

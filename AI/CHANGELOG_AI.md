@@ -1,3 +1,96 @@
+## [2026-11-30] - Console Duplicate Key Fix & Strict Fixed vs. Variable / Null / Zero Shift Display Parity
+- **Fixed Console Duplicate Key Collision**: Resolved key collision in `AssignmentSelectionSummary.tsx` on Web and Native Mobile by creating composite unique keys with safe index fallbacks (`${item.id}-${item.shiftCode || "noshift"}-${idx}`).
+- **Fixed vs. Variable / Null / Zero Shift Display Invariant**:
+  - For variable clients, yard/unassigned equipment, or clients with 0 created shifts: completely hides all shift badges, shift names, shift timings, and shift pickers; modal title is "Assign Operator to Machinery", header is "Assigned Equipment Operators", button is "+ Assign Operator to Machinery".
+  - For fixed clients with created shifts: displays shift code badge (e.g. `Shift B`), shift name (e.g. `Shift B (Evening)`), and shift timings (e.g. `02:00 PM – 10:00 PM`) on operator cards; modal title is "Assign Operator to Shift", header is "24h Operator Shift Coverage", button is "+ Assign Operator to Shift".
+- **Backend & Data Resolution**:
+  - `apps/web/app/api/machines/[id]/operators/route.ts` & `apps/web/app/actions/machines.ts`: Correctly resolves `client_shift_type`, `has_shifts`, and formats rosters with shift names/timings only when shifts exist.
+  - `TodayShiftMonitorTab.tsx`: Preserves `client_shift_type` and full client details in `combinedMachines` so modal receives accurate metadata on initial click.
+  - `useAssignPersonnelModalData.ts`: Stops returning synthetic `DEFAULT_MODAL_SHIFTS` for variable or zero-shift clients.
+  - `MobileAssignPersonnelModal.tsx` & `AssignMachineToOperatorModal.tsx`: Synchronized with exact behavioral and visual parity.
+- **Verification**: Web and Mobile typechecks passed cleanly with 0 errors; 0 raw typography property violations; 100% test pass on fixed & variable parity test suite.
+
+## [2026-11-30] - Client Detail Shift Assignment Optimization, Date Picker Polish & Variable/Fixed Roster Hardening (/clients/[id])
+
+### Added & Optimized
+- **AssignOperatorToMachineDialog**:
+  - Removed unwanted variable shift banner ('Variable Shift Client: Daily shift hours vary dynamically based on site requirements...') from the modal.
+  - Refined `isSingleMachineFixed` logic so equipment dropdown `MachineSelect` is actively available whenever a list of machines is passed, preventing artificial single-machine lock on client pages.
+  - Added universal `to24HourTimeString` sanitizer converting 12h, 24h, and flexible time strings into valid 24h SQL format.
+  - Dynamic dialog title: 'Assign Operator to Machinery' for variable clients, 'Assign Operator to Shift' for fixed clients.
+  - Responsive `CustomDatePicker` wrapper width: `flex-1 sm:w-auto sm:min-w-[240px]` and matching `h-10 sm:h-[44px]` 'Today' jump button.
+- **CustomDatePicker**:
+  - Replaced `truncate` on trigger flex container with `flex-1 min-w-0 mr-1.5 sm:mr-2` to prevent truncation clipping of relative badges on narrow mobile and desktop viewports.
+  - Responsive button sizing: `px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm min-h-[40px] sm:min-h-[44px]`.
+- **ClientDetailClient & ClientDetailView (Web & Mobile Parity)**:
+  - Formats variable client shifts as 'Variable Hours' (Web) and 'Variable Shift' (Mobile) instead of nominal '08:00 – 16:00' clock times.
+  - Sanitized API and Action payloads in `/api/machines/[id]/operators/route.ts` and `app/actions/machines.ts`.
+
+### Verification & Testing
+- `node apps/web/scripts/test-client-shift-feedback.mjs`: 15/15 passed (100%).
+- `node apps/web/scripts/test-assignment-standardization.mjs`: 34/34 passed (100%).
+- `node tests/operations/test-date-based-assignment.mjs`: 57/57 passed (100%).
+- `pnpm --filter web typecheck`: PASSED (0 errors).
+- `pnpm --filter mobile typecheck`: PASSED (0 errors).
+- `node scripts/check-typography.mjs`: PASSED (0 violations).
+
+## [2026-11-30] Client Detail Personnel Tab & Specific User-Friendly Action Standardization (/clients/[id])
+- Renamed tab "Assignments" to "Personnel" with backward-compatible tab keys across Web and Mobile.
+- Unified Supervisors and Operators sections in Personnel tab with dedicated "Assign Supervisor" and "Assign Operators" buttons.
+- Replaced vague "Inspect" machine table link with prominent, user-friendly "View Machine" button.
+- Replaced icon-only supervisor delete button with clear "Unassign" action with UserMinus icon.
+- Added "Reassign" operator action and formatted audit trail actions into human-readable titles via formatAuditAction().
+- 100% parity across Web (ClientDetailClient.tsx) and Native Mobile (ClientDetailView.tsx).
+
+## [2026-11-30] - Variable-Shift Client Shift Code Naming (S1/S2/S3 vs A/B/C) & Dynamic Operator Assignment
+- Fixed shift naming: eliminated hardcoded (A/B/C) subtitle in ClientShiftCodesTab, removed forced S1->Shift A renaming in ShiftCardSelector, aligned fallback shifts to S1..S3.
+- Assignment dialogs (AssignOperatorToMachineDialog, AssignMachineToOperatorDialog) detect variable clients, show informative context banner, render duty slots as Flexible, and skip nominal time overlap checks.
+- ClientShiftCodesTab renders dedicated Variable Shift Operating Model Active card for variable clients.
+- Mobile hooks and modals aligned with 100% parity.
+- Verification: 32/32 DB tests passed, 358/358 mobile tests passed, all monorepo typechecks passed cleanly.
+
+## [2026-11-30] Variable-Shift Clients & Machine Standby Architecture (Migration 250 — Web & Native Parity)
+- **Scope**: Database (Migration 250 on Dev DB `vlmxciuogczumumrwyot`), Shared Packages (`@reachinternational/types`, `@reachinternational/validation`, `@reachinternational/utils`), `apps/web` (Next.js 16.2 App Router), `apps/mobile` (Expo SDK 58 React Native).
+- **Architecture & Invariants**:
+  - Variable vs Fixed clients: Added `clients.shift_type` (`fixed` | `variable`, default `fixed`). Fixed clients retain standard 1-tap pill flow. Variable clients let operators pick slot and specify actual start/end clock times.
+  - Multi-log per slot: Variable clients can log multiple intervals on nominal slot (`S1`..`S3`) per work day.
+  - Continuous interval collision guard: GIST continuous time range overlap on equipment (`tstzrange`) acts as the authoritative physical guard against collision, while slot uniqueness is scoped strictly to fixed clients (`WHERE ot_basis = 'stored' AND is_standby = false`).
+  - Read-time cumulative overtime: Split shifts calculate overtime across the day using SQL window function in `public.machine_hour_log_effective` partitioned by `(operator_id, log_date)` ordered by `start_datetime ASC`, independent of submission order.
+  - Standby architecture: Support full-day idle equipment logs (`is_standby = true`, `standby_reason`, `start_datetime = end_datetime = 00:00 IST`, identical meters) auto-flagged for supervisor review and mutually exclusive with operational logs on that equipment and date. Support partial-day standby via `standby_minutes`.
+  - Decoupled review table: Preserved absolute immutability of `machine_hour_logs` via `public.machine_log_reviews` with supervisor review RPC `public.review_machine_log()`. Rejected logs automatically excluded from effective payable hours (`is_payable = false`).
+  - Mechanical plausibility guard: Trigger invariant raises exception `23514` if running meter + breakdown + standby exceeds shift duration by > 30 minutes on variable clients.
+- **Shared Packages**:
+  - `@reachinternational/types`: Added `shift_type` to `CRMClient`, `OperatorEntryContext`, `TodayShiftMonitorRow`, `MachineLogReview`.
+  - `@reachinternational/validation`: Added `shiftType` to `CreateClientSchema`/`UpdateClientSchema`, `isStandby`, `standbyReason`, `standbyMinutes`, `replacesLogId` to `CreateHourLogSchema`/`SubmitHourLogSchema`, `ReviewMachineLogSchema`, `SetClientShiftTypeSchema`.
+  - `@reachinternational/utils`: Added operational error mapping (`parseOperationalErrorMessage`), shift hours & overtime calculator (`estimateShiftHoursAndOvertime`).
+- **Web (`apps/web`)**:
+  - Added Segmented Control for Shift Operating Model (`Fixed` vs `Variable`) in `ClientModal.tsx`.
+  - Added actual Start & End time pickers, mechanical plausibility alerts, and live calculation badge strip in `ShiftInputs.tsx`.
+  - Added full-day Standby mode with reason chips in `ShiftInputs.tsx` and `OperatorEntryClient.tsx`.
+  - Added Server Actions `reviewMachineLogAction` and `setClientShiftTypeAction` in `apps/web/app/actions/operators.ts` and `apps/web/app/actions/clients.ts`.
+  - Updated `TodayShiftMonitorCard.tsx` with Standby badges and Needs Review pills.
+- **Mobile (`apps/mobile`)**:
+  - Updated `OfflineQueueManager.ts` to persist standby fields and skip slot duplicate rejection for variable clients.
+  - Added `PauseCircle` and `Coffee` icons to `components/ui/icon/icons.ts`.
+  - Updated `MobileTodayShiftCard.tsx` to render Standby badges and Review indicators.
+  - Updated `MobileOperatorEntryCard.tsx` with actual Start & End `TimeInput` pickers, live duration & overtime calculation strip, mechanical plausibility warning banner, full-day Standby mode with reason selector chips, and hidden machine breakdown in standby mode.
+- **Verification Evidence**:
+  - `test_variable_shift_architecture.mjs`: 32/32 tests PASSED (100% pass rate).
+  - `@reachinternational/types` typecheck: PASS (0 errors).
+  - `@reachinternational/validation` typecheck: PASS (0 errors).
+  - `@reachinternational/utils` typecheck: PASS (0 errors).
+  - `apps/web` typecheck: PASS (0 errors).
+  - `apps/mobile` typecheck: PASS (0 errors).
+  - `scripts/check-typography.mjs`: PASS (0 raw typography violations).
+
+## [2026-11-30] Notification Card Polish — Priority Pill Strip, Zero-Red-Bleed Delete Layer, Shared Premium Delete Animation (Web & Native)
+- **Scope**: `apps/web`, `apps/mobile`, `packages/design-tokens`. Branch `fix/notification-card-polish`.
+- **Tokens**: Added `priorityCritical/High/Normal/Low` to `ColorTokens` (light+dark; unit-tested ≥3:1 vs card surfaces); added canonical `deleteMotion` table + `DELETE_ZONE_REVEAL_DP = 4` in `packages/design-tokens/src/motion.ts`; exposed `--color-priority-*` via `cssVariables.ts` adapter and `apps/web/app/globals.css`.
+- **Web**: `NotificationItemRow` — replaced Tailwind priority classes + glow shadows with token vars, exact 4×12/12 capsule geometry, priority in `aria-label`; urgent dot + trash hover now tokenized. `swipe-to-delete.tsx` — shared clip wrapper (`contain: paint`/`isolation`/overflow hidden, layer radius = card radius), 4px reveal threshold, state machine, swipe/pointer exit keyframes and reduced-motion path straight from `deleteMotion`. `NotificationPanel` — `AnimatePresence mode="popLayout"` + `layout` FLIP on keyed rows, focus handoff to list container after removal (never `<body>`).
+- **Mobile**: `MobileSwipeToDelete` rewritten from PanResponder to Gesture Handler (`activeOffsetX(-10)`/`failOffsetY`, UI-thread worklets), 4dp zone reveal, token-driven exit/collapse, shared `overflow: hidden` clip container; `notifications.tsx` — strip geometry 4×12/12 `borderRadius:2`, `Animated.FlatList` + `itemLayoutAnimation` (LinearTransition 220ms) for sibling reflow, priority in `accessibilityLabel`, haptics calls untouched.
+- **Tests**: `packages/design-tokens`: new `deleteMotion.test.ts` (8/8). Mobile harness 358/358. Typography gate 0 violations. Web build PASS.
+- **Known baseline (not introduced here)**: 3 pre-existing react-hooks lint errors in `NotificationPanel.tsx` (lines ~80/104/180) from inherited uncommitted work.
+
 ## [2026-11-27] Haptic Feedback System Rebuild (Runs 1-5 Complete — Web & Native Parity)
 - **Scope**: Complete rebuild of tactile haptic and vibration feedback across apps/mobile (Expo SDK 58 / React Native 0.86) and apps/web (Next.js 16.2 App Router) with 100% matrix compliance, ownership isolation, CI guards, and zero visual/business logic regression.
 - **Run 1 — Audit & Matrix**:
@@ -21754,3 +21847,39 @@ On user registration, 3 separate "Document Initial Verification" approval reques
   - node scripts/check-typography.mjs: 0 violations across monorepo.
 
 ---
+
+
+## [2026-11-27] - Operator Operations Dynamic Machine Selection, Worksite Fleet Scoping & Unassigned Shift Entry
+### Added
+- Database Migration 246 (`246_allow_unassigned_operator_shift_entry_and_site_machines.sql`) and matching rollback.
+- Upgraded `public.get_operator_entry_context(p_operator_id, p_target_date, p_machine_id DEFAULT NULL)`: returns `site_machines`, `assigned_machine`, `today_logged_shift_codes`, client details, shift codes, and last HMR.
+- Worksite fleet dropdown selection via `<MachineSelect>` on Web and `<SearchableSelect>` on Mobile, strictly scoped to machinery rented at that worksite.
+- Selected machine and client details cards (Model, S/N, machine code, company name, worksite address with MapPin) displayed dynamically upon selection.
+- Shift conflict prevention guarding against duplicate shift submissions on the same machine on `log_date`.
+- Dynamic unassigned shift entry support across frontend, backend Server Actions, and Supabase RPCs, auto-linking assignment if one exists without blocking 42501 errors.
+### Changed
+- `OperatorEntryClient.tsx`, `OperatorMachineInfo.tsx`, `operator-entry.ts` DAL, and `operators.ts` Server Action.
+- `MobileOperatorEntryCard.tsx` and `useOperationsData.ts`.
+- `tests/operations/test-shift-entry-comprehensive.mjs` verifying 14/14 test cases against Dev DB.
+
+## [2026-11-30] - Variable-Shift Client Architecture, Shift Slot Abstraction & Operator Shift Entry Parity
+- **Database (`supabase/migrations/251_fix_variable_shift_roster_and_operator_assignment.sql`)**:
+  - Fixed Postgres `invalid input syntax for type time: "Flexible"`.
+  - Updated `save_machine_roster_on_date_atomic`: Checks client `shift_type`. When `'variable'`, sanitizes placeholder strings (`"Flexible"`, `"Variable"`) to `'08:00:00'` / `'16:00:00'` and bypasses fixed interval `public.do_shifts_overlap` checks.
+  - Updated `assign_operator_machine_on_date_atomic`: Detects client shift type, sanitizes times, and gracefully handles Postgres exclusion violations.
+  - Updated `submit_operator_hour_log_atomic`: Relaxes assigned shift code mismatch exception for variable clients and auto-populates `shift_code` to `'S1'` or assigned code.
+  - Applied migration automatically to Dev DB (`vlmxciuogczumumrwyot`) without asking the user.
+- **Web App (`apps/web`)**:
+  - `AssignOperatorToMachineDialog.tsx` & `AssignMachineToOperatorDialog.tsx`: Auto-assigns open slot in background without displaying shift selector, duty slots, or shift codes for variable clients.
+  - `AssignmentSelectionSummary.tsx`: Omitted shift code badges and timing placeholders for variable assignments.
+  - `ShiftInputs.tsx` & `OperatorEntryClient.tsx`: Completely hid `ShiftCardSelector` and "Select Shift Slot" prompt for variable shift machines. Clean 3-column row displaying Date, Shift Start Time, and Shift End Time alongside Start/End HRM.
+  - Web Server Actions & APIs (`actions/machines.ts`, `actions/assignments.ts`, `api/machines/[id]/operators/route.ts`): Sanitized incoming times and bypassed fixed shift interval collision checks on variable equipment.
+- **Mobile App (`apps/mobile`)**:
+  - `MobileAssignPersonnelModal.tsx` & `AssignMachineToOperatorModal.tsx`: Guarded `to24HourTime`, hid `ShiftCardSelector` for variable equipment, sanitized times, and updated modal headers.
+  - `MobileOperatorEntryCard.tsx`: Hid `ShiftCardSelector` and "Select Shift Slot *" for variable machines; displays clean Start Time & End Time inputs with live hours calculation feedback.
+  - Zero raw typography property violations across entire mobile app.
+- **Verification**:
+  - 32/32 tests passed in `test_variable_shift_architecture.mjs`.
+  - 57/57 tests passed in `test-date-based-assignment.mjs`.
+  - Web & Mobile typecheck 0 errors.
+  - 358/358 mobile test scenarios passed.

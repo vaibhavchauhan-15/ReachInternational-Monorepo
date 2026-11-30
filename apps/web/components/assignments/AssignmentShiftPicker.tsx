@@ -15,6 +15,7 @@ export interface AssignmentShiftPickerProps {
   disabled?: boolean;
   className?: string;
   label?: string;
+  isVariable?: boolean;
 }
 
 export function AssignmentShiftPicker({
@@ -25,20 +26,25 @@ export function AssignmentShiftPicker({
   conflictNotice = {},
   disabled = false,
   className,
-  label = "Select Shift Schedule",
+  label,
+  isVariable = false,
 }: AssignmentShiftPickerProps) {
   const disabledSet = new Set(disabledCodes);
 
+  const effectiveLabel = label || (isVariable ? "Select Duty Slot" : "Select Shift Schedule");
+
   return (
     <div className={cn("space-y-2", className)}>
-      {label && (
+      {effectiveLabel && (
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-ink)]">
           <span className="flex items-center gap-1.5">
             <Clock className="h-3.5 w-3.5 text-[var(--color-primary)]" />
-            {label}
+            {effectiveLabel}
           </span>
           <span className="text-[10px] text-[var(--color-mute)] font-mono">
-            {shifts.length} configured shifts
+            {isVariable
+              ? `${shifts.length} duty slots • Flexible hours`
+              : `${shifts.length} configured shifts`}
           </span>
         </div>
       )}
@@ -50,9 +56,18 @@ export function AssignmentShiftPicker({
           const isDisabled = disabled || disabledSet.has(shift.code);
           const conflict = conflictNotice[shift.code];
 
+          const isShiftVariable =
+            isVariable ||
+            shift.start_time?.toLowerCase() === "flexible" ||
+            shift.end_time?.toLowerCase() === "variable";
+
           const displayStart = formatTo12Hour(shift.start_time) || shift.start_time;
           const displayEnd = formatTo12Hour(shift.end_time) || shift.end_time;
-          const timeRange = displayStart && displayEnd ? `${displayStart} – ${displayEnd}` : "";
+          const timeRange = isShiftVariable
+            ? "Flexible • Logged on shift"
+            : displayStart && displayEnd
+            ? `${displayStart} – ${displayEnd}`
+            : "";
 
           // Client's shift name: keep only client's shift name, with zero duplicate names
           const shiftName =

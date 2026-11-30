@@ -59,6 +59,9 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
   const [allowanceMinutes, setAllowanceMinutes] = useState(0);
   const [allowanceTime, setAllowanceTime] = useState("00:00");
 
+  // Shift Operating Model ('fixed' | 'variable')
+  const [shiftType, setShiftType] = useState<"fixed" | "variable">("fixed");
+
   // Operational Shift Template Preset (1-Click Industry Templates)
   const [selectedPresetId, setSelectedPresetId] = useState<string>(DEFAULT_CLIENT_SHIFT_PRESET_ID);
 
@@ -93,7 +96,9 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
       setAllowanceHours(h);
       setAllowanceMinutes(m);
       setAllowanceTime(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+      setShiftType((client?.shift_type as "fixed" | "variable") || "fixed");
     } else {
+      setShiftType("fixed");
       setCompanyName("");
       setContactPerson("");
       setPhone("");
@@ -173,7 +178,8 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
     // Compute total allowance in minutes from hours + minutes inputs
     const totalAllowanceMinutes = Math.max(0, (allowanceHours * 60) + allowanceMinutes);
     formData.append("maintenanceAllowanceMinutes", String(totalAllowanceMinutes));
-    if (!isEditing) {
+    formData.append("shiftType", shiftType);
+    if (!isEditing && shiftType === "fixed") {
       formData.append("shift_preset", selectedPresetId);
     }
 
@@ -526,8 +532,78 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
             </div>
           </div>
 
-          {/* Section 5: Operational Shift Templates (1-Click Industry Presets) */}
-          {!isEditing && (
+          {/* Section 5: Shift Operating Model */}
+          <div
+            data-hover-parent
+            className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5 space-y-3 transition-colors"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--color-hairline)]">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                <Clock size={16} className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                Shift Operating Model
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-900/30 px-2 py-0.5 text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                {shiftType === "variable" ? "Flexible Hours" : "Standard Schedule"}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+              Choose how machine operators record daily shifts for this client.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShiftType("fixed")}
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                  shiftType === "fixed"
+                    ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                    : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <span className="text-xs font-bold text-[var(--color-ink)]">Fixed Shift</span>
+                    {shiftType === "fixed" ? (
+                      <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                    ) : (
+                      <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                    Standard static shift hours daily (e.g. 06:00 AM – 02:00 PM). Fast 1-tap entry for operators.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShiftType("variable")}
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                  shiftType === "variable"
+                    ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                    : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <span className="text-xs font-bold text-[var(--color-ink)]">Variable Shift</span>
+                    {shiftType === "variable" ? (
+                      <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                    ) : (
+                      <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                    Flexible daily shift hours (weather/work dependent). Operators enter actual start & end times.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Section 6: Operational Shift Templates (1-Click Industry Presets) */}
+          {!isEditing && shiftType === "fixed" && (
             <div
               data-hover-parent
               className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5 space-y-3 transition-colors"

@@ -415,14 +415,15 @@ export function useOperationsLogs(rawFilters?: RawOperationsFilterInput, enabled
  * Ultra-fast read-model hook for Operator Landing screen.
  * Queries ONLY the authenticated operator, assigned machine, client, and latest HMR in ONE RPC call.
  */
-export function useOperatorEntryContext(operatorId?: string, targetDate?: string) {
+export function useOperatorEntryContext(operatorId?: string, targetDate?: string, machineId?: string) {
   return useQuery<OperatorEntryContext | null>({
-    queryKey: ['operator', 'entry-context', operatorId, targetDate || 'today'],
+    queryKey: ['operator', 'entry-context', operatorId, targetDate || 'today', machineId || 'assigned'],
     queryFn: async () => {
       if (!operatorId) return null;
       const { data, error } = await supabase.rpc('get_operator_entry_context', {
         p_operator_id: operatorId,
         p_target_date: targetDate || null,
+        p_machine_id: machineId || null,
       });
 
       if (error) {
@@ -436,14 +437,17 @@ export function useOperatorEntryContext(operatorId?: string, targetDate?: string
         assignment_id: res?.assignment_id || null,
         operator: res?.operator || null,
         machine: res?.machine || null,
+        assigned_machine: res?.assigned_machine || null,
         client: res?.client || null,
         last_hmr: typeof res?.last_hmr === 'number' ? res.last_hmr : Number(res?.last_hmr) || 0,
         last_log: res?.last_log || null,
         shift_codes: res?.shift_codes || [],
         assigned_shift_code: res?.assigned_shift_code || null,
         assigned_shift_codes: Array.isArray(res?.assigned_shift_codes) ? res.assigned_shift_codes : [],
+        assigned_shifts: Array.isArray(res?.assigned_shifts) ? res.assigned_shifts : [],
         today_logged_shift_codes: Array.isArray(res?.today_logged_shift_codes) ? res.today_logged_shift_codes : [],
         today_logs: Array.isArray(res?.today_logs) ? res.today_logs : [],
+        site_machines: Array.isArray(res?.site_machines) ? res.site_machines : [],
       };
     },
     enabled: Boolean(operatorId),

@@ -6,15 +6,18 @@ import { CACHE_TAGS, TAGS } from "@/lib/cache";
 
 /**
  * Server Action to purge server cache tags and revalidate page routes.
- * This ensures that when the user swipes to refresh, fresh database values
- * are retrieved from Supabase and sent to the client via router.refresh().
+ * Kept for backward compatibility with server-side callers.
  */
 export async function refreshPageDataAction(path?: string, tag?: string) {
   try {
     const user = await getCurrentUserOrNull();
 
     if (tag) {
-      revalidateTag(tag, "max");
+      try {
+        revalidateTag(tag, "max");
+      } catch {
+        // Ignore individual tag revalidation issues
+      }
     }
 
     if (path) {

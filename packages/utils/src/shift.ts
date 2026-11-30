@@ -66,6 +66,25 @@ export function resolveDefaultOperatorShift<T extends ShiftMatchTarget = ShiftMa
     );
     if (normalized) return normalized;
 
+    // Cross-system mapping: S1/S2/S3/S4 <-> A/B/C/D
+    const sMap: Record<string, string> = {
+      S1: 'A',
+      S2: 'B',
+      S3: 'C',
+      S4: 'D',
+      A: 'S1',
+      B: 'S2',
+      C: 'S3',
+      D: 'S4',
+    };
+    const mapped = sMap[cleanAssigned];
+    if (mapped) {
+      const matchMapped = shifts.find(
+        (s) => s.code.replace(/^shift\s+/i, '').trim().toUpperCase() === mapped
+      );
+      if (matchMapped) return matchMapped;
+    }
+
     const nameMatch = shifts.find(
       (s) => s.name?.toUpperCase().includes(assignedCode.toUpperCase())
     );
@@ -100,6 +119,27 @@ export function resolveDefaultOperatorShift<T extends ShiftMatchTarget = ShiftMa
   }
 
   return shifts[0];
+}
+
+/**
+ * Normalizes and compares shift codes across alphanumeric systems (S1 <-> A, S2 <-> B, S3 <-> C, S4 <-> D).
+ */
+export function isShiftCodeEqual(codeA?: string | null, codeB?: string | null): boolean {
+  if (!codeA || !codeB) return false;
+  const a = codeA.replace(/^shift\s+/i, '').trim().toUpperCase();
+  const b = codeB.replace(/^shift\s+/i, '').trim().toUpperCase();
+  if (a === b) return true;
+  const sMap: Record<string, string> = {
+    S1: 'A',
+    S2: 'B',
+    S3: 'C',
+    S4: 'D',
+    A: 'S1',
+    B: 'S2',
+    C: 'S3',
+    D: 'S4',
+  };
+  return sMap[a] === b;
 }
 
 /**
@@ -408,13 +448,83 @@ export function parseOperationalErrorMessage(
     lower.includes('end_dt=') ||
     lower.includes('future shift end') ||
     lower.includes('shift end timestamp') ||
-    lower.includes('shift is in progress')
+    lower.includes('shift is in progress') ||
+    lower.includes('shift end cannot be in the future')
   ) {
     return {
       title: 'Shift In Progress',
       message: formattedEnd
         ? `Shift has not ended yet. Logs can be submitted after ${formattedEnd}.`
         : 'Shift has not ended yet. Logs can be submitted after shift ends.',
+    };
+  }
+
+  // 1b. Standby Conflict Guards
+  if (
+    lower.includes('cannot log regular shift when machine is marked on standby') ||
+    lower.includes('machine on standby') ||
+    lower.includes('chk_mhl_standby_exclusivity')
+  ) {
+    return {
+      title: 'Standby Conflict',
+      message: 'Machine is already recorded on standby for this date. Standby and operational shifts cannot be logged on the same day.',
+    };
+  }
+
+  if (lower.includes('cannot log standby when operational shift logs exist')) {
+    return {
+      title: 'Standby Not Allowed',
+      message: 'Operational shift logs already exist for this date. Standby cannot be logged.',
+    };
+  }
+
+  if (
+    lower.includes('standby log requires a valid reason') ||
+    lower.includes('chk_mhl_standby_reason')
+  ) {
+    return {
+      title: 'Standby Reason Required',
+      message: 'Please select a valid reason why the machine was idle (e.g., Heavy Rain, Site Stoppage, No Material, Client Request).',
+    };
+  }
+
+  if (
+    lower.includes('standby log must have identical start and end meters') ||
+    lower.includes('chk_mhl_standby_meter')
+  ) {
+    return {
+      title: 'Invalid Standby Reading',
+      message: 'For a standby entry, start and end meter readings must be identical.',
+    };
+  }
+
+  // 1c. Mechanical Plausibility Guard (running + breakdown > duration + 30m)
+  if (
+    lower.includes('running + breakdown exceeds shift duration') ||
+    lower.includes('chk_mhl_variable_mechanical_plausible') ||
+    lower.includes('exceeds shift duration by more than 30 minutes')
+  ) {
+    return {
+      title: 'Mechanical Mismatch',
+      message: 'Reported running hours and breakdown exceed shift duration by more than 30 minutes. Please check your start/end times or meter readings.',
+    };
+  }
+
+  // 1d. Shift Duration Range
+  if (
+    lower.includes('shift duration must be at least 15 minutes') ||
+    lower.includes('cannot be identical for operational shifts')
+  ) {
+    return {
+      title: 'Invalid Shift Duration',
+      message: 'Shift duration must be at least 15 minutes. Start and end times cannot be identical.',
+    };
+  }
+
+  if (lower.includes('replaced log not found or already replaced')) {
+    return {
+      title: 'Invalid Replacement Log',
+      message: 'The original shift log to replace was not found or has already been replaced.',
     };
   }
 
@@ -818,6 +928,131 @@ export function buildWhatsAppUrl(ctx: ShiftReminderContext): string {
   const message = buildShiftReminderMessage(ctx);
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
+
+/**
+ * Parameters for estimating shift hours, regular minutes, and overtime.
+ */
+export interface EstimateShiftHoursParams {
+  startTime: string; // HH:mm or HH:mm:ss
+  endTime: string;   // HH:mm or HH:mm:ss
+  existingShiftsTodayMinutes?: number;
+  standardDailyMinutes?: number; // default 480 (8 hours)
+  breakdownMinutes?: number; // default 0
+  standbyMinutes?: number; // default 0
+  startMeter?: number;
+  endMeter?: number;
+}
+
+/**
+ * Result of shift hours estimation with duration and daily cumulative overtime.
+ */
+export interface EstimateShiftHoursResult {
+  durationMinutes: number;
+  durationHours: number;
+  regularMinutes: number;
+  regularHours: number;
+  overtimeMinutes: number;
+  overtimeHours: number;
+  isOvernight: boolean;
+  isMechanicalPlausible: boolean;
+  mechanicalWarning: string | null;
+}
+
+/**
+ * Live client-side helper to calculate shift duration, overnight boundary,
+ * daily cumulative overtime, and mechanical plausibility.
+ */
+export function estimateShiftHoursAndOvertime(
+  params: EstimateShiftHoursParams
+): EstimateShiftHoursResult {
+  const {
+    startTime,
+    endTime,
+    existingShiftsTodayMinutes = 0,
+    standardDailyMinutes = 480,
+    breakdownMinutes = 0,
+    standbyMinutes = 0,
+    startMeter,
+    endMeter,
+  } = params;
+
+  const startM = parseTimeToMinutes(startTime);
+  const endM = parseTimeToMinutes(endTime);
+
+  if (startM === null || endM === null) {
+    return {
+      durationMinutes: 0,
+      durationHours: 0,
+      regularMinutes: 0,
+      regularHours: 0,
+      overtimeMinutes: 0,
+      overtimeHours: 0,
+      isOvernight: false,
+      isMechanicalPlausible: true,
+      mechanicalWarning: null,
+    };
+  }
+
+  let durationMinutes = 0;
+  let isOvernight = false;
+
+  if (endM < startM) {
+    // Overnight shift: crosses midnight
+    durationMinutes = (1440 - startM) + endM;
+    isOvernight = true;
+  } else {
+    durationMinutes = endM - startM;
+    isOvernight = false;
+  }
+
+  // Daily cumulative overtime calculation
+  const totalMinutesToday = existingShiftsTodayMinutes + durationMinutes;
+  let regularMinutes = 0;
+  let overtimeMinutes = 0;
+
+  if (existingShiftsTodayMinutes >= standardDailyMinutes) {
+    regularMinutes = 0;
+    overtimeMinutes = durationMinutes;
+  } else if (totalMinutesToday > standardDailyMinutes) {
+    regularMinutes = Math.max(0, standardDailyMinutes - existingShiftsTodayMinutes);
+    overtimeMinutes = Math.max(0, durationMinutes - regularMinutes);
+  } else {
+    regularMinutes = durationMinutes;
+    overtimeMinutes = 0;
+  }
+
+  const durationHours = Math.round((durationMinutes / 60) * 100) / 100;
+  const regularHours = Math.round((regularMinutes / 60) * 100) / 100;
+  const overtimeHours = Math.round((overtimeMinutes / 60) * 100) / 100;
+
+  // Mechanical plausibility check
+  let isMechanicalPlausible = true;
+  let mechanicalWarning: string | null = null;
+
+  if (startMeter !== undefined && endMeter !== undefined && endMeter >= startMeter) {
+    const runningMinutes = Math.round((endMeter - startMeter) * 60);
+    const mechanicalSum = runningMinutes + breakdownMinutes + standbyMinutes;
+    if (durationMinutes > 0 && mechanicalSum > durationMinutes + 30) {
+      isMechanicalPlausible = false;
+      mechanicalWarning = `Running hours (${(runningMinutes / 60).toFixed(1)}h) + breakdown/standby (${((breakdownMinutes + standbyMinutes) / 60).toFixed(1)}h) exceeds total duration (${durationHours}h) by more than 30m.`;
+    } else if (durationMinutes > 0 && mechanicalSum > durationMinutes + 6) {
+      mechanicalWarning = `Running hours + breakdown/standby slightly exceeds total duration. This log will be flagged for review.`;
+    }
+  }
+
+  return {
+    durationMinutes,
+    durationHours,
+    regularMinutes,
+    regularHours,
+    overtimeMinutes,
+    overtimeHours,
+    isOvernight,
+    isMechanicalPlausible,
+    mechanicalWarning,
+  };
+}
+
 
 
 

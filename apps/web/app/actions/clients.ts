@@ -74,6 +74,7 @@ export async function createClientAction(state: ClientFormState, formData: FormD
       billingPincode: isBillingDiff ? (formData.get("billingPincode") as string)?.trim() || "" : "",
       status: ((formData.get("status") as string) || "active") as "active" | "inactive",
       maintenanceAllowanceMinutes: parseInt((formData.get("maintenanceAllowanceMinutes") as string) || "0", 10) || 0,
+      shiftType: ((formData.get("shiftType") as string) || "fixed") as "fixed" | "variable",
     };
 
     const result = await createClient(payload, user.id);
@@ -173,6 +174,7 @@ export async function updateClientAction(state: ClientFormState, formData: FormD
       billingPincode: isBillingDiff ? (formData.get("billingPincode") as string)?.trim() || "" : "",
       status: ((formData.get("status") as string) || "active") as "active" | "inactive",
       maintenanceAllowanceMinutes: parseInt((formData.get("maintenanceAllowanceMinutes") as string) || "0", 10) || 0,
+      shiftType: ((formData.get("shiftType") as string) || "fixed") as "fixed" | "variable",
     };
 
     const result = await updateClient(payload, user.id);

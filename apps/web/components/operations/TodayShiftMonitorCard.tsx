@@ -183,10 +183,15 @@ export function TodayShiftMonitorCard({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {row.is_flagged_for_review && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+              Review
+            </span>
+          )}
           <Badge
             variant={
               isEntered
-                ? "success"
+                ? (row.is_standby ? "warning" : "success")
                 : isBreakdown
                 ? "error"
                 : isMaintenance
@@ -197,7 +202,9 @@ export function TodayShiftMonitorCard({
             }
             dot
             className={`text-xs font-semibold px-2 py-0.5 shrink-0 ${
-              isBreakdown
+              row.is_standby
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                : isBreakdown
                 ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
                 : isMaintenance
                 ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
@@ -205,7 +212,7 @@ export function TodayShiftMonitorCard({
             }`}
           >
             {isEntered
-              ? "Entered"
+              ? (row.is_standby ? "Standby" : "Entered")
               : isBreakdown
               ? "Breakdown"
               : isMaintenance

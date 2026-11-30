@@ -1836,7 +1836,6 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                 >
                   <View style={[styles.personnelSubHeader, { borderBottomColor: theme.colors.hairline }]}>
                     <View style={styles.personnelSubHeaderLeft}>
-                      <Shield size={14} color="#0d9488" />
                       <Text variant="subheading" style={{ color: theme.colors.ink }}>
                         Supervisors ({supervisors.length})
                       </Text>
@@ -1978,7 +1977,6 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                 >
                   <View style={[styles.personnelSubHeader, { borderBottomColor: theme.colors.hairline }]}>
                     <View style={styles.personnelSubHeaderLeft}>
-                      <Wrench size={14} color="#d97706" />
                       <Text variant="subheading" style={{ color: theme.colors.ink }}>
                         Operators ({operators.length})
                       </Text>
@@ -2161,14 +2159,14 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                           borderColor: theme.colors.hairline,
                         },
                       ]}
-                      accessibilityLabel="Open Client Directory"
+                      accessibilityLabel="Open Client Details"
                     >
                       <ExternalLink size={12} color="#0284c7" />
                       <Text
                         variant="label"
                         style={[styles.headerActionBtnSmText, { color: theme.colors.ink }]}
                       >
-                        Directory
+                        Details
                       </Text>
                     </Pressable>
                   ) : null}

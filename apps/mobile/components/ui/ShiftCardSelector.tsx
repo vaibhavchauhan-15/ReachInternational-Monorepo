@@ -71,6 +71,7 @@ export function formatCompactShiftRange(start?: string | null, end?: string | nu
 
 export function resolveShiftTimeRange(sc?: ShiftCardItem | null): string {
   if (!sc) return '';
+  if (sc.start_time === 'Flexible' || sc.raw_start_time === 'Flexible') return 'Flexible';
   const range = formatCompactShiftRange(sc.start_time || sc.raw_start_time, sc.end_time || sc.raw_end_time);
   if (range) return range;
   const c = (sc.code || '').replace(/^shift\s+/i, '').trim().toUpperCase();
@@ -84,9 +85,12 @@ export { getShiftDisplayTitle } from '@reachinternational/utils';
 
 export function formatShiftBadgeTitle(sc: { code: string; name?: string | null }): string {
   const code = (sc.code || '').trim().toUpperCase();
-  if (code === 'S1' || code === 'A' || code === 'SHIFT A' || code === 'SHIFT-A') return 'Shift A';
-  if (code === 'S2' || code === 'B' || code === 'SHIFT B' || code === 'SHIFT-B') return 'Shift B';
-  if (code === 'S3' || code === 'C' || code === 'SHIFT C' || code === 'SHIFT-C') return 'Shift C';
+  if (code === 'S1' || code === 'SHIFT S1' || code === 'SHIFT-S1') return 'Shift S1';
+  if (code === 'S2' || code === 'SHIFT S2' || code === 'SHIFT-S2') return 'Shift S2';
+  if (code === 'S3' || code === 'SHIFT S3' || code === 'SHIFT-S3') return 'Shift S3';
+  if (code === 'A' || code === 'SHIFT A' || code === 'SHIFT-A') return 'Shift A';
+  if (code === 'B' || code === 'SHIFT B' || code === 'SHIFT-B') return 'Shift B';
+  if (code === 'C' || code === 'SHIFT C' || code === 'SHIFT-C') return 'Shift C';
   if (sc.name) {
     const cleaned = sc.name.replace(/\s*\([^)]*\)/g, '').trim();
     if (/^shift\s+[a-z0-9]/i.test(cleaned)) {

@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ArrowDown, RefreshCw, Check } from "lucide-react";
-import { refreshPageDataAction } from "@/app/actions/refresh";
+import { triggerClientRefresh } from "@/lib/refresh";
 import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { isPullToRefreshEnabledForRoute } from "@/lib/flags";
 import { haptics } from "@/lib/haptics";
@@ -182,8 +182,8 @@ export function PullToRefresh({
         }
       });
 
-      // 2. Execute Server Action cache tag purge & Next.js revalidation
-      const serverRevalidatePromise = refreshPageDataAction(pathname || undefined).catch((err) => {
+      // 2. Execute server cache tag purge & Next.js revalidation via route handler
+      const serverRevalidatePromise = triggerClientRefresh(pathname || undefined).catch((err) => {
         console.error("[PullToRefresh] Server revalidation error:", err);
       });
 

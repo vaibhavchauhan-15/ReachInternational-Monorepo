@@ -275,15 +275,18 @@ function doRangesOverlap(rangesA: Array<[number, number]>, rangesB: Array<[numbe
   return false;
 }
 
-function to24HourTime(str?: string | null): string {
-  if (!str) return '06:00:00';
+function to24HourTime(str?: string | null, fallback = '08:00:00'): string {
+  if (!str) return fallback;
+  const trimmed = str.trim();
+  if (trimmed.toLowerCase() === 'flexible' || trimmed.toLowerCase() === 'variable') {
+    return fallback;
+  }
   const mins = parseTimeToMinutes(str);
   if (mins === null) {
-    const trimmed = str.trim();
     if (/^\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
       return trimmed.length === 5 ? `${trimmed}:00` : trimmed;
     }
-    return str;
+    return fallback;
   }
   const h = Math.floor(mins / 60).toString().padStart(2, '0');
   const m = (mins % 60).toString().padStart(2, '0');
@@ -555,9 +558,16 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     return machines.find((m) => m.id === selectedMachineId) || machines[0] || null;
   }, [machines, selectedMachineId]);
 
+  const clientShiftType =
+    activeMachine?.client?.shift_type ||
+    (activeMachine as any)?.client_shift_type ||
+    'fixed';
+  const isVariableClient = clientShiftType === 'variable';
+
   // 2. Fetch client shift codes cached per client_id with 60s TTL
   const { data: clientShiftsData } = useClientShiftCodes(activeMachine?.client_id, visible);
-  const clientShifts = useMemo(() => clientShiftsData || DEFAULT_MODAL_SHIFTS, [clientShiftsData]);
+  const clientShifts = useMemo(() => (isVariableClient ? [] : (clientShiftsData || [])), [isVariableClient, clientShiftsData]);
+  const hasConfiguredShifts = !isVariableClient && Boolean(activeMachine?.client_id) && clientShifts.length > 0;
 
   // Resolve initial target machine
   useEffect(() => {
@@ -978,6 +988,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         savingRef.current = false;
         return;
       }
+      if (op.shiftStartTime === 'Flexible' || (activeMachine as any)?.client?.shift_type === 'variable') {
+        continue;
+      }
       const opRanges = shiftToMinuteRanges(op.shiftStartTime, op.shiftEndTime);
       for (const other of otherActive) {
         const otherRanges = shiftToMinuteRanges(other.shift_start_time, other.shift_end_time);
@@ -1156,7 +1169,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   ? targetUser.role === 'operator'
                     ? 'Assign Machine Operator'
                     : 'Assign Machinery'
-                  : 'Assign Machine Operator'}
+                  : hasConfiguredShifts
+                  ? 'Assign Operator to Shift'
+                  : 'Assign Operator to Machinery'}
               </Text>
               <Text
                 variant="caption"
@@ -1806,14 +1821,20 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
               >
                 <View style={styles.sectionHeaderRow}>
                   <Text variant="micro" style={{ color: theme.colors.mute }}>
-                    {!isTodayAssignment
-                      ? `ASSIGNED OPERATORS · ${assignmentDate}`
-                      : 'ASSIGNED OPERATORS (24H)'}
+                    {hasConfiguredShifts
+                      ? (!isTodayAssignment
+                        ? `ASSIGNED OPERATORS · ${assignmentDate}`
+                        : 'ASSIGNED OPERATORS (24H)')
+                      : 'ASSIGNED EQUIPMENT OPERATORS'}
                   </Text>
                   <Badge
-                    variant={machineOperators.length === 3 ? 'success' : 'outline'}
+                    variant={machineOperators.length > 0 ? 'success' : 'outline'}
                     size="sm"
-                    label={`${machineOperators.length}/3 Shifts Assigned`}
+                    label={
+                      hasConfiguredShifts
+                        ? `${machineOperators.length}/3 Shifts Assigned`
+                        : `${machineOperators.length} Assigned`
+                    }
                   />
                 </View>
 
@@ -1834,7 +1855,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                         {!isTodayAssignment ? 'No Operators Assigned on this Date' : 'No Operators Assigned'}
                       </Text>
                       <Text variant="caption" style={{ color: theme.colors.mute, textAlign: 'center' }}>
-                        Assign operators below to designate 24h equipment coverage.
+                        {hasConfiguredShifts
+                          ? 'Assign operators below to designate 24h equipment coverage.'
+                          : 'Assign operators below to assign to this machinery.'}
                       </Text>
                     </View>
                   ) : (
@@ -1897,23 +1920,45 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                                   >
                                     {item.operatorName}
                                   </Text>
-                                  <Badge
-                                    variant="info"
-                                    size="sm"
-                                    label={`SHIFT ${item.shiftCode}`}
-                                  />
+                                  {hasConfiguredShifts && (
+                                    <Badge
+                                      variant="info"
+                                      size="sm"
+                                      label={`SHIFT ${item.shiftCode}`}
+                                    />
+                                  )}
                                 </View>
 
-                                {/* Employee ID string */}
-                                {Boolean(item.employeeId) && (
-                                  <Text
-                                    variant="caption"
-                                    style={{ color: theme.colors.mute, marginTop: 2 }}
-                                    numberOfLines={1}
-                                  >
-                                    {item.employeeId}
-                                  </Text>
-                                )}
+                                {/* Employee ID, Shift Name, and Shift Timings */}
+                                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                  {Boolean(item.employeeId) && (
+                                    <Text
+                                      variant="caption"
+                                      style={{ color: theme.colors.mute }}
+                                      numberOfLines={1}
+                                    >
+                                      {item.employeeId}
+                                    </Text>
+                                  )}
+                                  {hasConfiguredShifts && (
+                                    <Text
+                                      variant="caption"
+                                      style={{ color: theme.colors.mute }}
+                                      numberOfLines={1}
+                                    >
+                                      • {clientShifts.find((s) => s.code.toUpperCase() === item.shiftCode.toUpperCase())?.name || `Shift ${item.shiftCode}`}
+                                    </Text>
+                                  )}
+                                  {hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime) && (
+                                    <Text
+                                      variant="caption"
+                                      style={{ color: theme.colors.ink }}
+                                      numberOfLines={1}
+                                    >
+                                      • {item.shiftStartTime} – {item.shiftEndTime}
+                                    </Text>
+                                  )}
+                                </View>
                               </View>
                             </View>
 
@@ -1930,33 +1975,35 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                             </Pressable>
                           </View>
 
-                          {/* Shift Selection Section */}
-                          <View
-                            style={[
-                              styles.shiftSelectorSection,
-                              { borderTopColor: theme.colors.hairline },
-                            ]}
-                          >
-                            <View style={styles.shiftSelectorLabelRow}>
-                              <Clock size={11} color="#0284c7" />
-                              <Text variant="micro" style={{ color: theme.colors.mute }}>
-                                SELECT ASSIGNED SHIFT:
-                              </Text>
-                            </View>
+                          {/* Shift Selection Section - Only for fixed shift clients with configured shifts */}
+                          {hasConfiguredShifts && (
+                            <View
+                              style={[
+                                styles.shiftSelectorSection,
+                                { borderTopColor: theme.colors.hairline },
+                              ]}
+                            >
+                              <View style={styles.shiftSelectorLabelRow}>
+                                <Clock size={11} color="#0284c7" />
+                                <Text variant="micro" style={{ color: theme.colors.mute }}>
+                                  SELECT ASSIGNED SHIFT:
+                                </Text>
+                              </View>
 
-                            {/* Shift Cards Grow & Shrink Selector */}
-                            <ShiftCardSelector
-                              shiftCodes={clientShifts}
-                              selectedCode={item.shiftCode}
-                              onSelect={(sc) =>
-                                handleChangeOperatorShift(idx, {
-                                  ...sc,
-                                  start_time: sc.start_time || '06:00 AM',
-                                  end_time: sc.end_time || '02:00 PM',
-                                })
-                              }
-                            />
-                          </View>
+                              {/* Shift Cards Grow & Shrink Selector */}
+                              <ShiftCardSelector
+                                shiftCodes={clientShifts}
+                                selectedCode={item.shiftCode}
+                                onSelect={(sc) =>
+                                  handleChangeOperatorShift(idx, {
+                                    ...sc,
+                                    start_time: sc.start_time || '06:00 AM',
+                                    end_time: sc.end_time || '02:00 PM',
+                                  })
+                                }
+                              />
+                            </View>
+                          )}
                         </View>
                       );
                     })
@@ -1986,7 +2033,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                           variant="label"
                           style={{ color: theme.colors.ink, flexShrink: 1 }}
                         >
-                          Assign Operator ({machineOperators.length}/3) — Next Shift: {nextAvailableShift.code}
+                          {hasConfiguredShifts
+                            ? `Assign Operator (${machineOperators.length}/3) — Next Shift: ${nextAvailableShift.code}`
+                            : `Assign Operator (${machineOperators.length}/3)`}
                         </Text>
                       </View>
                       <ChevronDown
@@ -2106,7 +2155,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                                     <Badge
                                       variant="info"
                                       size="sm"
-                                      label={`+ Shift ${nextAvailableShift.code}`}
+                                      label={hasConfiguredShifts ? `+ Shift ${nextAvailableShift.code}` : '+ Assign'}
                                     />
                                   </Pressable>
                                 );

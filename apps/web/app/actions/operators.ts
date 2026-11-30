@@ -17,6 +17,8 @@ import {
   SubmitHourLogSchema,
   UpdateHourLogSchema,
   DeleteHourLogSchema,
+  ReviewMachineLogSchema,
+  SetClientShiftTypeSchema,
 } from "@reachinternational/validation";
 import { isManagerOrAbove, isSupervisorOrAbove } from "@reachinternational/permissions";
 import { isOperatorUnderSupervisor } from "@/lib/data/operations/supervisor-operators";
@@ -271,9 +273,48 @@ function formatOperatorDatabaseError(error: any): string {
     if (
       msg.includes("Cannot log before shift end") ||
       details.includes("Cannot log before shift end") ||
-      msg.includes("before shift end")
+      msg.includes("before shift end") ||
+      msg.includes("shift end cannot be in the future")
     ) {
       return "Shift has not ended yet. Shift logs can only be submitted after your shift ends.";
+    }
+    if (
+      msg.includes("running + breakdown exceeds shift duration") ||
+      msg.includes("chk_mhl_variable_mechanical_plausible") ||
+      msg.includes("exceeds shift duration by more than 30 minutes")
+    ) {
+      return "Reported running hours and breakdown exceed shift duration by more than 30 minutes. Please check your start/end times or meter readings.";
+    }
+    if (
+      msg.includes("cannot log regular shift when machine is marked on standby") ||
+      msg.includes("chk_mhl_standby_exclusivity")
+    ) {
+      return "Machine is already recorded on standby for this date. Standby and operational shifts cannot be logged on the same day.";
+    }
+    if (msg.includes("cannot log standby when operational shift logs exist")) {
+      return "Operational shift logs already exist for this date. Standby cannot be logged.";
+    }
+    if (
+      msg.includes("standby log requires a valid reason") ||
+      msg.includes("chk_mhl_standby_reason")
+    ) {
+      return "Please select a valid reason why the machine was idle (e.g. Heavy Rain, Site Stoppage, No Material, Client Request).";
+    }
+    if (
+      msg.includes("standby log must have identical start and end meters") ||
+      msg.includes("chk_mhl_standby_meter")
+    ) {
+      return "For a standby entry, start and end meter readings must be identical.";
+    }
+    if (
+      msg.includes("shift duration must be at least 15 minutes") ||
+      msg.includes("cannot be identical for operational shifts") ||
+      msg.includes("chk_mhl_duration_range")
+    ) {
+      return "Shift duration must be at least 15 minutes. Start and end times cannot be identical.";
+    }
+    if (msg.includes("replaced log not found or already replaced")) {
+      return "The original shift log to replace was not found or has already been replaced.";
     }
     return "The entered values violate database consistency rules. Please verify meter readings and shift times.";
   }
@@ -359,6 +400,10 @@ export async function submitOperatorHourLogAction(payload: {
   location?: string;
   remarks?: string;
   idempotencyKey?: string;
+  isStandby?: boolean;
+  standbyReason?: string;
+  standbyMinutes?: number;
+  replacesLogId?: string;
 }): Promise<{ success: boolean; data?: unknown; error?: string }> {
   // SECURITY (F04): Require authenticated user with appropriate role for hour log submission
   const user = await getCurrentUser();
@@ -472,97 +517,245 @@ export async function submitOperatorHourLogAction(payload: {
     }
   }
 
-  // Compute shift timing details
+  // Machine, Site, and Client Linking resolution:
+  let targetClientId = payload.clientId || null;
+  let targetLocation = payload.location?.trim() || null;
+  let activeAssignments: Array<{ id: string; shift_code: string | null }> | null = null;
+  let mData: { status: string; health_status: string | null; client_id: string | null; hour_meter: number | null } | null = null;
+  let isVariableClient = false;
+
+  // Check machine status, client deployment, and shift operating model (fixed vs variable)
+  try {
+    const { data: fetchedMachine } = await supabase
+      .from("machines")
+      .select("status, health_status, client_id, hour_meter, clients(id, shift_type)")
+      .eq("id", payload.machineId)
+      .single();
+
+    mData = fetchedMachine;
+
+    if (mData) {
+      if (mData.status === "inactive" || mData.health_status === "under_maintenance" || ["maintenance", "decommissioned"].includes(mData.status)) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return {
+          success: false,
+          error: "Cannot record machine log for equipment currently in maintenance or inactive status.",
+        };
+      }
+
+      if (mData.client_id && payload.clientId && payload.clientId !== mData.client_id) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return {
+          success: false,
+          error: "Client does not match assigned machine deployment.",
+        };
+      }
+
+      if (mData.client_id && !targetClientId) {
+        targetClientId = mData.client_id;
+      }
+
+      const clientObj = Array.isArray((mData as any).clients) ? (mData as any).clients[0] : (mData as any).clients;
+      if (clientObj?.shift_type === "variable") {
+        isVariableClient = true;
+      }
+    }
+  } catch {
+    // Non-blocking metadata resolution fallback
+  }
+
+  // Compute shift timing & handle Standby vs Operational shift flows
+  const isStandbyEntry = Boolean(payload.isStandby);
   const safeOvertime = payload.overtimeHours !== undefined && !isNaN(Number(payload.overtimeHours))
     ? Math.min(Math.max(0, Number(payload.overtimeHours)), 16.0)
     : undefined;
+  let timing: {
+    isValid: boolean;
+    resolvedStartDate: string;
+    resolvedEndDate: string;
+    startDateTime: Date;
+    endDateTime: Date;
+    durationHours: number;
+    normalWorkingHours: number;
+    overtimeHours: number;
+    errorMessage?: string;
+  };
 
-  const timing = computeShiftTiming({
-    startDate: effectiveStartDate,
-    startTime: payload.startTime,
-    endDate: payload.endDate,
-    endTime: payload.endTime,
-    manualOvertime: safeOvertime,
-  });
-
-  if (!timing.isValid || !timing.startDateTime || !timing.endDateTime) {
-    await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: timing.errorMessage || "Invalid shift timing values." };
-  }
-
-  // Future Shift End Guard: Operator cannot enter logs before shift end
-  if (isShiftEndInFuture(timing.endDateTime, 1)) {
-    await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: "Cannot log before shift end." };
-  }
-
-  // Check shift time overlap prior to database insert
-  const overlapCheck = await checkShiftOverlapServer(supabase, {
-    machineId: payload.machineId,
-    operatorId: targetOperatorId,
-    startDate: timing.resolvedStartDate,
-    startTime: payload.startTime,
-    endDate: timing.resolvedEndDate,
-    endTime: payload.endTime,
-    shift: payload.shift,
-  });
-
-  if (overlapCheck.hasOverlap) {
-    await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: overlapCheck.errorMessage || "Shift time overlap detected." };
-  }
-
-  // Pre-check Shift Code Duplication & Cross-Machine Multi-Logging
-  const requestedShiftCode = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim().toUpperCase();
-  if (requestedShiftCode) {
-    // A. Check duplicate shift on the same machine
-    const { data: existingMchLog } = await supabase
-      .from("machine_hour_logs")
-      .select("id, start_meter, end_meter, operator_id")
-      .eq("machine_id", payload.machineId)
-      .eq("log_date", timing.resolvedStartDate)
-      .eq("shift_code", requestedShiftCode)
-      .maybeSingle();
-
-    if (existingMchLog) {
-      if (
-        existingMchLog.operator_id === targetOperatorId &&
-        Number(existingMchLog.start_meter) === startMtr &&
-        Number(existingMchLog.end_meter) === endMtr
-      ) {
-        return {
-          success: true,
-          data: {
-            id: existingMchLog.id,
-            alreadyLogged: true,
-            message: "Shift log was already recorded.",
-          },
-        };
-      }
+  if (isStandbyEntry) {
+    if (!payload.standbyReason?.trim()) {
       await failIdempotencyKey(currentIdempotencyKey);
       return {
         success: false,
-        error: `A log for Shift ${requestedShiftCode} on date ${timing.resolvedStartDate} has already been recorded for this equipment (Start: ${existingMchLog.start_meter}, End: ${existingMchLog.end_meter}). Duplicate entries are not permitted.`,
+        error: "Please select a valid reason why the machine was idle (e.g. Heavy Rain, Site Stoppage, No Material, Client Request).",
       };
     }
 
-    // B. Check cross-machine shift log for the same operator
-    const { data: existingOpShiftLog } = await supabase
-      .from("machine_hour_logs")
-      .select("id, machine_id, machines(machine_id)")
-      .eq("operator_id", targetOperatorId)
-      .eq("log_date", timing.resolvedStartDate)
-      .eq("shift_code", requestedShiftCode)
-      .neq("machine_id", payload.machineId)
-      .maybeSingle();
-
-    if (existingOpShiftLog) {
+    if (startMtr !== endMtr) {
       await failIdempotencyKey(currentIdempotencyKey);
-      const otherCode = (existingOpShiftLog.machines as any)?.machine_id || "another machine";
       return {
         success: false,
-        error: `Operator has already submitted a log for Shift ${requestedShiftCode} on machine ${otherCode} on ${timing.resolvedStartDate}. An operator cannot operate two machines during the same shift.`,
+        error: "For a standby entry, start and end meter readings must be identical.",
       };
+    }
+
+    if (effectiveStartDate > getISTDateString()) {
+      await failIdempotencyKey(currentIdempotencyKey);
+      return { success: false, error: "Cannot submit standby log for future dates." };
+    }
+
+    // Mutual exclusivity check on machine and date
+    const { data: existingLogsToday } = await supabase
+      .from("machine_hour_logs")
+      .select("id, is_standby")
+      .eq("machine_id", payload.machineId)
+      .eq("log_date", effectiveStartDate);
+
+    if (existingLogsToday && existingLogsToday.length > 0) {
+      if (existingLogsToday.some((l: any) => !l.is_standby)) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return {
+          success: false,
+          error: "Cannot log standby: operational shift logs already exist for this equipment on this date.",
+        };
+      }
+      if (existingLogsToday.some((l: any) => l.is_standby)) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return {
+          success: false,
+          error: "This machine is already marked on standby for this date.",
+        };
+      }
+    }
+
+    timing = {
+      isValid: true,
+      resolvedStartDate: effectiveStartDate,
+      resolvedEndDate: effectiveStartDate,
+      startDateTime: new Date(`${effectiveStartDate}T00:00:00+05:30`),
+      endDateTime: new Date(`${effectiveStartDate}T00:00:00+05:30`),
+      durationHours: 0,
+      normalWorkingHours: 0,
+      overtimeHours: 0,
+    };
+  } else {
+    // Normal operational shift log: verify equipment is not already marked on standby
+    const { data: existingStandby } = await supabase
+      .from("machine_hour_logs")
+      .select("id")
+      .eq("machine_id", payload.machineId)
+      .eq("log_date", effectiveStartDate)
+      .eq("is_standby", true)
+      .maybeSingle();
+
+    if (existingStandby) {
+      await failIdempotencyKey(currentIdempotencyKey);
+      return {
+        success: false,
+        error: "Cannot log regular shift: this equipment is already marked on standby for this date.",
+      };
+    }
+
+    const computed = computeShiftTiming({
+      startDate: effectiveStartDate,
+      startTime: payload.startTime,
+      endDate: payload.endDate,
+      endTime: payload.endTime,
+      manualOvertime: safeOvertime,
+    });
+
+    if (!computed.isValid || !computed.startDateTime || !computed.endDateTime) {
+      await failIdempotencyKey(currentIdempotencyKey);
+      return { success: false, error: computed.errorMessage || "Invalid shift timing values." };
+    }
+
+    timing = {
+      isValid: computed.isValid,
+      resolvedStartDate: computed.resolvedStartDate,
+      resolvedEndDate: computed.resolvedEndDate,
+      startDateTime: computed.startDateTime,
+      endDateTime: computed.endDateTime,
+      durationHours: computed.durationHours,
+      normalWorkingHours: computed.normalWorkingHours,
+      overtimeHours: computed.overtimeHours,
+    };
+
+    // Future Shift End Guard: Operator cannot enter logs before shift end
+    if (isShiftEndInFuture(timing.endDateTime, 1)) {
+      await failIdempotencyKey(currentIdempotencyKey);
+      return { success: false, error: "Cannot log before shift end." };
+    }
+
+    // Check shift time overlap prior to database insert
+    const overlapCheck = await checkShiftOverlapServer(supabase, {
+      machineId: payload.machineId,
+      operatorId: targetOperatorId,
+      startDate: timing.resolvedStartDate,
+      startTime: payload.startTime,
+      endDate: timing.resolvedEndDate,
+      endTime: payload.endTime,
+      shift: payload.shift,
+    });
+
+    if (overlapCheck.hasOverlap) {
+      await failIdempotencyKey(currentIdempotencyKey);
+      return { success: false, error: overlapCheck.errorMessage || "Shift time overlap detected." };
+    }
+
+    // Pre-check Shift Code Duplication & Cross-Machine Multi-Logging
+    const requestedShiftCode = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim().toUpperCase();
+    if (requestedShiftCode) {
+      // For fixed clients: enforce single log per (machine, date, shift_code) slot
+      // For variable clients: multiple logs per slot are allowed; real-time continuous overlap check is the collision guard
+      if (!isVariableClient) {
+        const { data: existingMchLog } = await supabase
+          .from("machine_hour_logs")
+          .select("id, start_meter, end_meter, operator_id")
+          .eq("machine_id", payload.machineId)
+          .eq("log_date", timing.resolvedStartDate)
+          .eq("shift_code", requestedShiftCode)
+          .maybeSingle();
+
+        if (existingMchLog) {
+          if (
+            existingMchLog.operator_id === targetOperatorId &&
+            Number(existingMchLog.start_meter) === startMtr &&
+            Number(existingMchLog.end_meter) === endMtr
+          ) {
+            return {
+              success: true,
+              data: {
+                id: existingMchLog.id,
+                alreadyLogged: true,
+                message: "Shift log was already recorded.",
+              },
+            };
+          }
+          await failIdempotencyKey(currentIdempotencyKey);
+          return {
+            success: false,
+            error: `A log for Shift ${requestedShiftCode} on date ${timing.resolvedStartDate} has already been recorded for this equipment (Start: ${existingMchLog.start_meter}, End: ${existingMchLog.end_meter}). Duplicate entries are not permitted.`,
+          };
+        }
+      }
+
+      // Check cross-machine shift log for the same operator
+      const { data: existingOpShiftLog } = await supabase
+        .from("machine_hour_logs")
+        .select("id, machine_id, machines(machine_id)")
+        .eq("operator_id", targetOperatorId)
+        .eq("log_date", timing.resolvedStartDate)
+        .eq("shift_code", requestedShiftCode)
+        .neq("machine_id", payload.machineId)
+        .maybeSingle();
+
+      if (existingOpShiftLog) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        const otherCode = (existingOpShiftLog.machines as any)?.machine_id || "another machine";
+        return {
+          success: false,
+          error: `Operator has already submitted a log for Shift ${requestedShiftCode} on machine ${otherCode} on ${timing.resolvedStartDate}. An operator cannot operate two machines during the same shift.`,
+        };
+      }
     }
   }
 
@@ -602,45 +795,8 @@ export async function submitOperatorHourLogAction(payload: {
   // Single source of truth: User remarks remain clean. Breakdown timestamps and durations are stored exclusively in dedicated columns.
   let finalRemarks = payload.remarks?.trim() || "";
 
-  // Machine, Site, and Client Linking resolution:
-  let targetClientId = payload.clientId || null;
-  let targetLocation = payload.location?.trim() || null;
-  let activeAssignments: Array<{ id: string; shift_code: string | null }> | null = null;
-  let mData: { status: string; health_status: string | null; client_id: string | null; hour_meter: number | null } | null = null;
-
-  // BUG-OP-08 & BUG-OP-05: Check machine status and client deployment alignment
+  // Verify operator assignment & shift code alignment for the specific work date (if an assignment exists)
   try {
-    const { data: fetchedMachine } = await supabase
-      .from("machines")
-      .select("status, health_status, client_id, hour_meter")
-      .eq("id", payload.machineId)
-      .single();
-
-    mData = fetchedMachine;
-
-    if (mData) {
-      if (mData.status === "inactive" || mData.health_status === "under_maintenance" || ["maintenance", "decommissioned"].includes(mData.status)) {
-        await failIdempotencyKey(currentIdempotencyKey);
-        return {
-          success: false,
-          error: "Cannot record machine log for equipment currently in maintenance or inactive status.",
-        };
-      }
-
-      if (mData.client_id && payload.clientId && payload.clientId !== mData.client_id) {
-        await failIdempotencyKey(currentIdempotencyKey);
-        return {
-          success: false,
-          error: "Client does not match assigned machine deployment.",
-        };
-      }
-
-      if (mData.client_id && !targetClientId) {
-        targetClientId = mData.client_id;
-      }
-    }
-
-    // Verify operator assignment & shift code alignment for the specific work date
     const { data: fetchedAssignments } = await supabase
       .from("operator_machine_assignments")
       .select("id, shift_code")
@@ -651,15 +807,8 @@ export async function submitOperatorHourLogAction(payload: {
 
     activeAssignments = fetchedAssignments;
 
-    // Hardened Guard: Non-assisted operator submissions require an active assignment covering log_date
-    if (!isAssisted && (!activeAssignments || activeAssignments.length === 0)) {
-      await failIdempotencyKey(currentIdempotencyKey);
-      return {
-        success: false,
-        error: `Operator is not authorized to submit shift logs for this equipment on date ${timing.resolvedStartDate}. You must have an active assignment covering this work date.`,
-      };
-    }
-
+    // Allow dynamic unassigned field entries when supervisor could not pre-assign.
+    // If an assignment exists, link it; otherwise resolvedAssignmentId will be null.
     const activeAssignedShiftCodes = (activeAssignments || [])
       .map((a: any) => a.shift_code?.trim())
       .filter(Boolean);
@@ -667,17 +816,9 @@ export async function submitOperatorHourLogAction(payload: {
     if (activeAssignedShiftCodes.length > 0) {
       const requestedCode = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim();
       if (requestedCode && !activeAssignedShiftCodes.some((c: string) => c.toUpperCase() === requestedCode.toUpperCase())) {
-        if (isAssisted && ["super_admin", "admin", "manager", "supervisor", "site_supervisor"].includes(userRole)) {
-          const overrideTag = `[Assisted Override: Shift ${requestedCode}]`;
-          if (!finalRemarks.includes("[Assisted Override")) {
-            finalRemarks = finalRemarks ? `${overrideTag} ${finalRemarks}` : overrideTag;
-          }
-        } else {
-          await failIdempotencyKey(currentIdempotencyKey);
-          return {
-            success: false,
-            error: `Operator is assigned to Shift ${activeAssignedShiftCodes.join(", ")} on this equipment, but attempted to log for Shift ${requestedCode}. Please select your assigned shift.`,
-          };
+        const overrideTag = `[Dynamic Shift Change: Shift ${requestedCode}]`;
+        if (!finalRemarks.includes("[Dynamic Shift Change") && !finalRemarks.includes("[Assisted Override")) {
+          finalRemarks = finalRemarks ? `${overrideTag} ${finalRemarks}` : overrideTag;
         }
       }
     }
@@ -737,6 +878,10 @@ export async function submitOperatorHourLogAction(payload: {
       p_idempotency_key: currentIdempotencyKey,
       p_entered_by: user.id,
       p_assignment_id: resolvedAssignmentId,
+      p_is_standby: payload.isStandby ?? false,
+      p_standby_reason: payload.standbyReason ?? null,
+      p_standby_minutes: payload.standbyMinutes ?? 0,
+      p_replaces_log_id: payload.replacesLogId ?? null,
     });
 
     if (!rpcError && rpcResult && (rpcResult as { success?: boolean }).success) {
@@ -811,6 +956,10 @@ export async function submitOperatorHourLogAction(payload: {
       idempotency_key: currentIdempotencyKey,
       entered_by: user.id,
       entry_source: userRole === 'operator' ? 'operator' : (targetOperatorId === user.id ? 'operator' : userRole),
+      is_standby: payload.isStandby ?? false,
+      standby_reason: payload.standbyReason ?? null,
+      standby_minutes: payload.standbyMinutes ?? 0,
+      replaces_log_id: payload.replacesLogId ?? null,
     };
 
     if (effectiveBreakdownDuration) {
@@ -1779,7 +1928,8 @@ export async function getActiveOperatorsAction(): Promise<{
  */
 export async function getOperatorEntryContextAction(
   operatorId?: string,
-  targetDate?: string
+  targetDate?: string,
+  machineId?: string
 ): Promise<{
   success: boolean;
   data?: import("@reachinternational/types").OperatorEntryContext | null;
@@ -1791,12 +1941,124 @@ export async function getOperatorEntryContextAction(
   try {
     const targetId = operatorId || user.id;
     const { getOperatorEntryContext } = await import("@/lib/queries/operator-entry");
-    const context = await getOperatorEntryContext(targetId, targetDate);
+    const context = await getOperatorEntryContext(targetId, targetDate, machineId);
     return { success: true, data: context };
   } catch (err: any) {
     console.error("[getOperatorEntryContextAction] Exception:", err);
     return { success: false, error: err?.message || "Failed to fetch operator entry context" };
   }
 }
+
+/**
+ * Server Action: Review a flagged shift log (Approve or Reject with optional notes)
+ * Persists review outcomes in public.machine_log_reviews without violating machine_hour_logs immutability.
+ */
+export async function reviewMachineLogAction(
+  rawInput: { logId: string; status: "approved" | "rejected"; notes?: string | null }
+): Promise<{ success: boolean; data?: any; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: "Authentication required" };
+
+  const isAuthorized = isSupervisorOrAbove(user.role as any);
+  if (!isAuthorized) {
+    return { success: false, error: "Unauthorized: only supervisors, managers and admins can review logs" };
+  }
+
+  const parsed = ReviewMachineLogSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message || "Invalid review input" };
+  }
+
+  const supabase = createSupabaseAdminClient();
+
+  try {
+    const { data, error } = await supabase.rpc("review_machine_log", {
+      p_log_id: parsed.data.logId,
+      p_status: parsed.data.status,
+      p_notes: parsed.data.notes || null,
+      p_reviewer_id: user.id,
+    });
+
+    if (error) {
+      console.error("[reviewMachineLogAction] RPC error:", error);
+      return { success: false, error: error.message || "Failed to submit review" };
+    }
+
+    await logAudit({
+      user_id: user.id,
+      action: "machine_log.reviewed",
+      entity_type: "machine_hour_log",
+      entity_id: parsed.data.logId,
+      details: {
+        status: parsed.data.status,
+        notes: parsed.data.notes,
+      },
+    });
+
+    revalidateTag(TAGS.todayShiftMonitor, "max");
+    revalidateTag(CACHE_TAGS.operations, "max");
+    revalidatePath("/operations");
+
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("[reviewMachineLogAction] Exception:", err);
+    return { success: false, error: err?.message || "Failed to review log" };
+  }
+}
+
+/**
+ * Server Action: Set client shift operating model ('fixed' | 'variable')
+ * Automatically provisions nominal slots S1..S3 when switched to variable.
+ */
+export async function setClientShiftTypeAction(
+  clientId: string,
+  shiftType: "fixed" | "variable"
+): Promise<{ success: boolean; data?: any; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: "Authentication required" };
+
+  const isAuthorized = isManagerOrAbove(user.role as any);
+  if (!isAuthorized) {
+    return { success: false, error: "Unauthorized: manager or admin role required" };
+  }
+
+  const parsed = SetClientShiftTypeSchema.safeParse({ clientId, shiftType });
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message || "Invalid shift type input" };
+  }
+
+  const supabase = createSupabaseAdminClient();
+
+  try {
+    const { data, error } = await supabase.rpc("set_client_shift_type", {
+      p_client_id: parsed.data.clientId,
+      p_shift_type: parsed.data.shiftType,
+    });
+
+    if (error) {
+      console.error("[setClientShiftTypeAction] RPC error:", error);
+      return { success: false, error: error.message || "Failed to update client shift type" };
+    }
+
+    await logAudit({
+      user_id: user.id,
+      action: "client.shift_type_updated",
+      entity_type: "client",
+      entity_id: parsed.data.clientId,
+      details: { shift_type: parsed.data.shiftType },
+    });
+
+    revalidateTag(CACHE_TAGS.clients, "max");
+    revalidateTag(CACHE_TAGS.operations, "max");
+    revalidatePath("/clients");
+    revalidatePath("/operations");
+
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("[setClientShiftTypeAction] Exception:", err);
+    return { success: false, error: err?.message || "Failed to update client shift type" };
+  }
+}
+
 
 
