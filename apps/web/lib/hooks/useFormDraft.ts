@@ -97,8 +97,10 @@ export function useFormDraft<T extends object>(
   const isDirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Keep latestRef synchronously updated with current values
-  latestRef.current = values;
+  // Keep latestRef updated after commit; render-phase ref writes are unsafe in concurrent mode.
+  useEffect(() => {
+    latestRef.current = values;
+  }, [values]);
 
   // Direct synchronous save helper (safe, non-blocking)
   const writeNow = useCallback(() => {

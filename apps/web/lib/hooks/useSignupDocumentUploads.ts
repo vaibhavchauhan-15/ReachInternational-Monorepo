@@ -327,7 +327,6 @@ export function useSignupDocumentUploads() {
 
   return {
     slots,
-    sessionToken: sessionTokenRef.current,
     uploadFile,
     retryUpload,
     ensureFreshSessionForSubmit,

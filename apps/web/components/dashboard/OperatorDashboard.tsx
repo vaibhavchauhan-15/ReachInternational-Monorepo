@@ -2183,7 +2183,7 @@ export function OperatorDashboard({
 
                         {displayRemarks !== "—" && (
                           <div className="pt-1 text-[11px] text-[var(--color-mute)] line-clamp-2 italic bg-[var(--color-canvas-elevated)] p-2 rounded-lg border border-[var(--color-hairline)]">
-                            "{displayRemarks}"
+                            &quot;{displayRemarks}&quot;
                           </div>
                         )}
                       </div>

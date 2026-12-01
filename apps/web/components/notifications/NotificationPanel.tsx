@@ -99,9 +99,12 @@ export function NotificationPanel({
   // focus to the list container (never dropping focus to <body>).
   const justDeletedRef = useRef(false);
 
-  // Synchronized ref to tabsData to prevent stale closures without re-triggering callbacks
+  // Synchronized ref to tabsData to prevent stale closures without re-triggering callbacks.
+  // Updated after commit: writing a ref during render is unsafe under concurrent rendering.
   const tabsDataRef = useRef(tabsData);
-  tabsDataRef.current = tabsData;
+  useEffect(() => {
+    tabsDataRef.current = tabsData;
+  }, [tabsData]);
 
   // Memoized individual collections for zero-cost reactive selectors
   const memoizedUnreadItems = useMemo(

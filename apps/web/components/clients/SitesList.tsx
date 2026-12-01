@@ -73,7 +73,7 @@ export function SitesList({ sites, clientId, states, currentUserRole }: SitesLis
           </div>
           <h3 className="text-sm font-semibold text-[var(--color-ink)]">No sites found</h3>
           <p className="text-xs text-[var(--color-mute)] mt-1 mb-4 text-center max-w-sm">
-            This client doesn't have any registered sites yet. Add a site to start assigning machines.
+            This client doesn&apos;t have any registered sites yet. Add a site to start assigning machines.
           </p>
           {canEdit && (
             <Button variant="secondary" size="sm" onClick={handleOpenAdd}>

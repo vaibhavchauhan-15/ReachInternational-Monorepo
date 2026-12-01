@@ -11,6 +11,12 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": "warn",
       "@typescript-eslint/no-require-imports": "off",
       "prefer-const": "warn",
+      // React Compiler adoption advisories. The compiler is not enabled in next.config,
+      // so these refactor suggestions stay visible as warnings without blocking CI.
+      // Correctness rules (rules-of-hooks, exhaustive-deps, refs) remain errors.
+      "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/preserve-manual-memoization": "warn",
+      "react-hooks/immutability": "warn",
     },
   },
   // Permanent CI Guard: Ban direct expo-haptics import on Web
