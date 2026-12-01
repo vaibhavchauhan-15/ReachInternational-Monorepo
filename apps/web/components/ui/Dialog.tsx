@@ -200,7 +200,7 @@ export const DialogHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-1.5 px-5 py-3.5 sm:px-6 sm:py-4 border-b border-[var(--color-hairline)]",
+      "flex flex-col space-y-1.5 px-5 py-3.5 sm:px-6 sm:py-4 border-b border-[var(--color-hairline)] shrink-0 bg-[var(--color-canvas-elevated)]",
       className
     )}
     {...props}
@@ -214,7 +214,7 @@ export const DialogFooter = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end gap-3 px-5 py-3 sm:px-6 sm:py-3.5 border-t border-[var(--color-hairline)]",
+      "flex flex-col-reverse sm:flex-row sm:justify-end gap-3 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[var(--color-hairline)] shrink-0 bg-[var(--color-canvas)]",
       className
     )}
     {...props}

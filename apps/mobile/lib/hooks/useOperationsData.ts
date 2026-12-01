@@ -415,7 +415,12 @@ export function useOperationsLogs(rawFilters?: RawOperationsFilterInput, enabled
  * Ultra-fast read-model hook for Operator Landing screen.
  * Queries ONLY the authenticated operator, assigned machine, client, and latest HMR in ONE RPC call.
  */
-export function useOperatorEntryContext(operatorId?: string, targetDate?: string, machineId?: string) {
+export function useOperatorEntryContext(
+  operatorId?: string,
+  targetDate?: string,
+  machineId?: string,
+  enabled: boolean = true
+) {
   return useQuery<OperatorEntryContext | null>({
     queryKey: ['operator', 'entry-context', operatorId, targetDate || 'today', machineId || 'assigned'],
     queryFn: async () => {
@@ -433,24 +438,39 @@ export function useOperatorEntryContext(operatorId?: string, targetDate?: string
       }
 
       const res = data as any;
+      const shiftType: 'fixed' | 'variable' =
+        res?.client_shift_type === 'variable' || res?.client?.shift_type === 'variable'
+          ? 'variable'
+          : 'fixed';
       return {
         assignment_id: res?.assignment_id || null,
         operator: res?.operator || null,
         machine: res?.machine || null,
         assigned_machine: res?.assigned_machine || null,
         client: res?.client || null,
+        client_shift_type: shiftType,
         last_hmr: typeof res?.last_hmr === 'number' ? res.last_hmr : Number(res?.last_hmr) || 0,
         last_log: res?.last_log || null,
-        shift_codes: res?.shift_codes || [],
-        assigned_shift_code: res?.assigned_shift_code || null,
-        assigned_shift_codes: Array.isArray(res?.assigned_shift_codes) ? res.assigned_shift_codes : [],
+        shift_codes: shiftType === 'variable' ? [] : res?.shift_codes || [],
+        assigned_shift_code: shiftType === 'variable' ? null : res?.assigned_shift_code || null,
+        assigned_shift_codes:
+          shiftType === 'variable'
+            ? []
+            : Array.isArray(res?.assigned_shift_codes)
+            ? res.assigned_shift_codes
+            : [],
         assigned_shifts: Array.isArray(res?.assigned_shifts) ? res.assigned_shifts : [],
-        today_logged_shift_codes: Array.isArray(res?.today_logged_shift_codes) ? res.today_logged_shift_codes : [],
+        today_logged_shift_codes:
+          shiftType === 'variable'
+            ? []
+            : Array.isArray(res?.today_logged_shift_codes)
+            ? res.today_logged_shift_codes
+            : [],
         today_logs: Array.isArray(res?.today_logs) ? res.today_logs : [],
         site_machines: Array.isArray(res?.site_machines) ? res.site_machines : [],
       };
     },
-    enabled: Boolean(operatorId),
+    enabled: Boolean(operatorId) && enabled,
     staleTime: 15_000, // 15 seconds operational cache
   });
 }
@@ -869,10 +889,10 @@ export function useOperatorHistoryLogs(operatorId?: string, fallbackMachine?: an
  * Ultra-fast HEAD count hook for operator history badge.
  * Transfers ZERO row payload across the network (<200 bytes, ~10ms).
  */
-export function useOperatorHistoryCount(operatorId?: string) {
+export function useOperatorHistoryCount(operatorId?: string, enabled: boolean = true) {
   return useQuery<number>({
     queryKey: ['operator', 'history-count', operatorId],
-    enabled: Boolean(operatorId),
+    enabled: Boolean(operatorId) && enabled,
     queryFn: async () => {
       if (!operatorId) return 0;
       const { count, error } = await supabase
@@ -1161,7 +1181,7 @@ export function useOperationsMachinesLazy(enabled: boolean = true) {
           status,
           hour_meter,
           client_id,
-          client:clients(id, company_name, city)
+          client:clients(id, company_name, city, shift_type)
         `)
         .order('machine_id', { ascending: true })
         .abortSignal(signal);
@@ -1173,10 +1193,14 @@ export function useOperationsMachinesLazy(enabled: boolean = true) {
         throw error;
       }
 
-      return (data || []).map((m: any) => ({
-        ...m,
-        client: Array.isArray(m.client) ? m.client[0] : m.client,
-      })) as LazyMachineOption[];
+      return (data || []).map((m: any) => {
+        const cl = Array.isArray(m.client) ? m.client[0] : m.client;
+        return {
+          ...m,
+          client: cl,
+          client_shift_type: cl?.shift_type || 'fixed',
+        };
+      }) as LazyMachineOption[];
     },
   });
 }
@@ -1215,15 +1239,26 @@ export function useOperationsClientsLazy(enabled: boolean = true) {
  * Hook to fetch canonical shift codes and timings for a specific rented client.
  * Explicit column projections with automatic request cancellation and 60s caching.
  */
-export function useOperationsClientShifts(clientId?: string | null) {
+export function useOperationsClientShifts(clientId?: string | null, enabled: boolean = true) {
   return useQuery<ClientShiftCode[]>({
     queryKey: ['operations', 'client-shift-codes', clientId],
-    enabled: Boolean(clientId),
+    enabled: Boolean(clientId) && enabled,
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       if (!clientId) return [];
+      const { data: clientRow } = await supabase
+        .from('clients')
+        .select('shift_type')
+        .eq('id', clientId)
+        .abortSignal(signal)
+        .maybeSingle();
+
+      if (clientRow?.shift_type === 'variable') {
+        return [] as ClientShiftCode[];
+      }
+
       const { data, error } = await supabase
         .from('client_shift_codes')
         .select(`

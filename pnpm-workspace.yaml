@@ -26,6 +26,9 @@ overrides:
   "uuid": ">=11.1.1"
   "@xmldom/xmldom": ">=0.9.12"
   "@babel/generator": "^7.29.8"
+  "sharp": ">=0.35.5"
+  "cross-spawn": ">=7.1.0 <8"
+  "node-forge": ">=1.4.3"
 
 patchedDependencies:
   expo-constants: patches/expo-constants.patch

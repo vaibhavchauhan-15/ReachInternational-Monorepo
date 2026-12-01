@@ -128,15 +128,18 @@ export function AssignMachineToOperatorDialog({
         }
 
         const loaded: OperatorMachineRosterItem[] = (assignmentsRes.assignments || []).map((a: any) => ({
-          machineId: a.machine_id,
-          machineCode: a.machine?.machine_id || a.machine_code || "Machine",
-          machineModel: a.machine?.model || a.machine_model || "Equipment",
-          clientId: a.machine?.client_id || null,
-          clientName: a.machine?.client?.company_name || null,
-          shiftCode: a.shift_code || "S1",
-          shiftStartTime: a.shift_start_time || null,
-          shiftEndTime: a.shift_end_time || null,
-          notes: "Assigned via operator equipment dialog",
+          machineId: a.machineId || a.machine_id,
+          machineCode: a.machineCode || a.machine?.machine_id || a.machine_code || "Machine",
+          machineModel: a.model || a.machine?.model || a.machine_model || "Equipment",
+          clientId: a.clientId || a.machine?.client_id || null,
+          clientName: a.clientName || a.machine?.client?.company_name || null,
+          shiftCode: a.clientShiftType === "variable" ? "" : (a.shiftCode || a.shift_code || "S1"),
+          shiftStartTime: a.clientShiftType === "variable" ? null : (a.shiftStartTime || a.shift_start_time || null),
+          shiftEndTime: a.clientShiftType === "variable" ? null : (a.shiftEndTime || a.shift_end_time || null),
+          notes:
+            a.clientShiftType === "variable"
+              ? "Variable machinery assignment"
+              : "Assigned via operator equipment dialog",
         }));
 
         setOperatorRoster(loaded);
@@ -173,7 +176,7 @@ export function AssignMachineToOperatorDialog({
 
     const mach = assignableMachines.find((m) => m.id === selectedMachineId);
     if ((mach?.client as any)?.shift_type === "variable" || (mach as any)?.client_shift_type === "variable") {
-      setMachineClientShifts(DEFAULT_VARIABLE_SHIFTS);
+      setMachineClientShifts([]);
       return;
     }
 
@@ -227,7 +230,8 @@ export function AssignMachineToOperatorDialog({
       })
       .map((m) => {
         const shiftsOnThisMach = operatorRoster.filter((r) => r.machineId === m.id).length;
-        const isMaxShiftsOnMach = shiftsOnThisMach >= 3;
+        const isVarMach = m.client_shift_type === "variable" || m.client?.shift_type === "variable";
+        const isMaxShiftsOnMach = isVarMach ? shiftsOnThisMach >= 1 : shiftsOnThisMach >= 3;
         const isAssignedToThisOp = shiftsOnThisMach > 0;
         const isOperatorFull = operatorRoster.length >= 3;
 
@@ -235,7 +239,10 @@ export function AssignMachineToOperatorDialog({
         let statusVariant: "default" | "success" | "warning" | "error" | "info" | "neutral" =
           m.status === "rented" ? "info" : "success";
 
-        if (isMaxShiftsOnMach) {
+        if (isVarMach && isAssignedToThisOp) {
+          statusLabel = "Assigned (Variable)";
+          statusVariant = "info";
+        } else if (isMaxShiftsOnMach) {
           statusLabel = "3/3 Shifts Assigned";
           statusVariant = "neutral";
         } else if (isAssignedToThisOp) {
@@ -289,7 +296,8 @@ export function AssignMachineToOperatorDialog({
 
   // Add machine to roster
   const handleAddMachineToRoster = () => {
-    if (!selectedMachineId || !selectedShiftCode) return;
+    if (!selectedMachineId) return;
+    if (!isVariableMachine && !selectedShiftCode) return;
     if (operatorRoster.length >= 3) {
       toast("warning", "Limit reached", "An operator can be assigned to a maximum of 3 shifts (24h).");
       return;
@@ -298,9 +306,16 @@ export function AssignMachineToOperatorDialog({
     const mach = assignableMachines.find((m) => m.id === selectedMachineId);
     if (!mach) return;
 
-    const shift = machineClientShifts.find(
-      (s) => s.code.trim().toUpperCase() === selectedShiftCode.trim().toUpperCase()
-    );
+    if (isVariableMachine && operatorRoster.some((r) => r.machineId === mach.id)) {
+      toast("warning", "Already assigned", `${mach.machine_id || "Machine"} is already in this operator's roster.`);
+      return;
+    }
+
+    const shift = !isVariableMachine
+      ? machineClientShifts.find(
+          (s) => s.code.trim().toUpperCase() === selectedShiftCode.trim().toUpperCase()
+        )
+      : null;
 
     const newItem: OperatorMachineRosterItem = {
       machineId: mach.id,
@@ -308,9 +323,9 @@ export function AssignMachineToOperatorDialog({
       machineModel: mach.model || "Equipment",
       clientId: mach.client_id || null,
       clientName: mach.client_name || mach.client?.company_name || null,
-      shiftCode: selectedShiftCode,
-      shiftStartTime: isVariableMachine ? "08:00:00" : (shift?.start_time || null),
-      shiftEndTime: isVariableMachine ? "16:00:00" : (shift?.end_time || null),
+      shiftCode: isVariableMachine ? "" : selectedShiftCode,
+      shiftStartTime: isVariableMachine ? null : (shift?.start_time || null),
+      shiftEndTime: isVariableMachine ? null : (shift?.end_time || null),
       notes: isVariableMachine ? "Variable machinery assignment" : "Assigned via operator equipment dialog",
     };
 
@@ -345,7 +360,7 @@ export function AssignMachineToOperatorDialog({
 
   const summaryItems: SelectedAssignmentSummaryItem[] = useMemo(() => {
     return operatorRoster.map((r) => {
-      const isVar = r.shiftStartTime === "Flexible" || r.notes === "Variable machinery assignment";
+      const isVar = !r.shiftCode || r.shiftStartTime === "Flexible" || r.notes === "Variable machinery assignment";
       const timingStr = isVar
         ? null
         : r.shiftStartTime && r.shiftEndTime
@@ -371,13 +386,16 @@ export function AssignMachineToOperatorDialog({
 
     try {
       const res = await updateOperatorMachineAssignmentsAction(operator.id, {
-        machineAssignments: operatorRoster.map((a) => ({
-          machineId: a.machineId,
-          shiftCode: a.shiftCode,
-          shiftStartTime: a.shiftStartTime === "Flexible" ? "08:00:00" : (a.shiftStartTime || "08:00:00"),
-          shiftEndTime: a.shiftEndTime === "Variable" ? "16:00:00" : (a.shiftEndTime || "16:00:00"),
-          notes: a.notes,
-        })),
+        machineAssignments: operatorRoster.map((a) => {
+          const isVar = !a.shiftCode || a.notes === "Variable machinery assignment";
+          return {
+            machineId: a.machineId,
+            shiftCode: isVar ? null : a.shiftCode,
+            shiftStartTime: isVar ? null : (a.shiftStartTime === "Flexible" ? "08:00:00" : (a.shiftStartTime || "08:00:00")),
+            shiftEndTime: isVar ? null : (a.shiftEndTime === "Variable" ? "16:00:00" : (a.shiftEndTime || "16:00:00")),
+            notes: a.notes,
+          };
+        }),
         assignmentDate,
       });
 
@@ -546,7 +564,7 @@ export function AssignMachineToOperatorDialog({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[var(--color-ink)] flex items-center gap-1.5">
                 <Plus className="h-3.5 w-3.5 text-[var(--color-primary)]" />
-                Select Equipment & Shift
+                {isVariableMachine ? "Select Equipment" : "Select Equipment & Shift"}
               </span>
               <span className="text-[11px] text-[var(--color-mute)] font-mono">
                 {3 - operatorRoster.length} slot{3 - operatorRoster.length === 1 ? "" : "s"} remaining

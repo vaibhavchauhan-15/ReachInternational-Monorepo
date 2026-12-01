@@ -23,7 +23,7 @@ export const HmrSchema = z
   .transform((val) => (typeof val === "string" ? parseFloat(val.trim()) : val))
   .pipe(
     z
-      .number({ invalid_type_error: "Meter reading must be a valid number" })
+      .number({ error: "Meter reading must be a valid number" })
       .min(0, "Meter reading cannot be negative")
       .max(1000000, "Meter reading exceeds maximum allowed limit (1,000,000 hrs)")
   );
@@ -34,7 +34,7 @@ export const HmrSchema = z
 export const UuidIdSchema = z
   .string()
   .trim()
-  .uuid("Invalid resource identifier format");
+  .guid("Invalid resource identifier format");
 
 /**
  * Machine ID Schema (allows UUID or standard machine code e.g. M/C-0001).

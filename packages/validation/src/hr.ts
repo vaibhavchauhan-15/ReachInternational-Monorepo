@@ -7,16 +7,16 @@ export const CreateEmployeeSchema = z.object({
   email: z.string().trim().email("Invalid email").max(255, "Email cannot exceed 255 characters").optional().nullable().or(z.literal("")),
   designation: z.string().min(1, "Designation is required").max(100, "Designation cannot exceed 100 characters"),
   department: z.string().max(100, "Department cannot exceed 100 characters").optional().nullable(),
-  user_id: z.string().uuid().optional().nullable(),
+  user_id: z.string().guid().optional().nullable(),
   joining_date: z.string().min(1, "Joining date is required").max(50, "Joining date cannot exceed 50 characters"),
   employment_type: z.enum(["full_time", "contract", "part_time"]).optional().default("full_time"),
-  reporting_manager_id: z.string().uuid().optional().nullable(),
+  reporting_manager_id: z.string().guid().optional().nullable(),
   salary: z.number().min(0).optional().nullable(),
   status: z.enum(["pending_onboarding", "active", "on_leave", "notice_period", "resigned", "terminated", "retired", "inactive", "archived"]).optional().default("active"),
 });
 
 export const UpdateEmployeeSchema = CreateEmployeeSchema.partial().extend({
-  id: z.string().uuid("Invalid Employee ID"),
+  id: z.string().guid("Invalid Employee ID"),
 });
 
 export const DepartmentSchema = z.object({

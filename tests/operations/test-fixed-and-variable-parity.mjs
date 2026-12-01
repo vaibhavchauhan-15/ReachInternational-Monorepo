@@ -30,7 +30,10 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-const today = new Date().toISOString().split('T')[0];
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const yesterdayDate = new Date();
+yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+const yesterday = yesterdayDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 console.log('=================================================================');
 console.log('🚀 TESTING FIXED VS VARIABLE SHIFT PARITY (ASSIGNMENT + LOGGING)');
@@ -206,12 +209,12 @@ async function run() {
     assert.equal(fixedDupAssign?.code, 'MACHINE_SHIFT_OCCUPIED');
     console.log('✅ PASS: Fixed client S1 duplicate slot assignment correctly rejected (MACHINE_SHIFT_OCCUPIED)');
 
-    // Shift Log Submission for Fixed Client: S1 log
+    // Shift Log Submission for Fixed Client: S1 log (on yesterday so shift end <= now at any hour)
     console.log('\n--- TEST A3: Fixed Client Shift Log Submission ---');
     const { data: fixedLog1, error: fl1Err } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: fixedMachine.id,
       p_operator_id: op1.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 100.0,
       p_end_meter: 108.0,
       p_start_time: '06:00:00',
@@ -231,7 +234,7 @@ async function run() {
     const { data: fixedDupLog, error: flDupErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: fixedMachine.id,
       p_operator_id: op2.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 108.0,
       p_end_meter: 112.0,
       p_start_time: '06:00:00',
@@ -250,8 +253,22 @@ async function run() {
     // ------------------------------------------------------------------
     // TEST SECTION B: VARIABLE CLIENT ASSIGNMENT & SHIFT ENTRY
     // ------------------------------------------------------------------
-    console.log('\n--- TEST B1: Variable Client Assignment with Placeholder / Auto Times ---');
-    // For variable clients, placeholder times ("Flexible") are sanitized into valid fallbacks
+    // Verify Variable Client CANNOT create fixed shift codes
+    console.log('\n--- TEST B0: Variable Client Shift Code Creation Rejection ---');
+    const { error: varShiftErr } = await supabase.from('client_shift_codes').insert({
+      client_id: varClient.id,
+      code: 'S1',
+      name: 'Should Fail',
+      start_time: '08:00:00',
+      end_time: '16:00:00',
+      scheduled_minutes: 480,
+      normal_minutes: 480,
+    });
+    assert.ok(varShiftErr, 'Variable client must not be able to create client_shift_codes');
+    console.log('✅ PASS: Variable client shift code creation rejected at database layer');
+
+    console.log('\n--- TEST B1: Variable Client Assignment with Null Shift ---');
+    // For variable clients, placeholder times ("Flexible") are sanitized and shift_code is marked NULL
     const { data: varRosterRes, error: vrErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
       p_machine_id: varMachine.id,
       p_operators: [
@@ -270,14 +287,32 @@ async function run() {
     });
 
     assert.ok(!vrErr && varRosterRes?.success, `Variable roster save failed: ${JSON.stringify(vrErr || varRosterRes)}`);
-    console.log('✅ PASS: Variable client roster saved cleanly without "invalid input syntax for type time: Flexible" error');
+    const { data: varAssRow } = await supabase
+      .from('operator_machine_assignments')
+      .select('shift_code')
+      .eq('machine_id', varMachine.id)
+      .eq('operator_id', op3.id)
+      .eq('is_active', true)
+      .single();
+    assert.equal(varAssRow?.shift_code, null, 'Variable client assignment must store shift_code = NULL');
 
-    // Operator Shift Entry for Variable Client: Morning Log (08:00 to 12:00, 4 running hrs)
-    console.log('\n--- TEST B2: Variable Client Shift Log with Actual Clock Times ---');
+    const { data: varEntryCtx, error: ctxErr } = await supabase.rpc('get_operator_entry_context', {
+      p_operator_id: op3.id,
+      p_target_date: today,
+      p_machine_id: varMachine.id,
+    });
+    assert.ok(!ctxErr && varEntryCtx, `Entry context query failed: ${ctxErr?.message}`);
+    assert.equal(varEntryCtx.client_shift_type, 'variable', 'Context must expose client_shift_type = variable');
+    assert.equal(varEntryCtx.shift_codes.length, 0, 'Variable client entry context must have 0 shift_codes');
+    assert.equal(varEntryCtx.assigned_shift_code, null, 'Variable client entry context must have assigned_shift_code = null');
+    console.log('✅ PASS: Variable client roster saved with shift_code = NULL and context shows manual entry (0 shift cards)');
+
+    // Operator Shift Entry for Variable Client: Morning Log (08:00 to 12:00, 4 running hrs on yesterday)
+    console.log('\n--- TEST B2: Variable Client Shift Log with Actual Clock Times & Null Shift ---');
     const { data: varLog1, error: vl1Err } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: varMachine.id,
       p_operator_id: op3.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 200.0,
       p_end_meter: 204.0,
       p_start_time: '08:00:00',
@@ -290,7 +325,8 @@ async function run() {
     });
 
     assert.ok(!vl1Err && varLog1?.success, `Variable log 1 submission failed: ${JSON.stringify(vl1Err || varLog1)}`);
-    console.log('✅ PASS: Variable client morning log submitted with clock times 08:00–12:00');
+    assert.equal(varLog1.shift_code, null, 'Variable client log must store shift_code = NULL');
+    console.log('✅ PASS: Variable client morning log submitted with clock times 08:00–12:00 and shift_code = NULL');
 
     // Operator Shift Entry for Variable Client: Afternoon Log (12:30 to 16:00, 3.5 running hrs)
     // Even if using nominal slot 'S1', variable client permits non-overlapping multiple entries!
@@ -298,7 +334,7 @@ async function run() {
     const { data: varLog2, error: vl2Err } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: varMachine.id,
       p_operator_id: op3.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 204.0,
       p_end_meter: 207.5,
       p_start_time: '12:30:00',
@@ -318,7 +354,7 @@ async function run() {
     const { data: varOverlapLog, error: varOverlapErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 201.0,
       p_end_meter: 203.0,
       p_start_time: '10:00:00',
@@ -342,7 +378,7 @@ async function run() {
       .from('machine_hour_log_effective')
       .select('id, machine_id, log_date, running_hours, normal_working_hours, overtime_hours')
       .in('machine_id', [fixedMachine.id, varMachine.id])
-      .eq('log_date', today);
+      .eq('log_date', yesterday);
 
     assert.ok(!efErr && effectiveRows, `Effective query failed: ${efErr?.message}`);
     assert.equal(effectiveRows.length, 3, 'Must have 1 fixed log and 2 variable logs');

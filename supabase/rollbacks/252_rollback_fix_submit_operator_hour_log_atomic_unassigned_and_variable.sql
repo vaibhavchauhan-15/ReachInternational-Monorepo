@@ -1,8 +1,45 @@
-CREATE OR REPLACE FUNCTION public.submit_operator_hour_log_atomic(p_machine_id uuid, p_operator_id uuid, p_client_id uuid DEFAULT NULL::uuid, p_shift_code text DEFAULT NULL::text, p_log_date date DEFAULT NULL::date, p_end_date date DEFAULT NULL::date, p_start_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone, p_start_meter numeric DEFAULT 0, p_end_meter numeric DEFAULT 0, p_start_time text DEFAULT NULL::text, p_end_time text DEFAULT NULL::text, p_overtime_hours numeric DEFAULT 0, p_normal_working_hours numeric DEFAULT 8, p_is_breakdown boolean DEFAULT false, p_breakdown_start_time text DEFAULT NULL::text, p_breakdown_end_time text DEFAULT NULL::text, p_breakdown_duration text DEFAULT NULL::text, p_breakdown_hours numeric DEFAULT 0, p_shift text DEFAULT NULL::text, p_machine_condition text DEFAULT 'good'::text, p_location text DEFAULT NULL::text, p_remarks text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_entered_by uuid DEFAULT NULL::uuid, p_assignment_id uuid DEFAULT NULL::uuid, p_is_standby boolean DEFAULT false, p_standby_reason text DEFAULT NULL::text, p_standby_minutes integer DEFAULT 0, p_replaces_log_id uuid DEFAULT NULL::uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'extensions', 'pg_temp'
+-- ==============================================================================
+-- Rollback Migration 252: Restore Migration 250 submit_operator_hour_log_atomic
+-- ==============================================================================
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.submit_operator_hour_log_atomic(
+  p_machine_id uuid,
+  p_operator_id uuid,
+  p_client_id uuid DEFAULT NULL::uuid,
+  p_shift_code text DEFAULT NULL::text,
+  p_log_date date DEFAULT NULL::date,
+  p_end_date date DEFAULT NULL::date,
+  p_start_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone,
+  p_end_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone,
+  p_start_meter numeric DEFAULT 0,
+  p_end_meter numeric DEFAULT 0,
+  p_start_time text DEFAULT NULL::text,
+  p_end_time text DEFAULT NULL::text,
+  p_overtime_hours numeric DEFAULT 0,
+  p_normal_working_hours numeric DEFAULT 8,
+  p_is_breakdown boolean DEFAULT false,
+  p_breakdown_start_time text DEFAULT NULL::text,
+  p_breakdown_end_time text DEFAULT NULL::text,
+  p_breakdown_duration text DEFAULT NULL::text,
+  p_breakdown_hours numeric DEFAULT 0,
+  p_shift text DEFAULT NULL::text,
+  p_machine_condition text DEFAULT 'good'::text,
+  p_location text DEFAULT NULL::text,
+  p_remarks text DEFAULT NULL::text,
+  p_idempotency_key text DEFAULT NULL::text,
+  p_entered_by uuid DEFAULT NULL::uuid,
+  p_assignment_id uuid DEFAULT NULL::uuid,
+  p_is_standby boolean DEFAULT false,
+  p_standby_reason text DEFAULT NULL::text,
+  p_standby_minutes integer DEFAULT 0,
+  p_replaces_log_id uuid DEFAULT NULL::uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
 DECLARE
   v_actor_id               UUID;
@@ -175,6 +212,7 @@ BEGIN
     v_start_datetime := p_start_datetime;
     v_end_datetime   := p_end_datetime;
 
+    -- Default nominal times from shift code when omitted
     IF v_start_time IS NULL THEN
       v_start_time := CASE v_shift_code
         WHEN 'A'  THEN '06:00:00'::TIME
@@ -210,11 +248,12 @@ BEGIN
       v_end_datetime := ((v_end_date::text || ' ' || v_end_time::text)::timestamp AT TIME ZONE 'Asia/Kolkata');
     END IF;
 
+    -- Variable client vs Fixed client overtime assignment
     IF v_client_shift_type = 'variable' THEN
       v_ot_basis := 'daily';
       v_duration_hours := ROUND(EXTRACT(EPOCH FROM (v_end_datetime - v_start_datetime)) / 3600.0, 2);
       v_normal_hours := v_duration_hours;
-      v_ot_hours := 0;
+      v_ot_hours := 0; -- Computed dynamically at read time via window function
     ELSE
       v_ot_basis := 'stored';
       v_normal_hours := COALESCE(p_normal_working_hours, 8);
@@ -493,4 +532,15 @@ BEGIN
     'is_assisted_override', v_is_assisted_override
   );
 END;
-$function$
+$function$;
+
+GRANT EXECUTE ON FUNCTION public.submit_operator_hour_log_atomic(
+  uuid, uuid, uuid, text, date, date, timestamptz, timestamptz,
+  numeric, numeric, text, text, numeric, numeric, boolean,
+  text, text, text, numeric, text, text, text, text, text, uuid, uuid,
+  boolean, text, integer, uuid
+) TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';
+
+COMMIT;

@@ -72,7 +72,11 @@ try {
   assert(cardCode.includes('minHeight: 44') || cardCode.includes('padding: 14'), 'Card enforces comfortable mobile touch area');
   assert(cardCode.includes('formatTinyRelativeTime'), 'Card displays humanized relative timestamp (e.g. 5m, 2h)');
   assert(cardCode.includes('Badge') && cardCode.includes('variant='), 'Card renders status and type badges');
-  assert(cardCode.includes('haptics.select()'), 'Card triggers tactile haptic feedback on touch');
+  assert(
+    (cardCode.includes('touch/Pressable') || cardCode.includes('ui/touch/Pressable')) &&
+      !cardCode.includes('haptic={false}'),
+    'Card uses the canonical haptic-enabled Pressable (no explicit haptic opt-out)'
+  );
 
   // --- 3. BottomSheet Multi-Type Content Renderers ---
   console.log('\n--- 3. Detail BottomSheet Multi-Type Renderers ---');

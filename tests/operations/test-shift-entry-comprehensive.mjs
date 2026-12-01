@@ -139,18 +139,19 @@ check('Web OperatorMachineInfo component mounts MachineSelect scoped to worksite
     'OperatorMachineInfo must render MachineSelect component'
   );
   assert(
-    webMachineInfoCode.includes('siteMachines.map'),
+    webMachineInfoCode.includes('siteMachines.map') || webMachineInfoCode.includes('filtered.map'),
     'OperatorMachineInfo must map siteMachines into MachineSelect items'
   );
   assert(
-    webMachineInfoCode.includes('Assigned Equipment'),
-    'OperatorMachineInfo must indicate assigned status badge'
+    webMachineInfoCode.includes('Select Machine') && webMachineInfoCode.includes('selectedClientName'),
+    'OperatorMachineInfo must render Select Machine label and selected machine client name'
   );
 });
 
 check('Web OperatorEntryClient verifies shift conflict before submission', () => {
   assert(
-    webClientCode.includes('Shift Conflict'),
+    webClientCode.includes('todayLoggedCodes') &&
+      webClientCode.includes('Shift Already Entered'),
     'OperatorEntryClient must check todayLoggedCodes for duplicate shift conflicts'
   );
   assert(
@@ -179,18 +180,18 @@ const meterLogModalCode = fs.readFileSync(
   'utf8'
 );
 
-check('Mobile MobileOperatorEntryCard scopes machine selection to worksite fleet and shows client details', () => {
+check('Mobile MobileOperatorEntryCard scopes machine selection to worksite fleet and shows client name', () => {
   assert(
     mobileCode.includes('currentContext?.site_machines'),
     'MobileOperatorEntryCard must prioritize worksite machinery in machineSelectOptions'
   );
   assert(
-    mobileCode.includes('OPERATED MACHINE & SITE') || mobileCode.includes('OPERATED MACHINE &amp; SITE'),
-    'MobileOperatorEntryCard must render OPERATED MACHINE & SITE section'
+    mobileCode.includes('SELECT MACHINE') || mobileCode.includes('Select Machine'),
+    'MobileOperatorEntryCard must render SELECT MACHINE section header'
   );
   assert(
-    mobileCode.includes('Building2'),
-    'MobileOperatorEntryCard must render client details card with Building2'
+    mobileCode.includes('Building2') && mobileCode.includes('formatMachineOption'),
+    'MobileOperatorEntryCard must display client name badge and formatted machine options'
   );
   assert(
     mobileCode.includes('Shift Conflict'),
@@ -215,7 +216,9 @@ check('Mobile operations.tsx screen passes deep-linked machine and date paramete
 
 check('Mobile MeterLogModal component checks shift conflicts and allows dynamic shift entry', () => {
   assert(
-    meterLogModalCode.includes('Shift Conflict'),
+    meterLogModalCode.includes('todayLoggedCodes') &&
+      meterLogModalCode.includes('Shift Already Entered') &&
+      meterLogModalCode.includes('isShiftCodeEqual'),
     'MeterLogModal must check todayLoggedCodes for shift conflicts'
   );
   assert(
@@ -297,91 +300,208 @@ await checkAsync('Dev DB has get_operator_entry_context accepting p_operator_id,
   assert.deepEqual(rows[0].proargnames, ['p_operator_id', 'p_target_date', 'p_machine_id']);
 });
 
-await checkAsync('Dev DB get_operator_entry_context returns site_machines and assigned_machine', async () => {
-  // Test with operator Amit Verma
+await checkAsync('Dev DB get_operator_entry_context returns client-scoped rented site_machines and assigned_machine', async () => {
+  // Resolve an operator currently assigned on today's date (or create temporary date-valid lookup)
+  const activeRows = await queryDev(`
+    SELECT oma.operator_id, oma.machine_id, m.machine_id AS machine_code
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    WHERE oma.is_active = true
+      AND oma.valid_from <= CURRENT_DATE
+      AND (oma.valid_to IS NULL OR oma.valid_to >= CURRENT_DATE)
+    LIMIT 1;
+  `);
+  assert(activeRows.length > 0, 'At least one active assignment must exist in Dev DB');
+  const { operator_id, machine_id } = activeRows[0];
+
   const rows = await queryDev(`
-    SELECT public.get_operator_entry_context('bd307a42-be98-41b3-a47f-372e79fb2f8e'::uuid, CURRENT_DATE) AS ctx;
+    SELECT public.get_operator_entry_context('${operator_id}'::uuid, CURRENT_DATE) AS ctx;
   `);
   assert(rows.length > 0, 'RPC execution succeeded');
   const ctx = rows[0].ctx;
   assert(ctx.assigned_machine, 'ctx.assigned_machine must exist for assigned operator');
   assert(Array.isArray(ctx.site_machines), 'ctx.site_machines must be an array');
-  assert(ctx.site_machines.length > 0, 'ctx.site_machines must contain machines rented at worksite');
+  assert(ctx.site_machines.every((m) => m.status === 'rented' && m.client_id), 'site_machines must only include client-rented equipment');
   assert(Array.isArray(ctx.today_logged_shift_codes), 'ctx.today_logged_shift_codes must be an array');
 });
 
-await checkAsync('Dev DB get_operator_entry_context switches machine when p_machine_id provided', async () => {
-  // Switch to unassigned machine at same site (M/C-0004: 8024e53d-4b46-4fee-b002-c8a58a25f7ef)
+await checkAsync('Dev DB get_operator_entry_context switches machine when p_machine_id in same client scope provided', async () => {
+  // Resolve a live active assignment plus a peer rented machine owned by the same client.
+  const candidates = await queryDev(`
+    WITH assigned AS (
+      SELECT oma.operator_id, oma.machine_id, m.client_id
+      FROM public.operator_machine_assignments oma
+      JOIN public.machines m ON m.id = oma.machine_id
+      WHERE oma.is_active
+        AND oma.valid_from <= CURRENT_DATE
+        AND (oma.valid_to IS NULL OR oma.valid_to >= CURRENT_DATE)
+        AND m.client_id IS NOT NULL
+    )
+    SELECT a.operator_id, a.machine_id AS assigned_machine_id, peer.id AS peer_machine_id
+    FROM assigned a
+    JOIN public.machines peer
+      ON peer.client_id = a.client_id
+     AND peer.id <> a.machine_id
+     AND peer.status = 'rented'
+    LIMIT 1;
+  `);
+  assert(candidates.length > 0, 'A live assignment with a same-client peer machine must exist in Dev DB');
+  const { operator_id, assigned_machine_id, peer_machine_id } = candidates[0];
+
   const rows = await queryDev(`
     SELECT public.get_operator_entry_context(
-      'bd307a42-be98-41b3-a47f-372e79fb2f8e'::uuid,
+      '${operator_id}'::uuid,
       CURRENT_DATE,
-      '8024e53d-4b46-4fee-b002-c8a58a25f7ef'::uuid
+      '${peer_machine_id}'::uuid
     ) AS ctx;
   `);
   assert(rows.length > 0, 'RPC execution succeeded');
   const ctx = rows[0].ctx;
-  assert.equal(ctx.machine.id, '8024e53d-4b46-4fee-b002-c8a58a25f7ef', 'Returned machine must match requested machine');
-  assert(ctx.assigned_machine, 'assigned_machine must reflect default assigned machine');
-  assert.equal(ctx.assigned_machine.machine_id, 'M/C-0001', 'Assigned machine ID should remain M/C-0001');
+  assert.equal(ctx.machine.id, peer_machine_id, 'Returned machine must match requested machine in same client scope');
+  assert.equal(ctx.assigned_machine.id, assigned_machine_id, 'assigned_machine must still reflect the default assigned machine');
+  assert.equal(ctx.assigned_shift_code, null, 'Switching to a peer machine without an assignment must not inherit a shift code');
 });
 
-await checkAsync('Unassigned Operator can submit hour log via submit_operator_hour_log_atomic without 42501 error', async () => {
-  const operatorId = 'bd307a42-be98-41b3-a47f-372e79fb2f8e';
-  const unassignedMachineId = '8024e53d-4b46-4fee-b002-c8a58a25f7ef'; // M/C-0004
-  const testDate = '2026-11-23'; // Past test date within 7-day window
-  const testShift = 'S2';
+await checkAsync('Client-scoped Operator can submit hour log on other rented machine in open shift without 42501 error', async () => {
+  // Resolve operator + same-client peer machine + that machine's owning client, so the fixture
+  // follows live assignments instead of hard-coded rows that are reassigned over time.
+  const fixtures = await queryDev(`
+    WITH assigned AS (
+      SELECT oma.operator_id, oma.machine_id, m.client_id
+      FROM public.operator_machine_assignments oma
+      JOIN public.machines m ON m.id = oma.machine_id
+      WHERE oma.is_active
+        AND oma.valid_from <= CURRENT_DATE
+        AND (oma.valid_to IS NULL OR oma.valid_to >= CURRENT_DATE)
+        AND m.client_id IS NOT NULL
+    ),
+    pair AS (
+      SELECT a.operator_id, peer.id AS machine_id, peer.client_id, COALESCE(c.shift_type, 'fixed') AS shift_type
+      FROM assigned a
+      JOIN public.machines peer
+        ON peer.client_id = a.client_id
+       AND peer.id <> a.machine_id
+       AND peer.status = 'rented'
+      JOIN public.clients c ON c.id = peer.client_id
+      LIMIT 1
+    )
+    SELECT p.operator_id, p.machine_id, p.client_id, p.shift_type,
+      (SELECT COALESCE(MAX(l.end_meter), 0) FROM public.machine_hour_logs l WHERE l.machine_id = p.machine_id) AS max_meter
+    FROM pair p;
+  `);
+  assert(fixtures.length > 0, 'A same-client peer machine must exist in Dev DB');
+  const { operator_id: operatorId, machine_id: otherClientMachineId, client_id: clientId, shift_type: shiftType, max_meter } = fixtures[0];
+  const testDate = new Date(Date.now() + 5.5 * 3600 * 1000 - 4 * 86400 * 1000).toISOString().slice(0, 10);
+  const testShift = 'C';
+  const startMeter = Number(max_meter) + 1;
+  const endMeter = startMeter + 6;
 
   // Ensure clean test state for test machine and operator on this date and shift
-  await queryDev(`DELETE FROM public.machine_hour_logs WHERE log_date = '${testDate}'::date AND (operator_id = '${operatorId}'::uuid OR machine_id = '${unassignedMachineId}'::uuid) AND shift_code = '${testShift}';`);
+  // Remove only this suite's prior artifacts (idempotency-prefixed), never unrelated production-shaped rows.
+  await queryDev(`DELETE FROM public.machine_hour_logs WHERE idempotency_key LIKE 'test_unassigned_%' AND log_date = '${testDate}'::date AND machine_id = '${otherClientMachineId}'::uuid;`);
 
-  // 1. Submit unassigned log atomically
+  // 1. Submit alternate-machine open-shift log atomically
   const submitRes = await queryDev(`
     SELECT public.submit_operator_hour_log_atomic(
-      p_machine_id => '${unassignedMachineId}'::uuid,
+      p_machine_id => '${otherClientMachineId}'::uuid,
       p_operator_id => '${operatorId}'::uuid,
-      p_client_id => 'e19a4e23-7fa3-4318-9717-39ae9ef595e1'::uuid,
+      p_client_id => '${clientId}'::uuid,
       p_log_date => '${testDate}'::date,
-      p_start_meter => 1400.0,
-      p_end_meter => 1406.0,
-      p_start_time => '02:00 PM',
-      p_end_time => '10:00 PM',
+      p_start_meter => ${startMeter},
+      p_end_meter => ${endMeter},
+      p_start_time => '10:00 PM',
+      p_end_time => '06:00 AM',
       p_shift_code => '${testShift}',
       p_entered_by => '${operatorId}'::uuid,
-      p_idempotency_key => 'test_unassigned_${testDate}_${testShift}'
+      p_idempotency_key => 'test_unassigned_${testDate}_${testShift}_${Date.now()}'
     ) AS res;
   `);
 
-  assert(submitRes[0].res.success, 'Unassigned shift submission must succeed');
+  assert(submitRes[0].res.success, 'Client-scoped open-shift submission on other machine must succeed');
   const createdLogId = submitRes[0].res.id;
   assert(createdLogId, 'Must return created log ID');
 
-  // 2. Duplicate submission for the same machine, date and shift must be blocked by conflict prevention
+  assert.equal(shiftType, 'variable', 'This fixture exercises the variable-shift open-shift path');
+
+  // 2. Clean up test record. Fixed-shift duplicate enforcement is covered separately below,
+  //    because variable-shift clients intentionally support multiple logs per date.
+  await queryDev(`DELETE FROM public.machine_hour_logs WHERE id = '${createdLogId}';`);
+});
+
+await checkAsync('Fixed-client duplicate shift on the same machine and date is rejected', async () => {
+  const candidates = await queryDev(`
+    SELECT oma.operator_id, oma.machine_id, m.client_id, m.machine_id AS machine_code,
+      COALESCE(NULLIF(oma.shift_code, ''), sc.code, 'A') AS shift_code,
+      (SELECT COALESCE(MAX(l.end_meter), 0) FROM public.machine_hour_logs l WHERE l.machine_id = oma.machine_id) AS max_meter
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    JOIN public.clients c ON c.id = m.client_id
+    LEFT JOIN LATERAL (
+      SELECT code FROM public.client_shift_codes
+      WHERE client_id = m.client_id AND is_active = true
+      ORDER BY display_order, code LIMIT 1
+    ) sc ON true
+    WHERE oma.is_active
+      AND oma.valid_from <= CURRENT_DATE
+      AND (oma.valid_to IS NULL OR oma.valid_to >= CURRENT_DATE)
+      AND c.shift_type = 'fixed'
+      AND m.status = 'rented'
+    LIMIT 1;
+  `);
+  assert(candidates.length > 0, 'An active fixed-client machine assignment must exist in Dev DB');
+  const { operator_id: operatorId, machine_id: machineId, client_id: clientId, shift_code: shiftCode, max_meter } = candidates[0];
+  const testDate = new Date(Date.now() + 5.5 * 3600 * 1000 - 4 * 86400 * 1000).toISOString().slice(0, 10);
+  const startMeter = Number(max_meter) + 1;
+
+  await queryDev(`DELETE FROM public.machine_hour_logs WHERE idempotency_key LIKE 'test_fixed_%' AND log_date = '${testDate}'::date AND machine_id = '${machineId}'::uuid;`);
+
+  const first = await queryDev(`
+    SELECT public.submit_operator_hour_log_atomic(
+      p_machine_id => '${machineId}'::uuid,
+      p_operator_id => '${operatorId}'::uuid,
+      p_client_id => '${clientId}'::uuid,
+      p_log_date => '${testDate}'::date,
+      p_start_meter => ${startMeter},
+      p_end_meter => ${startMeter + 6},
+      p_start_time => '10:00 PM',
+      p_end_time => '06:00 AM',
+      p_shift_code => '${shiftCode}',
+      p_entered_by => '${operatorId}'::uuid,
+      p_idempotency_key => 'test_fixed_dup_${testDate}_${shiftCode}_${Date.now()}'
+    ) AS res;
+  `);
+  assert(first[0].res.success, 'First fixed-shift submission must succeed');
+  const createdLogId = first[0].res.id;
+
   let dupThrew = false;
   try {
     await queryDev(`
       SELECT public.submit_operator_hour_log_atomic(
-        p_machine_id => '${unassignedMachineId}'::uuid,
+        p_machine_id => '${machineId}'::uuid,
         p_operator_id => '${operatorId}'::uuid,
-        p_client_id => 'e19a4e23-7fa3-4318-9717-39ae9ef595e1'::uuid,
+        p_client_id => '${clientId}'::uuid,
         p_log_date => '${testDate}'::date,
-        p_start_meter => 1406.0,
-        p_end_meter => 1412.0,
-        p_start_time => '02:00 PM',
-        p_end_time => '10:00 PM',
-        p_shift_code => '${testShift}',
+        p_start_meter => ${startMeter + 6},
+        p_end_meter => ${startMeter + 12},
+        p_start_time => '10:00 PM',
+        p_end_time => '06:00 AM',
+        p_shift_code => '${shiftCode}',
         p_entered_by => '${operatorId}'::uuid,
-        p_idempotency_key => 'test_unassigned_dup_${testDate}_${testShift}'
+        p_idempotency_key => 'test_fixed_dup2_${testDate}_${shiftCode}_${Date.now()}'
       ) AS res;
     `);
   } catch (err) {
-    if (err.message.includes('duplicate') || err.message.includes('23505') || err.message.includes('already has a log') || err.message.includes('already been logged')) {
+    if (
+      err.message.includes('Duplicate') ||
+      err.message.includes('duplicate') ||
+      err.message.includes('23514') ||
+      err.message.includes('already been recorded')
+    ) {
       dupThrew = true;
     }
   }
-  assert(dupThrew, 'Duplicate shift on same machine and date must be blocked by unique conflict constraint');
+  assert(dupThrew, 'Duplicate fixed shift on the same machine and date must be rejected');
 
-  // 3. Clean up test record
   await queryDev(`DELETE FROM public.machine_hour_logs WHERE id = '${createdLogId}';`);
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/Button";
 import { AnimatedAlertCircle } from "@/components/ui/animated-icons";
 import { AlertCircle } from "lucide-react";
@@ -32,18 +33,29 @@ export function AssignmentActions({
   className,
 }: AssignmentActionsProps) {
   const isButtonDisabled = disabled || isSaving;
+  const shouldReduceMotion = useReducedMotion();
 
   return (
-    <div className={cn("space-y-3", className)}>
+    <div className={cn("w-full space-y-2.5", className)}>
       {/* Inline Error Notice */}
-      {errorMessage && (
-        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-medium">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{errorMessage}</span>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {errorMessage && (
+          <motion.div
+            key="assignment-error-banner"
+            role="alert"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-medium leading-relaxed"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            <span className="flex-1 break-words">{errorMessage}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         {/* Unsaved Changes Indicator (hidden unless showDirtyNotice is explicitly true) */}
         {showDirtyNotice && isDirty ? (
           <div className="text-xs text-[var(--color-mute)]">
@@ -57,7 +69,7 @@ export function AssignmentActions({
         {/* Buttons (responsive grid on mobile, flex on desktop) */}
         <div
           className={cn(
-            "grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:items-center sm:gap-2",
+            "grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:items-center sm:gap-2.5",
             showDirtyNotice && isDirty ? "sm:ml-auto" : "sm:w-full sm:justify-end"
           )}
         >

@@ -7,6 +7,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { postNotification } from './postNotification';
+import { getShiftDisplayTitle } from '@reachinternational/utils';
 import type { OperatorDashboardDTO } from '@reachinternational/types';
 
 type AssignedShift = NonNullable<OperatorDashboardDTO['assigned_shifts']>[number];
@@ -14,7 +15,7 @@ type AssignedShift = NonNullable<OperatorDashboardDTO['assigned_shifts']>[number
 /**
  * Parses time string (24h or 12h AM/PM) into minutes from midnight
  */
-export function parseTimeToMinutes(timeStr?: string): number | null {
+export function parseTimeToMinutes(timeStr?: string | null): number | null {
   if (!timeStr) return null;
   const clean = timeStr.trim();
 
@@ -78,20 +79,23 @@ export async function checkAndNotifyShiftEnded(
     }
 
     if (hasEnded) {
-      const storageKey = `@reach:notified_shift_end_${todayDate}_${shift.code}`;
+      // Variable-shift clients have no shift code; fall back to name/"variable".
+      const shiftKey = shift.code || shift.name || 'variable';
+      const storageKey = `@reach:notified_shift_end_${todayDate}_${shiftKey}`;
       try {
         const alreadyNotified = await AsyncStorage.getItem(storageKey);
         if (!alreadyNotified) {
-          const shiftName = shift.name || `Shift ${shift.code}`;
           await postNotification({
-            id: `shift_end_${todayDate}_${shift.code}`,
+            id: `shift_end_${todayDate}_${shiftKey}`,
             category: 'log_entry',
             title: 'Shift Ended — Log Pending',
-            body: `Your scheduled ${shiftName} has ended (${shift.end_time}). Please submit your daily HMR shift entry.`,
+            body: `Your scheduled ${getShiftDisplayTitle(shift)} has ended (${shift.end_time ?? ''}). Please submit your daily HMR shift entry.`,
             severity: 'warning',
             metadata: {
-              shiftCode: shift.code,
-              actionUrl: `/operations?tab=entry&shift=${encodeURIComponent(shift.code)}`,
+              shiftCode: shiftKey,
+              actionUrl: `/operations?tab=entry${
+                shift.code ? `&shift=${encodeURIComponent(shift.code)}` : ''
+              }`,
             },
           });
           await AsyncStorage.setItem(storageKey, 'true');

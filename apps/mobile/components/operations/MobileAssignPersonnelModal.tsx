@@ -55,9 +55,13 @@ import { isManagerOrAbove } from '@reachinternational/permissions';
 import {
   X,
   Check,
+  CheckCircle2,
   Clock,
   Truck,
   AlertCircle,
+  AlertTriangle,
+  Wrench,
+  Info,
   ChevronDown,
   Users,
   Trash2,
@@ -454,6 +458,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   const [visibleOperatorLimit, setVisibleOperatorLimit] = useState(25);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSavingRoster, setIsSavingRoster] = useState(false);
+  const [isActivatingMachine, setIsActivatingMachine] = useState(false);
+  const [activatedOverrideIds, setActivatedOverrideIds] = useState<Record<string, boolean>>({});
 
   // Keyboard listeners for dynamic height calculation
   useEffect(() => {
@@ -501,10 +508,14 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     if (!visible) {
       initializedSupervisorMachineIdRef.current = null;
       hasInitializedRosterMachineIdRef.current = null;
+      setActivatedOverrideIds({});
+      setSubmitError(null);
     } else {
       // Opening the modal always starts from the caller's preferred (in-window) date
       initializedSupervisorMachineIdRef.current = null;
       hasInitializedRosterMachineIdRef.current = null;
+      setActivatedOverrideIds({});
+      setSubmitError(null);
       setAssignmentDate(resolveAssignmentDate(initialAssignmentDate));
     }
   }, [visible, initialAssignmentDate]);
@@ -552,11 +563,76 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   const allOperators = modalData?.operators ?? EMPTY_ARRAY;
   const fleetAssignments = modalData?.fleetAssignments ?? EMPTY_ARRAY;
 
-  // Active Machine resolution
+  // Active Machine resolution (applying optimistic local activation override when user taps Mark Active)
   const activeMachine = useMemo((): MachineOptionItem | null => {
     if (!machines.length) return null;
-    return machines.find((m) => m.id === selectedMachineId) || machines[0] || null;
-  }, [machines, selectedMachineId]);
+    const found = machines.find((m) => m.id === selectedMachineId) || machines[0] || null;
+    if (!found) return null;
+    if (activatedOverrideIds[found.id]) {
+      return {
+        ...found,
+        health_status: 'active',
+        status: found.client_id ? 'rented' : 'active',
+      };
+    }
+    return found;
+  }, [machines, selectedMachineId, activatedOverrideIds]);
+
+  const machineRestriction = useMemo(() => {
+    if (!activeMachine) return null;
+    const code = activeMachine.machine_id || 'This equipment';
+    if (activeMachine.status === 'decommissioned' || activeMachine.status === 'scrapped') {
+      return {
+        kind: 'decommissioned' as const,
+        label: 'Decommissioned',
+        badgeVariant: 'error' as const,
+        canQuickActivate: false,
+        title: `Machinery ${code} is Decommissioned`,
+        message: `Cannot assign operators: ${code} has been permanently decommissioned.`,
+      };
+    }
+    if (activeMachine.status === 'inactive') {
+      return {
+        kind: 'inactive' as const,
+        label: 'Inactive',
+        badgeVariant: 'error' as const,
+        canQuickActivate: false,
+        title: `Machinery ${code} is Inactive`,
+        message: `Cannot assign operators while ${code} is Inactive. Reactivate it from Machinery Management first.`,
+      };
+    }
+    if (activeMachine.health_status === 'breakdown') {
+      return {
+        kind: 'breakdown' as const,
+        label: 'Breakdown',
+        badgeVariant: 'error' as const,
+        canQuickActivate: true,
+        title: `Machinery ${code} is in Breakdown`,
+        message: `Operators cannot be assigned while ${code} is logged under Breakdown. Mark it Active first before assigning operators.`,
+      };
+    }
+    if (activeMachine.health_status === 'under_maintenance' || activeMachine.status === 'under_maintenance') {
+      return {
+        kind: 'under_maintenance' as const,
+        label: 'Maintenance',
+        badgeVariant: 'warning' as const,
+        canQuickActivate: true,
+        title: `Machinery ${code} is Under Maintenance`,
+        message: `Operators cannot be assigned while ${code} is under maintenance. Complete maintenance and mark it Active first.`,
+      };
+    }
+    if (activeMachine.health_status === 'spare') {
+      return {
+        kind: 'spare' as const,
+        label: 'Spare',
+        badgeVariant: 'info' as const,
+        canQuickActivate: true,
+        title: `Machinery ${code} is Marked as Spare`,
+        message: `Operators cannot be assigned while ${code} is on Spare standby. Switch status to Active before assigning an operator.`,
+      };
+    }
+    return null;
+  }, [activeMachine]);
 
   const clientShiftType =
     activeMachine?.client?.shift_type ||
@@ -710,9 +786,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           employeeId: opInfo?.employee_id || null,
           phone: null,
           email: null,
-          shiftCode: (r.shift_code || 'S1').toUpperCase(),
-          shiftStartTime: formatTo12Hour(r.shift_start_time) || r.shift_start_time || '06:00 AM',
-          shiftEndTime: formatTo12Hour(r.shift_end_time) || r.shift_end_time || '02:00 PM',
+          shiftCode: isVariableClient ? '' : (r.shift_code || 'S1').toUpperCase(),
+          shiftStartTime: isVariableClient ? '' : (formatTo12Hour(r.shift_start_time) || r.shift_start_time || '06:00 AM'),
+          shiftEndTime: isVariableClient ? '' : (formatTo12Hour(r.shift_end_time) || r.shift_end_time || '02:00 PM'),
         };
       });
 
@@ -729,9 +805,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
             employeeId: (opObj as any).employee_id || (targetUser as any)?.employee_id || null,
             phone: null,
             email: null,
-            shiftCode: nextShift.code.toUpperCase(),
-            shiftStartTime: nextShift.start_time,
-            shiftEndTime: nextShift.end_time,
+            shiftCode: isVariableClient ? '' : nextShift.code.toUpperCase(),
+            shiftStartTime: isVariableClient ? '' : nextShift.start_time,
+            shiftEndTime: isVariableClient ? '' : nextShift.end_time,
           });
         }
       }
@@ -813,13 +889,16 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     return filteredSupervisors.slice(0, visibleSupervisorLimit);
   }, [filteredSupervisors, visibleSupervisorLimit]);
 
-  // Filtered Operators for "+ Assign Operator" list (Show only name & employee_id)
+  // Filtered Operators for "+ Assign Operator" list (strictly role = 'operator' && status = 'active')
   const availableOperators = useMemo(() => {
     const q = debouncedOperatorSearch.trim().toLowerCase();
     const activeMachId = selectedMachineId;
     return allOperators.filter((op) => {
+      if (op.role && op.role !== 'operator') return false;
+      if (op.status !== 'active') return false;
       const otherFleetAssignments = fleetAssignments.filter((a) => a.operator_id === op.id && a.machine_id !== activeMachId);
       const isAlreadyOnThisMach = machineOperators.filter((a) => a.operatorId === op.id).length;
+      if (isVariableClient && isAlreadyOnThisMach >= 1) return false;
       if (isAlreadyOnThisMach >= 3 || isAlreadyOnThisMach + otherFleetAssignments.length >= 3) return false;
 
       if (!q) return true;
@@ -827,7 +906,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       const idMatch = (op.employee_id || '').toLowerCase().includes(q);
       return nameMatch || idMatch;
     });
-  }, [allOperators, fleetAssignments, machineOperators, debouncedOperatorSearch, selectedMachineId]);
+  }, [allOperators, fleetAssignments, machineOperators, debouncedOperatorSearch, selectedMachineId, isVariableClient]);
 
   const displayedOperators = useMemo(() => {
     return availableOperators.slice(0, visibleOperatorLimit);
@@ -852,10 +931,55 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   };
 
   const toggleAddOperator = () => {
+    if (!isAddOperatorOpen && machineRestriction && !isPastAssignment) {
+      triggerHaptic('error');
+      setSubmitError(machineRestriction.message);
+      showToast('error', machineRestriction.title, machineRestriction.message);
+      return;
+    }
     triggerHaptic('selection');
     animateLayout();
     setIsAddOperatorOpen((prev) => !prev);
     setOperatorSearchQuery('');
+  };
+
+  const handleActivateCurrentMachine = async () => {
+    if (!activeMachine?.id || isActivatingMachine) return;
+    setIsActivatingMachine(true);
+    setSubmitError(null);
+    triggerHaptic('selection');
+    try {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('activate_machine_for_assignment', {
+        p_machine_id: activeMachine.id,
+        p_actor_id: authUser?.id || null,
+      });
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Failed to activate equipment.');
+      }
+      if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
+        throw new Error((rpcRes as any).error || 'Failed to activate equipment.');
+      }
+
+      setActivatedOverrideIds((prev) => ({ ...prev, [activeMachine.id]: true }));
+      triggerHaptic('success');
+      showToast(
+        'success',
+        'Machine Activated',
+        `${activeMachine.machine_id || 'Equipment'} is now Active and ready for operator assignment.`
+      );
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['machineDetail', activeMachine.id] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+    } catch (err: any) {
+      triggerHaptic('error');
+      const msg = err?.message || 'Could not activate machine.';
+      setSubmitError(msg);
+      showToast('error', 'Activation Failed', msg);
+    } finally {
+      setIsActivatingMachine(false);
+    }
   };
 
   // Handlers for Supervisor Selection
@@ -889,6 +1013,19 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
 
   // Handlers for Operator Roster
   const handleAddOperator = (op: any) => {
+    if (machineRestriction && !isPastAssignment) {
+      triggerHaptic('error');
+      setSubmitError(machineRestriction.message);
+      showToast('error', machineRestriction.title, machineRestriction.message);
+      return;
+    }
+    if (op.status && op.status !== 'active') {
+      triggerHaptic('error');
+      const msg = `${op.full_name || 'Operator'} is ${op.status}. Only active operators can be assigned.`;
+      setSubmitError(msg);
+      showToast('error', 'Operator Not Active', msg);
+      return;
+    }
     triggerHaptic('selection');
     animateLayout();
     setSubmitError(null);
@@ -897,6 +1034,10 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     const activeMachId = selectedMachineId;
     const isAlreadyOnThisMach = machineOperators.filter((a) => a.operatorId === op.id).length;
     const otherFleetAssignments = fleetAssignments.filter((a) => a.operator_id === op.id && a.machine_id !== activeMachId);
+    if (isVariableClient && isAlreadyOnThisMach >= 1) {
+      showToast('warning', 'Already Assigned', `${op.full_name} is already assigned to this machine.`);
+      return;
+    }
     if (isAlreadyOnThisMach >= 3) {
       showToast('warning', 'Shift Limit Reached', `${op.full_name} is already assigned to all 3 shifts on this machine.`);
       return;
@@ -913,9 +1054,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       employeeId: op.employee_id || null,
       phone: null,
       email: null,
-      shiftCode: shift.code.toUpperCase(),
-      shiftStartTime: shift.start_time,
-      shiftEndTime: shift.end_time,
+      shiftCode: isVariableClient ? '' : shift.code.toUpperCase(),
+      shiftStartTime: isVariableClient ? '' : shift.start_time,
+      shiftEndTime: isVariableClient ? '' : shift.end_time,
     };
 
     setMachineOperators((prev) => [...prev, newRow]);
@@ -967,20 +1108,36 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     triggerHaptic('selection');
     setSubmitError(null);
 
-    // 1. Local validation: Duplicate shifts on the same equipment
-    const shiftCodes = machineOperators.map((o) => o.shiftCode.toUpperCase());
-    const duplicateShifts = shiftCodes.filter((item, index) => shiftCodes.indexOf(item) !== index);
-    if (duplicateShifts.length > 0) {
-      triggerHaptic('error');
-      setSubmitError(`Shift ${duplicateShifts[0]} is assigned to multiple operators on this equipment. Each operator must have a distinct shift.`);
-      savingRef.current = false;
-      return;
+    if (isVariableClient) {
+      const seenOps = new Set<string>();
+      for (const o of machineOperators) {
+        if (seenOps.has(o.operatorId)) {
+          triggerHaptic('error');
+          setSubmitError(`${o.operatorName} is listed multiple times on this machine.`);
+          savingRef.current = false;
+          return;
+        }
+        seenOps.add(o.operatorId);
+      }
+    } else {
+      // 1. Local validation: Duplicate shifts on the same equipment (fixed clients only)
+      const shiftCodes = machineOperators.map((o) => (o.shiftCode || 'S1').trim().toUpperCase());
+      const duplicateShifts = shiftCodes.filter((item, index) => shiftCodes.indexOf(item) !== index);
+      if (duplicateShifts.length > 0) {
+        triggerHaptic('error');
+        setSubmitError(`Shift ${duplicateShifts[0]} is assigned to multiple operators on this equipment. Each operator must have a distinct shift.`);
+        savingRef.current = false;
+        return;
+      }
     }
 
     // 2. Local validation: Operator shift overlap & 3-shift (24h) cap across fleet
     for (const op of machineOperators) {
       const otherActive = fleetAssignments.filter(
-        (a) => a.operator_id === op.operatorId && a.machine_id !== activeMachine.id && a.is_active !== false
+        (a) =>
+          a.operator_id === op.operatorId &&
+          a.machine_id !== activeMachine.id &&
+          (isPastAssignment || a.is_active !== false)
       );
       if (otherActive.length >= 3) {
         triggerHaptic('error');
@@ -988,11 +1145,21 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         savingRef.current = false;
         return;
       }
-      if (op.shiftStartTime === 'Flexible' || (activeMachine as any)?.client?.shift_type === 'variable') {
+      if (op.shiftStartTime === 'Flexible' || !hasConfiguredShifts || (activeMachine as any)?.client?.shift_type === 'variable') {
         continue;
       }
       const opRanges = shiftToMinuteRanges(op.shiftStartTime, op.shiftEndTime);
       for (const other of otherActive) {
+        const otherClientRaw = (other as any).machine?.client;
+        const otherClient = Array.isArray(otherClientRaw) ? otherClientRaw[0] : otherClientRaw;
+        if (
+          otherClient?.shift_type === 'variable' ||
+          !other.shift_code ||
+          !other.shift_start_time ||
+          !other.shift_end_time
+        ) {
+          continue;
+        }
         const otherRanges = shiftToMinuteRanges(other.shift_start_time, other.shift_end_time);
         if (doRangesOverlap(opRanges, otherRanges)) {
           triggerHaptic('error');
@@ -1006,113 +1173,110 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       }
     }
 
+    // Guard against assigning operators onto restricted machinery (Breakdown, Maintenance, Spare, Inactive, Decommissioned)
+    if (machineRestriction && !isPastAssignment && machineOperators.length > 0) {
+      triggerHaptic('error');
+      setSubmitError(machineRestriction.message);
+      showToast('error', machineRestriction.title, machineRestriction.message);
+      savingRef.current = false;
+      return;
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
-    // OPTIMISTIC TRANSITION: Instant Feedback & Smooth Downward Slide Exit
+    // ATOMIC SERVER VALIDATION & SAVE (Zero phantom success on DB rejection)
     // ═══════════════════════════════════════════════════════════════════════
     const currentRosterSnapshot = [...machineOperators];
     const targetMachineSnapshot = { ...activeMachine };
     const selectedSupervisorsSnapshot = [...selectedSupervisorIds];
-    const relievedAssignmentsSnapshot = [...initialDbAssignments];
 
-    triggerHaptic('success');
-    showToast(
-      'success',
-      isTodayAssignment ? 'Assignment Saved' : isPastAssignment ? 'Past Roster Updated' : 'Roster Planned',
-      isTodayAssignment
-        ? `Operator assignment saved for today.`
-        : isPastAssignment
-        ? `Corrected the roster for ${assignmentDate}. Today's assignments are untouched.`
-        : `Operator assignment planned for ${assignmentDate}.`
-    );
-    if (onSuccess) onSuccess(currentRosterSnapshot, assignmentDate);
-    onClose();
+    setIsSavingRoster(true);
 
-    // Background Execution Task — Single Atomic ACID Transaction
-    (async () => {
-      try {
-        const { data: userAuth } = await supabase.auth.getUser();
-        const currentUserId = userAuth?.user?.id || null;
+    try {
+      const { data: userAuth } = await supabase.auth.getUser();
+      const currentUserId = userAuth?.user?.id || null;
 
-        // Machine activation is a live structural change — never triggered by future planning
-        const isNeedsActivation = assignmentDate === todayIst && Boolean(
-          targetMachineSnapshot.health_status === 'breakdown' ||
-          targetMachineSnapshot.health_status === 'under_maintenance' ||
-          targetMachineSnapshot.status === 'under_maintenance'
+      const operatorsPayload = currentRosterSnapshot.map((opItem) => ({
+        operatorId: opItem.operatorId,
+        shiftCode: isVariableClient ? null : opItem.shiftCode,
+        shiftStartTime: isVariableClient ? '08:00:00' : to24HourTime(opItem.shiftStartTime),
+        shiftEndTime: isVariableClient ? '16:00:00' : to24HourTime(opItem.shiftEndTime),
+        notes: isVariableClient ? 'Variable shift assignment' : 'Assigned via mobile personnel dialog',
+      }));
+
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+        p_machine_id: targetMachineSnapshot.id,
+        p_operators: operatorsPayload,
+        p_supervisor_ids: canEditSupervisor ? selectedSupervisorsSnapshot : null,
+        p_activate_machine: false,
+        p_caller_id: currentUserId,
+        p_assignment_date: assignmentDate,
+      });
+
+      const rpcErrMsg = (rpcErr as any)?.message || '';
+      const rpcErrCode = (rpcErr as any)?.code || '';
+      const isDateRpcMissing =
+        Boolean(rpcErr) &&
+        (rpcErrCode === 'PGRST202' ||
+          rpcErrCode === '42883' ||
+          rpcErrMsg.includes('save_machine_roster_on_date_atomic') ||
+          rpcErrMsg.includes('schema cache') ||
+          rpcErrMsg.includes('Could not find the function'));
+
+      if (isDateRpcMissing) {
+        throw new Error(
+          'Date-based assignment is not available on this deployment yet. Please run the latest database migration.'
         );
-
-        const operatorsPayload = currentRosterSnapshot.map((opItem) => ({
-          operatorId: opItem.operatorId,
-          shiftCode: opItem.shiftCode,
-          shiftStartTime: to24HourTime(opItem.shiftStartTime),
-          shiftEndTime: to24HourTime(opItem.shiftEndTime),
-          notes: 'Assigned via mobile personnel dialog',
-        }));
-
-        const { data: rpcRes, error: rpcErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
-          p_machine_id: targetMachineSnapshot.id,
-          p_operators: operatorsPayload,
-          p_supervisor_ids: canEditSupervisor ? selectedSupervisorsSnapshot : null,
-          p_activate_machine: isNeedsActivation,
-          p_caller_id: currentUserId,
-          p_assignment_date: assignmentDate,
-        });
-
-        const rpcErrMsg = (rpcErr as any)?.message || '';
-        const rpcErrCode = (rpcErr as any)?.code || '';
-        const isDateRpcMissing =
-          Boolean(rpcErr) &&
-          (rpcErrCode === 'PGRST202' ||
-            rpcErrCode === '42883' ||
-            rpcErrMsg.includes('save_machine_roster_on_date_atomic') ||
-            rpcErrMsg.includes('schema cache') ||
-            rpcErrMsg.includes('Could not find the function'));
-
-        // Date-based assignment is the only supported write path: never fall back to a
-        // date-less roster write, because it would overwrite today's (or another date's) roster.
-        if (isDateRpcMissing) {
-          throw new Error(
-            'Date-based assignment is not available on this deployment yet. Please run the latest database migration (228_date_based_operator_assignment.sql).'
-          );
-        }
-        if (rpcErr) {
-          throw rpcErr;
-        }
-        if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
-          throw new Error((rpcRes as any).error || 'Failed to save machine roster');
-        }
-
-        // Real-time broadcast for instant synchronization across all connected clients
-        broadcastMobileAssignmentChanged({
-          action: 'assigned',
-          machineId: targetMachineSnapshot.id,
-          operatorId: currentRosterSnapshot[0]?.operatorId || '',
-          shiftCode: currentRosterSnapshot[0]?.shiftCode || '',
-        });
-
-        // Targeted cache invalidation with canonical matching query keys
-        queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
-        queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
-        queryClient.invalidateQueries({ queryKey: ['machines'] });
-        queryClient.invalidateQueries({ queryKey: ['machineDetail', targetMachineSnapshot.id] });
-        queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
-      } catch (err: any) {
-        triggerHaptic('error');
-        let msg = err?.message || 'Failed to sync assignments to server.';
-        if (err?.code === 'P0002' || msg.includes('MAX_OPERATOR_SHIFTS_REACHED') || msg.includes('3 active shifts')) {
-          msg = 'Operator is already assigned to the maximum limit of 3 active shifts (24h) across the fleet.';
-        } else if (msg.includes('OVERLAPPING_SHIFT_FOR_OPERATOR') || msg.includes('overlap') || msg.includes('conflict')) {
-          msg = 'Shift schedule conflicts with another active assignment for this operator.';
-        }
-        showToast('error', 'Assignment Sync Error', msg);
-        // Invalidate to reconcile UI back to database state
-        queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
-        queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
-        queryClient.invalidateQueries({ queryKey: ['machines'] });
-        queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
-      } finally {
-        savingRef.current = false;
       }
-    })();
+      if (rpcErr) {
+        throw rpcErr;
+      }
+      if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
+        const err = new Error((rpcRes as any).error || 'Failed to save machine roster') as Error & { code?: string };
+        err.code = (rpcRes as any).code;
+        throw err;
+      }
+
+      // Real-time broadcast for instant synchronization across all connected clients
+      broadcastMobileAssignmentChanged({
+        action: 'assigned',
+        machineId: targetMachineSnapshot.id,
+        operatorId: currentRosterSnapshot[0]?.operatorId || '',
+        shiftCode: currentRosterSnapshot[0]?.shiftCode || '',
+      });
+
+      // Targeted cache invalidation with canonical matching query keys
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['machineDetail', targetMachineSnapshot.id] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+
+      triggerHaptic('success');
+      showToast(
+        'success',
+        isTodayAssignment ? 'Assignment Saved' : isPastAssignment ? 'Past Roster Updated' : 'Roster Planned',
+        isTodayAssignment
+          ? 'Operator assignment saved for today.'
+          : isPastAssignment
+          ? `Corrected the roster for ${assignmentDate}. Today's assignments are untouched.`
+          : `Operator assignment planned for ${assignmentDate}.`
+      );
+      if (onSuccess) onSuccess(currentRosterSnapshot, assignmentDate);
+      onClose();
+    } catch (err: any) {
+      triggerHaptic('error');
+      let msg = err?.message || 'Failed to save assignments to server.';
+      if (err?.code === 'P0002' || err?.code === 'OPERATOR_CAPACITY_EXCEEDED' || msg.includes('MAX_OPERATOR_SHIFTS_REACHED') || msg.includes('3 active shifts')) {
+        msg = 'Operator is already assigned to the maximum limit of 3 active shifts (24h) across the fleet.';
+      } else if (err?.code === 'SHIFT_OVERLAP_CONFLICT' || msg.includes('OVERLAPPING_SHIFT_FOR_OPERATOR')) {
+        msg = msg || 'Shift schedule conflicts with another active assignment for this operator.';
+      }
+      setSubmitError(msg);
+      showToast('error', 'Unable to Save Roster', msg);
+    } finally {
+      setIsSavingRoster(false);
+      savingRef.current = false;
+    }
   };
 
   return (
@@ -1283,9 +1447,16 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       label={activeMachine?.machine_id || 'M/C-0001'}
                     />
                     {activeMachine?.model && (
-                      <Text variant="body" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                      <Text variant="body" style={{ color: theme.colors.ink, flexShrink: 1 }} numberOfLines={1}>
                         {activeMachine.model}
                       </Text>
+                    )}
+                    {machineRestriction && (
+                      <Badge
+                        variant={machineRestriction.badgeVariant}
+                        size="sm"
+                        label={machineRestriction.label}
+                      />
                     )}
                     <Text
                       variant="caption"
@@ -1351,6 +1522,19 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                         <>
                           {displayedMachines.map((m) => {
                             const isSelected = m.id === activeMachine?.id;
+                            const isResolvedActive = Boolean(activatedOverrideIds[m.id]);
+                            const mHealth = isResolvedActive ? 'active' : m.health_status;
+                            const mStatus = isResolvedActive ? (m.client_id ? 'rented' : 'active') : m.status;
+                            const itemStatusBadge =
+                              mStatus === 'inactive'
+                                ? { label: 'Inactive', variant: 'error' as const }
+                                : mHealth === 'breakdown'
+                                ? { label: 'Breakdown', variant: 'error' as const }
+                                : mHealth === 'under_maintenance' || mStatus === 'under_maintenance'
+                                ? { label: 'Maintenance', variant: 'warning' as const }
+                                : mHealth === 'spare'
+                                ? { label: 'Spare', variant: 'info' as const }
+                                : null;
                             return (
                               <Pressable
                                 key={m.id}
@@ -1392,6 +1576,13 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                                       size="sm"
                                       label={m.machine_id}
                                     />
+                                    {itemStatusBadge && (
+                                      <Badge
+                                        variant={itemStatusBadge.variant}
+                                        size="sm"
+                                        label={itemStatusBadge.label}
+                                      />
+                                    )}
                                   </View>
                                   <Text
                                     variant="caption"
@@ -1491,48 +1682,96 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                 </Text>
               </View>
 
-              {/* Breakdown or Maintenance Warning Banner */}
-              {activeMachine &&
-                (activeMachine.health_status === 'breakdown' ||
-                  activeMachine.health_status === 'under_maintenance' ||
-                  activeMachine.status === 'under_maintenance') && (
-                  <View
-                    style={[
-                      styles.maintenanceWarningBanner,
-                      {
-                        backgroundColor: isDark ? '#450a0a' : '#fee2e2',
-                        borderColor: isDark ? '#991b1b' : '#fca5a5',
-                      },
-                    ]}
-                  >
-                    <AlertCircle size={15} color={isDark ? '#f87171' : '#dc2626'} style={{ marginTop: 2 }} />
-                    <View style={{ flex: 1, gap: 2 }}>
+              {/* Breakdown / Under Maintenance / Spare / Inactive Warning Banner */}
+              {machineRestriction && !isPastAssignment && (
+                <View
+                  style={[
+                    styles.maintenanceWarningBanner,
+                    {
+                      backgroundColor:
+                        machineRestriction.kind === 'under_maintenance'
+                          ? isDark ? '#451a03' : '#fffbeb'
+                          : machineRestriction.kind === 'spare'
+                          ? isDark ? '#083344' : '#ecfeff'
+                          : isDark ? '#450a0a' : '#fef2f2',
+                      borderColor:
+                        machineRestriction.kind === 'under_maintenance'
+                          ? isDark ? '#92400e' : '#fcd34d'
+                          : machineRestriction.kind === 'spare'
+                          ? isDark ? '#155e75' : '#a5f3fc'
+                          : isDark ? '#991b1b' : '#fca5a5',
+                    },
+                  ]}
+                >
+                  {machineRestriction.kind === 'under_maintenance' ? (
+                    <Wrench size={16} color={isDark ? '#fbbf24' : '#d97706'} style={{ marginTop: 2 }} />
+                  ) : machineRestriction.kind === 'spare' ? (
+                    <Info size={16} color={isDark ? '#22d3ee' : '#0891b2'} style={{ marginTop: 2 }} />
+                  ) : (
+                    <AlertTriangle size={16} color={isDark ? '#f87171' : '#dc2626'} style={{ marginTop: 2 }} />
+                  )}
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                       <Text
                         variant="label"
                         style={{
-                          color: isDark ? '#fca5a5' : '#991b1b',
+                          color:
+                            machineRestriction.kind === 'under_maintenance'
+                              ? isDark ? '#fcd34d' : '#92400e'
+                              : machineRestriction.kind === 'spare'
+                              ? isDark ? '#a5f3fc' : '#155e75'
+                              : isDark ? '#fca5a5' : '#991b1b',
+                          flexShrink: 1,
                         }}
                       >
-                        Equipment Status:{' '}
-                        {activeMachine.health_status === 'breakdown'
-                          ? 'Breakdown'
-                          : 'Under Maintenance'}
+                        {machineRestriction.title}
                       </Text>
-                      <Text
-                        variant="caption"
-                        style={{
-                          color: isDark ? '#fecaca' : '#b91c1c',
-                        }}
-                      >
-                        This machinery is currently flagged as{' '}
-                        {activeMachine.health_status === 'breakdown'
-                          ? 'Breakdown'
-                          : 'Under Maintenance'}
-                        . Saving assignments will automatically reactivate this equipment for active operational service.
-                      </Text>
+                      <Badge
+                        variant={machineRestriction.badgeVariant}
+                        size="sm"
+                        label={machineRestriction.label}
+                      />
                     </View>
+                    <Text
+                      variant="caption"
+                      style={{
+                        color:
+                          machineRestriction.kind === 'under_maintenance'
+                            ? isDark ? '#fde68a' : '#b45309'
+                            : machineRestriction.kind === 'spare'
+                            ? isDark ? '#cffafe' : '#0e7490'
+                            : isDark ? '#fecaca' : '#b91c1c',
+                      }}
+                    >
+                      {machineRestriction.message}
+                    </Text>
+                    {machineRestriction.canQuickActivate && (
+                      <Pressable
+                        variant="primary"
+                        haptic="select"
+                        disabled={isActivatingMachine || isSavingRoster}
+                        onPress={handleActivateCurrentMachine}
+                        style={{
+                          alignSelf: 'flex-start',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          minHeight: 36,
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 8,
+                          backgroundColor: '#0284c7',
+                        }}
+                      >
+                        <CheckCircle2 size={14} color="#ffffff" />
+                        <Text variant="caption" weight="semibold" style={{ color: '#ffffff' }}>
+                          {isActivatingMachine ? 'Activating...' : 'Mark Active'}
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
-                )}
+                </View>
+              )}
 
               {/* ═══════════════════════════════════════════════════════ */}
               {/* SECTION 2: ASSIGNED SUPERVISORS (Role = Supervisor Only) */}
@@ -1929,36 +2168,29 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                                   )}
                                 </View>
 
-                                {/* Employee ID, Shift Name, and Shift Timings */}
-                                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                                  {Boolean(item.employeeId) && (
-                                    <Text
-                                      variant="caption"
-                                      style={{ color: theme.colors.mute }}
-                                      numberOfLines={1}
-                                    >
-                                      {item.employeeId}
-                                    </Text>
-                                  )}
-                                  {hasConfiguredShifts && (
-                                    <Text
-                                      variant="caption"
-                                      style={{ color: theme.colors.mute }}
-                                      numberOfLines={1}
-                                    >
-                                      • {clientShifts.find((s) => s.code.toUpperCase() === item.shiftCode.toUpperCase())?.name || `Shift ${item.shiftCode}`}
-                                    </Text>
-                                  )}
-                                  {hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime) && (
-                                    <Text
-                                      variant="caption"
-                                      style={{ color: theme.colors.ink }}
-                                      numberOfLines={1}
-                                    >
-                                      • {item.shiftStartTime} – {item.shiftEndTime}
-                                    </Text>
-                                  )}
-                                </View>
+                                {/* Employee ID and Shift Timings (duplicate shift name omitted when badge shown) */}
+                                {(Boolean(item.employeeId) || (hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime))) && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                    {Boolean(item.employeeId) && (
+                                      <Text
+                                        variant="caption"
+                                        style={{ color: theme.colors.mute }}
+                                        numberOfLines={1}
+                                      >
+                                        {item.employeeId}
+                                      </Text>
+                                    )}
+                                    {hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime) && (
+                                      <Text
+                                        variant="caption"
+                                        style={{ color: theme.colors.ink }}
+                                        numberOfLines={1}
+                                      >
+                                        {item.employeeId ? '• ' : ''}{item.shiftStartTime} – {item.shiftEndTime}
+                                      </Text>
+                                    )}
+                                  </View>
+                                )}
                               </View>
                             </View>
 
@@ -2223,16 +2455,16 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
               variant="primary"
               haptic="none"
               onPress={handleSaveAssignments}
-              disabled={!activeMachine?.id}
+              disabled={!activeMachine?.id || isSavingRoster || isActivatingMachine}
               style={[
                 styles.saveAssignmentsBtn,
                 {
-                  backgroundColor: !activeMachine?.id ? '#94a3b8' : '#0284c7',
+                  backgroundColor: !activeMachine?.id || isSavingRoster || isActivatingMachine ? '#94a3b8' : '#0284c7',
                 },
               ]}
             >
               <Text variant="label" style={{ color: '#ffffff' }}>
-                Save Assignments
+                {isSavingRoster ? 'Saving...' : 'Save Assignments'}
               </Text>
             </Pressable>
           </View>

@@ -67,7 +67,7 @@ export const CreateClientSchema = z.object({
 export type CreateClientInput = z.infer<typeof CreateClientSchema>;
 
 export const UpdateClientSchema = z.object({
-  id: z.string().uuid("Invalid client ID"),
+  id: z.string().guid("Invalid client ID"),
   companyName: z.string().trim().min(2, "Company name must be at least 2 characters").max(100, "Company name cannot exceed 100 characters"),
   contactPerson: z.string().trim().min(1, "Contact person is required").max(100, "Contact person cannot exceed 100 characters"),
   phone: z.string().trim().min(1, "Phone number is required").max(20, "Phone number cannot exceed 20 characters"),
@@ -130,8 +130,8 @@ export const UpdateClientSchema = z.object({
 export type UpdateClientInput = z.infer<typeof UpdateClientSchema>;
 
 export const UpsertClientShiftCodeSchema = z.object({
-  id: z.string().uuid().optional(),
-  clientId: z.string().uuid("Valid client ID is required"),
+  id: z.string().guid().optional(),
+  clientId: z.string().guid("Valid client ID is required"),
   code: z.string().trim().min(1, "Shift code is required").max(10, "Code max 10 chars").toUpperCase(),
   name: z.string().trim().max(100).optional().nullable(),
   startTime: z.string().trim().min(1, "Start time is required"),
@@ -152,15 +152,33 @@ export const UpsertClientShiftCodeSchema = z.object({
 export type UpsertClientShiftCodeInput = z.infer<typeof UpsertClientShiftCodeSchema>;
 
 export const AssignClientSupervisorSchema = z.object({
-  clientId: z.string().uuid("Invalid client ID"),
-  supervisorId: z.string().uuid("Invalid supervisor ID"),
+  clientId: z.string().guid("Invalid client ID"),
+  supervisorId: z.string().guid("Invalid supervisor ID"),
 });
 
 export type AssignClientSupervisorInput = z.infer<typeof AssignClientSupervisorSchema>;
 
 export const RemoveClientSupervisorSchema = z.object({
-  clientId: z.string().uuid("Invalid client ID"),
-  supervisorId: z.string().uuid("Invalid supervisor ID"),
+  clientId: z.string().guid("Invalid client ID"),
+  supervisorId: z.string().guid("Invalid supervisor ID"),
 });
 
 export type RemoveClientSupervisorInput = z.infer<typeof RemoveClientSupervisorSchema>;
+
+export const AssignClientOperatorSchema = z.object({
+  clientId: z.string().guid("Invalid client ID"),
+  operatorId: z.string().guid("Invalid operator ID"),
+  shiftCode: z.string().trim().max(10).optional().nullable(),
+  shiftStartTime: z.string().trim().optional().nullable(),
+  shiftEndTime: z.string().trim().optional().nullable(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export type AssignClientOperatorInput = z.infer<typeof AssignClientOperatorSchema>;
+
+export const RemoveClientOperatorSchema = z.object({
+  assignmentId: z.string().guid("Invalid assignment ID"),
+  clientId: z.string().guid("Invalid client ID"),
+});
+
+export type RemoveClientOperatorInput = z.infer<typeof RemoveClientOperatorSchema>;

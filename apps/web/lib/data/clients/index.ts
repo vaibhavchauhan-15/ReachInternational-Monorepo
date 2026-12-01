@@ -10,4 +10,5 @@ export * from "./client-sites";
 export * from "./client-mutations";
 export * from "./client-export";
 export * from "./client-supervisors";
+export * from "./client-operators";
 export { getClientOptions, type ClientOptionItem } from "@/lib/queries/clients";

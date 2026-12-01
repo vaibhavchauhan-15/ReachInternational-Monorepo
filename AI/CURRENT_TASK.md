@@ -1,3 +1,27 @@
+# Current Task
+
+## Task: Specific Shift-Entry Error Messages (Web + Native)
+**Status**: 🟡 IMPLEMENTED — VERIFICATION PARTIAL (utils tests 94/94, mobile suite 358/358, web/mobile typecheck exit 0; web build blocked by guard-build.js while dev server runs)
+**Date**: 2026-12-01
+
+### Summary of Completed Work
+1. Replaced the generic duplicate/overlap error path with a shared `parseOperationalErrorMessage()` mapper in `packages/utils/src/shift.ts`. It now distinguishes same-machine overlap, operator overlap, fixed-shift duplicate, operator cross-machine duplicate, shift-in-progress, meter regression, >24h, standby conflicts, date-window, breakdown, authorization, equipment scope, network, and unknown failures.
+2. Web `submitOperatorHourLogAction` now returns `errorTitle` + `errorCode` alongside `error`; web entry screens (operator, assisted, dashboard) render the specific title instead of always "Submission Failed" and map unexpected exceptions through the shared parser.
+3. Native `MeterLogModal` and `MobileOperatorEntryCard` use the parser with date/time/shift/meter context; offline queue sync now stores sanitized `last_error` and conflict messages so SQL internals never reach the collision modal.
+4. Standardized validation titles/messages across both platforms (Shift Already Entered, Meter Reading Error, Too Many Hours, Shift In Progress, Standby Reason Required, Breakdown Too Long, etc.). No raw SQL, constraint names, SQLSTATE, or stack details are exposed.
+5. Added `packages/utils/src/shift-errors.test.ts` covering the reported 27-11-2026 shift-overlap case and the other mapped failure classes; registered it in the package test script.
+
+### Verification
+- `pnpm --filter @reachinternational/utils test`: 94/94 passed.
+- `pnpm --filter @reachinternational/utils typecheck`: exit 0.
+- `pnpm --filter @reachinternational/web typecheck`: exit 0.
+- `pnpm --filter @reachinternational/mobile exec tsc --noEmit`: exit 0.
+- `pnpm --filter @reachinternational/mobile test`: 358/358 passed.
+- Targeted ESLint on `app/actions/operators.ts`: 0 errors. Existing React hook lint errors remain in the large dashboard/entry components and were not introduced by this change.
+- Web production build NOT RUN — `guard-build.js` refused because the dev server (PID 35372) is running.
+
+---
+
 ﻿# Current Task
 
 ## Task: Console Duplicate Key Fix & Strict Fixed vs. Variable / Null / Zero Shift Display Parity

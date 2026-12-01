@@ -3,7 +3,7 @@
  * Deterministically resolves and pre-selects the operator's assigned or roster shift.
  */
 
-import { parseTimeToMinutes, formatTo12Hour } from './date.ts';
+import { parseTimeToMinutes, formatTo12Hour, formatDate } from './date.ts';
 export { parseTimeToMinutes, formatTo12Hour };
 
 export interface ShiftMatchTarget {
@@ -144,13 +144,21 @@ export function isShiftCodeEqual(codeA?: string | null, codeB?: string | null): 
 
 /**
  * Returns formatted shift title (e.g. "Shift S1", "Shift A").
+ *
+ * Null-safe: variable-shift clients have no configured shift code, so the
+ * client-defined `name` is used when available and "Variable Shift" is the
+ * final fallback (matching the "Variable" wording used across Operations).
  */
-export function getShiftDisplayTitle(sc: { code: string; name?: string | null }): string {
+export function getShiftDisplayTitle(sc: {
+  code?: string | null;
+  name?: string | null;
+}): string {
   const code = (sc.code || "").trim();
-  if (/^shift\s+/i.test(code)) {
-    return code;
+  if (code) {
+    return /^shift\s+/i.test(code) ? code : `Shift ${code}`;
   }
-  return `Shift ${code}`;
+  const name = (sc.name || "").trim();
+  return name || "Variable Shift";
 }
 
 /**
@@ -423,274 +431,480 @@ export function getClientShiftPresetById(id?: string | null): ClientShiftPreset 
 }
 
 /**
- * Sanitizes and cleans operational shift log errors into short, human-readable titles and messages.
- * Replaces cryptic database exceptions like:
- * "Cannot log before shift end. (end_dt=2026-10-11 14:00:00+05:30, now=2026-10-11 10:55:51.30018+05:30)"
- * with clean, meaningful instructions:
- * { title: 'Shift In Progress', message: 'Shift has not ended yet. Logs can be submitted after shift ends.' }
+ * Optional shift-entry details used to make mapped errors specific to the
+ * equipment, date, shift, and meter values the operator just entered.
+ */
+export interface OperationalErrorContext {
+  endTime?: string;
+  startTime?: string;
+  logDate?: string;
+  shiftCode?: string;
+  machineCode?: string;
+  startMeter?: number;
+  endMeter?: number;
+  assignedShifts?: string[];
+}
+
+export interface OperationalErrorMessage {
+  title: string;
+  message: string;
+  code?: string;
+}
+
+/**
+ * Converts raw shift-entry failures into short, specific, user-facing messages.
+ * Never exposes SQL, constraint names, or other database internals.
  */
 export function parseOperationalErrorMessage(
-  err: any,
-  context?: {
-    endTime?: string;
-    startMeter?: number;
-    endMeter?: number;
-    assignedShifts?: string[];
-  }
-): { title: string; message: string } {
-  const rawMsg = (err?.message || err?.details || (typeof err === 'string' ? err : '')).trim();
+  err: unknown,
+  context?: OperationalErrorContext
+): OperationalErrorMessage {
+  const errorObject =
+    err && typeof err === 'object'
+      ? (err as { message?: unknown; details?: unknown; code?: unknown; name?: unknown })
+      : null;
+  const candidateMessage =
+    typeof err === 'string'
+      ? err
+      : [errorObject?.message, errorObject?.details].find(
+          (value): value is string => typeof value === 'string' && value.trim().length > 0
+        ) || '';
+  const rawMsg = candidateMessage.trim();
   const lower = rawMsg.toLowerCase();
-  const formattedEnd = context?.endTime ? formatTo12Hour(context.endTime) || context.endTime : null;
+  const errorCode = typeof errorObject?.code === 'string' ? errorObject.code : '';
+  const errorName = typeof errorObject?.name === 'string' ? errorObject.name : '';
 
-  // 1. Shift End Future Guard
+  const startLabel = formatTo12Hour(context?.startTime) || '';
+  const endLabel = formatTo12Hour(context?.endTime) || '';
+  const dateLabel = context?.logDate ? formatDate(context.logDate) : '';
+  const shiftCode = (context?.shiftCode || '').replace(/^shift\s*/i, '').trim().toUpperCase();
+  const shiftLabel = shiftCode ? `Shift ${shiftCode}` : 'This shift';
+  const range = startLabel && endLabel ? ` from ${startLabel} to ${endLabel}` : '';
+  const dateSuffix = dateLabel && dateLabel !== '—' ? ` on ${dateLabel}` : '';
+  const assignedShifts = (context?.assignedShifts || [])
+    .map((code) => code.replace(/^shift\s*/i, '').trim().toUpperCase())
+    .filter(Boolean);
+
+  // 1. Connection failures
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('network request failed') ||
+    lower.includes('network error') ||
+    lower.includes('connection lost') ||
+    lower.includes('connection dropped') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    (errorName === 'TypeError' && lower.includes('fetch'))
+  ) {
+    return {
+      title: 'Connection Lost',
+      message: 'Check your internet connection and try again.',
+      code: 'NETWORK_ERROR',
+    };
+  }
+
+  // 2. Invalid time order / duration
+  if (
+    lower.includes('must be strictly after start') ||
+    lower.includes('cannot be identical for operational shifts') ||
+    lower.includes('start time and end time cannot be identical') ||
+    lower.includes('end time must be after start') ||
+    lower.includes('invalid shift timing')
+  ) {
+    return {
+      title: 'Invalid Shift Time',
+      message: 'End time must be after start time.',
+      code: 'INVALID_SHIFT_TIME',
+    };
+  }
+
+  if (
+    lower.includes('shift duration must be at least 15 minutes') ||
+    lower.includes('at least 15 minutes')
+  ) {
+    return {
+      title: 'Shift Too Short',
+      message: 'A shift must be at least 15 minutes long.',
+      code: 'SHIFT_TOO_SHORT',
+    };
+  }
+
+  // 3. Shift has not ended yet
   if (
     lower.includes('cannot log before shift end') ||
     lower.includes('end_dt=') ||
     lower.includes('future shift end') ||
-    lower.includes('shift end timestamp') ||
+    lower.includes('shift end cannot be in the future') ||
     lower.includes('shift is in progress') ||
-    lower.includes('shift end cannot be in the future')
+    lower.includes('has not ended yet')
   ) {
     return {
       title: 'Shift In Progress',
-      message: formattedEnd
-        ? `Shift has not ended yet. Logs can be submitted after ${formattedEnd}.`
-        : 'Shift has not ended yet. Logs can be submitted after shift ends.',
+      message: endLabel
+        ? `This shift ends at ${endLabel}. Submit the log after that time.`
+        : 'This shift has not ended yet. Submit the log after the shift ends.',
+      code: 'SHIFT_IN_PROGRESS',
     };
   }
 
-  // 1b. Standby Conflict Guards
+  // 4. Standby-specific conflicts
   if (
     lower.includes('cannot log regular shift when machine is marked on standby') ||
-    lower.includes('machine on standby') ||
+    lower.includes('full-day standby') ||
+    lower.includes('already marked as standby') ||
     lower.includes('chk_mhl_standby_exclusivity')
   ) {
     return {
-      title: 'Standby Conflict',
-      message: 'Machine is already recorded on standby for this date. Standby and operational shifts cannot be logged on the same day.',
-    };
-  }
-
-  if (lower.includes('cannot log standby when operational shift logs exist')) {
-    return {
-      title: 'Standby Not Allowed',
-      message: 'Operational shift logs already exist for this date. Standby cannot be logged.',
+      title: 'Standby Already Entered',
+      message: 'This equipment is already marked on standby for this date. Operational shifts cannot be added.',
+      code: 'STANDBY_CONFLICT',
     };
   }
 
   if (
-    lower.includes('standby log requires a valid reason') ||
-    lower.includes('chk_mhl_standby_reason')
+    lower.includes('cannot log standby when operational shift logs exist') ||
+    lower.includes('cannot record standby: equipment already has recorded operational shift logs')
   ) {
     return {
+      title: 'Shifts Already Entered',
+      message: 'Operational shifts already exist for this date. Standby cannot be added.',
+      code: 'STANDBY_CONFLICT',
+    };
+  }
+
+  if (lower.includes('standby log requires a valid reason') || lower.includes('standby reason is mandatory')) {
+    return {
       title: 'Standby Reason Required',
-      message: 'Please select a valid reason why the machine was idle (e.g., Heavy Rain, Site Stoppage, No Material, Client Request).',
+      message: 'Select a reason why the equipment was idle before submitting.',
+      code: 'STANDBY_REASON_REQUIRED',
     };
   }
 
   if (
     lower.includes('standby log must have identical start and end meters') ||
+    lower.includes('must equal start meter') ||
     lower.includes('chk_mhl_standby_meter')
   ) {
     return {
-      title: 'Invalid Standby Reading',
-      message: 'For a standby entry, start and end meter readings must be identical.',
+      title: 'Invalid Standby Meter',
+      message: 'Start and end meter readings must be the same for standby.',
+      code: 'STANDBY_METER_MISMATCH',
     };
   }
 
-  // 1c. Mechanical Plausibility Guard (running + breakdown > duration + 30m)
+  if (lower.includes('cannot submit standby log for future dates') || lower.includes('standby log for future')) {
+    return {
+      title: 'Future Date Not Allowed',
+      message: 'Standby can only be recorded for today or a past date.',
+      code: 'FUTURE_DATE',
+    };
+  }
+
+  // 5. Mechanical / shift length plausibility
   if (
     lower.includes('running + breakdown exceeds shift duration') ||
+    lower.includes('mechanical mismatch') ||
     lower.includes('chk_mhl_variable_mechanical_plausible') ||
     lower.includes('exceeds shift duration by more than 30 minutes')
   ) {
     return {
-      title: 'Mechanical Mismatch',
-      message: 'Reported running hours and breakdown exceed shift duration by more than 30 minutes. Please check your start/end times or meter readings.',
+      title: 'Values Exceed Shift',
+      message: 'Running, breakdown, and standby time exceed the shift length. Check the times and meter readings.',
+      code: 'MECHANICAL_MISMATCH',
     };
   }
 
-  // 1d. Shift Duration Range
-  if (
-    lower.includes('shift duration must be at least 15 minutes') ||
-    lower.includes('cannot be identical for operational shifts')
-  ) {
+  if (lower.includes('standby log') || lower.includes('standby entry')) {
     return {
-      title: 'Invalid Shift Duration',
-      message: 'Shift duration must be at least 15 minutes. Start and end times cannot be identical.',
+      title: 'Standby Entry Error',
+      message: 'Check the standby reason and meter reading, then try again.',
+      code: 'STANDBY_ERROR',
     };
   }
 
   if (lower.includes('replaced log not found or already replaced')) {
     return {
-      title: 'Invalid Replacement Log',
-      message: 'The original shift log to replace was not found or has already been replaced.',
+      title: 'Log Already Replaced',
+      message: 'The original log was already replaced or no longer exists.',
+      code: 'REPLACEMENT_CONFLICT',
     };
   }
 
-  // 2. Meter Regression (End < Start)
+  // 6. Meter reading failures
+  if (
+    lower.includes('cannot be negative') ||
+    lower.includes('chk_machine_hour_logs_start_meter_positive') ||
+    lower.includes('chk_machine_hour_logs_end_meter_positive')
+  ) {
+    return {
+      title: 'Meter Reading Error',
+      message: 'Meter readings cannot be negative.',
+      code: 'INVALID_METER',
+    };
+  }
+
   if (
     lower.includes('cannot be less than start meter') ||
     lower.includes('chk_machine_hour_logs_meter_range') ||
     lower.includes('must be ≥ start meter') ||
     lower.includes('end meter must be')
   ) {
-    const startStr = context?.startMeter !== undefined ? `${context.startMeter.toFixed(1)}` : 'start meter';
+    const startValue = context?.startMeter !== undefined ? ` (${context.startMeter.toFixed(1)})` : '';
     return {
-      title: 'Invalid Meter Reading',
-      message: `Ending meter reading cannot be less than starting meter (${startStr}).`,
+      title: 'Meter Reading Error',
+      message: `End meter cannot be lower than start meter${startValue}.`,
+      code: 'METER_REGRESSION',
     };
   }
 
-  // 3. Exceeds 24 Hours
-  if (lower.includes('cannot exceed 24 hours') || lower.includes('exceed 24h')) {
+  if (lower.includes('cannot exceed 24 hours') || lower.includes('chk_machine_hour_logs_max_running_hours')) {
     return {
-      title: 'Operating Limit Exceeded',
-      message: 'Operating hours cannot exceed 24 hours in a single shift.',
+      title: 'Too Many Hours',
+      message: 'A single shift cannot exceed 24 hours.',
+      code: 'EXCESS_HOURS',
     };
   }
 
-  // 4. Overlapping / Conflict
-  if (lower.includes('overlap') || lower.includes('overlapping') || lower.includes('tstzrange')) {
-    if (lower.includes('operator') || lower.includes('another equipment') || lower.includes('another machine')) {
-      return {
-        title: 'Operator Timeline Conflict',
-        message: 'Operator timeline overlaps with another machine shift during this operational window.',
-      };
-    }
-    return {
-      title: 'Shift Time Conflict',
-      message: 'This equipment already has a log recorded for this time window.',
-    };
-  }
-
-  // 4b. Operator Cross-Machine Conflict
   if (
-    lower.includes('uq_machine_hour_logs_operator_date_shift') ||
-    lower.includes('already has a log recorded for shift') ||
-    lower.includes('another machine')
+    lower.includes('maintenance or decommissioned') ||
+    lower.includes('maintenance or inactive') ||
+    lower.includes('currently in maintenance') ||
+    lower.includes('equipment currently in maintenance') ||
+    lower.includes('maintenance window') ||
+    lower.includes('approved maintenance') ||
+    lower.includes('under maintenance')
+  ) {
+    return {
+      title: 'Equipment Unavailable',
+      message: 'This equipment is under maintenance or inactive.',
+      code: 'EQUIPMENT_UNAVAILABLE',
+    };
+  }
+
+  // 7. Operator and equipment timeline conflicts
+  if (
+    lower.includes('operator shift overlap') ||
+    lower.includes('operator timeline overlap') ||
+    lower.includes('operator is already logged')
   ) {
     return {
       title: 'Operator Shift Conflict',
-      message: 'Operator already has a shift log recorded on another machine for this date and shift.',
+      message: `This operator already has a shift on another machine${range}${dateSuffix}.`,
+      code: 'OPERATOR_OVERLAP',
     };
   }
 
-  // 4c. Machine Shift Duplicate
+  if (
+    lower.includes('operator has already submitted a log for shift') ||
+    lower.includes('already submitted a log for shift') ||
+    lower.includes('uq_machine_hour_logs_operator_date_shift') ||
+    (lower.includes('cannot operate two machines') && !lower.includes('overlap'))
+  ) {
+    return {
+      title: 'Shift Already Entered',
+      message: `This operator already logged ${shiftLabel} on another machine${dateSuffix}.`,
+      code: 'OPERATOR_DUPLICATE',
+    };
+  }
+
   if (
     lower.includes('uq_machine_hour_logs_machine_date_shift') ||
+    (lower.includes('a log for shift') && (lower.includes('already') || lower.includes('exists'))) ||
     lower.includes('already has an active log for shift') ||
+    lower.includes('already been recorded for this equipment') ||
+    lower.includes('duplicate entries are not permitted') ||
     lower.includes('already been logged')
   ) {
     return {
-      title: 'Shift Already Recorded',
-      message: 'This equipment already has an active log recorded for this date and shift.',
+      title: 'Shift Already Entered',
+      message: `${shiftLabel} is already recorded on this equipment${dateSuffix}.`,
+      code: 'SHIFT_DUPLICATE',
     };
   }
 
-  // 5. Breakdown duration exceeds shift
+  if (
+    lower.includes('shift time overlap') ||
+    lower.includes('machine_timeline_overlap_excl') ||
+    lower.includes('conflicting key value violates exclusion') ||
+    lower.includes('tstzrange') ||
+    lower.includes('overlap') ||
+    errorCode === '23P01'
+  ) {
+    return {
+      title: 'Shift Already Entered',
+      message: `This equipment already has a shift${range}${dateSuffix}. Choose a different time.`,
+      code: 'SHIFT_OVERLAP',
+    };
+  }
+
+  // 8. Assignment / roster failures
+  if (
+    lower.includes('assigned to shift') ||
+    lower.includes('select your assigned shift') ||
+    lower.includes('please select which assigned shift')
+  ) {
+    return {
+      title: 'Shift Not Assigned',
+      message: assignedShifts.length
+        ? `You are not assigned to this shift. Choose ${assignedShifts.join(', ')}.`
+        : 'You are not assigned to this shift for the selected date.',
+      code: 'SHIFT_NOT_ASSIGNED',
+    };
+  }
+
+  if (
+    lower.includes('valid assignment covering this work date') ||
+    lower.includes('unassigned shift') ||
+    lower.includes('not assigned to the machine')
+  ) {
+    return {
+      title: 'Shift Not Assigned',
+      message: `You are not assigned to this machine${dateSuffix}. Contact your supervisor.`,
+      code: 'SHIFT_NOT_ASSIGNED',
+    };
+  }
+
+  if (
+    lower.includes('invalid shift date') ||
+    lower.includes('invalid log date') ||
+    lower.includes('invalid date')
+  ) {
+    return {
+      title: 'Invalid Shift Date',
+      message: 'Choose a valid date for this shift.',
+      code: 'INVALID_DATE',
+    };
+  }
+
+  if (
+    lower.includes('previous 7 days') ||
+    lower.includes('older than 7 days') ||
+    lower.includes('7-day retrospective window') ||
+    lower.includes('7-day allowable window') ||
+    lower.includes('shift log has expired')
+  ) {
+    return {
+      title: 'Date Not Allowed',
+      message: 'Shift logs can only be entered up to 7 days back.',
+      code: 'DATE_OUT_OF_RANGE',
+    };
+  }
+
+  if (lower.includes('future date') || lower.includes('cannot submit machine log for future')) {
+    return {
+      title: 'Future Date Not Allowed',
+      message: 'Future shifts cannot be entered.',
+      code: 'FUTURE_DATE',
+    };
+  }
+
+  // 9. Breakdown failures
   if (
     lower.includes('breakdown duration') ||
     lower.includes('cannot exceed total shift duration') ||
-    lower.includes('cannot exceed shift')
+    lower.includes('cannot exceed shift duration')
   ) {
     return {
-      title: 'Invalid Breakdown Time',
-      message: 'Breakdown duration cannot exceed total shift hours.',
+      title: 'Breakdown Too Long',
+      message: 'Breakdown time cannot be longer than the shift.',
+      code: 'BREAKDOWN_TOO_LONG',
     };
   }
 
-  // 6. Unassigned Shift
-  if (
-    lower.includes('assigned to shift') ||
-    lower.includes('unassigned shift') ||
-    lower.includes('please select your assigned shift')
-  ) {
-    const shiftsStr = context?.assignedShifts && context.assignedShifts.length > 0
-      ? `Shift ${context.assignedShifts.join(', ')}`
-      : 'your assigned shift';
+  if (lower.includes('strictly immutable')) {
     return {
-      title: 'Unassigned Shift',
-      message: `You are assigned to ${shiftsStr}. Please select your assigned shift.`,
+      title: 'Log Cannot Be Changed',
+      message: 'Submitted shift logs cannot be edited or deleted.',
+      code: 'LOG_IMMUTABLE',
     };
   }
 
-  // 7. Machine inactive or in maintenance
-  if (lower.includes('maintenance or decommissioned') || lower.includes('inactive')) {
+  // 10. Equipment and client scope
+  if (lower.includes('client id does not match') || lower.includes('client does not match')) {
     return {
-      title: 'Equipment Unavailable',
-      message: 'This equipment is currently inactive or under maintenance.',
+      title: 'Wrong Client Site',
+      message: 'This equipment is not assigned to the selected client.',
+      code: 'CLIENT_MISMATCH',
     };
   }
 
-  // 8. Unauthorized operator / equipment / supervisory scope
   if (
+    lower.includes('client scope') ||
     lower.includes('not authorized to submit shift logs for this equipment') ||
     lower.includes('must be assigned to the machine')
   ) {
     return {
-      title: 'Unauthorized Action',
-      message: 'You are not authorized to submit logs for this equipment. You must be assigned to the machine to submit logs.',
+      title: 'Equipment Out of Scope',
+      message: 'You can only log shifts for equipment within your assigned client scope.',
+      code: 'OUT_OF_SCOPE',
+    };
+  }
+
+  if (lower.includes('supervisors can only fill shift entries') || lower.includes('assigned under their supervision')) {
+    return {
+      title: 'Supervisor Scope',
+      message: 'You can only enter shifts for operators or equipment under your supervision.',
+      code: 'SUPERVISOR_SCOPE',
     };
   }
 
   if (
-    lower.includes('supervisors can only fill shift entries') ||
-    lower.includes('assigned under their supervision')
+    lower.includes('unauthorized operator') ||
+    lower.includes('not authorized to submit shift log') ||
+    lower.includes('on behalf of operators') ||
+    lower.includes('only roles above supervisor') ||
+    errorCode === '42501'
   ) {
     return {
-      title: 'Supervisory Scope Error',
-      message: 'Supervisors can only fill shift entries for operators or machinery assigned under their supervision.',
+      title: 'Access Denied',
+      message: 'You do not have permission to submit this shift.',
+      code: 'UNAUTHORIZED',
     };
   }
 
-  // 8b. Unauthorized generic action
-  if (lower.includes('unauthorized operator') || err?.code === '42501') {
+  // 11. Missing records and duplicate submissions
+  if (lower.includes('target machine not found') || lower.includes('machine not found')) {
     return {
-      title: 'Unauthorized Action',
-      message: 'You are not authorized to submit logs for this equipment.',
+      title: 'Machine Not Found',
+      message: 'This equipment is no longer available.',
+      code: 'MACHINE_NOT_FOUND',
     };
   }
 
-  // 9. Client mismatch
-  if (lower.includes('client id does not match') || err?.code === '23503') {
+  if (lower.includes('idempotency')) {
     return {
-      title: 'Site Mismatch',
-      message: 'Equipment is not deployed at the selected client site.',
+      title: 'Already Submitted',
+      message: 'This shift log was already submitted. Refresh to view it.',
+      code: 'ALREADY_SUBMITTED',
     };
   }
 
-  // 10. Date older than 7 days
-  if (lower.includes('previous 7 days') || lower.includes('older than 7 days')) {
+  if (lower.includes('duplicate key') || errorCode === '23505') {
     return {
-      title: 'Date Window Locked',
-      message: 'Shift logs cannot be submitted for dates older than 7 days.',
+      title: 'Shift Already Entered',
+      message: `A matching shift log already exists${dateSuffix}. Refresh to view it.`,
+      code: 'SHIFT_DUPLICATE',
     };
   }
 
-  // 11. Duplicate key (idempotency)
-  if (lower.includes('duplicate key') || err?.code === '23505') {
+  if (errorCode === '23503') {
     return {
-      title: 'Already Recorded',
-      message: 'This shift log has already been recorded in the system.',
+      title: 'Record Not Available',
+      message: 'The selected machine, operator, or client is no longer available.',
+      code: 'INVALID_REFERENCE',
     };
   }
 
-  // 12. Network / connection drop
-  if (
-    lower.includes('failed to fetch') ||
-    lower.includes('network request failed') ||
-    lower.includes('network error') ||
-    lower.includes('timeout') ||
-    lower.includes('connection')
-  ) {
+  // 12. Known database check constraint fallback
+  if (errorCode === '23514' || lower.includes('violates check constraint')) {
     return {
-      title: 'Network Disconnected',
-      message: 'Connection dropped. Shift log saved offline and will auto-sync.',
+      title: 'Shift Entry Rejected',
+      message: 'This entry conflicts with the machine shift rules. Check the date, times, and meter readings.',
+      code: 'CHECK_CONSTRAINT',
     };
   }
 
-  // 13. Clean any remaining raw Postgres/DB error
+  // 13. Last-resort fallback: never show SQL or stack details
   const clean = rawMsg
     .replace(/^error:\s*/i, '')
     .replace(/\(sqlstate\s+\w+\)/i, '')
@@ -698,12 +912,30 @@ export function parseOperationalErrorMessage(
     .replace(/where:[\s\S]*/i, '')
     .replace(/detail:[\s\S]*/i, '')
     .trim();
+  const technical = /constraint|violates|sqlstate|relation "|column "|row-level|pgrst|syntax error|schema cache|typeerror/i.test(clean);
 
   return {
-    title: 'Submission Error',
-    message: clean || 'Failed to submit shift log. Please verify details and try again.',
+    title: "Couldn't Submit Shift",
+    message: !technical && clean.length > 0 && clean.length <= 160
+      ? clean
+      : 'Something went wrong. Check the details and try again.',
+    code: errorCode || 'SHIFT_ENTRY_FAILED',
   };
 }
+
+/**
+ * Canonical standby reasons matching Postgres constraint
+ * `machine_hour_logs_standby_reason_check` and Zod `SubmitHourLogSchema`.
+ */
+export const STANDBY_REASONS = [
+  { id: 'weather_heavy_rain', label: 'Heavy Rain / Adverse Weather' },
+  { id: 'client_site_stoppage', label: 'Site Work Stoppage' },
+  { id: 'client_no_material', label: 'No Material / Supply Wait' },
+  { id: 'client_requested_standby', label: 'Client Directed Standby' },
+] as const;
+
+export type StandbyReasonId = (typeof STANDBY_REASONS)[number]['id'];
+export const DEFAULT_STANDBY_REASON: StandbyReasonId = 'weather_heavy_rain';
 
 /**
  * Canonical deduplication for today's shift log monitor rows.
@@ -714,17 +946,33 @@ export function parseOperationalErrorMessage(
 export function dedupeShiftMonitorRows<T extends {
   machine_id: string;
   shift_code?: string | null;
+  client_shift_type?: string | null;
   status?: string | null;
   log_id?: string | null;
   operator_id?: string | null;
+  is_standby?: boolean | null;
 }>(rows: T[]): T[] {
   if (!Array.isArray(rows) || rows.length <= 1) return rows || [];
   const map = new Map<string, T>();
 
   for (const r of rows) {
-    const rawCode = (r.shift_code || 'S1').trim();
-    const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
-    const key = `${r.machine_id}-${shiftNorm}`;
+    const isVariable = r.client_shift_type === 'variable' || !r.shift_code;
+    let key: string;
+    if (r.is_standby && r.log_id) {
+      key = `${r.machine_id}-standby-${r.log_id}`;
+    } else if (isVariable) {
+      if (r.log_id) {
+        key = `${r.machine_id}-var-log-${r.log_id}`;
+      } else if (r.operator_id) {
+        key = `${r.machine_id}-var-op-${r.operator_id}`;
+      } else {
+        key = `${r.machine_id}-var-unassigned`;
+      }
+    } else {
+      const rawCode = (r.shift_code || 'S1').trim();
+      const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
+      key = `${r.machine_id}-${shiftNorm}`;
+    }
     const existing = map.get(key);
 
     if (!existing) {

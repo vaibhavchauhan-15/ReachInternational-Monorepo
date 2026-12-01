@@ -15,7 +15,7 @@ import {
   QueueEventListener,
   ServerConflictDetails,
 } from './types';
-import { getISTDateString, addDaysToDateStr } from '@reachinternational/utils';
+import { getISTDateString, addDaysToDateStr, parseOperationalErrorMessage } from '@reachinternational/utils';
 
 export const QUEUE_STORAGE_KEY = '@reach:offline_queue_v1';
 export const MAX_QUEUE_CAPACITY = 50; // T-14-03 DoS mitigation
@@ -643,11 +643,21 @@ export class OfflineQueueManager {
               errorMsg.includes('outside the 7-day') ||
               errorMsg.includes('has expired');
 
+            const payload: Record<string, unknown> = item.payload || {};
+            const parsedError = parseOperationalErrorMessage(error, {
+              logDate: typeof payload.log_date === 'string' ? payload.log_date : undefined,
+              startTime: typeof payload.start_time === 'string' ? payload.start_time : undefined,
+              endTime: typeof payload.end_time === 'string' ? payload.end_time : undefined,
+              shiftCode: typeof payload.shift_code === 'string' ? payload.shift_code : undefined,
+              startMeter: typeof payload.start_meter === 'number' ? payload.start_meter : undefined,
+              endMeter: typeof payload.end_meter === 'number' ? payload.end_meter : undefined,
+            });
+
             if (isExpired) {
               // 7-day window expired: permanently mark failed with clear operator message
               currentItem.status = 'failed';
               currentItem.retry_count = 3;
-              currentItem.last_error = error.message || 'Shift log has expired (outside 7-day submission window). Contact administrator.';
+              currentItem.last_error = parsedError.message;
               continue;
             }
 
@@ -656,14 +666,14 @@ export class OfflineQueueManager {
             if (isBusinessConflict) {
               // D-05: Preserve draft, flag as conflict, extract collision details
               const serverConflict: ServerConflictDetails = {
-                server_message: error.message || 'Shift conflict detected by server',
+                server_message: parsedError.message,
                 conflicting_operator: error.conflicting_operator || error.operator_name,
                 conflicting_start_time: error.conflicting_start_time || error.start_time,
                 conflicting_end_time: error.conflicting_end_time || error.end_time,
               };
 
               currentItem.status = 'conflict';
-              currentItem.last_error = error.message || 'Database validation conflict';
+              currentItem.last_error = parsedError.message;
               currentItem.server_conflict = serverConflict;
             } else {
               // Transient network error: Exponential backoff retry (D-04)
@@ -673,7 +683,7 @@ export class OfflineQueueManager {
                 const backoffMs = RETRY_BACKOFF_DELAYS_MS[nextRetryCount - 1] || 10000;
                 currentItem.status = 'pending';
                 currentItem.retry_count = nextRetryCount;
-                currentItem.last_error = `Network error: ${error.message || 'Request dropped'}. Retrying in ${backoffMs / 1000}s...`;
+                currentItem.last_error = `${parsedError.message} Retrying in ${backoffMs / 1000}s.`;
 
                 // Wait backoff interval before next retry
                 await new Promise((resolve) => setTimeout(resolve, backoffMs));
@@ -681,7 +691,7 @@ export class OfflineQueueManager {
                 // Max retries reached: mark failed with manual retry CTA
                 currentItem.status = 'failed';
                 currentItem.retry_count = nextRetryCount;
-                currentItem.last_error = error.message || 'Sync failed after network attempts. Will retry when connection stabilizes.';
+                currentItem.last_error = parsedError.message;
               }
             }
           }
@@ -689,7 +699,15 @@ export class OfflineQueueManager {
           console.error(`[OfflineQueueManager] Unhandled error processing mutation ${item.id}:`, unhandledItemError);
           currentItem.status = 'failed';
           currentItem.retry_count = (currentItem.retry_count || 0) + 1;
-          currentItem.last_error = unhandledItemError?.message || 'Unexpected mutation failure';
+          const parsedUnhandled = parseOperationalErrorMessage(unhandledItemError, {
+            logDate: typeof item.payload?.log_date === 'string' ? item.payload.log_date : undefined,
+            startTime: typeof item.payload?.start_time === 'string' ? item.payload.start_time : undefined,
+            endTime: typeof item.payload?.end_time === 'string' ? item.payload.end_time : undefined,
+            shiftCode: typeof item.payload?.shift_code === 'string' ? item.payload.shift_code : undefined,
+            startMeter: typeof item.payload?.start_meter === 'number' ? item.payload.start_meter : undefined,
+            endMeter: typeof item.payload?.end_meter === 'number' ? item.payload.end_meter : undefined,
+          });
+          currentItem.last_error = parsedUnhandled.message;
         }
       }
 

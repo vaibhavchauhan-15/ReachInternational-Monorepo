@@ -37,6 +37,8 @@ import {
   resolveOperationsDateRange,
   resolveSiteMatchCandidates,
   calculateShiftWorkingHours,
+  parseOperationalErrorMessage,
+  type OperationalErrorContext,
 } from "@reachinternational/utils";
 import { formatHourLogsData, fetchHourLogsResiliently } from "@/lib/queries/operators";
 import {
@@ -231,149 +233,25 @@ function computeNormalWorkingHours(startStr?: string, endStr?: string, overtimeH
   return timing.normalWorkingHours;
 }
 
-function formatOperatorDatabaseError(error: any): string {
-  if (!error) return "An unexpected error occurred while processing the machine log.";
-  const msg = error.message || String(error);
-  const code = error.code || "";
-  const details = error.details || "";
+function formatOperatorShiftError(
+  error: unknown,
+  context?: OperationalErrorContext
+): { success: false; error: string; errorTitle: string; errorCode?: string } {
+  const parsed = parseOperationalErrorMessage(error, context);
+  return {
+    success: false,
+    error: parsed.message,
+    errorTitle: parsed.title,
+    errorCode: parsed.code,
+  };
+}
 
-  // 1. Check constraint violations (23514)
-  if (code === "23514" || msg.includes("violates check constraint") || details.includes("violates check constraint")) {
-    if (msg.includes("machines_status_check") || details.includes("machines_status_check")) {
-      return "Invalid machine status value. Machine rental status must be 'available' or 'rented'.";
-    }
-    if (
-      msg.includes("chk_machines_hour_meter_positive") ||
-      msg.includes("chk_machine_hour_logs_start_meter_positive") ||
-      msg.includes("chk_machine_hour_logs_end_meter_positive")
-    ) {
-      return "Hour meter reading cannot be negative.";
-    }
-    if (msg.includes("chk_machine_hour_logs_meter_range") || msg.includes("cannot be less than start meter")) {
-      return "Ending hour meter reading cannot be less than starting hour meter reading.";
-    }
-    if (msg.includes("assigned to Shift") || msg.includes("select your assigned shift")) {
-      return msg.replace(/^Error:\s*/i, "").trim();
-    }
-    if (msg.includes("cannot exceed 24 hours")) {
-      return "Machine running hours cannot exceed 24 hours in a single log.";
-    }
-    if (msg.includes("previous 7 days")) {
-      return "Shift logs can only be submitted for dates within the previous 7 days.";
-    }
-    if (msg.includes("maintenance or inactive") || msg.includes("currently in maintenance")) {
-      return "Cannot record machine log for equipment currently in maintenance or inactive status.";
-    }
-    if (msg.includes("cannot operate two machines")) {
-      return msg.replace(/^Error:\s*/i, "").trim();
-    }
-    if (msg.includes("Duplicate entries are not permitted") || msg.includes("already been recorded for this equipment")) {
-      return msg.replace(/^Error:\s*/i, "").trim();
-    }
-    if (
-      msg.includes("Cannot log before shift end") ||
-      details.includes("Cannot log before shift end") ||
-      msg.includes("before shift end") ||
-      msg.includes("shift end cannot be in the future")
-    ) {
-      return "Shift has not ended yet. Shift logs can only be submitted after your shift ends.";
-    }
-    if (
-      msg.includes("running + breakdown exceeds shift duration") ||
-      msg.includes("chk_mhl_variable_mechanical_plausible") ||
-      msg.includes("exceeds shift duration by more than 30 minutes")
-    ) {
-      return "Reported running hours and breakdown exceed shift duration by more than 30 minutes. Please check your start/end times or meter readings.";
-    }
-    if (
-      msg.includes("cannot log regular shift when machine is marked on standby") ||
-      msg.includes("chk_mhl_standby_exclusivity")
-    ) {
-      return "Machine is already recorded on standby for this date. Standby and operational shifts cannot be logged on the same day.";
-    }
-    if (msg.includes("cannot log standby when operational shift logs exist")) {
-      return "Operational shift logs already exist for this date. Standby cannot be logged.";
-    }
-    if (
-      msg.includes("standby log requires a valid reason") ||
-      msg.includes("chk_mhl_standby_reason")
-    ) {
-      return "Please select a valid reason why the machine was idle (e.g. Heavy Rain, Site Stoppage, No Material, Client Request).";
-    }
-    if (
-      msg.includes("standby log must have identical start and end meters") ||
-      msg.includes("chk_mhl_standby_meter")
-    ) {
-      return "For a standby entry, start and end meter readings must be identical.";
-    }
-    if (
-      msg.includes("shift duration must be at least 15 minutes") ||
-      msg.includes("cannot be identical for operational shifts") ||
-      msg.includes("chk_mhl_duration_range")
-    ) {
-      return "Shift duration must be at least 15 minutes. Start and end times cannot be identical.";
-    }
-    if (msg.includes("replaced log not found or already replaced")) {
-      return "The original shift log to replace was not found or has already been replaced.";
-    }
-    return "The entered values violate database consistency rules. Please verify meter readings and shift times.";
-  }
-
-  // 2. Unique constraint violations (23505)
-  if (code === "23505" || msg.includes("duplicate key value") || details.includes("Key already exists")) {
-    if (msg.includes("uq_machine_hour_logs_operator_date_shift")) {
-      return "Operator has already submitted a log for this shift today on another machine. An operator cannot operate two machines during the same shift.";
-    }
-    if (msg.includes("uq_machine_hour_logs_machine_date_shift")) {
-      return "A log has already been submitted for this machine and shift today. Duplicate shift entries are not permitted.";
-    }
-    if (msg.includes("idempotency_key") || details.includes("idempotency_key")) {
-      return "This shift log entry has already been recorded. Please refresh to view the latest logs.";
-    }
-    return "A duplicate log entry already exists for this machine and shift interval.";
-  }
-
-  // 3. Foreign key violations (23503)
-  if (code === "23503" || msg.includes("violates foreign key constraint") || details.includes("is not present in table")) {
-    if (msg.includes("machine_id") || details.includes("machines")) {
-      return "The selected machine could not be found or has been archived.";
-    }
-    if (msg.includes("operator_id") || details.includes("users")) {
-      return "The designated operator profile could not be found or is inactive.";
-    }
-    if (msg.includes("client_id") || details.includes("clients")) {
-      return "The designated client/site organization could not be found.";
-    }
-    return "Referenced machine, operator, or client record was not found.";
-  }
-
-  // 4. Shift overlap or timeline sequencing errors
-  if (msg.includes("Shift end timestamp") || msg.includes("must be strictly after start timestamp")) {
-    return "Shift end time must be strictly after the start time.";
-  }
-  if (msg.includes("overlap") || msg.includes("overlapping")) {
-    return "Shift time overlaps with an existing log for this machine. Please adjust the shift timing.";
-  }
-
-  // 5. Permission errors (42501)
-  if (code === "42501" || msg.includes("permission denied") || msg.includes("Unauthorized") || msg.includes("Not authorized")) {
-    if (msg.includes("not authorized to submit shift logs for this equipment") || msg.includes("must be assigned to the machine")) {
-      return "Unauthorized: You are not authorized to submit logs for this equipment. You must be assigned to the machine to submit logs.";
-    }
-    if (msg.includes("Supervisors can only fill shift entries") || msg.includes("assigned under their supervision")) {
-      return "Unauthorized: Supervisors can only fill shift entries for operators or machinery assigned under their supervision.";
-    }
-    if (msg.includes("Only roles above supervisor") || msg.includes("on behalf of operators")) {
-      return "Insufficient permissions to enter shift logs on behalf of operators.";
-    }
-    if (msg.includes("Not authorized to submit shift log")) {
-      return "Not authorized to submit shift log.";
-    }
-    return "You do not have permission to submit or update logs for this machine.";
-  }
-
-  // 6. Generic clean up
-  return msg.replace(/^Error:\s*/i, "").trim();
+function shiftInputError(
+  title: string,
+  error: string,
+  errorCode?: string
+): { success: false; error: string; errorTitle: string; errorCode?: string } {
+  return { success: false, error, errorTitle: title, errorCode };
 }
 
 export async function submitOperatorHourLogAction(payload: {
@@ -404,13 +282,19 @@ export async function submitOperatorHourLogAction(payload: {
   standbyReason?: string;
   standbyMinutes?: number;
   replacesLogId?: string;
-}): Promise<{ success: boolean; data?: unknown; error?: string }> {
+}): Promise<{
+  success: boolean;
+  data?: unknown;
+  error?: string;
+  errorTitle?: string;
+  errorCode?: string;
+}> {
   // SECURITY (F04): Require authenticated user with appropriate role for hour log submission
   const user = await getCurrentUser();
-  if (!user) return { success: false, error: "Unauthorized" };
+  if (!user) return shiftInputError("Session Expired", "Your session has expired. Sign in again to submit this shift.", "UNAUTHORIZED");
   const userRole = (user.role || "").toLowerCase().trim().replace(/[\s-]/g, "_");
   if (!["operator", "manager", "admin", "super_admin", "supervisor", "site_supervisor"].includes(userRole)) {
-    return { success: false, error: "Insufficient permissions. Only operators, supervisors, and managers/admins can submit hour logs." };
+    return shiftInputError("Access Denied", "You do not have permission to submit shift logs.", "UNAUTHORIZED");
   }
 
   // Assisted Entry Guard:
@@ -419,25 +303,26 @@ export async function submitOperatorHourLogAction(payload: {
   const isAssisted = Boolean(payload.operatorId && payload.operatorId !== user.id);
   if (isAssisted) {
     if (!["super_admin", "admin", "manager", "supervisor", "site_supervisor"].includes(userRole)) {
-      return { success: false, error: "Insufficient permissions to enter logs on behalf of operators." };
+      return shiftInputError("Access Denied", "You do not have permission to enter logs for another operator.", "UNAUTHORIZED");
     }
     if (userRole === "supervisor" || userRole === "site_supervisor") {
       const isUnderSupervisor = await isOperatorUnderSupervisor(user.id, payload.operatorId!, payload.machineId);
       if (!isUnderSupervisor) {
-        return {
-          success: false,
-          error: "Unauthorized: Supervisors can only fill shift entries for operators or machinery assigned under their supervision.",
-        };
+        return shiftInputError(
+          "Supervisor Scope",
+          "You can only enter shifts for operators under your supervision.",
+          "SUPERVISOR_SCOPE"
+        );
       }
     }
   } else if (userRole !== "operator" && !["super_admin", "admin", "manager", "supervisor", "site_supervisor"].includes(userRole)) {
-    return { success: false, error: "Insufficient permissions to enter machine shift logs." };
+    return shiftInputError("Access Denied", "You do not have permission to enter machine shift logs.", "UNAUTHORIZED");
   }
 
   // Schema Validation (Stage 2: validate)
   const parsed = SubmitHourLogSchema.safeParse(payload);
   if (!parsed.success) {
-    return { success: false, error: parsed.error.issues[0]?.message || "Validation failed." };
+    return shiftInputError("Check Shift Details", parsed.error.issues[0]?.message || "Check the shift details and try again.", "VALIDATION_FAILED");
   }
 
   // Replay Attack Protection Guard
@@ -449,11 +334,17 @@ export async function submitOperatorHourLogAction(payload: {
   });
 
   if (idempotency.isDuplicate) {
-    return idempotency.cachedResult as { success: boolean; data?: unknown; error?: string };
+    return idempotency.cachedResult as {
+      success: boolean;
+      data?: unknown;
+      error?: string;
+      errorTitle?: string;
+      errorCode?: string;
+    };
   }
 
   if (idempotency.isProcessing) {
-    return { success: false, error: idempotency.error };
+    return shiftInputError("Please Wait", idempotency.error || "This shift is already being submitted. Wait a moment and try again.", "SUBMISSION_IN_PROGRESS");
   }
 
   const currentIdempotencyKey = idempotency.idempotencyKey;
@@ -462,12 +353,12 @@ export async function submitOperatorHourLogAction(payload: {
   // BUG-OP-01: Strict Start & End Meter Validation Guard
   if (payload.startMeter === undefined || payload.startMeter === null || isNaN(payload.startMeter) || payload.startMeter < 0) {
     await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: "Starting hour meter reading is required and must be non-negative." };
+    return shiftInputError("Meter Reading Required", "Enter a start meter reading of zero or more.", "INVALID_METER");
   }
 
   if (payload.endMeter === undefined || payload.endMeter === null || isNaN(payload.endMeter) || payload.endMeter < 0) {
     await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: "Ending hour meter reading is required and must be non-negative." };
+    return shiftInputError("Meter Reading Required", "Enter an end meter reading of zero or more.", "INVALID_METER");
   }
 
   const startMtr = payload.startMeter;
@@ -475,12 +366,12 @@ export async function submitOperatorHourLogAction(payload: {
 
   if (endMtr < startMtr) {
     await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: "Ending hour meter reading cannot be less than starting hour meter reading." };
+    return shiftInputError("Meter Reading Error", "End meter cannot be lower than start meter.", "METER_REGRESSION");
   }
 
   if (endMtr - startMtr > 24) {
     await failIdempotencyKey(currentIdempotencyKey);
-    return { success: false, error: "Machine running hours cannot exceed 24 hours in a single log." };
+    return shiftInputError("Too Many Hours", "A single shift cannot exceed 24 hours.", "EXCESS_HOURS");
   }
 
   const supabase = createSupabaseAdminClient();
@@ -507,39 +398,56 @@ export async function submitOperatorHourLogAction(payload: {
       if (user.role !== "super_admin" && user.role !== "admin") {
         if (diffDays < 0) {
           await failIdempotencyKey(currentIdempotencyKey);
-          return { success: false, error: "Cannot submit machine log for future dates." };
+          return shiftInputError("Future Date Not Allowed", "Future shifts cannot be entered.", "FUTURE_DATE");
         }
         if (diffDays > 7) {
           await failIdempotencyKey(currentIdempotencyKey);
-          return { success: false, error: "Cannot submit log older than 7 days. Please contact an administrator." };
+          return shiftInputError("Date Not Allowed", "Shift logs can only be entered up to 7 days back.", "DATE_OUT_OF_RANGE");
         }
       }
     }
   }
 
-  // Machine, Site, and Client Linking resolution:
+  // Parallelize machine + active operator assignment metadata fetch in a single network wave
   let targetClientId = payload.clientId || null;
   let targetLocation = payload.location?.trim() || null;
   let activeAssignments: Array<{ id: string; shift_code: string | null }> | null = null;
   let mData: { status: string; health_status: string | null; client_id: string | null; hour_meter: number | null } | null = null;
   let isVariableClient = false;
 
-  // Check machine status, client deployment, and shift operating model (fixed vs variable)
   try {
-    const { data: fetchedMachine } = await supabase
-      .from("machines")
-      .select("status, health_status, client_id, hour_meter, clients(id, shift_type)")
-      .eq("id", payload.machineId)
-      .single();
+    let assignmentsQuery = supabase
+      .from("operator_machine_assignments")
+      .select("id, shift_code")
+      .eq("machine_id", payload.machineId)
+      .eq("operator_id", targetOperatorId)
+      .lte("valid_from", effectiveStartDate)
+      .or(`valid_to.is.null,valid_to.gte.${effectiveStartDate}`);
 
-    mData = fetchedMachine;
+    if (effectiveStartDate >= todayDate) {
+      assignmentsQuery = assignmentsQuery.eq("is_active", true);
+    }
+
+    const [machineRes, assignmentsRes] = await Promise.all([
+      supabase
+        .from("machines")
+        .select("status, health_status, client_id, hour_meter, clients(id, shift_type)")
+        .eq("id", payload.machineId)
+        .single(),
+      assignmentsQuery,
+    ]);
+
+    mData = machineRes.data;
+    activeAssignments = assignmentsRes.data;
 
     if (mData) {
       if (mData.status === "inactive" || mData.health_status === "under_maintenance" || ["maintenance", "decommissioned"].includes(mData.status)) {
         await failIdempotencyKey(currentIdempotencyKey);
         return {
           success: false,
-          error: "Cannot record machine log for equipment currently in maintenance or inactive status.",
+          error: "This equipment is under maintenance or inactive.",
+          errorTitle: "Equipment Unavailable",
+          errorCode: "EQUIPMENT_UNAVAILABLE",
         };
       }
 
@@ -547,7 +455,9 @@ export async function submitOperatorHourLogAction(payload: {
         await failIdempotencyKey(currentIdempotencyKey);
         return {
           success: false,
-          error: "Client does not match assigned machine deployment.",
+          error: "This equipment is not assigned to the selected client.",
+          errorTitle: "Wrong Client Site",
+          errorCode: "CLIENT_MISMATCH",
         };
       }
 
@@ -584,47 +494,25 @@ export async function submitOperatorHourLogAction(payload: {
   if (isStandbyEntry) {
     if (!payload.standbyReason?.trim()) {
       await failIdempotencyKey(currentIdempotencyKey);
-      return {
-        success: false,
-        error: "Please select a valid reason why the machine was idle (e.g. Heavy Rain, Site Stoppage, No Material, Client Request).",
-      };
+      return shiftInputError(
+        "Standby Reason Required",
+        "Select a reason why the equipment was idle before submitting.",
+        "STANDBY_REASON_REQUIRED"
+      );
     }
 
     if (startMtr !== endMtr) {
       await failIdempotencyKey(currentIdempotencyKey);
-      return {
-        success: false,
-        error: "For a standby entry, start and end meter readings must be identical.",
-      };
+      return shiftInputError(
+        "Invalid Standby Meter",
+        "Start and end meter readings must be the same for standby.",
+        "STANDBY_METER_MISMATCH"
+      );
     }
 
     if (effectiveStartDate > getISTDateString()) {
       await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: "Cannot submit standby log for future dates." };
-    }
-
-    // Mutual exclusivity check on machine and date
-    const { data: existingLogsToday } = await supabase
-      .from("machine_hour_logs")
-      .select("id, is_standby")
-      .eq("machine_id", payload.machineId)
-      .eq("log_date", effectiveStartDate);
-
-    if (existingLogsToday && existingLogsToday.length > 0) {
-      if (existingLogsToday.some((l: any) => !l.is_standby)) {
-        await failIdempotencyKey(currentIdempotencyKey);
-        return {
-          success: false,
-          error: "Cannot log standby: operational shift logs already exist for this equipment on this date.",
-        };
-      }
-      if (existingLogsToday.some((l: any) => l.is_standby)) {
-        await failIdempotencyKey(currentIdempotencyKey);
-        return {
-          success: false,
-          error: "This machine is already marked on standby for this date.",
-        };
-      }
+      return shiftInputError("Future Date Not Allowed", "Standby can only be recorded for today or a past date.", "FUTURE_DATE");
     }
 
     timing = {
@@ -638,23 +526,6 @@ export async function submitOperatorHourLogAction(payload: {
       overtimeHours: 0,
     };
   } else {
-    // Normal operational shift log: verify equipment is not already marked on standby
-    const { data: existingStandby } = await supabase
-      .from("machine_hour_logs")
-      .select("id")
-      .eq("machine_id", payload.machineId)
-      .eq("log_date", effectiveStartDate)
-      .eq("is_standby", true)
-      .maybeSingle();
-
-    if (existingStandby) {
-      await failIdempotencyKey(currentIdempotencyKey);
-      return {
-        success: false,
-        error: "Cannot log regular shift: this equipment is already marked on standby for this date.",
-      };
-    }
-
     const computed = computeShiftTiming({
       startDate: effectiveStartDate,
       startTime: payload.startTime,
@@ -665,7 +536,7 @@ export async function submitOperatorHourLogAction(payload: {
 
     if (!computed.isValid || !computed.startDateTime || !computed.endDateTime) {
       await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: computed.errorMessage || "Invalid shift timing values." };
+      return shiftInputError("Invalid Shift Time", computed.errorMessage || "End time must be after start time.", "INVALID_SHIFT_TIME");
     }
 
     timing = {
@@ -679,83 +550,10 @@ export async function submitOperatorHourLogAction(payload: {
       overtimeHours: computed.overtimeHours,
     };
 
-    // Future Shift End Guard: Operator cannot enter logs before shift end
+    // Fast synchronous Future Shift End Guard before touching RPC
     if (isShiftEndInFuture(timing.endDateTime, 1)) {
       await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: "Cannot log before shift end." };
-    }
-
-    // Check shift time overlap prior to database insert
-    const overlapCheck = await checkShiftOverlapServer(supabase, {
-      machineId: payload.machineId,
-      operatorId: targetOperatorId,
-      startDate: timing.resolvedStartDate,
-      startTime: payload.startTime,
-      endDate: timing.resolvedEndDate,
-      endTime: payload.endTime,
-      shift: payload.shift,
-    });
-
-    if (overlapCheck.hasOverlap) {
-      await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: overlapCheck.errorMessage || "Shift time overlap detected." };
-    }
-
-    // Pre-check Shift Code Duplication & Cross-Machine Multi-Logging
-    const requestedShiftCode = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim().toUpperCase();
-    if (requestedShiftCode) {
-      // For fixed clients: enforce single log per (machine, date, shift_code) slot
-      // For variable clients: multiple logs per slot are allowed; real-time continuous overlap check is the collision guard
-      if (!isVariableClient) {
-        const { data: existingMchLog } = await supabase
-          .from("machine_hour_logs")
-          .select("id, start_meter, end_meter, operator_id")
-          .eq("machine_id", payload.machineId)
-          .eq("log_date", timing.resolvedStartDate)
-          .eq("shift_code", requestedShiftCode)
-          .maybeSingle();
-
-        if (existingMchLog) {
-          if (
-            existingMchLog.operator_id === targetOperatorId &&
-            Number(existingMchLog.start_meter) === startMtr &&
-            Number(existingMchLog.end_meter) === endMtr
-          ) {
-            return {
-              success: true,
-              data: {
-                id: existingMchLog.id,
-                alreadyLogged: true,
-                message: "Shift log was already recorded.",
-              },
-            };
-          }
-          await failIdempotencyKey(currentIdempotencyKey);
-          return {
-            success: false,
-            error: `A log for Shift ${requestedShiftCode} on date ${timing.resolvedStartDate} has already been recorded for this equipment (Start: ${existingMchLog.start_meter}, End: ${existingMchLog.end_meter}). Duplicate entries are not permitted.`,
-          };
-        }
-      }
-
-      // Check cross-machine shift log for the same operator
-      const { data: existingOpShiftLog } = await supabase
-        .from("machine_hour_logs")
-        .select("id, machine_id, machines(machine_id)")
-        .eq("operator_id", targetOperatorId)
-        .eq("log_date", timing.resolvedStartDate)
-        .eq("shift_code", requestedShiftCode)
-        .neq("machine_id", payload.machineId)
-        .maybeSingle();
-
-      if (existingOpShiftLog) {
-        await failIdempotencyKey(currentIdempotencyKey);
-        const otherCode = (existingOpShiftLog.machines as any)?.machine_id || "another machine";
-        return {
-          success: false,
-          error: `Operator has already submitted a log for Shift ${requestedShiftCode} on machine ${otherCode} on ${timing.resolvedStartDate}. An operator cannot operate two machines during the same shift.`,
-        };
-      }
+      return shiftInputError("Shift In Progress", "This shift has not ended yet. Submit the log after the shift ends.", "SHIFT_IN_PROGRESS");
     }
   }
 
@@ -770,84 +568,47 @@ export async function submitOperatorHourLogAction(payload: {
       const bkdStats = computeBreakdownDuration(payload.breakdownStartTime, payload.breakdownEndTime);
       if (!bkdStats.isValid) {
         await failIdempotencyKey(currentIdempotencyKey);
-        return { success: false, error: bkdStats.errorMessage || "Invalid breakdown time window." };
+        return shiftInputError("Invalid Breakdown Time", bkdStats.errorMessage || "Check the breakdown start and end times.", "INVALID_BREAKDOWN");
       }
-      effectiveBreakdownDuration = bkdStats.fullBreakdownString; // e.g. "02:30 PM - 03:25 PM (55min)"
+      effectiveBreakdownDuration = bkdStats.fullBreakdownString;
       effectiveBreakdownHours = bkdStats.durationDecimalHours;
       effectiveBreakdownStartTime = formatTo12Hour(payload.breakdownStartTime) || payload.breakdownStartTime;
       effectiveBreakdownEndTime = formatTo12Hour(payload.breakdownEndTime) || payload.breakdownEndTime;
 
-      // BUG-OP-03: Breakdown Duration Bounds Guard (cannot exceed total shift duration)
       const totalShiftHours = timing.durationHours + (safeOvertime && safeOvertime > 0 ? safeOvertime : 0);
       if (effectiveBreakdownHours > totalShiftHours) {
         await failIdempotencyKey(currentIdempotencyKey);
-        return {
-          success: false,
-          error: `Breakdown duration (${effectiveBreakdownHours}h) cannot exceed total shift duration (${totalShiftHours}h).`,
-        };
+        return shiftInputError(
+          "Breakdown Too Long",
+          "Breakdown time cannot be longer than the shift.",
+          "BREAKDOWN_TOO_LONG"
+        );
       }
     } else {
       await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: "Please enter both start time and end time for the machine breakdown." };
+      return shiftInputError("Breakdown Time Required", "Enter both the breakdown start and end times.", "INVALID_BREAKDOWN");
     }
   }
 
-  // Single source of truth: User remarks remain clean. Breakdown timestamps and durations are stored exclusively in dedicated columns.
-  let finalRemarks = payload.remarks?.trim() || "";
-
-  // Verify operator assignment & shift code alignment for the specific work date (if an assignment exists)
-  try {
-    const { data: fetchedAssignments } = await supabase
-      .from("operator_machine_assignments")
-      .select("id, shift_code")
-      .eq("machine_id", payload.machineId)
-      .eq("operator_id", targetOperatorId)
-      .lte("valid_from", timing.resolvedStartDate)
-      .or(`valid_to.is.null,valid_to.gte.${timing.resolvedStartDate}`);
-
-    activeAssignments = fetchedAssignments;
-
-    // Allow dynamic unassigned field entries when supervisor could not pre-assign.
-    // If an assignment exists, link it; otherwise resolvedAssignmentId will be null.
-    const activeAssignedShiftCodes = (activeAssignments || [])
-      .map((a: any) => a.shift_code?.trim())
-      .filter(Boolean);
-
-    if (activeAssignedShiftCodes.length > 0) {
-      const requestedCode = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim();
-      if (requestedCode && !activeAssignedShiftCodes.some((c: string) => c.toUpperCase() === requestedCode.toUpperCase())) {
-        const overrideTag = `[Dynamic Shift Change: Shift ${requestedCode}]`;
-        if (!finalRemarks.includes("[Dynamic Shift Change") && !finalRemarks.includes("[Assisted Override")) {
-          finalRemarks = finalRemarks ? `${overrideTag} ${finalRemarks}` : overrideTag;
-        }
-      }
-    }
-
-    if (!targetLocation && targetClientId) {
-      const { data: cData } = await supabase
-        .from("clients")
-        .select("address, city, district, state")
-        .eq("id", targetClientId)
-        .single();
-
-      if (cData) {
-        const parts = [cData.city, (cData as any).district, cData.state].filter(Boolean);
-        if (parts.length > 0) targetLocation = parts.join(", ");
-      }
-    }
-  } catch {
-    // Non-blocking metadata resolution fallback
-  }
+  // Keep user remarks strictly clean: never inject synthetic tags when empty or otherwise
+  const finalRemarks = payload.remarks?.trim() || "";
 
   let rpcSucceeded = false;
   let resultData: unknown = null;
 
-  // Resolve shift-matched assignment ID (protects against multi-shift assignment collision on the same machine)
+  // Resolve shift-matched assignment ID (never cross-link Shift A assignment onto a Shift B log)
   const normalizedRequestedShift = (payload.shiftCode || payload.shift || "").replace(/^shift\s*/i, "").trim().toUpperCase();
   const matchedAssignment = payload.assignmentId
-    ? activeAssignments?.find((a: any) => a.id === payload.assignmentId)
-    : activeAssignments?.find((a: any) => a.shift_code && a.shift_code.replace(/^shift\s*/i, "").trim().toUpperCase() === normalizedRequestedShift);
-  const resolvedAssignmentId = matchedAssignment?.id || payload.assignmentId || activeAssignments?.[0]?.id || null;
+    ? activeAssignments?.find((a: any) =>
+        a.id === payload.assignmentId &&
+        (isVariableClient || !a.shift_code || a.shift_code.replace(/^shift\s*/i, "").trim().toUpperCase() === normalizedRequestedShift)
+      )
+    : activeAssignments?.find((a: any) =>
+        isVariableClient
+          ? true
+          : Boolean(a.shift_code && a.shift_code.replace(/^shift\s*/i, "").trim().toUpperCase() === normalizedRequestedShift)
+      );
+  const resolvedAssignmentId = matchedAssignment?.id || (isVariableClient ? activeAssignments?.[0]?.id : null) || null;
 
   // Try atomic PostgreSQL RPC execution first (1 round-trip for log insert + machine update + audit)
   try {
@@ -917,7 +678,14 @@ export async function submitOperatorHourLogAction(payload: {
       ) {
         console.warn("RPC validation error in submit_operator_hour_log_atomic:", rpcError);
         await failIdempotencyKey(currentIdempotencyKey);
-        return { success: false, error: formatOperatorDatabaseError(rpcError) };
+        return formatOperatorShiftError(rpcError, {
+          logDate: timing.resolvedStartDate,
+          startTime: payload.startTime,
+          endTime: payload.endTime,
+          shiftCode: payload.shiftCode,
+          startMeter: startMtr,
+          endMeter: endMtr,
+        });
       }
 
       // For known RPC defects (such as PGRST203 function overload or unmigrated column mismatch):
@@ -928,8 +696,33 @@ export async function submitOperatorHourLogAction(payload: {
     console.warn("Exception calling submit_operator_hour_log_atomic, executing fallback:", rpcEx?.message);
   }
 
-  // Resilient Fallback Path: Guarantees 100% successful log registration & status update
+  // Resilient Fallback Path: Guarantees 100% successful log registration & status update if RPC fell back
   if (!rpcSucceeded) {
+    if (!isStandbyEntry) {
+      const overlapCheck = await checkShiftOverlapServer(supabase, {
+        machineId: payload.machineId,
+        operatorId: targetOperatorId,
+        startDate: timing.resolvedStartDate,
+        startTime: payload.startTime,
+        endDate: timing.resolvedEndDate,
+        endTime: payload.endTime,
+        shift: payload.shift,
+      });
+      if (overlapCheck.hasOverlap) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return formatOperatorShiftError(
+          new Error(overlapCheck.errorMessage || "Shift time overlap detected."),
+          {
+            logDate: timing.resolvedStartDate,
+            startTime: payload.startTime,
+            endTime: payload.endTime,
+            shiftCode: payload.shiftCode,
+            startMeter: startMtr,
+            endMeter: endMtr,
+          }
+        );
+      }
+    }
     const fallbackAssignmentId = resolvedAssignmentId;
     // 1. Insert machine hour log (Fallback path with graceful column fallback)
     const insertPayload: Record<string, any> = {
@@ -992,7 +785,14 @@ export async function submitOperatorHourLogAction(payload: {
     if (logError) {
       console.error("Error creating machine hour log:", logError);
       await failIdempotencyKey(currentIdempotencyKey);
-      return { success: false, error: formatOperatorDatabaseError(logError) };
+      return formatOperatorShiftError(logError, {
+        logDate: timing.resolvedStartDate,
+        startTime: payload.startTime,
+        endTime: payload.endTime,
+        shiftCode: payload.shiftCode,
+        startMeter: startMtr,
+        endMeter: endMtr,
+      });
     }
 
     // 2. Update current hour meter, operator & health_status on machine (NON-REGRESSING GREATEST)

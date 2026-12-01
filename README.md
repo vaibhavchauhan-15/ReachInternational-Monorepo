@@ -257,6 +257,9 @@ Native screens live in `apps/mobile/app` with Expo Router. The default shell mod
 - Client directory with company identity, GSTIN/PAN, contacts, addresses, and operational status.
 - **Sites** (`client_sites`) and **client supervisors** (`client_supervisors`) support multi-site
   operations and inherited supervisor visibility.
+- **Client operators** (`client_operator_assignments`) roster an operator to the whole client account so
+  they can log shifts on every rented machine, with a partial unique index enforcing **one active client
+  per operator**. Machine-specific `operator_machine_assignments` remain supported in parallel.
 - **Shift codes** (`client_shift_codes`) define the client's shift names, codes, timings, and night
   flags. Updating a client shift cascades timing changes to active assignments.
 - Soft delete preserves historical logs and audit records.
@@ -606,7 +609,7 @@ must land on the other in the same session, with only platform-appropriate ergon
 | Identity & people | `users`, `user_supervisors`, `user_documents`, `user_document_types`, `profile_change_requests`, `account_deletion_requests` |
 | Geography | `states`, `districts`, `cities`, `towns`, `villages`, `working_locations` |
 | Fleet & operations | `machines`, `machine_hour_logs`, `operator_machine_assignments`, `operator_shift_ranges`, `operator_payrolls` |
-| Clients | `clients`, `client_sites`, `client_supervisors`, `client_shift_codes`, `companies`, `contacts`, `business_profile` |
+| Clients | `clients`, `client_sites`, `client_supervisors`, `client_operator_assignments`, `client_shift_codes`, `companies`, `contacts`, `business_profile` |
 | Approvals | `approval_types`, `approval_requests`, `approval_events`, `approval_decisions`, `approval_outbox`, `document_change_requests` |
 | Notifications | `notifications`, `push_devices`, `push_tickets`, `user_notification_preferences`, `email_outbox` |
 | Audit & limits | `audit_logs`, `rate_limit_hits`, `idempotency_keys` |

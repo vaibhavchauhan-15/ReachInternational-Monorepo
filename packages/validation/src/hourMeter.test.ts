@@ -95,7 +95,7 @@ test("CreateHourLogSchema rejects meter regression (end_meter < start_meter)", (
   const parsed = CreateHourLogSchema.safeParse(invalidRegression);
   assert.equal(parsed.success, false);
   if (!parsed.success) {
-    assert.equal(parsed.error.issues[0]?.message, "End meter reading cannot be less than start meter reading");
+    assert.equal(parsed.error.issues[0]?.message, "End meter reading cannot be less than start meter reading (or must match start meter on standby)");
   }
 });
 
@@ -177,7 +177,7 @@ test("SubmitHourLogSchema rejects meter regression and >24 hours", () => {
   const parsedRegressed = SubmitHourLogSchema.safeParse(regressed);
   assert.equal(parsedRegressed.success, false);
   if (!parsedRegressed.success) {
-    assert.equal(parsedRegressed.error.issues[0]?.message, "Ending hour meter reading cannot be less than starting hour meter reading.");
+    assert.equal(parsedRegressed.error.issues[0]?.message, "Ending hour meter reading cannot be less than starting hour meter reading (or must match starting meter on standby).");
   }
 
   const excess = {

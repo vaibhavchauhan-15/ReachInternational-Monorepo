@@ -105,10 +105,10 @@ export function useDynamicDropdownPosition({
     const isMobile = viewportWidth < 640;
 
     // Determine target width
-    const targetWidth = isMobile
-      ? Math.min(Math.max(rect.width, 280), viewportWidth - 16)
-      : matchTriggerWidth
+    const targetWidth = matchTriggerWidth
       ? Math.min(Math.max(rect.width, minWidth), viewportWidth - 16)
+      : isMobile
+      ? Math.min(Math.max(rect.width, 280), viewportWidth - 16)
       : Math.min(Math.max(minWidth, 300), viewportWidth - 16);
 
     // Determine horizontal position (left)

@@ -1,5 +1,20 @@
 # AI State
 
+## Task: Specific Shift-Entry Error Messages (Web + Native)
+**Status**: 🟡 IMPLEMENTED — VERIFICATION PARTIAL (utils 94/94, mobile 358/358, web + mobile typecheck exit 0; web build blocked by `guard-build.js` while dev server PID 35372 runs)
+**Date**: 2026-12-01
+**Scope**: `packages/utils/src/shift.ts`, `packages/utils/src/shift-errors.test.ts`, `packages/utils/package.json`, `apps/web/app/actions/operators.ts`, `apps/web/components/operations/entry/OperatorEntryClient.tsx`, `apps/web/components/operations/AssistedShiftEntryModal.tsx`, `apps/web/components/dashboard/OperatorDashboard.tsx`, `apps/mobile/components/work/MeterLogModal.tsx`, `apps/mobile/components/operations/MobileOperatorEntryCard.tsx`, `apps/mobile/lib/offline/OfflineQueueManager.ts`
+- **Root cause fixed**: the web action previously checked SQLSTATE `23514` before overlap/duplicate branches, so a valid duplicate shift fell through to the generic "database consistency rules" toast.
+- **Shared mapper**: `parseOperationalErrorMessage()` now maps network, time-order, <15 min, in-progress, standby, mechanical mismatch, meter regression/negative, >24h, operator overlap, operator cross-machine duplicate, machine duplicate, timeline overlap, assignment, invalid date, 7-day window, future date, breakdown, immutable, equipment unavailable, client mismatch, scope, authorization, missing machine, idempotency, 23505, 23503, 23514, and sanitized unknowns to short `{ title, message, code }` results. Overlap/duplicate checks run before the generic check-constraint fallback.
+- **Web**: `submitOperatorHourLogAction` returns optional `errorTitle`/`errorCode` while preserving `error`; operator entry, assisted entry, and dashboard toasts use the mapped title. Client prechecks standardised to Shift Already Entered, Shift Time Conflict, Meter Reading Error, Too Many Hours, Breakdown Too Long, etc.
+- **Native**: `MeterLogModal` and `MobileOperatorEntryCard` parse RPC and validation failures with date/time/shift/meter context. `OfflineQueueManager` sanitises `last_error` and `server_conflict.server_message`, so the collision modal no longer shows raw SQL.
+- **Safety**: no raw SQL, constraint names, SQLSTATE, or stack traces are exposed; no database migration needed because existing constraints still enforce integrity.
+- **Tests**: new `shift-errors.test.ts` covers the reported 27-11-2026 overlap, fixed-shift duplicate, operator overlap/duplicate, in-progress, meter regression/excess, standby, date/auth/network, and unknown-SQL leakage.
+
+---
+
+# AI State
+
 ## Task: Console Duplicate Key Fix & Strict Fixed vs. Variable / Null / Zero Shift Display Parity
 **Status**: 🟢 RESOLVED, IMPLEMENTED, TESTED & FULLY VERIFIED (100% AUTOMATED PASS)
 **Date**: 2026-11-30

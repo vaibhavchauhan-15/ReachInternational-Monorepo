@@ -61,6 +61,8 @@ import {
   estimateShiftHoursAndOvertime,
   parseOperationalErrorMessage,
   isShiftCodeEqual,
+  STANDBY_REASONS,
+  DEFAULT_STANDBY_REASON,
   type ShiftMatchTarget,
 } from '@reachinternational/utils';
 import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, type SelectOption } from '../ui';
@@ -88,14 +90,7 @@ import {
 } from '../../lib/hooks/useOperationsData';
 
 const DRAFT_STORAGE_KEY = '@reach_operator_log_draft';
-
-export const STANDBY_REASONS = [
-  { id: 'heavy_rain', label: 'Heavy Rain / Adverse Weather' },
-  { id: 'site_stoppage', label: 'Site Work Stoppage' },
-  { id: 'no_material', label: 'No Material / Supply Wait' },
-  { id: 'client_request', label: 'Client Directed Standby' },
-  { id: 'site_access', label: 'Site Inaccessible / Road Blocked' },
-] as const;
+export { STANDBY_REASONS };
 
 export const DEFAULT_CLIENT_SHIFTS: ClientShiftCode[] = [
   {
@@ -180,14 +175,31 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const [logDate, setLogDate] = useState<string>(() => initialDate || getISTDateString());
   const effectiveOperatorId = entryContext?.operator?.id || user?.id;
 
-  // Machine and Client Selection State
-  const [selectedMachineId, setSelectedMachineId] = useState<string>(() => initialMachine || entryContext?.machine?.id || '');
+  // Machine and Client Selection State (default to formally assigned machine first)
+  const [selectedMachineId, setSelectedMachineId] = useState<string>(
+    () => initialMachine || entryContext?.assigned_machine?.id || entryContext?.machine?.id || ''
+  );
   const [selectedClientId, setSelectedClientId] = useState<string>(() => entryContext?.client?.id || '');
   const [hasOpenedMachineSelect, setHasOpenedMachineSelect] = useState<boolean>(false);
   const [hasOpenedClientSelect, setHasOpenedClientSelect] = useState<boolean>(false);
 
-  // Dynamically query date-specific assignment context whenever selected logDate or selectedMachineId changes
-  const { data: dateContext } = useOperatorEntryContext(effectiveOperatorId, logDate, selectedMachineId);
+  // Only re-fetch context if parent didn't pass one or date/machine diverged from initial SSR/hook context
+  const initialDefaultDate = useMemo(() => initialDate || getISTDateString(), [initialDate]);
+  const initialDefaultMachineId = useMemo(
+    () => initialMachine || entryContext?.assigned_machine?.id || entryContext?.machine?.id || '',
+    [initialMachine, entryContext?.assigned_machine?.id, entryContext?.machine?.id]
+  );
+  const shouldFetchDateContext =
+    !entryContext ||
+    logDate !== initialDefaultDate ||
+    (Boolean(selectedMachineId) && selectedMachineId !== initialDefaultMachineId);
+
+  const { data: dateContext } = useOperatorEntryContext(
+    effectiveOperatorId,
+    logDate,
+    selectedMachineId,
+    shouldFetchDateContext
+  );
   const currentContext = dateContext !== undefined ? dateContext : entryContext;
 
   // 1. Initial State from context
@@ -207,8 +219,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         setStartMeter(val);
         setEndMeter(val);
       }
-      if (dateContext.machine?.id && !selectedMachineId) {
-        setSelectedMachineId(dateContext.machine.id);
+      const preferredMachineId = dateContext.assigned_machine?.id || dateContext.machine?.id;
+      if (preferredMachineId && !selectedMachineId) {
+        setSelectedMachineId(preferredMachineId);
       }
       if (dateContext.client?.id && !selectedClientId) {
         setSelectedClientId(dateContext.client.id);
@@ -228,32 +241,46 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
   const isSupervisorOrAdmin = ['super_admin', 'admin', 'manager', 'supervisor'].includes(user?.role || '');
 
-  // Lazy loading queries: ONLY fetch all fleet machines/clients on-demand for supervisors or when opened
-  const shouldFetchMachines = isSupervisorOrAdmin
-    ? (!currentContext?.machine?.id || hasOpenedMachineSelect)
-    : hasOpenedMachineSelect;
-  const shouldFetchClients = isSupervisorOrAdmin
-    ? (!currentContext?.client?.id || hasOpenedClientSelect)
-    : hasOpenedClientSelect;
+  // Lazy loading queries: ONLY supervisors/admins ever load fleet-wide machines/clients;
+  // operators remain strictly scoped to rented machines within their assigned client.
+  const shouldFetchMachines =
+    isSupervisorOrAdmin && (!currentContext?.machine?.id || hasOpenedMachineSelect);
+  const shouldFetchClients =
+    isSupervisorOrAdmin && (!currentContext?.client?.id || hasOpenedClientSelect);
   const { data: lazyMachines, isLoading: isLoadingMachines } = useOperationsMachinesLazy(shouldFetchMachines);
   const { data: lazyClients, isLoading: isLoadingClients } = useOperationsClientsLazy(shouldFetchClients);
 
-  // Active machine & active client resolution
+  // Active machine & active client resolution (prefer assigned machine by default)
   const activeMachine = useMemo(() => {
     if (selectedMachineId) {
-      const match = (lazyMachines || []).find((m) => m.id === selectedMachineId);
-      if (match) return match;
+      const siteMatch = (currentContext?.site_machines || []).find((m) => m.id === selectedMachineId);
+      if (siteMatch) return siteMatch as any;
+      if (isSupervisorOrAdmin) {
+        const match = (lazyMachines || []).find((m) => m.id === selectedMachineId);
+        if (match) return match;
+      }
     }
-    return currentContext?.machine || null;
-  }, [selectedMachineId, lazyMachines, currentContext?.machine]);
+    return currentContext?.assigned_machine || currentContext?.machine || null;
+  }, [selectedMachineId, currentContext?.site_machines, isSupervisorOrAdmin, lazyMachines, currentContext?.assigned_machine, currentContext?.machine]);
 
   const activeClient = useMemo(() => {
-    if (selectedClientId) {
+    if (selectedClientId && isSupervisorOrAdmin) {
       const match = (lazyClients || []).find((c) => c.id === selectedClientId);
       if (match) return match;
     }
+    if (selectedClientId && currentContext?.site_machines) {
+      const sm = currentContext.site_machines.find((m) => m.client_id === selectedClientId);
+      if (sm && (sm as any).client_name) {
+        return {
+          id: sm.client_id,
+          company_name: (sm as any).client_name,
+          site: (sm as any).site_name || (sm as any).site_city || '',
+          shift_type: (sm as any).client_shift_type || 'fixed',
+        };
+      }
+    }
     return currentContext?.client || null;
-  }, [selectedClientId, lazyClients, currentContext?.client]);
+  }, [selectedClientId, isSupervisorOrAdmin, lazyClients, currentContext?.site_machines, currentContext?.client]);
 
   // Effective rented client ID from client selector, machine's client link, or entry context
   const effectiveClientId =
@@ -262,36 +289,36 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     currentContext?.client?.id ||
     '';
 
-  // Fetch canonical shift times directly from the rented client's shift configuration
-  const { data: clientShiftsData } = useOperationsClientShifts(effectiveClientId);
+  // Variable shift detection from client context
+  const isVariableShift = Boolean(
+    (activeClient as any)?.shift_type === 'variable' ||
+    (currentContext?.client as any)?.shift_type === 'variable' ||
+    (currentContext as any)?.client_shift_type === 'variable'
+  );
 
-  // Available shifts for this rented client (Cleanly normalized to Shift A / Shift B / Shift C)
+  // Fetch client shift times ONLY if not already supplied by currentContext for this client
+  const hasContextShiftCodes = Boolean(
+    effectiveClientId &&
+      currentContext?.client?.id === effectiveClientId &&
+      currentContext?.shift_codes &&
+      currentContext.shift_codes.length > 0
+  );
+  const { data: clientShiftsData } = useOperationsClientShifts(
+    effectiveClientId,
+    !isVariableShift && !hasContextShiftCodes
+  );
+
+  // Available shifts for this rented client (Fixed clients read created shifts; Variable clients have NO shift slots)
   const availableShifts = useMemo<ClientShiftCode[]>(() => {
-    let list: ClientShiftCode[] = [];
+    if (isVariableShift) return [];
     if (clientShiftsData && clientShiftsData.length > 0) {
-      list = clientShiftsData;
-    } else if (currentContext?.shift_codes && currentContext.shift_codes.length > 0) {
-      list = currentContext.shift_codes;
-    } else {
-      list = DEFAULT_CLIENT_SHIFTS;
+      return clientShiftsData;
     }
-
-    return list.map((sc, idx) => {
-      let codeLabel = sc.code;
-      const cUpper = sc.code.trim().toUpperCase();
-      if (cUpper === 'S1' || cUpper === 'A' || cUpper === 'SHIFT 1') codeLabel = 'Shift A';
-      else if (cUpper === 'S2' || cUpper === 'B' || cUpper === 'SHIFT 2') codeLabel = 'Shift B';
-      else if (cUpper === 'S3' || cUpper === 'C' || cUpper === 'SHIFT 3') codeLabel = 'Shift C';
-      else if (!/^shift/i.test(sc.code)) {
-        const letter = String.fromCharCode(65 + (idx % 26));
-        codeLabel = `Shift ${letter}`;
-      }
-      return {
-        ...sc,
-        name: codeLabel,
-      };
-    });
-  }, [clientShiftsData, currentContext?.shift_codes]);
+    if (currentContext?.shift_codes && currentContext.shift_codes.length > 0) {
+      return currentContext.shift_codes;
+    }
+    return effectiveClientId ? [] : DEFAULT_CLIENT_SHIFTS;
+  }, [isVariableShift, clientShiftsData, currentContext?.shift_codes, effectiveClientId]);
 
   // Assigned shifts for this operator
   const assignedShiftCodes = useMemo<string[]>(() => {
@@ -339,16 +366,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const [breakdownEndTime, setBreakdownEndTime] = useState<string>('03:00 PM');
   const [breakdownReason, setBreakdownReason] = useState<string>('');
 
-  // Variable shift detection from client context
-  const isVariableShift = Boolean(
-    (activeClient as any)?.shift_type === 'variable' ||
-    (currentContext?.client as any)?.shift_type === 'variable' ||
-    (currentContext as any)?.client_shift_type === 'variable'
-  );
-
-  // Standby State
+  // Standby State (isVariableShift declared above availableShifts)
   const [isStandby, setIsStandby] = useState<boolean>(false);
-  const [standbyReason, setStandbyReason] = useState<string>('heavy_rain');
+  const [standbyReason, setStandbyReason] = useState<string>(DEFAULT_STANDBY_REASON);
   const [standbyMinutes, setStandbyMinutes] = useState<number>(0);
 
   // Submission State
@@ -390,8 +410,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     }
   }, [currentContext, resolvedInitialShift, selectedMachineId, selectedClientId]);
 
-  // Auto-sync start and end times whenever available shifts change (e.g. rented client shifts loaded)
+  // Auto-sync start and end times whenever available shifts change (fixed clients only)
   useEffect(() => {
+    if (isVariableShift) {
+      if (selectedShiftCode !== '') setSelectedShiftCode('');
+      return;
+    }
     if (availableShifts && availableShifts.length > 0) {
       let match = availableShifts.find((s) => {
         const sNorm = s.code.replace(/^shift\s*/i, '').trim().toUpperCase();
@@ -399,20 +423,19 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         return s.code.toUpperCase() === selectedShiftCode.toUpperCase() || (selNorm !== '' && sNorm === selNorm);
       });
 
-      // If no match or currently unassigned while operator has assignments, prioritize assigned shift
-      if (!match || (assignedShiftCodes.length > 0 && !assignedShiftCodes.some((ac) => ac.replace(/^shift\s*/i, '').trim().toUpperCase() === (match?.code || '').replace(/^shift\s*/i, '').trim().toUpperCase()))) {
+      // Only fall back when the selected shift does not exist for the active machine/client
+      // (allows operators to pick any open shift on client-scoped rented machinery)
+      if (!match) {
         if (resolvedInitialShift) {
           match = resolvedInitialShift;
         } else if (assignedShiftCodes.length > 0) {
           match = availableShifts.find((s) => {
             const sNorm = s.code.replace(/^shift\s*/i, '').trim().toUpperCase();
             return assignedShiftCodes.some((ac) => ac.replace(/^shift\s*/i, '').trim().toUpperCase() === sNorm);
-          }) || match || availableShifts[0];
+          }) || availableShifts[0];
+        } else {
+          match = availableShifts[0];
         }
-      }
-
-      if (!match) {
-        match = availableShifts[0];
       }
 
       if (match) {
@@ -471,49 +494,55 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     const list: SelectOption[] = [];
     const seenIds = new Set<string>();
 
-    const formatMachineOption = (m: any, isAssigned: boolean): SelectOption => {
-      const model = m.model ? `${m.model} (${m.machine_id})` : m.machine_id;
-      const serial = m.serial_number ? `S/N: ${m.serial_number}` : undefined;
+    const formatMachineOption = (m: any): SelectOption => {
+      const model = m.model || m.machine_name || m.machine_id;
+      const serial = `S/N: ${m.serial_number || '—'}`;
 
       return {
         value: m.id,
         label: model,
         code: m.machine_id,
         description: serial,
-        badge: isAssigned ? 'ASSIGNED' : 'SITE FLEET',
-        badgeVariant: isAssigned ? 'success' : 'neutral',
       };
     };
 
-    // 1. Strictly scope to worksite machinery if available
+    // 1. Strictly scope to worksite RENTED machinery within operator's assigned client scope
     if (currentContext?.site_machines && currentContext.site_machines.length > 0) {
       currentContext.site_machines.forEach((sm) => {
-        if (!seenIds.has(sm.id)) {
+        const isAllowedMachine =
+          isSupervisorOrAdmin ||
+          (sm.status === 'rented' && Boolean(sm.client_id)) ||
+          Boolean(currentContext.assigned_machine?.id && sm.id === currentContext.assigned_machine.id);
+        if (isAllowedMachine && !seenIds.has(sm.id)) {
           seenIds.add(sm.id);
-          const isAssigned = Boolean(
-            currentContext.assigned_machine?.id && sm.id === currentContext.assigned_machine.id
-          );
-          list.push(formatMachineOption(sm, isAssigned));
+          list.push(formatMachineOption(sm));
         }
       });
       return list;
     }
 
-    // 2. Fallback: current machine & lazy machines
-    if (currentContext?.machine?.id) {
+    // 2. Fallback: active machine if rented/assigned (lazy fleet only for supervisors/admins)
+    if (
+      currentContext?.machine?.id &&
+      (isSupervisorOrAdmin ||
+        ((currentContext.machine as any).status === 'rented' && Boolean(currentContext.machine.client_id)) ||
+        Boolean(currentContext.assigned_machine?.id && currentContext.machine.id === currentContext.assigned_machine.id))
+    ) {
       seenIds.add(currentContext.machine.id);
-      list.push(formatMachineOption(currentContext.machine, true));
+      list.push(formatMachineOption(currentContext.machine));
     }
 
-    (lazyMachines || []).forEach((m) => {
-      if (!seenIds.has(m.id)) {
-        seenIds.add(m.id);
-        list.push(formatMachineOption(m, false));
-      }
-    });
+    if (isSupervisorOrAdmin) {
+      (lazyMachines || []).forEach((m) => {
+        if (!seenIds.has(m.id)) {
+          seenIds.add(m.id);
+          list.push(formatMachineOption(m));
+        }
+      });
+    }
 
     return list;
-  }, [currentContext?.site_machines, currentContext?.assigned_machine, currentContext?.machine, lazyMachines]);
+  }, [currentContext?.site_machines, currentContext?.assigned_machine, currentContext?.machine, isSupervisorOrAdmin, lazyMachines]);
 
   const clientSelectOptions = useMemo<SelectOption[]>(() => {
     const list: SelectOption[] = [];
@@ -536,15 +565,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       list.push(formatClientOption(currentContext.client, true));
     }
 
-    (lazyClients || []).forEach((c) => {
-      if (!seenIds.has(c.id)) {
-        seenIds.add(c.id);
-        list.push(formatClientOption(c, false));
-      }
-    });
+    if (isSupervisorOrAdmin) {
+      (lazyClients || []).forEach((c) => {
+        if (!seenIds.has(c.id)) {
+          seenIds.add(c.id);
+          list.push(formatClientOption(c, false));
+        }
+      });
+    }
 
     return list;
-  }, [currentContext?.client, lazyClients]);
+  }, [currentContext?.client, isSupervisorOrAdmin, lazyClients]);
 
   // Load auto-saved draft from AsyncStorage on mount
   useEffect(() => {
@@ -557,10 +588,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             if (parsed.endMeter) setEndMeter(parsed.endMeter);
             if (parsed.selectedShiftCode) {
               const draftNorm = parsed.selectedShiftCode.replace(/^shift\s*/i, '').trim().toUpperCase();
-              const isAssigned =
-                assignedShiftCodes.length === 0 ||
-                assignedShiftCodes.some((ac) => ac.replace(/^shift\s*/i, '').trim().toUpperCase() === draftNorm);
-              if (isAssigned) {
+              const isValidCode =
+                availableShifts.length === 0 ||
+                availableShifts.some((s) => s.code.replace(/^shift\s*/i, '').trim().toUpperCase() === draftNorm);
+              if (isValidCode) {
                 setSelectedShiftCode(parsed.selectedShiftCode);
               }
             }
@@ -833,7 +864,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       return;
     }
 
-    if (!selectedShiftCode || !selectedShiftCode.trim()) {
+    if (!isVariableShift && (!selectedShiftCode || !selectedShiftCode.trim())) {
       haptics.reject();
       const err = { title: 'Shift Required', message: 'Please select an operational shift.' };
       postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
@@ -960,9 +991,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       const effectiveClient = activeClient || currentContext?.client;
       const effectiveLocation = (effectiveClient as any)?.site || (effectiveClient as any)?.city || (effectiveClient as any)?.address || null;
       const effectiveDate = shiftTiming?.resolvedStartDate || logDate;
-      const effectiveShift = (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase();
+      const effectiveShift = isVariableShift
+        ? ''
+        : (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase();
       const idempotencyKey = isStandby
         ? `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_standby`
+        : isVariableShift
+        ? `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_var_${(startTime || '').replace(/\s+/g, '')}_${(endTime || '').replace(/\s+/g, '')}`
         : `ihl_op_${effectiveMachine.id}_${effectiveOperatorId}_${effectiveDate}_${effectiveShift}_${(startTime || '').replace(/\s+/g, '')}`;
 
       // Pre-queue duplicate validation against local offline queue and cached server records
@@ -994,23 +1029,26 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         }
       }
 
-      // Resolve shift-matched assignment ID to prevent multi-shift collision on same machine
+      // Resolve exact machine + shift-matched assignment ID (never cross-link across machines or fixed shifts)
       const selectedNorm = (selectedShiftCode || '').replace(/^shift\s*/i, '').trim().toUpperCase();
-      const matchedAss = currentContext?.assigned_shifts?.find(
-        (s: any) => (s.shift_code || '').replace(/^shift\s*/i, '').trim().toUpperCase() === selectedNorm
-      );
-      const effectiveAssignmentId = matchedAss?.assignment_id || currentContext?.assignment_id || entryContext?.assignment_id || null;
+      const matchedAss = isVariableShift
+        ? currentContext?.assigned_shifts?.find((s: any) => s.machine_id === effectiveMachine.id)
+        : currentContext?.assigned_shifts?.find(
+            (s: any) =>
+              s.machine_id === effectiveMachine.id &&
+              (s.shift_code || '').replace(/^shift\s*/i, '').trim().toUpperCase() === selectedNorm
+          );
+      const effectiveAssignmentId = matchedAss?.assignment_id || null;
 
-      const finalRemarks = isStandby
-        ? `[Standby: ${standbyReason}]`
-        : (isBreakdown && breakdownReason.trim() ? `[Breakdown: ${breakdownReason.trim()}]` : null);
+      const trimmedBreakdownRemark = breakdownReason.trim();
+      const finalRemarks = !isStandby && isBreakdown && trimmedBreakdownRemark ? trimmedBreakdownRemark : null;
 
       const rpcParams = {
         p_assignment_id: effectiveAssignmentId,
         p_machine_id: effectiveMachine.id,
         p_operator_id: effectiveOperatorId,
         p_client_id: effectiveClient?.id || null,
-        p_shift_code: selectedShiftCode || null,
+        p_shift_code: isVariableShift ? null : (selectedShiftCode || null),
         p_log_date: shiftTiming.resolvedStartDate || logDate,
         p_end_date: isStandby ? (shiftTiming.resolvedStartDate || logDate) : (shiftTiming.resolvedEndDate || logDate),
         p_start_datetime: isStandby ? null : (shiftTiming.startDateTime?.toISOString() || null),
@@ -1024,9 +1062,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         p_is_breakdown: isStandby ? false : isBreakdown,
         p_breakdown_start_time: !isStandby && isBreakdown ? breakdownStartTime : null,
         p_breakdown_end_time: !isStandby && isBreakdown ? breakdownEndTime : null,
-        p_breakdown_duration: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
+        p_breakdown_duration: !isStandby && isBreakdown && breakdownStats?.isValid ? breakdownStats.fullBreakdownString : null,
         p_breakdown_hours: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
-        p_shift: selectedShiftCode ? `Shift ${selectedShiftCode}` : null,
+        p_shift: isVariableShift ? null : (selectedShiftCode ? `Shift ${selectedShiftCode}` : null),
         p_machine_condition: isStandby ? 'good' : (isBreakdown ? 'breakdown' : 'good'),
         p_location: effectiveLocation,
         p_remarks: finalRemarks,
@@ -1041,7 +1079,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       logPayload = {
         assignment_id: effectiveAssignmentId,
         machine_id: effectiveMachine.id,
-        shift_code: selectedShiftCode,
+        shift_code: isVariableShift ? null : selectedShiftCode,
         client_id: effectiveClient?.id || null,
         location: effectiveLocation,
         start_meter: startNum,
@@ -1053,9 +1091,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         is_breakdown: isStandby ? false : isBreakdown,
         breakdown_start_time: !isStandby && isBreakdown ? breakdownStartTime : null,
         breakdown_end_time: !isStandby && isBreakdown ? breakdownEndTime : null,
-        breakdown_duration: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationFormatted : null,
+        breakdown_duration: !isStandby && isBreakdown && breakdownStats?.isValid ? breakdownStats.fullBreakdownString : null,
         breakdown_hours: !isStandby && isBreakdown && breakdownStats ? breakdownStats.durationDecimalHours : 0,
-        shift: selectedShiftCode ? `Shift ${selectedShiftCode}` : null,
+        shift: isVariableShift ? null : (selectedShiftCode ? `Shift ${selectedShiftCode}` : null),
         machine_condition: isStandby ? 'good' : (isBreakdown ? 'breakdown' : 'good'),
         remarks: finalRemarks,
         operator_id: effectiveOperatorId,
@@ -1077,8 +1115,16 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (!valResult.success) {
         haptics.reject();
         const firstError = valResult.error.issues[0]?.message || 'Invalid shift log payload.';
-        postNotification({ category: 'log_entry', title: 'Validation Error', body: firstError, severity: 'error' });
-        toast('error', 'Validation Error', firstError);
+        const parsedValidation = parseOperationalErrorMessage(new Error(firstError), {
+          logDate: shiftTiming.resolvedStartDate || logDate,
+          startTime,
+          endTime,
+          shiftCode: effectiveShift,
+          startMeter: startNum,
+          endMeter: endNum,
+        });
+        postNotification({ category: 'log_entry', title: parsedValidation.title, body: parsedValidation.message, severity: 'error' });
+        toast('error', parsedValidation.title, parsedValidation.message);
         submittingRef.current = false;
         setIsSubmitting(false);
         return;
@@ -1342,7 +1388,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       }
 
       const parsedErr = parseOperationalErrorMessage(err, {
+        logDate: shiftTiming?.resolvedStartDate || logDate,
+        startTime,
         endTime,
+        shiftCode: isVariableShift
+          ? undefined
+          : (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase(),
         startMeter: startNum,
         endMeter: endNum,
         assignedShifts: assignedShiftCodes,
@@ -1415,8 +1466,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   // there is no assignment and no site fleet available. While loading, fall through to the
   // full form so the static shell is instantly visible with inline skeleton placeholders.
   const hasAvailableMachines = Boolean(
-    (currentContext?.machine && currentContext.machine.id) ||
-    (currentContext?.site_machines && currentContext.site_machines.length > 0)
+    machineSelectOptions.length > 0 ||
+    (isSupervisorOrAdmin && currentContext?.machine && currentContext.machine.id)
   );
   if (!isLoading && !hasAvailableMachines) {
     return (
@@ -1476,7 +1527,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       <View style={[styles.titleDivider, { backgroundColor: theme.colors.hairline }]} />
 
-      {/* 1. OPERATED MACHINE & SITE SECTION */}
+      {/* 1. SELECT MACHINE SECTION */}
       <View
         style={[
           styles.sectionBox,
@@ -1486,20 +1537,40 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           },
         ]}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
           <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute, marginBottom: 0 }]}>
-            OPERATED MACHINE &amp; SITE
+            SELECT MACHINE
           </Text>
-          {Boolean(activeMachine?.id && currentContext?.assigned_machine?.id && activeMachine.id === currentContext.assigned_machine.id) ? (
-            <Badge variant="success" size="sm" icon={<CheckCircle2 size={12} color="#16a34a" />} label="Assigned Equipment" />
-          ) : activeMachine ? (
-            <Badge variant="neutral" size="sm" label="Site Equipment (Unassigned)" />
-          ) : null}
+          {Boolean(activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name) && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: theme.colors.hairline,
+                backgroundColor: theme.colors.canvasElevated,
+                maxWidth: '65%',
+              }}
+            >
+              <Building2 size={12} color={isDark ? '#4ade80' : '#16a34a'} />
+              <Text
+                variant="caption"
+                weight="semibold"
+                numberOfLines={1}
+                style={{ color: theme.colors.ink, flexShrink: 1 }}
+              >
+                {activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name}
+              </Text>
+            </View>
+          )}
         </View>
 
-        {/* Machine Dropdown Selection Scoped Exclusively to Worksite Machinery */}
+        {/* Machine Dropdown Selection Scoped to Worksite Machinery */}
         <SearchableSelect
-          label="Select Machine (Site Fleet)"
           required
           options={machineSelectOptions}
           value={selectedMachineId || activeMachine?.id || ''}
@@ -1509,93 +1580,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           leftIcon={<Truck size={16} color={isDark ? '#38bdf8' : '#0284c7'} />}
           presentation="dropdown"
           searchable={true}
+          compactText={true}
           searchPlaceholder="Search machine ID, model, serial..."
         />
-
-        {/* Selected Machine Card & Client Details Card */}
-        {activeMachine && (
-          <View style={{ gap: 8, marginTop: 10 }}>
-            {/* Machine Card */}
-            <View
-              style={[
-                styles.infoCard,
-                {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: isDark ? 'rgba(56,189,248,0.1)' : '#f0f9ff',
-                    borderColor: isDark ? 'rgba(56,189,248,0.2)' : '#bae6fd',
-                  },
-                ]}
-              >
-                <Truck size={18} color={isDark ? '#38bdf8' : '#0284c7'} />
-              </View>
-              <View style={styles.infoContent}>
-                <Text variant="body" weight="semibold" style={[styles.infoTitle, { color: theme.colors.ink }]}>
-                  {activeMachine.model ? `${activeMachine.model} (${activeMachine.machine_id})` : activeMachine.machine_id}
-                </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                  <View
-                    style={[
-                      styles.serialBadge,
-                      {
-                        backgroundColor: theme.colors.canvas,
-                        borderColor: theme.colors.hairline,
-                      },
-                    ]}
-                  >
-                    <Text variant="mono" style={[styles.serialBadgeText, { color: theme.colors.mute }]}>
-                      S/N: {activeMachine.serial_number || '—'}
-                    </Text>
-                  </View>
-                  {Boolean(currentContext?.assigned_machine?.id && activeMachine.id === currentContext.assigned_machine.id) && (
-                    <Badge variant="success" size="sm" label="Assigned" />
-                  )}
-                </View>
-              </View>
-            </View>
-
-            {/* Client & Site Card */}
-            <View
-              style={[
-                styles.infoCard,
-                {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: isDark ? 'rgba(74,222,128,0.1)' : '#f0fdf4',
-                    borderColor: isDark ? 'rgba(74,222,128,0.2)' : '#bbf7d0',
-                  },
-                ]}
-              >
-                <Building2 size={18} color={isDark ? '#4ade80' : '#16a34a'} />
-              </View>
-              <View style={styles.infoContent}>
-                <Text variant="body" weight="semibold" style={[styles.infoTitle, { color: theme.colors.ink }]}>
-                  {activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name || 'Worksite Client'}
-                </Text>
-                <View style={styles.locationRow}>
-                  <MapPin size={12} color="#f43f5e" style={{ marginRight: 4, marginTop: 2 }} />
-                  <Text variant="caption" style={[styles.locationText, { color: theme.colors.mute }]} numberOfLines={2}>
-                    {(activeClient as any)?.site || (activeMachine as any)?.site_name || currentContext?.client?.site || 'Base Worksite'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
       </View>
 
       {/* 2. HMR SECTION (Screenshot 1) */}
@@ -1614,25 +1601,24 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             HMR
           </Text>
 
-          {/* Running Hours Dynamic Badge */}
-          {isStandby ? (
-            <Badge variant="warning" size="sm" label="Standby: 0.0 hrs" />
-          ) : isMeterRegressed ? (
-            <Badge variant="error" size="sm" label="Invalid Meter" />
+          {/* Running Hours Dynamic Pill */}
+          {isMeterRegressed ? (
+            <Badge variant="error" size="sm" shape="pill" label="Invalid Meter" />
           ) : isOver24Hours ? (
-            <Badge variant="warning" size="sm" label=">24 hrs" />
+            <Badge variant="warning" size="sm" shape="pill" label=">24 hrs" />
           ) : runningHours > 0 ? (
-            <Badge variant="success" size="sm" label={`RT: ${runningHours.toFixed(1)} hrs`} />
+            <Badge variant="success" size="sm" shape="pill" label={`${runningHours.toFixed(1)} hrs`} />
           ) : (
-            <Badge variant="outline" size="sm" label="RT: 0.0 hrs" />
+            <Badge variant="outline" size="sm" shape="pill" label="0.0 hrs" />
           )}
         </View>
 
-        {/* Start Meter Field */}
-        <View style={styles.meterField}>
+        <View style={styles.meterRow}>
+          {/* Start Meter Field */}
+          <View style={[styles.meterField, styles.meterColumn]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
-              Start Meter (HMR) <Text style={{ color: '#ef4444' }}>*</Text>
+              Start <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
           </View>
 
@@ -1665,16 +1651,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               ]}
             />
           )}
-          <Text variant="caption" style={[styles.helperText, { color: theme.colors.mute }]}>
-            Auto-filled from last recorded data. Tap to change.
-          </Text>
         </View>
 
-        {/* End Meter Field */}
-        <View style={[styles.meterField, { marginTop: 10 }]}>
+          {/* End Meter Field */}
+          <View style={[styles.meterField, styles.meterColumn]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
-              End Meter (HMR) <Text style={{ color: '#ef4444' }}>*</Text>
+              End <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
             <Text variant="mono" style={{ color: theme.colors.mute }}>
               Min: {startNum.toFixed(1)}
@@ -1717,6 +1700,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           {isOver24Hours && (
             <FormError message="Running hours cannot exceed 24 hours per shift." />
           )}
+          </View>
         </View>
       </View>
 
@@ -1826,71 +1810,15 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
               {isStandby ? 'STANDBY MODE' : 'SHIFT'}
             </Text>
-            {isStandby ? (
-              <Badge variant="warning" size="sm" label="Machine Idle" />
-            ) : isVariableShift ? (
-              <Badge variant="info" size="sm" label="Variable Shift" />
+            {isVariableShift ? (
+              <Badge variant="info" size="sm" shape="pill" label="Variable Shift" />
             ) : null}
           </View>
 
-          {/* Standby toggle / Duration Badge */}
+          {/* Shift Duration Pill */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {!isStandby ? (
-              <Pressable
-                variant="buttonSecondary"
-                haptic="toggle"
-                onPress={() => {
-                  haptics.toggle(true);
-                  setIsStandby(true);
-                  setEndMeter(startMeter);
-                }}
-                style={{
-                  minHeight: 44,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 8,
-                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7',
-                  borderWidth: 1,
-                  borderColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#fde68a',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <PauseCircle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
-                <Text variant="caption" weight="semibold" style={{ color: isDark ? '#fbbf24' : '#b45309' }}>
-                  + Standby (Idle)
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                variant="buttonSecondary"
-                haptic="toggle"
-                onPress={() => {
-                  haptics.toggle(false);
-                  setIsStandby(false);
-                }}
-                style={{
-                  minHeight: 44,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 8,
-                  backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe',
-                  borderWidth: 1,
-                  borderColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#bae6fd',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <Text variant="caption" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
-                  Switch to Regular Shift
-                </Text>
-              </Pressable>
-            )}
-
-            {!isStandby && shiftDurationHours > 0 && (
-              <Badge variant="neutral" size="sm" label={`${shiftDurationHours.toFixed(1)} hrs`} />
+            {shiftDurationHours > 0 && (
+              <Badge variant="neutral" size="sm" shape="pill" label={`${shiftDurationHours.toFixed(1)} hrs`} />
             )}
           </View>
         </View>
@@ -2016,27 +1944,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               />
             </View>
 
-            {/* Live Hours Calculation Feedback Strip */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-              <Badge
-                variant="info"
-                size="sm"
-                label={`Total Duration: ${shiftEstimate.durationHours.toFixed(1)} hrs`}
-              />
-              <Badge
-                variant="success"
-                size="sm"
-                label={`Regular Pay: ${shiftEstimate.regularHours.toFixed(1)} hrs`}
-              />
-              {shiftEstimate.overtimeHours > 0 && (
-                <Badge
-                  variant="warning"
-                  size="sm"
-                  label={`Daily Overtime: ${shiftEstimate.overtimeHours.toFixed(1)} hrs`}
-                />
-              )}
-            </View>
-
             {/* Mechanical Plausibility Warning */}
             {shiftEstimate.mechanicalWarning && (
               <View
@@ -2072,11 +1979,20 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               </Text>
             </View>
 
-            <ShiftCardSelector
-              shiftCodes={availableShifts as unknown as ShiftCardItem[]}
-              selectedCode={selectedShiftCode}
-              onSelect={handleSelectShift}
-            />
+            {availableShifts.length > 0 ? (
+              <ShiftCardSelector
+                shiftCodes={availableShifts as unknown as ShiftCardItem[]}
+                selectedCode={selectedShiftCode}
+                onSelect={handleSelectShift}
+              />
+            ) : (
+              <View style={[styles.unassignedWarningBanner, { backgroundColor: isDark ? '#171717' : '#f8fafc', borderColor: theme.colors.hairline }]}>
+                <AlertTriangle size={14} color={theme.colors.mute} />
+                <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+                  No fixed shifts configured for this client yet. Create shifts in Client &rarr; Shifts.
+                </Text>
+              </View>
+            )}
 
             {/* Informative notice if operator has no formal assignment on selected work date */}
             {!currentContext?.assigned_machine?.id && (
@@ -2130,7 +2046,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                       flex: 1,
                     }}
                   >
-                    Assigned: Shift {assignedShiftCodes.join(', ')} · Logging: Shift {selectedShiftCode}
+                    Assigned: Shift {assignedShiftCodes.join(', ')} · Logging: Shift {selectedShiftCode} (Client Scope)
                   </Text>
                 </View>
                 {resolvedInitialShift && (
@@ -2250,7 +2166,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 />
               </View>
 
-              {/* Duration Window Pink Badge */}
               {breakdownStats && (
                 <View
                   style={[
@@ -2267,21 +2182,21 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                       color: isDark ? '#fb7185' : '#e11d48',
                     }}
                   >
-                    Duration: {breakdownStartTime} - {breakdownEndTime} ({breakdownStats.durationDecimalHours} hrs)
+                    Duration: {breakdownStats.fullBreakdownString || `${breakdownStartTime} - ${breakdownEndTime} (${breakdownStats.durationDecimalHours} hrs)`}
                   </Text>
                 </View>
               )}
 
-              {/* Reason Textarea */}
+              {/* Optional Remarks Textarea */}
               <View style={{ marginTop: 8 }}>
                 <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink, marginBottom: 4 }]}>
-                  Breakdown Reason & Action Taken
+                  Remarks (Optional)
                 </Text>
                 <Textarea
                   numberOfLines={2}
                   value={breakdownReason}
                   onChangeText={setBreakdownReason}
-                  placeholder="e.g. Hydraulic pipe leakage replaced..."
+                  placeholder="Optional remark (leave empty if none)..."
                   placeholderTextColor={theme.colors.mute}
                   style={[
                     styles.reasonInput,
@@ -2293,9 +2208,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                     },
                   ]}
                 />
-                {isBreakdown && !breakdownReason.trim() && (
-                  <FormError message="Breakdown reason & action taken is required when reporting a breakdown." />
-                )}
               </View>
             </Animated.View>
           )}
@@ -2446,6 +2358,15 @@ const styles = StyleSheet.create({
   },
   meterField: {
     marginTop: 2,
+  },
+  meterRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 2,
+  },
+  meterColumn: {
+    flex: 1,
   },
   meterLabelRow: {
     flexDirection: 'row',

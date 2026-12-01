@@ -28,6 +28,7 @@ export interface ClientItemData {
   billing_state?: string;
   billing_pincode?: string;
   maintenance_allowance_minutes?: number;
+  shift_type?: 'fixed' | 'variable';
   status: 'active' | 'inactive';
 }
 
@@ -71,6 +72,8 @@ export interface ClientModalProps {
   setAllowanceHours: (val: string) => void;
   allowanceMinutes: string;
   setAllowanceMinutes: (val: string) => void;
+  shiftType?: 'fixed' | 'variable';
+  setShiftType?: (val: 'fixed' | 'variable') => void;
   selectedPresetId: string;
   setSelectedPresetId: (val: string) => void;
   onSave: () => void;
@@ -116,6 +119,8 @@ export const ClientModal: React.FC<ClientModalProps> = ({
   setAllowanceHours,
   allowanceMinutes,
   setAllowanceMinutes,
+  shiftType = 'fixed',
+  setShiftType,
   selectedPresetId,
   setSelectedPresetId,
   onSave,
@@ -443,7 +448,54 @@ export const ClientModal: React.FC<ClientModalProps> = ({
             </View>
           </View>
 
-          {!editingClient && (
+          {/* Section 5: Shift Operating Model & Templates */}
+          <View style={[styles.formSection, { borderColor: theme.colors.hairline, backgroundColor: theme.colors.canvas }]}>
+            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, textTransform: 'uppercase', marginBottom: 4 }}>
+              Shift Operating Model
+            </Text>
+            <Text variant="caption" style={{ color: theme.colors.mute, marginBottom: 8 }}>
+              Choose fixed client shift schedules or variable working hours (operators enter manual clock times and shifts stay null).
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {([
+                { value: 'fixed' as const, title: 'Fixed Shifts', sub: 'Client creates shifts' },
+                { value: 'variable' as const, title: 'Variable Shift', sub: 'Manual clock entry' },
+              ]).map((opt) => {
+                const isSelected = shiftType === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    variant="cardSelect"
+                    haptic="select"
+                    onPress={() => {
+                      setShiftType?.(opt.value);
+                      if (opt.value === 'variable') {
+                        setSelectedPresetId('none');
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      borderWidth: 1.5,
+                      borderColor: isSelected ? theme.colors.primary : theme.colors.hairline,
+                      backgroundColor: isSelected ? (isDark ? 'rgba(0, 112, 243, 0.1)' : 'rgba(0, 112, 243, 0.05)') : theme.colors.canvasElevated,
+                      borderRadius: radiusNumeric.sm,
+                      padding: 10,
+                      minHeight: 44,
+                    }}
+                  >
+                    <Text variant="body" weight="semibold" style={{ color: isSelected ? theme.colors.primary : theme.colors.ink }}>
+                      {opt.title}
+                    </Text>
+                    <Text variant="caption" style={{ color: isSelected ? theme.colors.primary : theme.colors.mute }}>
+                      {opt.sub}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {!editingClient && shiftType !== 'variable' && (
             <View style={[styles.formSection, { borderColor: theme.colors.hairline, backgroundColor: theme.colors.canvas }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                 <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, textTransform: 'uppercase' }}>

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Send } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useToast, Button } from "@/components/ui";
 import {
   getISTDateString,
@@ -13,6 +14,8 @@ import {
   calculateEffectiveShiftDurationHours,
   isShiftCodeEqual,
   estimateShiftHoursAndOvertime,
+  DEFAULT_STANDBY_REASON,
+  parseOperationalErrorMessage,
 } from "@reachinternational/utils";
 import type { User, OperatorEntryContext, Machine, OperatorLastLogSummary, ClientShiftCode } from "@reachinternational/types";
 import { submitOperatorHourLogAction, getOperatorEntryContextAction } from "@/app/actions/operators";
@@ -89,6 +92,7 @@ export function OperatorEntryClient({
   const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const shouldReduceMotion = useReducedMotion();
   const urlTab = searchParams.get("tab");
 
   const activeTab: "entry" | "history" =
@@ -108,7 +112,8 @@ export function OperatorEntryClient({
     }
   }, [searchParams, router]);
 
-  // Real-time listener & offline resilience sync for assisted shift logs dispatched on operator's behalf
+  // Passive real-time broadcast listener for assisted shift logs dispatched on operator's behalf
+  // (Zero extra unrendered DB queries on page mount)
   useEffect(() => {
     if (!user?.id) return;
 
@@ -117,9 +122,9 @@ export function OperatorEntryClient({
     let hasSyncedNotifications = false;
     let isSyncing = false;
 
-    // 1. Sync assisted shift entries recorded while the operator was offline (at most ONCE per
-    //    mount). General in-app notifications (shift reminders, lock alerts, approvals)
-    //    belong strictly inside the NotificationBell inbox and are NEVER toasted on page mount.
+    // Sync assisted shift entries recorded while the operator was offline (at most ONCE per
+    // mount). General in-app notifications belong strictly inside the NotificationBell inbox
+    // and are NEVER toasted on page mount.
     const syncOfflineNotifications = async () => {
       if (isSyncing || hasSyncedNotifications || !isActive) return;
       isSyncing = true;
@@ -154,7 +159,6 @@ export function OperatorEntryClient({
 
     syncOfflineNotifications();
 
-    // 2. Real-time WebSocket alert channel
     const alertChannel = supabase.channel(`operator-alerts:${user.id}`);
 
     alertChannel
@@ -167,7 +171,6 @@ export function OperatorEntryClient({
             data.body || `A supervisor recorded your shift on equipment ${data.machineCode || "Equipment"} (${data.runningHours}h).`
           );
 
-          // Native OS Desktop Notification if supported and permitted
           if (
             typeof window !== "undefined" &&
             "Notification" in window &&
@@ -183,15 +186,10 @@ export function OperatorEntryClient({
             }
           }
 
-          // Trigger Next.js router refresh to update entry context & logs in real-time
           router.refresh();
         }
       })
-      .subscribe((status: string) => {
-        if (status === "SUBSCRIBED") {
-          syncOfflineNotifications();
-        }
-      });
+      .subscribe();
 
     return () => {
       isActive = false;
@@ -220,7 +218,16 @@ export function OperatorEntryClient({
   const [endMeter, setEndMeter] = useState<string>(() => initialHmrStr);
   const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(true);
 
-  // Synchronize context when logDate changes to support 100% date-independent assignment history
+  // Synchronize context ONLY when logDate changes (never re-fetch after handleSelectMachine updates machine)
+  const selectedMachineIdRef = useRef<string>(
+    initialContext.assigned_machine?.id || initialContext.machine?.id || ""
+  );
+  const lastFetchedContextKeyRef = useRef<string>(
+    `${(() => {
+      const paramDate = searchParams?.get("date");
+      return paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate) ? paramDate : getISTDateString();
+    })()}::${initialContext.machine?.id || ""}`
+  );
   const isInitialMount = useRef(true);
   useEffect(() => {
     if (isInitialMount.current) {
@@ -228,13 +235,26 @@ export function OperatorEntryClient({
       return;
     }
 
+    const requestKey = `${logDate}::${selectedMachineIdRef.current}`;
+    if (lastFetchedContextKeyRef.current === requestKey) {
+      return;
+    }
+
     let isCancelled = false;
     async function syncDateContext() {
       setIsContextLoading(true);
       try {
-        const res = await getOperatorEntryContextAction(user.id, logDate, context.machine?.id);
+        const res = await getOperatorEntryContextAction(
+          user.id,
+          logDate,
+          selectedMachineIdRef.current || undefined
+        );
         if (!isCancelled && res.success && res.data) {
           const newCtx = res.data;
+          lastFetchedContextKeyRef.current = `${logDate}::${newCtx.machine?.id || selectedMachineIdRef.current}`;
+          if (newCtx.machine?.id) {
+            selectedMachineIdRef.current = newCtx.machine.id;
+          }
           setContext(newCtx);
           const logged = newCtx.today_logged_shift_codes || [];
           setTodayLoggedCodes(logged);
@@ -251,10 +271,88 @@ export function OperatorEntryClient({
               setEndMeter(String(highestEnd));
             }
           }
-          const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0 ? newCtx.shift_codes : DEFAULT_CLIENT_SHIFTS;
+          const newIsVar = Boolean(
+            newCtx.client_shift_type === "variable" || (newCtx.client as any)?.shift_type === "variable"
+          );
+          if (newIsVar) {
+            setSelectedShiftCode("");
+          } else {
+            const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0
+              ? newCtx.shift_codes
+              : (newCtx.client?.id ? [] : DEFAULT_CLIENT_SHIFTS);
+            const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
+            const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
+            let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || effShifts[0]?.code || "";
+            if (isAssignedLogged) {
+              const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+              if (unlogged) targetShiftCode = unlogged.code;
+            }
+            setSelectedShiftCode(targetShiftCode);
+            const targetShift = effShifts.find((s) => isShiftCodeEqual(s.code, targetShiftCode));
+            if (targetShift) {
+              const s = formatTo12Hour(targetShift.start_time || targetShift.raw_start_time);
+              if (s) setStartTime(s);
+              const e = formatTo12Hour(targetShift.end_time || targetShift.raw_end_time);
+              if (e) setEndTime(e);
+              const otHours = targetShift.default_ot_minutes && targetShift.default_ot_minutes > 0
+                ? (targetShift.default_ot_minutes / 60).toString()
+                : "0";
+              setOvertimeHours(otHours);
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load operator context for date:", err);
+      } finally {
+        if (!isCancelled) setIsContextLoading(false);
+      }
+    }
+
+    syncDateContext();
+    return () => {
+      isCancelled = true;
+    };
+  }, [logDate, user.id]);
+
+  // Handle equipment selection change from the site fleet dropdown (single RPC fetch)
+  const handleSelectMachine = useCallback(async (machineId: string) => {
+    if (!machineId || machineId === context.machine?.id) return;
+    selectedMachineIdRef.current = machineId;
+    lastFetchedContextKeyRef.current = `${logDate}::${machineId}`;
+    setIsContextLoading(true);
+    try {
+      const res = await getOperatorEntryContextAction(user.id, logDate, machineId);
+      if (res.success && res.data) {
+        const newCtx = res.data;
+        lastFetchedContextKeyRef.current = `${logDate}::${newCtx.machine?.id || machineId}`;
+        setContext(newCtx);
+        const logged = newCtx.today_logged_shift_codes || [];
+        setTodayLoggedCodes(logged);
+        setTodayLogs(newCtx.today_logs || []);
+        if (newCtx.last_hmr !== undefined && newCtx.last_hmr !== null) {
+          const hmrStr = String(newCtx.last_hmr);
+          setStartMeter(hmrStr);
+          setEndMeter(hmrStr);
+        }
+        if (newCtx.today_logs && newCtx.today_logs.length > 0) {
+          const highestEnd = Math.max(...newCtx.today_logs.map((l: any) => Number(l.end_meter) || 0));
+          if (highestEnd > 0) {
+            setStartMeter(String(highestEnd));
+            setEndMeter(String(highestEnd));
+          }
+        }
+        const newIsVar = Boolean(
+          newCtx.client_shift_type === "variable" || (newCtx.client as any)?.shift_type === "variable"
+        );
+        if (newIsVar) {
+          setSelectedShiftCode("");
+        } else {
+          const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0
+            ? newCtx.shift_codes
+            : (newCtx.client?.id ? [] : DEFAULT_CLIENT_SHIFTS);
           const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
           const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
-          let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || "S1";
+          let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || effShifts[0]?.code || "";
           if (isAssignedLogged) {
             const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
             if (unlogged) targetShiftCode = unlogged.code;
@@ -272,63 +370,6 @@ export function OperatorEntryClient({
             setOvertimeHours(otHours);
           }
         }
-      } catch (err) {
-        console.error("Failed to load operator context for date:", err);
-      } finally {
-        if (!isCancelled) setIsContextLoading(false);
-      }
-    }
-
-    syncDateContext();
-    return () => {
-      isCancelled = true;
-    };
-  }, [logDate, user.id, context.machine?.id]);
-
-  // Handle equipment selection change from the site fleet dropdown
-  const handleSelectMachine = useCallback(async (machineId: string) => {
-    if (!machineId || machineId === context.machine?.id) return;
-    setIsContextLoading(true);
-    try {
-      const res = await getOperatorEntryContextAction(user.id, logDate, machineId);
-      if (res.success && res.data) {
-        const newCtx = res.data;
-        setContext(newCtx);
-        const logged = newCtx.today_logged_shift_codes || [];
-        setTodayLoggedCodes(logged);
-        setTodayLogs(newCtx.today_logs || []);
-        if (newCtx.last_hmr !== undefined && newCtx.last_hmr !== null) {
-          const hmrStr = String(newCtx.last_hmr);
-          setStartMeter(hmrStr);
-          setEndMeter(hmrStr);
-        }
-        if (newCtx.today_logs && newCtx.today_logs.length > 0) {
-          const highestEnd = Math.max(...newCtx.today_logs.map((l: any) => Number(l.end_meter) || 0));
-          if (highestEnd > 0) {
-            setStartMeter(String(highestEnd));
-            setEndMeter(String(highestEnd));
-          }
-        }
-        const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0 ? newCtx.shift_codes : DEFAULT_CLIENT_SHIFTS;
-        const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
-        const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
-        let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || "S1";
-        if (isAssignedLogged) {
-          const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
-          if (unlogged) targetShiftCode = unlogged.code;
-        }
-        setSelectedShiftCode(targetShiftCode);
-        const targetShift = effShifts.find((s) => isShiftCodeEqual(s.code, targetShiftCode));
-        if (targetShift) {
-          const s = formatTo12Hour(targetShift.start_time || targetShift.raw_start_time);
-          if (s) setStartTime(s);
-          const e = formatTo12Hour(targetShift.end_time || targetShift.raw_end_time);
-          if (e) setEndTime(e);
-          const otHours = targetShift.default_ot_minutes && targetShift.default_ot_minutes > 0
-            ? (targetShift.default_ot_minutes / 60).toString()
-            : "0";
-          setOvertimeHours(otHours);
-        }
         toast("info", "Machine Selected", `Switched to ${newCtx.machine?.machine_id || "equipment"}.`);
       }
     } catch (err) {
@@ -345,12 +386,21 @@ export function OperatorEntryClient({
     setStartMeter(val);
   }, [startMeter]);
 
+  // Variable shift detection from client context
+  const isVariableShift = Boolean(
+    context.client_shift_type === "variable" ||
+    (context.client as any)?.shift_type === "variable"
+  );
+
   // Compute effective shifts available for this machine / client
+  // Fixed clients read ONLY their created shifts; variable clients have NO shift slots.
   const availableShifts = useMemo<ClientShiftCode[]>(() => {
-    return context.shift_codes && context.shift_codes.length > 0
-      ? context.shift_codes
-      : DEFAULT_CLIENT_SHIFTS;
-  }, [context.shift_codes]);
+    if (isVariableShift) return [];
+    if (context.shift_codes && context.shift_codes.length > 0) {
+      return context.shift_codes;
+    }
+    return context.client?.id ? [] : DEFAULT_CLIENT_SHIFTS;
+  }, [isVariableShift, context.shift_codes, context.client?.id]);
 
   // Active assigned shift codes for operator on this machine
   const assignedShiftCodes = useMemo<string[]>(() => {
@@ -377,6 +427,7 @@ export function OperatorEntryClient({
   }, [context, availableShifts]);
 
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>(() => {
+    if (isVariableShift) return "";
     const paramShift = searchParams?.get("shift");
     if (paramShift) return paramShift;
     const logged = context.today_logged_shift_codes || [];
@@ -384,7 +435,7 @@ export function OperatorEntryClient({
       return resolvedInitialShift.code;
     }
     const unlogged = availableShifts.find((s) => !logged.some((c: string) => isShiftCodeEqual(c, s.code)));
-    return unlogged?.code || resolvedInitialShift?.code || context.assigned_shift_code || "S1";
+    return unlogged?.code || resolvedInitialShift?.code || context.assigned_shift_code || availableShifts[0]?.code || "";
   });
 
   // Deep Link Parameter Handlers (?date=YYYY-MM-DD&shift=CODE&machine=UUID)
@@ -486,15 +537,9 @@ export function OperatorEntryClient({
   const [breakdownEndTime, setBreakdownEndTime] = useState<string>("03:00 PM");
   const [breakdownReason, setBreakdownReason] = useState<string>("");
 
-  // Variable shift detection from client context
-  const isVariableShift = Boolean(
-    context.client_shift_type === "variable" ||
-    (context.client as any)?.shift_type === "variable"
-  );
-
-  // Standby state
+  // Standby state (isVariableShift defined earlier above availableShifts)
   const [isStandby, setIsStandby] = useState<boolean>(false);
-  const [standbyReason, setStandbyReason] = useState<string>("heavy_rain");
+  const [standbyReason, setStandbyReason] = useState<string>(DEFAULT_STANDBY_REASON);
   const [standbyMinutes, setStandbyMinutes] = useState<number>(0);
 
   // Submission & Draft State
@@ -645,7 +690,7 @@ export function OperatorEntryClient({
       return;
     }
 
-    if (!selectedShiftCode || !selectedShiftCode.trim()) {
+    if (!isVariableShift && (!selectedShiftCode || !selectedShiftCode.trim())) {
       toast("error", "Shift Required", "Please select an operational shift.");
       return;
     }
@@ -653,43 +698,43 @@ export function OperatorEntryClient({
     if (!isVariableShift && !isStandby && todayLoggedCodes.some((code) => isShiftCodeEqual(code, selectedShiftCode))) {
       toast(
         "error",
-        "Shift Conflict",
-        `Shift ${selectedShiftCode} has already been recorded for ${context.machine?.machine_id || "this machine"} on ${logDate}. Duplicate entries on the same shift are not permitted.`
+        "Shift Already Entered",
+        `Shift ${selectedShiftCode} is already recorded for ${context.machine?.machine_id || "this machine"} on ${logDate}.`
       );
       return;
     }
 
     if (isStandby) {
       if (startNum !== endNum) {
-        toast("error", "Invalid Standby Reading", "For standby entries, starting and ending meters must be identical.");
+        toast("error", "Invalid Standby Meter", "Start and end meter readings must be the same for standby.");
         return;
       }
       if (!standbyReason) {
-        toast("error", "Reason Required", "Please select a reason for machine standby.");
+        toast("error", "Standby Reason Required", "Select a reason why the equipment was idle.");
         return;
       }
     } else {
       if (!endMeter.trim() || endNum < startNum) {
-        toast("error", "Invalid Meter", `End meter must be ≥ start meter (${startNum.toFixed(1)}).`);
+        toast("error", "Meter Reading Error", `End meter must be at least the start meter (${startNum.toFixed(1)}).`);
         return;
       }
 
       if (runningHours > 24) {
-        toast("error", "Excessive Hours", "Running hours cannot exceed 24h per shift.");
+        toast("error", "Too Many Hours", "A single shift cannot exceed 24 hours.");
         return;
       }
 
       if (isBreakdown) {
         if (!breakdownStartTime || !breakdownEndTime) {
-          toast("error", "Window Required", "Enter breakdown start and end times.");
+          toast("error", "Breakdown Time Required", "Enter both the breakdown start and end times.");
           return;
         }
         const maxAllowedDuration = shiftDurationHours > 0 ? shiftDurationHours : 24;
         if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowedDuration) {
           toast(
             "error",
-            "Breakdown Exceeds Shift",
-            `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowedDuration}h).`
+            "Breakdown Too Long",
+            "Breakdown time cannot be longer than the shift."
           );
           return;
         }
@@ -706,20 +751,27 @@ export function OperatorEntryClient({
       bkdHours = breakdownStats.durationDecimalHours;
     }
 
-    const finalRemarks = isStandby
-      ? `[Standby: ${standbyReason}]`
-      : (isBreakdown && breakdownReason.trim() ? `[Breakdown: ${breakdownReason.trim()}]` : undefined);
+    const trimmedBreakdownRemark = breakdownReason.trim();
+    const finalRemarks = isBreakdown && trimmedBreakdownRemark ? trimmedBreakdownRemark : undefined;
 
-    const effectiveShift = (selectedShiftCode || "").replace(/^shift\s*/i, "").trim().toUpperCase();
+    const effectiveShift = isVariableShift
+      ? undefined
+      : (selectedShiftCode || "").replace(/^shift\s*/i, "").trim().toUpperCase();
     const deterministicKey = isStandby
       ? `ihl_web_${context.machine.id}_${user.id}_${logDate}_standby`
+      : isVariableShift
+      ? `ihl_web_${context.machine.id}_${user.id}_${logDate}_var_${(startTime || "").replace(/\s+/g, "")}_${(endTime || "").replace(/\s+/g, "")}`
       : `ihl_web_${context.machine.id}_${user.id}_${logDate}_${effectiveShift || "S1"}_${(startTime || "").replace(/\s+/g, "")}`;
 
-    // Resolve shift-matched assignment ID to prevent multi-shift collision on same machine
-    const matchedAss = context.assigned_shifts?.find(
-      (s) => (s.shift_code || "").replace(/^shift\s*/i, "").trim().toUpperCase() === effectiveShift
-    );
-    const effectiveAssignmentId = matchedAss?.assignment_id || context.assignment_id || undefined;
+    // Resolve exact machine + shift-matched assignment ID (never inherit across machines or fixed shifts)
+    const matchedAss = isVariableShift
+      ? context.assigned_shifts?.find((s) => s.machine_id === context.machine?.id)
+      : context.assigned_shifts?.find(
+          (s) =>
+            s.machine_id === context.machine?.id &&
+            (s.shift_code || "").replace(/^shift\s*/i, "").trim().toUpperCase() === effectiveShift
+        );
+    const effectiveAssignmentId = matchedAss?.assignment_id || undefined;
 
     try {
       const res = await submitOperatorHourLogAction({
@@ -755,7 +807,7 @@ export function OperatorEntryClient({
           broadcastRosterEvent("log_entered", {
             machineId: context.machine.id,
             operatorId: user.id,
-            shiftCode: selectedShiftCode || undefined,
+            shiftCode: isVariableShift ? undefined : selectedShiftCode || undefined,
             startMeter: startNum,
             endMeter: endNum,
             runningHours,
@@ -763,30 +815,46 @@ export function OperatorEntryClient({
           });
         }
 
-        const newlyLoggedCode = selectedShiftCode;
-        setTodayLoggedCodes((prev) => Array.from(new Set([...prev, newlyLoggedCode])));
-        setTodayLogs((prev) => [
-          ...prev.filter((l) => l.shift_code !== newlyLoggedCode),
-          {
-            shift_code: newlyLoggedCode,
-            start_meter: startNum,
-            end_meter: endNum,
-            running_hours: runningHours,
-            start_time: startTime,
-            end_time: endTime,
-          },
-        ]);
+        if (!isVariableShift && selectedShiftCode) {
+          const newlyLoggedCode = selectedShiftCode;
+          setTodayLoggedCodes((prev) => Array.from(new Set([...prev, newlyLoggedCode])));
+          setTodayLogs((prev) => [
+            ...prev.filter((l) => l.shift_code !== newlyLoggedCode),
+            {
+              shift_code: newlyLoggedCode,
+              start_meter: startNum,
+              end_meter: endNum,
+              running_hours: runningHours,
+              start_time: startTime,
+              end_time: endTime,
+            },
+          ]);
+        } else {
+          setTodayLogs((prev) => [
+            ...prev,
+            {
+              shift_code: null,
+              start_meter: startNum,
+              end_meter: endNum,
+              running_hours: runningHours,
+              start_time: startTime,
+              end_time: endTime,
+            },
+          ]);
+        }
 
-        // Multi-shift 24h coverage guidance: alert operator if another assigned shift is pending
-        const remainingAssigned = assignedShiftCodes.filter(
-          (c) => c !== newlyLoggedCode && !todayLoggedCodes.includes(c)
-        );
-        if (remainingAssigned.length > 0) {
-          toast(
-            "info",
-            "Next Shift Ready",
-            `Shift ${newlyLoggedCode} recorded (${runningHours}h). You have Shift ${remainingAssigned.join(", ")} pending submission.`
+        // Multi-shift 24h coverage guidance (Fixed clients only)
+        if (!isVariableShift && selectedShiftCode) {
+          const remainingAssigned = assignedShiftCodes.filter(
+            (c) => c !== selectedShiftCode && !todayLoggedCodes.includes(c)
           );
+          if (remainingAssigned.length > 0) {
+            toast(
+              "info",
+              "Next Shift Ready",
+              `Shift ${selectedShiftCode} recorded (${runningHours}h). You have Shift ${remainingAssigned.join(", ")} pending submission.`
+            );
+          }
         }
 
         setStartMeter(String(endNum));
@@ -812,11 +880,18 @@ export function OperatorEntryClient({
           localStorage.removeItem(DRAFT_KEY);
         } catch {}
       } else {
-        toast("error", "Submission Failed", res.error || "Could not save log entry.");
+        toast("error", res.errorTitle || "Submission Failed", res.error || "Could not save log entry.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "An unexpected error occurred.";
-      toast("error", "Submission Error", msg);
+      const parsed = parseOperationalErrorMessage(err, {
+        logDate,
+        startTime,
+        endTime,
+        shiftCode: effectiveShift,
+        startMeter: startNum,
+        endMeter: endNum,
+      });
+      toast("error", parsed.title, parsed.message);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -831,87 +906,84 @@ export function OperatorEntryClient({
         onTabChange={handleTabChange}
       />
 
-      {/* 2. Log Entry Tab (Immediate Critical Form) */}
-      {activeTab === "entry" && (
-        <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-sm space-y-4 animate-in fade-in duration-200">
-          <div className="border-b border-[var(--color-hairline)] pb-3">
-            <h2 className="text-sm sm:text-base font-bold text-[var(--color-ink)]">
-              Daily Machine Log Entry
-            </h2>
-            <p className="text-[11px] text-[var(--color-mute)]">
-              Fill in your shift meters and operational status
-            </p>
-          </div>
+      {/* 2. Log Entry Tab & 3. Log History Tab with smooth reduced-motion transitions */}
+      <AnimatePresence mode="wait" initial={false}>
+        {activeTab === "entry" && (
+          <motion.div
+            key="entry-tab"
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-xs space-y-4"
+          >
+            <div className="border-b border-[var(--color-hairline)] pb-3">
+              <h2 className="text-sm sm:text-base font-bold text-[var(--color-ink)]">
+                Daily Machine Log Entry
+              </h2>
+              <p className="text-[11px] text-[var(--color-mute)]">
+                Fill in your shift meters and operational status
+              </p>
+            </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {!context.assigned_machine?.id && (
-              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
-                <span className="font-semibold">Unassigned Shift Entry:</span> No formal assignment recorded for {logDate}. You can select an operated machine from your worksite and log your shift.
-              </div>
-            )}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {!context.assigned_machine?.id && !context.client_assignment_id && (
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-semibold">Unassigned Shift Entry:</span> No formal assignment recorded for {logDate}. You can select an operated machine from your worksite and log your shift.
+                </div>
+              )}
 
-            {/* Section A: Assigned Machine & Client Info */}
-            <OperatorMachineInfo
-              machine={context.machine}
-              assignedMachine={context.assigned_machine}
-              client={context.client}
-              operator={context.operator}
-              siteMachines={context.site_machines}
-              onSelectMachine={handleSelectMachine}
-              isLoading={isContextLoading}
-            />
+              {/* Section A: Machine Selection & Selected Client Header */}
+              <OperatorMachineInfo
+                machine={context.machine}
+                assignedMachine={context.assigned_machine}
+                client={context.client}
+                operator={context.operator}
+                siteMachines={context.site_machines}
+                onSelectMachine={handleSelectMachine}
+                isLoading={isContextLoading}
+              />
 
-            {/* Section B: HMR Meter Inputs & Live RT Calculation */}
-            <HMRInputs
-              startMeter={startMeter}
-              endMeter={endMeter}
-              onStartMeterChange={handleStartMeterChange}
-              onEndMeterChange={setEndMeter}
-              runningHours={runningHours}
-              isStartMeterLocked={isStartMeterLocked}
-              onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
-            />
+              {/* Section B: HMR Meter Inputs & Live RT Pill */}
+              <HMRInputs
+                startMeter={startMeter}
+                endMeter={endMeter}
+                onStartMeterChange={handleStartMeterChange}
+                onEndMeterChange={setEndMeter}
+                runningHours={runningHours}
+                isStartMeterLocked={isStartMeterLocked}
+                onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
+              />
 
-            {/* Section C: Previous Shift Log on Assigned Machine */}
-            <LastMachineLogCard
-              lastLog={activeLastLog}
-              machineId={context.machine?.machine_id}
-            />
+              {/* Section C: Previous Shift Log on Selected Machine */}
+              <LastMachineLogCard
+                lastLog={activeLastLog}
+                machineId={context.machine?.machine_id}
+              />
 
-            {/* Section D: Shift Timings & Overtime */}
-            <ShiftInputs
-              logDate={logDate}
-              onLogDateChange={setLogDate}
-              startTime={startTime}
-              endTime={endTime}
-              onStartTimeChange={setStartTime}
-              onEndTimeChange={setEndTime}
-              overtimeHours={isVariableShift ? shiftEstimate.overtimeHours.toString() : overtimeHours}
-              onOvertimeChange={setOvertimeHours}
-              shiftDurationHours={isStandby ? 0 : (isVariableShift ? shiftEstimate.durationHours : shiftDurationHours)}
-              shiftCodes={availableShifts}
-              selectedShiftCode={selectedShiftCode}
-              onSelectShiftCode={handleSelectShiftCode}
-              assignedShiftCodes={assignedShiftCodes}
-              todayLoggedShiftCodes={todayLoggedCodes}
-              todayLogs={todayLogs}
-              isVariableShift={isVariableShift}
-              isStandby={isStandby}
-              onToggleStandby={(val) => {
-                setIsStandby(val);
-                if (val) {
-                  setEndMeter(startMeter);
-                  setIsBreakdown(false);
-                }
-              }}
-              standbyReason={standbyReason}
-              onStandbyReasonChange={setStandbyReason}
-              mechanicalWarning={shiftEstimate.mechanicalWarning}
-              regularHoursToday={shiftEstimate.regularHours}
-            />
+              {/* Section D: Shift Timings & Overtime */}
+              <ShiftInputs
+                logDate={logDate}
+                onLogDateChange={setLogDate}
+                startTime={startTime}
+                endTime={endTime}
+                onStartTimeChange={setStartTime}
+                onEndTimeChange={setEndTime}
+                overtimeHours={isVariableShift ? shiftEstimate.overtimeHours.toString() : overtimeHours}
+                onOvertimeChange={setOvertimeHours}
+                shiftDurationHours={isVariableShift ? shiftEstimate.durationHours : shiftDurationHours}
+                shiftCodes={availableShifts}
+                selectedShiftCode={selectedShiftCode}
+                onSelectShiftCode={handleSelectShiftCode}
+                assignedShiftCodes={assignedShiftCodes}
+                todayLoggedShiftCodes={todayLoggedCodes}
+                todayLogs={todayLogs}
+                isVariableShift={isVariableShift}
+                mechanicalWarning={shiftEstimate.mechanicalWarning}
+                regularHoursToday={shiftEstimate.regularHours}
+              />
 
-            {/* Section E: Machine Breakdown (Code-Split / Lazy, hidden on Standby) */}
-            {!isStandby && (
+              {/* Section E: Machine Breakdown (Code-Split / Lazy) */}
               <BreakdownSection
                 isBreakdown={isBreakdown}
                 onToggleBreakdown={setIsBreakdown}
@@ -923,57 +995,64 @@ export function OperatorEntryClient({
                 breakdownReason={breakdownReason}
                 onBreakdownReasonChange={setBreakdownReason}
               />
-            )}
 
+              {/* Form Footer Actions */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--color-hairline)]">
+                <div className="text-[11px] text-[var(--color-mute)]">
+                  {lastDraftSave ? `Draft saved locally at ${lastDraftSave}` : "Draft is auto-saved on this device."}
+                </div>
 
-            {/* Form Footer Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--color-hairline)]">
-              <div className="text-[11px] text-[var(--color-mute)]">
-                {lastDraftSave ? `Draft saved locally at ${lastDraftSave}` : "Draft is auto-saved on this device."}
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={handleSaveDraft}
+                    className="flex-1 sm:flex-none text-xs font-semibold min-h-[42px]"
+                  >
+                    Save Draft
+                  </Button>
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={submitting || isContextLoading}
+                    disabled={!context.machine?.id || !endMeter.trim() || endNum < startNum}
+                    icon={<Send className="h-3.5 w-3.5" />}
+                    className="flex-1 sm:flex-none text-xs font-semibold min-h-[42px]"
+                  >
+                    Submit Daily Log
+                  </Button>
+                </div>
               </div>
+            </form>
+          </motion.div>
+        )}
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={handleSaveDraft}
-                  className="flex-1 sm:flex-none text-xs font-semibold"
-                >
-                  Save Draft
-                </Button>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={submitting || isContextLoading}
-                  disabled={!context.machine?.id || !endMeter.trim() || endNum < startNum}
-                  icon={<Send className="h-3.5 w-3.5" />}
-                  className="flex-1 sm:flex-none text-xs font-semibold"
-                >
-                  Submit Daily Log
-                </Button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* 3. Log History Tab (Lazy Loaded on Demand) */}
-      {activeTab === "history" && (
-        <OperatorHistoryTab
-          user={user}
-          assignedMachine={
-            context.machine
-              ? ({
-                  id: context.machine.id,
-                  machine_id: context.machine.machine_id,
-                  model: context.machine.model || "",
-                  serial_number: context.machine.serial_number || "",
-                } as unknown as Machine)
-              : null
-          }
-        />
-      )}
+        {/* 3. Log History Tab (Lazy Loaded on Demand) */}
+        {activeTab === "history" && (
+          <motion.div
+            key="history-tab"
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+          >
+            <OperatorHistoryTab
+              user={user}
+              assignedMachine={
+                context.machine
+                  ? ({
+                      id: context.machine.id,
+                      machine_id: context.machine.machine_id,
+                      model: context.machine.model || "",
+                      serial_number: context.machine.serial_number || "",
+                    } as unknown as Machine)
+                  : null
+              }
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

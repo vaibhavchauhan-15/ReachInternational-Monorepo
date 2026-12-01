@@ -6,15 +6,15 @@ export const CreateHourLogSchema = z.object({
   end_date: z.string().max(50, "End date string cannot exceed 50 characters").optional().nullable(),
   start_datetime: z.string().max(100, "Start datetime cannot exceed 100 characters").optional().nullable(),
   end_datetime: z.string().max(100, "End datetime cannot exceed 100 characters").optional().nullable(),
-  start_meter: z.number({ required_error: "Start meter reading is required", invalid_type_error: "Start meter reading must be a valid number" }).min(0, "Start meter reading must be non-negative"),
-  end_meter: z.number({ required_error: "End meter reading is required", invalid_type_error: "End meter reading must be a valid number" }).min(0, "End meter reading must be non-negative"),
+  start_meter: z.number({ error: (issue) => issue.input === undefined ? "Start meter reading is required" : "Start meter reading must be a valid number" }).min(0, "Start meter reading must be non-negative"),
+  end_meter: z.number({ error: (issue) => issue.input === undefined ? "End meter reading is required" : "End meter reading must be a valid number" }).min(0, "End meter reading must be non-negative"),
   location: z.string().max(255, "Location cannot exceed 255 characters").optional().nullable(),
   remarks: z.string().max(500, "Remarks cannot exceed 500 characters").optional().nullable(),
   shift: z.string().max(50, "Shift cannot exceed 50 characters").optional().nullable(),
   shift_code: z.string().max(20, "Shift code cannot exceed 20 characters").optional().nullable(),
-  operator_id: z.string().uuid("Invalid operator ID format").optional().nullable(),
-  assignment_id: z.string().uuid("Invalid assignment ID format").optional().nullable(),
-  client_id: z.string().uuid("Invalid client ID format").optional().nullable(),
+  operator_id: z.string().guid("Invalid operator ID format").optional().nullable(),
+  assignment_id: z.string().guid("Invalid assignment ID format").optional().nullable(),
+  client_id: z.string().guid("Invalid client ID format").optional().nullable(),
   machine_condition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
   start_time: z.string().max(20, "Start time string cannot exceed 20 characters").optional().nullable(),
   end_time: z.string().max(20, "End time string cannot exceed 20 characters").optional().nullable(),
@@ -29,7 +29,7 @@ export const CreateHourLogSchema = z.object({
   standby_reason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
   standby_minutes: z.number().min(0).optional().nullable(),
   ot_basis: z.enum(["stored", "daily"]).optional().nullable(),
-  replaces_log_id: z.string().uuid("Invalid replaces log ID format").optional().nullable(),
+  replaces_log_id: z.string().guid("Invalid replaces log ID format").optional().nullable(),
   idempotency_key: z.string().max(128, "Idempotency key cannot exceed 128 characters").optional().nullable(),
 }).refine((data) => {
   if (data.is_standby) {
@@ -86,14 +86,14 @@ export type CreateHourLogInput = z.infer<typeof CreateHourLogSchema>;
 
 export const SubmitHourLogSchema = z.object({
   machineId: z.string().min(1, "Machine ID is required"),
-  operatorId: z.string().uuid("Invalid operator ID").optional().nullable(),
-  assignmentId: z.string().uuid("Invalid assignment ID").optional().nullable(),
-  clientId: z.string().uuid("Invalid client ID").optional().nullable(),
+  operatorId: z.string().guid("Invalid operator ID").optional().nullable(),
+  assignmentId: z.string().guid("Invalid assignment ID").optional().nullable(),
+  clientId: z.string().guid("Invalid client ID").optional().nullable(),
   startDate: z.string().max(50).optional().nullable(),
   logDate: z.string().max(50).optional().nullable(),
   endDate: z.string().max(50).optional().nullable(),
-  startMeter: z.number({ required_error: "Starting hour meter reading is required", invalid_type_error: "Starting hour meter reading must be a valid number" }).min(0, "Starting hour meter reading must be non-negative"),
-  endMeter: z.number({ required_error: "Ending hour meter reading is required", invalid_type_error: "Ending hour meter reading must be a valid number" }).min(0, "Ending hour meter reading must be non-negative"),
+  startMeter: z.number({ error: (issue) => issue.input === undefined ? "Starting hour meter reading is required" : "Starting hour meter reading must be a valid number" }).min(0, "Starting hour meter reading must be non-negative"),
+  endMeter: z.number({ error: (issue) => issue.input === undefined ? "Ending hour meter reading is required" : "Ending hour meter reading must be a valid number" }).min(0, "Ending hour meter reading must be non-negative"),
   startTime: z.string().max(20).optional().nullable(),
   endTime: z.string().max(20).optional().nullable(),
   overtimeHours: z.number().min(0).max(24).optional().nullable(),
@@ -106,7 +106,7 @@ export const SubmitHourLogSchema = z.object({
   standbyReason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
   standbyMinutes: z.number().min(0).optional().nullable(),
   otBasis: z.enum(["stored", "daily"]).optional().nullable(),
-  replacesLogId: z.string().uuid("Invalid replaces log ID format").optional().nullable(),
+  replacesLogId: z.string().guid("Invalid replaces log ID format").optional().nullable(),
   shift: z.string().max(50).optional().nullable(),
   shiftCode: z.string().max(20).optional().nullable(),
   machineCondition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
@@ -145,8 +145,8 @@ export const SubmitHourLogSchema = z.object({
 export type SubmitHourLogInput = z.infer<typeof SubmitHourLogSchema>;
 
 export const UpdateHourLogSchema = z.object({
-  logId: z.string().uuid("Invalid log ID format"),
-  clientId: z.string().uuid("Invalid client ID format").optional().nullable(),
+  logId: z.string().guid("Invalid log ID format"),
+  clientId: z.string().guid("Invalid client ID format").optional().nullable(),
   startDate: z.string().max(50).optional().nullable(),
   endDate: z.string().max(50).optional().nullable(),
   startMeter: z.number().min(0, "Start meter reading must be non-negative").optional().nullable(),
@@ -185,14 +185,14 @@ export const UpdateHourLogSchema = z.object({
 export type UpdateHourLogInput = z.infer<typeof UpdateHourLogSchema>;
 
 export const DeleteHourLogSchema = z.object({
-  logId: z.string().uuid("Invalid log ID format"),
+  logId: z.string().guid("Invalid log ID format"),
   reason: z.string().max(255).optional().nullable(),
 });
 
 export type DeleteHourLogInput = z.infer<typeof DeleteHourLogSchema>;
 
 export const ReviewMachineLogSchema = z.object({
-  logId: z.string().uuid("Invalid log ID format"),
+  logId: z.string().guid("Invalid log ID format"),
   status: z.enum(["approved", "rejected"]),
   notes: z.string().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
 });
@@ -200,7 +200,7 @@ export const ReviewMachineLogSchema = z.object({
 export type ReviewMachineLogInput = z.infer<typeof ReviewMachineLogSchema>;
 
 export const SetClientShiftTypeSchema = z.object({
-  clientId: z.string().uuid("Invalid client ID format"),
+  clientId: z.string().guid("Invalid client ID format"),
   shiftType: z.enum(["fixed", "variable"]),
 });
 

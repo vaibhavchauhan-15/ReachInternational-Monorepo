@@ -411,7 +411,8 @@ async function liveChecks() {
     const { data: okDevice } = await admin.from('push_devices').select('is_active').eq('id', okRow.device_id).single();
     assert(okDevice.is_active === true, "sibling retry must not deactivate the delivered device");
     // Clear the retry backoff window so the re-claim is due immediately
-    await admin.from('notifications').update({ send_after: new Date(Date.now() - 1000).toISOString() }).eq('id', nid);
+    // Use a fixed past instant: the DB clock (not the local runner clock) evaluates send_after.
+    await admin.from('notifications').update({ send_after: '2000-01-01T00:00:00.000Z' }).eq('id', nid);
     // Re-claim: only the undelivered device is returned
     const c2 = await admin.rpc('claim_push_batch', { p_limit: 200, p_ids: [nid] });
     const rows2 = c2.data || [];

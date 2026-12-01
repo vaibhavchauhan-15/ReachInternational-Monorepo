@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { haptics } from "@/lib/haptics";
 import {
   CheckCircle2,
@@ -23,12 +23,39 @@ interface ToastContextValue {
   toast: (type: ToastType, message: string, description?: string) => void;
 }
 
-const ToastContext = createContext<ToastContextValue | null>(null);
+type ToastDispatcher = (type: ToastType, message: string, description?: string) => void;
 
-export function useToast() {
+const TOAST_CONTEXT_SYMBOL = Symbol.for("reachinternational.web.ToastContext");
+const TOAST_DISPATCHER_SYMBOL = Symbol.for("reachinternational.web.ToastDispatcher");
+
+type GlobalToastStore = typeof globalThis & {
+  [TOAST_CONTEXT_SYMBOL]?: Context<ToastContextValue | null>;
+  [TOAST_DISPATCHER_SYMBOL]?: ToastDispatcher | null;
+};
+
+const globalToastStore = globalThis as GlobalToastStore;
+
+// Share a single Context identity across Turbopack SSR/client chunks and HMR reloads.
+const ToastContext: Context<ToastContextValue | null> =
+  globalToastStore[TOAST_CONTEXT_SYMBOL] ??
+  (globalToastStore[TOAST_CONTEXT_SYMBOL] = createContext<ToastContextValue | null>(null));
+
+function dispatchToastFallback(type: ToastType, message: string, description?: string) {
+  const dispatcher = globalToastStore[TOAST_DISPATCHER_SYMBOL];
+  if (dispatcher) {
+    dispatcher(type, message, description);
+  } else if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+    console.warn("[Toast] toast() called before ToastProvider was mounted:", type, message);
+  }
+}
+
+const FALLBACK_TOAST_CONTEXT: ToastContextValue = {
+  toast: dispatchToastFallback,
+};
+
+export function useToast(): ToastContextValue {
   const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error("useToast must be used within ToastProvider");
-  return ctx;
+  return ctx ?? FALLBACK_TOAST_CONTEXT;
 }
 
 const toastConfig: Record<ToastType, { icon: React.ComponentType<{ size?: number; className?: string }>; color: string; bg: string }> = {
@@ -41,16 +68,6 @@ const toastConfig: Record<ToastType, { icon: React.ComponentType<{ size?: number
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-
-  const [isDesktop, setIsDesktop] = useState(false);
-
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 640px)");
-    setIsDesktop(media.matches);
-    const listener = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    media.addEventListener("change", listener);
-    return () => media.removeEventListener("change", listener);
-  }, []);
 
   const removeToast = useCallback((id: string) => {
     // Clear any pending auto-dismiss timer for this toast
@@ -78,6 +95,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [removeToast]
   );
+
+  // Register client-side fallback dispatcher so detached trees/portals can still trigger toasts
+  useEffect(() => {
+    globalToastStore[TOAST_DISPATCHER_SYMBOL] = toast;
+    return () => {
+      if (globalToastStore[TOAST_DISPATCHER_SYMBOL] === toast) {
+        globalToastStore[TOAST_DISPATCHER_SYMBOL] = null;
+      }
+    };
+  }, [toast]);
 
   // Clear all timers on unmount to prevent memory leaks
   useEffect(() => {

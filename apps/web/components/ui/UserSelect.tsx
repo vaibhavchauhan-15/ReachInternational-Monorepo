@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   AnimatedCheck,
   AnimatedX,
@@ -99,6 +99,7 @@ export function UserSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   const { mounted, position, isPositioned, portalTarget, updatePosition } = useDynamicDropdownPosition({
     isOpen,
@@ -113,13 +114,19 @@ export function UserSelect({
 
   const isAllSelected = allowAll && (value === "all" || value === "");
 
-  // Optional role & status filtering
+  // Optional role & strict status filtering (role=operator requires status=active)
   const eligibleUsers = useMemo(() => {
     let filtered = users;
+    const isOperatorFiltered = Boolean(roleFilter && roleFilter.includes("operator"));
     if (roleFilter && roleFilter.length > 0) {
       filtered = filtered.filter((u) => u.role && roleFilter.includes(u.role));
     }
-    return filtered.filter((u) => !u.status || u.status === "active");
+    return filtered.filter((u) => {
+      if (isOperatorFiltered) {
+        return u.status === "active";
+      }
+      return !u.status || u.status === "active";
+    });
   }, [users, roleFilter]);
 
   const selectedUser = useMemo(() => {
@@ -295,23 +302,31 @@ export function UserSelect({
               key="user-select-popover"
               data-portal-dropdown="true"
               data-portal-select="true"
-              initial={{
-                opacity: 0,
-                scale: 0.97,
-                y: position.placement === "top" ? 6 : -6,
-              }}
+              initial={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : {
+                      opacity: 0,
+                      scale: 0.97,
+                      y: position.placement === "top" ? 6 : -6,
+                    }
+              }
               animate={{
                 opacity: 1,
                 scale: 1,
                 y: 0,
               }}
-              exit={{
-                opacity: 0,
-                scale: 0.97,
-                y: position.placement === "top" ? 4 : -4,
-              }}
+              exit={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : {
+                      opacity: 0,
+                      scale: 0.97,
+                      y: position.placement === "top" ? 4 : -4,
+                    }
+              }
               transition={{
-                duration: 0.16,
+                duration: shouldReduceMotion ? 0.08 : 0.16,
                 ease: [0.16, 1, 0.3, 1],
               }}
               style={{
@@ -377,8 +392,21 @@ export function UserSelect({
                 )}
 
                 {filteredUsers.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[var(--color-mute)]">
-                    No matching users found
+                  <div className="py-5 px-3 text-center text-xs text-[var(--color-mute)] space-y-1.5">
+                    <p>
+                      {searchQuery.trim()
+                        ? `No active matching users for "${searchQuery.trim()}"`
+                        : "No eligible active users available"}
+                    </p>
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                      >
+                        Clear search
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredUsers.map((u) => {

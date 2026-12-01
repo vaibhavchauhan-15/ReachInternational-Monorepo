@@ -26,7 +26,7 @@ import {
   Layers,
   Timer,
 } from '../../ui/icon';
-import { formatTo12Hour } from '@reachinternational/utils';
+import { formatTo12Hour, getShiftDisplayTitle } from '@reachinternational/utils';
 
 export interface OperatorDashboardCardProps {
   data: OperatorDashboardDTO | null;
@@ -148,15 +148,22 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
           <View
             style={isTabletOrDesktop ? styles.shiftGrid : styles.oneColCol}
           >
-            {(data?.assigned_shifts || []).map((s) => {
+            {(data?.assigned_shifts || []).map((s, index) => {
               const isLogged = s.is_logged_today;
-              const shiftClean = s.code.replace(/^shift\s*/i, '').trim();
-              const shiftCodeName = shiftClean ? `Shift ${shiftClean}` : s.code;
-              const displayStartTime = formatTo12Hour(s.start_time) || s.start_time;
-              const displayEndTime = formatTo12Hour(s.end_time) || s.end_time;
+              const shiftCodeName = getShiftDisplayTitle(s);
+              const hasTiming = Boolean(s.start_time && s.end_time);
+              const shiftQuery = s.code ? `&shift=${encodeURIComponent(s.code)}` : '';
+              const displayStartTime = formatTo12Hour(s.start_time) || s.start_time || '';
+              const displayEndTime = formatTo12Hour(s.end_time) || s.end_time || '';
+              const timingLabel = hasTiming
+                ? `${displayStartTime} – ${displayEndTime}`
+                : 'Flexible timing';
 
               return (
-                <View key={s.code} style={isTabletOrDesktop ? styles.gridItem : undefined}>
+                <View
+                  key={`${s.code ?? 'variable'}-${index}`}
+                  style={isTabletOrDesktop ? styles.gridItem : undefined}
+                >
                   <Card
                     className="rounded-2xl border border-border bg-card p-3.5 sm:p-4"
                     style={[
@@ -204,7 +211,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                           variant="mono"
                           style={[styles.metaValueText, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
                         >
-                          {displayStartTime} – {displayEndTime} {s.crosses_midnight ? '🌙' : ''}
+                          {timingLabel} {hasTiming && s.crosses_midnight ? '🌙' : ''}
                         </Text>
                       </View>
 
@@ -281,9 +288,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                           variant="ghost"
                           size="sm"
                           onPress={() =>
-                            handleNavigate(
-                              `/operations?tab=history&shift=${encodeURIComponent(s.code)}`
-                            )
+                            handleNavigate(`/operations?tab=history${shiftQuery}`)
                           }
                           className="w-full flex-row items-center justify-between px-2"
                           label="View Shift Log"
@@ -295,9 +300,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                           size="default"
                           fullWidth
                           onPress={() =>
-                            handleNavigate(
-                              `/operations?tab=entry&shift=${encodeURIComponent(s.code)}`
-                            )
+                            handleNavigate(`/operations?tab=entry${shiftQuery}`)
                           }
                           label={`Log ${shiftCodeName}`}
                           rightIcon={<ArrowRight size={15} color="#ffffff" />}

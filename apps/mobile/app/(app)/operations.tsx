@@ -83,6 +83,9 @@ export default function OperationsScreen() {
     return isOperator ? 'entry' : 'today';
   });
 
+  // Lazy loading state: History tab & count are only fetched on first user visit
+  const [hasLoadedHistory, setHasLoadedHistory] = useState(() => activeTab === 'history');
+
   const {
     data: entryContext,
     isLoading: isEntryLoading,
@@ -95,8 +98,11 @@ export default function OperationsScreen() {
     typeof params.machine === 'string' ? params.machine : undefined
   );
 
-  // Ultra-lightweight HEAD count query for tab badge (transfers ZERO row payload, ~10ms)
-  const { data: operatorHistoryCount, isLoading: isHistoryCountLoading } = useOperatorHistoryCount(isOperator ? user?.id : undefined);
+  // Lazy HEAD count query: runs only once the operator opens Log History
+  const { data: operatorHistoryCount, isLoading: isHistoryCountLoading } = useOperatorHistoryCount(
+    isOperator ? user?.id : undefined,
+    isOperator && hasLoadedHistory
+  );
 
   const lastParamTabRef = useRef(params.tab);
   const lastParamShiftRef = useRef(params.shift);
@@ -315,9 +321,6 @@ export default function OperationsScreen() {
     return list;
   }, [theme.colors.ink, theme.colors.link, isOperator, handleOpenAssignModal]);
 
-  // Lazy loading state: History tab is only mounted on first user visit, then preserved in memory
-  const [hasLoadedHistory, setHasLoadedHistory] = useState(() => activeTab === 'history');
-
   const toggleOptions = useMemo(
     () => [
       { id: 'entry' as const, label: 'Shift' },
@@ -494,22 +497,11 @@ export default function OperationsScreen() {
           currentUserRole={role || userProfile?.role}
           currentUserName={userProfile?.full_name}
           initialClientId={assistedRow.client_id || undefined}
-          initialShiftCode={assistedRow.shift_code || undefined}
-          initialAssignedShiftCodes={assistedRow.shift_code ? [assistedRow.shift_code] : undefined}
-          initialStartMeter={assistedRow.status === 'entered' && assistedRow.start_meter != null ? assistedRow.start_meter : (assistedRow.current_meter != null ? assistedRow.current_meter : (assistedRow.start_meter ?? undefined))}
+          initialClientShiftType={assistedRow.client_shift_type === 'variable' ? 'variable' : 'fixed'}
+          initialShiftCode={assistedRow.client_shift_type === 'variable' ? undefined : (assistedRow.shift_code || undefined)}
+          initialAssignedShiftCodes={assistedRow.client_shift_type !== 'variable' && assistedRow.shift_code ? [assistedRow.shift_code] : undefined}
+          initialStartMeter={assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined}
           initialLogDate={assistedRow.log_date || undefined}
-          existingLog={assistedRow.log_id ? {
-            id: assistedRow.log_id,
-            machine_id: assistedRow.machine_id,
-            machine_code: assistedRow.machine_code,
-            log_date: assistedRow.log_date,
-            start_meter: assistedRow.start_meter,
-            end_meter: assistedRow.end_meter,
-            running_hours: assistedRow.running_hours,
-            shift_code: assistedRow.shift_code,
-            operator_id: assistedRow.operator_id,
-            client_id: assistedRow.client_id,
-          } : undefined}
           onSubmit={(submittedLog?: any) => {
             const targetAssisted = assistedRow;
             setAssistedRow(null);

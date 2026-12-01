@@ -222,24 +222,30 @@ export const AssignmentSelectionSummary: React.FC<AssignmentSelectionSummaryProp
                       ) : null}
                     </View>
 
-                    {/* Details row: Employee ID • Shift Name • Shift Timing */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                      {Boolean(empId) ? (
-                        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
-                          {empId}
-                        </Text>
-                      ) : null}
-                      {Boolean(item.shiftName) ? (
-                        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
-                          {'• '}{item.shiftName}
-                        </Text>
-                      ) : null}
-                      {Boolean(item.shiftTiming) ? (
-                        <Text variant="micro" weight="medium" style={{ color: theme.colors.ink }} numberOfLines={1}>
-                          {'• '}{item.shiftTiming}
-                        </Text>
-                      ) : null}
-                    </View>
+                    {/* Details row: Employee ID and Shift Timing (duplicate shift name omitted when shift badge is visible) */}
+                    {(() => {
+                      const fallbackSubtitle = !shiftBadgeText && item.shiftName ? item.shiftName : null;
+                      if (!empId && !fallbackSubtitle && !item.shiftTiming) return null;
+                      return (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                          {Boolean(empId) ? (
+                            <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                              {empId}
+                            </Text>
+                          ) : null}
+                          {Boolean(fallbackSubtitle) ? (
+                            <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                              {empId ? '• ' : ''}{fallbackSubtitle}
+                            </Text>
+                          ) : null}
+                          {Boolean(item.shiftTiming) ? (
+                            <Text variant="micro" weight="medium" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                              {empId || fallbackSubtitle ? '• ' : ''}{item.shiftTiming}
+                            </Text>
+                          ) : null}
+                        </View>
+                      );
+                    })()}
                   </View>
                 </View>
 

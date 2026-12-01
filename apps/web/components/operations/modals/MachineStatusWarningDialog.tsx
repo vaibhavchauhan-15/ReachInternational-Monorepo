@@ -31,9 +31,12 @@ export function MachineStatusWarningDialog({
   if (!machine) return null;
 
   const isBreakdown = machine.healthStatus === "breakdown";
-  const isMaintenance =
-    machine.healthStatus === "under_maintenance" || machine.status === "under_maintenance";
-  const statusLabel = isBreakdown ? "Breakdown" : "Under Maintenance";
+  const isSpare = machine.healthStatus === "spare";
+  const statusLabel = isBreakdown
+    ? "Breakdown"
+    : isSpare
+    ? "Spare (Standby)"
+    : "Under Maintenance";
 
   const handleConfirm = async () => {
     try {
@@ -61,14 +64,16 @@ export function MachineStatusWarningDialog({
             className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
               isBreakdown
                 ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
+                : isSpare
+                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20"
                 : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
             }`}
           >
-            {isBreakdown ? <AlertTriangle size={20} /> : <Wrench size={20} />}
+            {isBreakdown ? <AlertTriangle size={20} /> : isSpare ? <ShieldAlert size={20} /> : <Wrench size={20} />}
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="text-base font-semibold text-[var(--color-ink)] leading-snug">
-              Machine Currently in {statusLabel}
+              Machine Currently {isSpare ? "Marked as Spare" : `in ${statusLabel}`}
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               Attention required before assigning personnel
@@ -83,7 +88,7 @@ export function MachineStatusWarningDialog({
               {machine.code}
             </div>
             <Badge
-              variant={isBreakdown ? "error" : "warning"}
+              variant={isBreakdown ? "error" : isSpare ? "spare" : "warning"}
               dot
               className="text-[10px] px-2 py-0.5"
             >
@@ -110,8 +115,9 @@ export function MachineStatusWarningDialog({
         {/* Informative Explanation */}
         <div className="text-xs text-muted-foreground leading-relaxed space-y-1.5">
           <p>
-            Operators cannot be rostered on equipment that is logged under breakdown or undergoing
-            scheduled maintenance.
+            {isSpare
+              ? "Operators cannot be rostered on equipment currently marked as Spare (idle standby) on site."
+              : "Operators cannot be rostered on equipment that is logged under breakdown or undergoing scheduled maintenance."}
           </p>
           <p className="font-medium text-[var(--color-ink)]">
             To assign an operator, this machine will be marked as{" "}

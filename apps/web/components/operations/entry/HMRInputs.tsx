@@ -35,9 +35,9 @@ export function HMRInputs({
           HMR
         </span>
 
-        {/* Dynamic Running Hours Chip */}
+        {/* Dynamic Running Hours Pill */}
         <div
-          className={`inline-flex items-center shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-xs font-mono font-medium transition-colors ${
+          className={`inline-flex items-center shrink-0 whitespace-nowrap px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums leading-none transition-colors ${
             isMeterRegressed
               ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 gap-1"
               : isOver24Hours
@@ -49,26 +49,26 @@ export function HMRInputs({
         >
           {isMeterRegressed ? (
             <>
-              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
               <span>Invalid Meter</span>
             </>
           ) : isOver24Hours ? (
             <>
-              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
               <span>&gt;24 hrs</span>
             </>
           ) : (
-            <span>RT: {runningHours.toFixed(1)} hrs</span>
+            <span>{runningHours.toFixed(1)} hrs</span>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
         {/* Start Meter */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1">
-              Start Meter (HMR)
+              Start
               <span className="text-rose-500">*</span>
             </label>
           </div>
@@ -89,16 +89,13 @@ export function HMRInputs({
               placeholder="0.0"
             />
           </div>
-          <p className="text-[10px] text-[var(--color-mute)] mt-1">
-            Auto-filled from last recorded data. Click to edit.
-          </p>
         </div>
 
         {/* End Meter */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1">
-              End Meter (HMR)
+              End
               <span className="text-rose-500">*</span>
             </label>
             <span className="text-[10px] text-[var(--color-mute)] font-mono">

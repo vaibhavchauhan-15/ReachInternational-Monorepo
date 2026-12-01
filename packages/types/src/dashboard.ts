@@ -142,12 +142,20 @@ export interface OperatorDashboardDTO {
     end: string;
   };
   assigned_shifts?: Array<{
-    code: string;
-    name: string;
-    start_time: string;
-    end_time: string;
-    raw_start_time?: string;
-    raw_end_time?: string;
+    /**
+     * Client shift code (e.g. "A" / "S1"), or null for variable-shift clients.
+     * `get_operator_dashboard` deliberately returns NULL here for variable
+     * clients (no configured shift codes), so consumers MUST null-guard.
+     */
+    code: string | null;
+    /** Shift display name; null when the client has no configured shift code. */
+    name: string | null;
+    /** Ready-to-render start time ("06:00 AM"); null for variable-shift clients. */
+    start_time: string | null;
+    /** Ready-to-render end time ("02:00 PM"); null for variable-shift clients. */
+    end_time: string | null;
+    raw_start_time?: string | null;
+    raw_end_time?: string | null;
     crosses_midnight?: boolean;
     is_logged_today: boolean;
     running_hours_today?: number;

@@ -98,6 +98,23 @@ function parseTimeString(timeStr?: string | null): {
   return { hour: '', minute: '', period: 'AM' };
 }
 
+function resolveTypedDigits(rawValue: string, previousDigits: string, maxDigits: number = 2): string {
+  const digits = rawValue.replace(/\D/g, '');
+  if (digits === '') return '';
+  if (digits.length <= maxDigits) return digits;
+
+  if (digits.length === maxDigits + 1 && previousDigits.length === maxDigits) {
+    if (digits.startsWith(previousDigits)) {
+      return digits.slice(-1);
+    }
+    if (digits.endsWith(previousDigits)) {
+      return digits.slice(0, 1);
+    }
+  }
+
+  return digits.slice(-maxDigits);
+}
+
 export const TimeInput: React.FC<TimeInputProps> = ({
   label,
   value,
@@ -124,10 +141,16 @@ export const TimeInput: React.FC<TimeInputProps> = ({
 
   // Material 3 Time Picker Dialog State
   const [isClockModalOpen, setIsClockModalOpen] = useState<boolean>(false);
+  const lastEmittedRef = useRef<string | null>(null);
 
-  // Sync internal state if external value changes
+  // Sync internal state ONLY if external value genuinely changes (not from our own onChange echo)
   useEffect(() => {
-    const current = parseTimeString(value);
+    const incoming = value ?? '';
+    if (lastEmittedRef.current !== null && incoming === lastEmittedRef.current) {
+      return;
+    }
+    lastEmittedRef.current = incoming;
+    const current = parseTimeString(incoming);
     setHour(current.hour);
     setMinute(current.minute);
     setPeriod(current.period);
@@ -181,6 +204,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
       const trimmedM = newMinute.trim();
 
       if (!trimmedH) {
+        lastEmittedRef.current = '';
         onChangeText?.('');
         onChange?.('');
         return;
@@ -202,6 +226,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
       const formattedH = String(hNum).padStart(2, '0');
       const formattedM = String(mNum).padStart(2, '0');
       const formattedTime = `${formattedH}:${formattedM} ${newPeriod}`;
+      lastEmittedRef.current = formattedTime;
       onChangeText?.(formattedTime);
       onChange?.(formattedTime);
     },
@@ -210,29 +235,23 @@ export const TimeInput: React.FC<TimeInputProps> = ({
 
   const handleHourChange = (val: string) => {
     setTouched(true);
-    const digits = val.replace(/\D/g, '');
+    const sanitized = resolveTypedDigits(val, hour, 2);
 
-    if (digits === '') {
+    if (sanitized === '') {
       setHour('');
       emitFormattedTime('', minute, period);
       return;
     }
 
-    let sanitized = digits;
-    if (digits.length > 2 && digits.startsWith('0')) {
-      const parsedNum = parseInt(digits, 10);
-      sanitized = isNaN(parsedNum) ? '' : String(parsedNum);
-    } else if (digits.length > 2) {
-      const parsedNum = parseInt(digits, 10);
-      if (!isNaN(parsedNum) && parsedNum >= 1 && parsedNum <= 12) {
-        sanitized = String(parsedNum);
-      } else {
-        sanitized = digits.slice(-2);
-      }
-    }
-
     setHour(sanitized);
     emitFormattedTime(sanitized, minute, period);
+
+    if (sanitized.length === 2) {
+      const num = parseInt(sanitized, 10);
+      if (!isNaN(num) && num >= 1 && num <= 12) {
+        minuteInputRef.current?.focus();
+      }
+    }
   };
 
   const handleHourBlur = () => {
@@ -246,8 +265,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
           setHour(padded);
           emitFormattedTime(padded, minute, period);
         } else {
-          setHour(String(hNum));
-          emitFormattedTime(String(hNum), minute, period);
+          setHour(trimmedH);
         }
       }
     }
@@ -255,25 +273,12 @@ export const TimeInput: React.FC<TimeInputProps> = ({
 
   const handleMinuteChange = (val: string) => {
     setTouched(true);
-    const digits = val.replace(/\D/g, '');
+    const sanitized = resolveTypedDigits(val, minute, 2);
 
-    if (digits === '') {
+    if (sanitized === '') {
       setMinute('');
       emitFormattedTime(hour, '', period);
       return;
-    }
-
-    let sanitized = digits;
-    if (digits.length > 2 && digits.startsWith('0')) {
-      const parsedNum = parseInt(digits, 10);
-      sanitized = isNaN(parsedNum) ? '' : String(parsedNum);
-    } else if (digits.length > 2) {
-      const parsedNum = parseInt(digits, 10);
-      if (!isNaN(parsedNum) && parsedNum >= 0 && parsedNum <= 59) {
-        sanitized = String(parsedNum);
-      } else {
-        sanitized = digits.slice(-2);
-      }
     }
 
     setMinute(sanitized);
@@ -294,8 +299,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
           setMinute(padded);
           emitFormattedTime(hour, padded, period);
         } else {
-          setMinute(String(mNum));
-          emitFormattedTime(hour, String(mNum), period);
+          setMinute(trimmedM);
         }
       }
     }
@@ -385,16 +389,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
               aria-autocomplete="none"
               maxLength={3}
               value={hour}
-              onChangeText={(val) => {
-                handleHourChange(val);
-                const digits = val.replace(/\D/g, '');
-                if (digits.length === 2) {
-                  const num = parseInt(digits, 10);
-                  if (!isNaN(num) && num >= 1 && num <= 12) {
-                    minuteInputRef.current?.focus();
-                  }
-                }
-              }}
+              onChangeText={handleHourChange}
               onBlur={handleHourBlur}
               placeholder="08"
               placeholderTextColor={isDark ? '#71717a' : '#9ca3af'}

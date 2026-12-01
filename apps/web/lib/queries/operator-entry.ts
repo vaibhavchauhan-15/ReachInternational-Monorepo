@@ -44,38 +44,50 @@ async function fetchOperatorEntryContextFromDb(
     }
 
     const res = data as Record<string, unknown> | null;
+    const shiftType: "fixed" | "variable" =
+      res?.client_shift_type === "variable" || (res?.client as any)?.shift_type === "variable"
+        ? "variable"
+        : "fixed";
     return {
       assignment_id: (res?.assignment_id as string | null) || null,
       operator: (res?.operator as OperatorEntryContext["operator"]) || null,
       machine: (res?.machine as OperatorEntryContext["machine"]) || null,
       assigned_machine: (res?.assigned_machine as OperatorEntryContext["assigned_machine"]) || null,
       client: (res?.client as OperatorEntryContext["client"]) || null,
-      client_shift_type:
-        (res?.client_shift_type as "fixed" | "variable") ||
-        ((res?.client as any)?.shift_type as "fixed" | "variable") ||
-        "fixed",
+      client_shift_type: shiftType,
       site_machines: Array.isArray(res?.site_machines)
         ? (res.site_machines as OperatorEntryContext["site_machines"])
         : [],
       last_hmr: typeof res?.last_hmr === "number" ? res.last_hmr : Number(res?.last_hmr) || 0,
       last_log: (res?.last_log as OperatorEntryContext["last_log"]) || null,
-      shift_codes: (res?.shift_codes as OperatorEntryContext["shift_codes"]) || [],
+      shift_codes:
+        shiftType === "variable"
+          ? []
+          : (res?.shift_codes as OperatorEntryContext["shift_codes"]) || [],
       assigned_shift_code:
-        (res?.assigned_shift_code as string | null) ||
-        ((res?.operator as any)?.shift_code as string | null) ||
-        null,
-      assigned_shift_codes: Array.isArray(res?.assigned_shift_codes)
-        ? (res.assigned_shift_codes as string[])
-        : (res?.assigned_shift_code ? [res.assigned_shift_code as string] : []),
+        shiftType === "variable"
+          ? null
+          : (res?.assigned_shift_code as string | null) ||
+            ((res?.operator as any)?.shift_code as string | null) ||
+            null,
+      assigned_shift_codes:
+        shiftType === "variable"
+          ? []
+          : Array.isArray(res?.assigned_shift_codes)
+          ? (res.assigned_shift_codes as string[])
+          : (res?.assigned_shift_code ? [res.assigned_shift_code as string] : []),
       assigned_shifts: Array.isArray(res?.assigned_shifts)
         ? (res.assigned_shifts as OperatorEntryContext["assigned_shifts"])
         : [],
       assigned_machines: Array.isArray(res?.assigned_machines)
         ? (res.assigned_machines as OperatorEntryContext["assigned_machines"])
         : [],
-      today_logged_shift_codes: Array.isArray(res?.today_logged_shift_codes)
-        ? (res.today_logged_shift_codes as string[])
-        : [],
+      today_logged_shift_codes:
+        shiftType === "variable"
+          ? []
+          : Array.isArray(res?.today_logged_shift_codes)
+          ? (res.today_logged_shift_codes as string[])
+          : [],
       today_logs: Array.isArray(res?.today_logs)
         ? (res.today_logs as OperatorEntryContext["today_logs"])
         : [],

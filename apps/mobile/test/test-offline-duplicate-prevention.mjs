@@ -174,13 +174,13 @@ check('MobileOperatorEntryCard integrates checkDuplicateShiftLog before submissi
   assert(operatorEntrySource.includes('idempotencyKey'), 'MobileOperatorEntryCard must compute deterministic idempotency key');
   assert(
     operatorEntrySource.includes('p_assignment_id: effectiveAssignmentId') &&
-      operatorEntrySource.includes('entryContext?.assignment_id'),
-    'MobileOperatorEntryCard must pass assignment_id in rpcParams'
+      operatorEntrySource.includes('matchedAss?.assignment_id'),
+    'MobileOperatorEntryCard must pass shift-matched assignment_id in rpcParams'
   );
   assert(
     operatorEntrySource.includes('assignment_id: effectiveAssignmentId') &&
-      operatorEntrySource.includes('entryContext?.assignment_id'),
-    'MobileOperatorEntryCard must pass assignment_id in logPayload'
+      operatorEntrySource.includes('matchedAss?.assignment_id'),
+    'MobileOperatorEntryCard must pass shift-matched assignment_id in logPayload'
   );
   assert(!operatorEntrySource.includes('Alert.alert'), 'MobileOperatorEntryCard must not use raw Alert.alert');
 });

@@ -1240,13 +1240,18 @@ export async function updateMachineOperatorsAction(
 
     const { data: previousMachine } = await supabase
       .from("machines")
-      .select("operator_ids, current_operator_id, client_id")
+      .select("operator_ids, current_operator_id, client_id, client:clients!machines_client_id_fkey(shift_type)")
       .eq("id", machineId)
       .maybeSingle();
 
-    // 3. Resolve client or default shift templates
+    const prevClientObj = Array.isArray((previousMachine as any)?.client)
+      ? (previousMachine as any).client[0]
+      : (previousMachine as any)?.client;
+    const isVariableClient = prevClientObj?.shift_type === "variable";
+
+    // 3. Resolve client shift templates (Fixed clients read created shifts; variable clients have none)
     let availableShifts: Array<{ code: string; name?: string; start_time: string; end_time: string }> = [];
-    if (previousMachine?.client_id) {
+    if (!isVariableClient && previousMachine?.client_id) {
       const { data: clientShifts } = await supabaseAdmin
         .from("client_shift_codes")
         .select("code, name, start_time, end_time")
@@ -1264,7 +1269,7 @@ export async function updateMachineOperatorsAction(
       }
     }
 
-    if (availableShifts.length === 0) {
+    if (!isVariableClient && availableShifts.length === 0) {
       availableShifts = [
         { code: "S1", name: "Morning", start_time: "06:00:00", end_time: "14:00:00" },
         { code: "S2", name: "Evening", start_time: "14:00:00", end_time: "22:00:00" },
@@ -1273,6 +1278,16 @@ export async function updateMachineOperatorsAction(
     }
 
     const resolvedAssignments = normalizedItems.map((item, idx) => {
+      if (isVariableClient) {
+        return {
+          operatorId: item.operatorId,
+          shiftCode: null as string | null,
+          shiftStart: "08:00:00",
+          shiftEnd: "16:00:00",
+          notes: item.notes || "Variable client equipment assignment",
+        };
+      }
+
       let shiftCode = item.shiftCode;
       let matchedShift = shiftCode ? availableShifts.find((s) => s.code.toUpperCase() === shiftCode?.toUpperCase()) : null;
       if (!matchedShift) {
@@ -1297,35 +1312,47 @@ export async function updateMachineOperatorsAction(
       };
     });
 
-    // 4. Validate no duplicate shift codes among assigned operators on this machine
-    const shiftCodeCounts = new Map<string, number>();
-    for (const a of resolvedAssignments) {
-      if (a.shiftCode) {
-        const upper = a.shiftCode.toUpperCase();
-        shiftCodeCounts.set(upper, (shiftCodeCounts.get(upper) || 0) + 1);
-      }
-    }
-    for (const [code, count] of shiftCodeCounts.entries()) {
-      if (count > 1) {
-        return {
-          error: `Shift ${code} is assigned multiple times. Each operator assignment on this machine must have a distinct shift.`,
-        };
-      }
-    }
-
-    // 4b. Validate no overlapping shift windows among assignments on this machine
-    for (let i = 0; i < resolvedAssignments.length; i++) {
-      for (let j = i + 1; j < resolvedAssignments.length; j++) {
-        const a1 = resolvedAssignments[i];
-        const a2 = resolvedAssignments[j];
-        const r1 = shiftToMinuteRanges(a1.shiftStart, a1.shiftEnd);
-        const r2 = shiftToMinuteRanges(a2.shiftStart, a2.shiftEnd);
-        if (doRangesOverlap(r1, r2)) {
-          const u1 = opUserMap.get(a1.operatorId)?.full_name || "Operator 1";
-          const u2 = opUserMap.get(a2.operatorId)?.full_name || "Operator 2";
+    // 4. Validate uniqueness (Fixed: distinct shift codes; Variable: distinct operators)
+    if (isVariableClient) {
+      const seenOps = new Set<string>();
+      for (const a of resolvedAssignments) {
+        if (seenOps.has(a.operatorId)) {
           return {
-            error: `Shift window overlapping: ${u1}'s Shift ${a1.shiftCode || ""} (${a1.shiftStart}–${a1.shiftEnd}) overlaps with ${u2}'s Shift ${a2.shiftCode || ""} (${a2.shiftStart}–${a2.shiftEnd}). Each shift must cover a distinct, non-overlapping window.`,
+            error: "Duplicate operator assignment on the same variable-shift machine.",
           };
+        }
+        seenOps.add(a.operatorId);
+      }
+    } else {
+      const shiftCodeCounts = new Map<string, number>();
+      for (const a of resolvedAssignments) {
+        if (a.shiftCode) {
+          const upper = a.shiftCode.toUpperCase();
+          shiftCodeCounts.set(upper, (shiftCodeCounts.get(upper) || 0) + 1);
+        }
+      }
+      for (const [code, count] of shiftCodeCounts.entries()) {
+        if (count > 1) {
+          return {
+            error: `Shift ${code} is assigned multiple times. Each operator assignment on this machine must have a distinct shift.`,
+          };
+        }
+      }
+
+      // 4b. Validate no overlapping shift windows among assignments on this fixed machine
+      for (let i = 0; i < resolvedAssignments.length; i++) {
+        for (let j = i + 1; j < resolvedAssignments.length; j++) {
+          const a1 = resolvedAssignments[i];
+          const a2 = resolvedAssignments[j];
+          const r1 = shiftToMinuteRanges(a1.shiftStart, a1.shiftEnd);
+          const r2 = shiftToMinuteRanges(a2.shiftStart, a2.shiftEnd);
+          if (doRangesOverlap(r1, r2)) {
+            const u1 = opUserMap.get(a1.operatorId)?.full_name || "Operator 1";
+            const u2 = opUserMap.get(a2.operatorId)?.full_name || "Operator 2";
+            return {
+              error: `Shift window overlapping: ${u1}'s Shift ${a1.shiftCode || ""} (${a1.shiftStart}–${a1.shiftEnd}) overlaps with ${u2}'s Shift ${a2.shiftCode || ""} (${a2.shiftStart}–${a2.shiftEnd}). Each shift must cover a distinct, non-overlapping window.`,
+            };
+          }
         }
       }
     }
@@ -1381,7 +1408,9 @@ export async function updateMachineOperatorsAction(
           }
 
           for (const item of opAssignmentsHere) {
+            if (isVariableClient) continue;
             for (const other of opAssignmentsOther) {
+              if (!other.shift_code) continue;
               const canonicalOther = (other.machines as any)?.client_id && other.shift_code
                 ? otherShiftMap.get(`${(other.machines as any).client_id}:${other.shift_code.trim().toUpperCase()}`)
                 : null;
@@ -1602,7 +1631,7 @@ export async function updateMachineOperatorsAction(
  * Prevents split updates from overwriting machine operator arrays or deactivating active shifts.
  */
 
-export async function updateMachinePersonnelAction(
+export async function updateMachinePersonnelWithCaller(
   machineId: string,
   payload: {
     supervisorIds?: string[];
@@ -1610,7 +1639,8 @@ export async function updateMachinePersonnelAction(
     activateMachine?: boolean;
     /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Omit for today. */
     assignmentDate?: string | null;
-  }
+  },
+  caller: { id: string; role: string }
 ): Promise<{
   success?: boolean;
   error?: string;
@@ -1649,11 +1679,6 @@ export async function updateMachinePersonnelAction(
   }
 
   try {
-    const { user: caller } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
-    await requireMachineRecordAccess(caller, machineId);
-    if (payload.supervisorIds !== undefined) {
-      await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
-    }
     const supabaseAdmin = createSupabaseAdminClient();
 
     // 0. Resolve & validate the assignment date (today - 7 days .. today + 1 day, IST)
@@ -1765,6 +1790,8 @@ export async function updateMachinePersonnelAction(
     revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
     revalidateTag(TAGS.machinesList, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.machinesMeta, { expire: 0 });
+    revalidateTag(TAGS.assignments, { expire: 0 });
     revalidateTag(TAGS.operationsAssignments, { expire: 0 });
     revalidateTag(TAGS.operations, { expire: 0 });
     revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
@@ -1801,6 +1828,39 @@ export async function updateMachinePersonnelAction(
   }
 }
 
+export async function updateMachinePersonnelAction(
+  machineId: string,
+  payload: {
+    supervisorIds?: string[];
+    operators?: OperatorAssignmentInput[];
+    activateMachine?: boolean;
+    /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Omit for today. */
+    assignmentDate?: string | null;
+  }
+): ReturnType<typeof updateMachinePersonnelWithCaller> {
+  if (!isValidUuid(machineId)) {
+    return { error: "Invalid machine ID format." };
+  }
+
+  try {
+    const { user: caller } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
+    await requireMachineRecordAccess(caller, machineId);
+    if (payload.supervisorIds !== undefined) {
+      await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
+    }
+    return await updateMachinePersonnelWithCaller(machineId, payload, caller);
+  } catch (err: unknown) {
+    if (err instanceof Error && (err.message.includes("NEXT_REDIRECT") || err.name === "NEXT_REDIRECT")) {
+      throw err;
+    }
+    return machineActionError(
+      err,
+      "Failed to update machine personnel",
+      "Permission denied: Your account role does not have authorization to update machine personnel."
+    );
+  }
+}
+
 /**
  * Dedicated, ultra-fast server action to fetch ONLY the latest personnel
  * (supervisors and operators) for a machine directly from the database.
@@ -1810,6 +1870,7 @@ export async function updateMachinePersonnelAction(
 export async function getMachinePersonnelFreshAction(machineId: string): Promise<{
   success: boolean;
   error?: string;
+  code?: string;
   data?: {
     supervisor_ids: string[];
     current_supervisor_id: string | null;
@@ -1834,6 +1895,7 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
       shift_start_time?: string | null;
       shift_end_time?: string | null;
       role?: string;
+      status?: string;
     }>;
     current_operator: any | null;
     active_assignments?: any[];
@@ -1842,6 +1904,8 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
     is_variable_client?: boolean;
     has_shifts?: boolean;
     client_id?: string | null;
+    health_status?: string | null;
+    machine_status?: string | null;
   };
 }> {
   if (!isValidUuid(machineId)) {
@@ -1849,12 +1913,15 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
   }
 
   try {
+    const { user: caller } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
+    await requireMachineRecordAccess(caller, machineId);
+
     const supabaseAdmin = createSupabaseAdminClient();
     // ⚡ Tier 1: Execute machine lookup and active assignments in parallel (single roundtrip)
     const [machineRes, assignmentsRes] = await Promise.all([
       supabaseAdmin
         .from("machines")
-        .select("supervisor_ids, current_supervisor_id, operator_ids, current_operator_id, client_id, client:clients!machines_client_id_fkey(id, company_name, shift_type)")
+        .select("supervisor_ids, current_supervisor_id, operator_ids, current_operator_id, status, health_status, client_id, client:clients!machines_client_id_fkey(id, company_name, shift_type)")
         .eq("id", machineId)
         .maybeSingle(),
       supabaseAdmin
@@ -2034,9 +2101,14 @@ export async function getMachinePersonnelFreshAction(machineId: string): Promise
         is_variable_client: isVariableClient,
         has_shifts: hasShifts,
         client_id: machine.client_id || null,
+        health_status: machine.health_status || "active",
+        machine_status: machine.status || "available",
       },
     };
   } catch (err: unknown) {
+    if (isMachineForbiddenError(err)) {
+      return { success: false, error: err.message, code: err.code };
+    }
     const msg = err instanceof Error ? err.message : "Failed to fetch personnel";
     return { success: false, error: msg };
   }
@@ -2257,7 +2329,6 @@ export async function getActiveOperatorAssignmentsAction(targetDate?: string | n
   status?: number;
 }> {
   try {
-    await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
     const { user: caller, auth } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
     const data = await getActiveOperatorMachineAssignments(
       targetDate || null,

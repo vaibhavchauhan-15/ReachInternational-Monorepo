@@ -27,7 +27,7 @@ export const SiteSchema = z.object({
     .max(200, 'District must be at most 200 characters')
     .trim(),
   state_id: z
-    .number({ required_error: 'State is required' })
+    .number({ error: 'State is required' })
     .int()
     .positive('Select a valid state'),
   pincode: z
@@ -37,11 +37,11 @@ export const SiteSchema = z.object({
 });
 
 export const UpdateSiteSchema = SiteSchema.partial().extend({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 export const ClientSiteDropdownItemSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   code: z.string().min(1).max(20),
   site_code: z.string().min(1).max(50),
   site_name: z.string().min(1).max(200),

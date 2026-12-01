@@ -72,10 +72,10 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('!entryContext?.machine || !entryContext.machine.id') &&
+  (entryCardContent.includes('hasAvailableMachines') || entryCardContent.includes('!entryContext?.machine')) &&
   entryCardContent.includes('<EmptyState') &&
   entryCardContent.includes('No Equipment Assigned'),
-  'MobileOperatorEntryCard renders EmptyState when operator has no assigned machinery'
+  'MobileOperatorEntryCard renders EmptyState when operator has no assigned or client-scoped rented machinery'
 );
 
 assert(
@@ -129,10 +129,10 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('if (isCurrentShiftUnassigned) {') &&
-  entryCardContent.includes("title: 'Unassigned Shift',") &&
-  entryCardContent.includes('Please select your assigned shift.'),
-  'MobileOperatorEntryCard blocks unassigned shift submission before sending network request'
+  entryCardContent.includes('Client Scope') &&
+  entryCardContent.includes('assignedShiftCodes.some') &&
+  entryCardContent.includes('Switch to Shift'),
+  'MobileOperatorEntryCard allows client-scoped open-shift entry with clear assigned shift banner'
 );
 
 assert(
@@ -142,9 +142,9 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('const isAssigned =') &&
-  entryCardContent.includes('assignedShiftCodes.some('),
-  'MobileOperatorEntryCard validates draft shift against assigned shifts before restoring'
+  entryCardContent.includes('const isValidCode =') &&
+  entryCardContent.includes('availableShifts.some('),
+  'MobileOperatorEntryCard validates draft shift against available shifts before restoring'
 );
 
 console.log('\n--- 3. Testing MobileTodayShiftMonitorTab UI States & Error Resilience ---');

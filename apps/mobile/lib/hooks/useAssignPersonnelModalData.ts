@@ -45,17 +45,25 @@ export interface OperatorOptionItem {
   id: string;
   full_name: string;
   employee_id?: string | null;
+  role?: string | null;
+  status?: string | null;
+  supervisor_id?: string | null;
 }
 
 export interface FleetAssignmentItem {
   id: string;
   operator_id: string;
   machine_id: string;
-  shift_code: string;
+  shift_code: string | null;
   shift_start_time: string;
   shift_end_time: string;
   is_active?: boolean;
-  machine?: { id: string; machine_id: string; model?: string | null } | null;
+  machine?: {
+    id: string;
+    machine_id: string;
+    model?: string | null;
+    client?: { shift_type?: string | null } | Array<{ shift_type?: string | null }> | null;
+  } | null;
 }
 
 export interface ClientShiftOption {
@@ -102,10 +110,12 @@ export interface UseAssignPersonnelModalDataOptions {
  * scoped to the SELECTED ASSIGNMENT DATE so per-date rosters stay independent.
  */
 export function useFleetAssignments(visible: boolean, assignmentDate?: string | null) {
+  const { today } = getAssignmentDateWindow();
   const targetDate =
     assignmentDate && /^\d{4}-\d{2}-\d{2}$/.test(assignmentDate)
       ? assignmentDate
-      : getAssignmentDateWindow().today;
+      : today;
+  const isPastDate = targetDate < today;
 
   return useQuery<FleetAssignmentItem[]>({
     queryKey: ['assign-personnel-modal-data', 'fleet-assignments', targetDate],
@@ -114,13 +124,17 @@ export function useFleetAssignments(visible: boolean, assignmentDate?: string | 
     gcTime: 5 * 60_000,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('operator_machine_assignments')
-        .select('id, operator_id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to, machine:machines(id, machine_id, model)')
-        .eq('is_active', true)
+        .select('id, operator_id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to, machine:machines(id, machine_id, model, client:clients(shift_type))')
         .lte('valid_from', targetDate)
-        .or(`valid_to.is.null,valid_to.gte.${targetDate}`)
-        .abortSignal(signal);
+        .or(`valid_to.is.null,valid_to.gte.${targetDate}`);
+
+      if (!isPastDate) {
+        query = query.eq('is_active', true);
+      }
+
+      const { data, error } = await query.abortSignal(signal);
 
       if (error) {
         if (isAbortError(error, signal)) return [];
@@ -169,7 +183,7 @@ export function useAssignPersonnelMachines({
       let query = supabase
         .from('machines')
         .select('id, machine_id, model, serial_number, client_id, supervisor_ids, current_supervisor_id, health_status, status, client:clients(id, company_name, shift_type)')
-        .neq('status', 'scrapped')
+        .not('status', 'in', '("decommissioned","scrapped")')
         .order('machine_id', { ascending: true })
         .abortSignal(signal);
 
@@ -248,9 +262,9 @@ export function useAssignPersonnelSupervisors({
     queryFn: async ({ signal }) => {
       let query = supabase
         .from('users')
-        .select('id, full_name, employee_id')
+        .select('id, full_name, employee_id, status')
         .eq('role', 'supervisor')
-        .neq('status', 'inactive')
+        .eq('status', 'active')
         .order('full_name', { ascending: true })
         .abortSignal(signal);
 
@@ -317,16 +331,18 @@ export function useAssignPersonnelOperators({
     queryFn: async ({ signal }) => {
       let query = supabase
         .from('users')
-        .select('id, full_name, employee_id')
+        .select('id, full_name, employee_id, role, status, supervisor_id')
         .eq('role', 'operator')
-        .neq('status', 'inactive')
         .order('full_name', { ascending: true })
         .abortSignal(signal);
 
       if (!isAddOperatorOpen && relevantOperatorIds.length > 0) {
         query = query.in('id', relevantOperatorIds);
-      } else if (isSupervisorRole && supervisorId && isAddOperatorOpen) {
-        query = query.eq('supervisor_id', supervisorId);
+      } else {
+        // Candidate pool strictly enforces role = 'operator' AND status = 'active'.
+        // RLS policy `users_select_supervisor_scoped` (using `is_operator_under_supervisor`)
+        // automatically scopes supervisors across direct, junction, machine, and client pathways.
+        query = query.eq('status', 'active');
       }
 
       if (search && search.trim()) {

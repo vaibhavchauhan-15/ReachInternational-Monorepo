@@ -281,6 +281,17 @@ export const MachineModal: React.FC<MachineModalProps> = ({
     let isMounted = true;
     (async () => {
       try {
+        const { data: clRow } = await supabase
+          .from('clients')
+          .select('shift_type')
+          .eq('id', targetClientId)
+          .maybeSingle();
+
+        if (isMounted && clRow?.shift_type === 'variable') {
+          setClientShifts([]);
+          return;
+        }
+
         const { data } = await supabase
           .from('client_shift_codes')
           .select('id, code, name, start_time, end_time, crosses_midnight, is_active')
@@ -425,7 +436,7 @@ export const MachineModal: React.FC<MachineModalProps> = ({
           .order('full_name', { ascending: true }),
         supabase
           .from('clients')
-          .select('id, code, company_name, contact_person, phone, street, city, district, state, pincode')
+          .select('id, code, company_name, contact_person, phone, street, city, district, state, pincode, shift_type')
           .is('deleted_at', null)
           .order('company_name', { ascending: true }),
         supabase
@@ -482,6 +493,8 @@ export const MachineModal: React.FC<MachineModalProps> = ({
   };
 
   const getOperatorConflict = (opId: string, opShiftCode: string): MobileActiveAssignment | null => {
+    const activeClientObj = clientsList.find((c) => c.id === selectedClient?.id) || selectedClient;
+    if (activeClientObj?.shift_type === 'variable') return null;
     if (!opId || !activeAssignmentsList || activeAssignmentsList.length === 0) return null;
     const shiftObj = clientShifts.find((s) => s.code.toUpperCase() === opShiftCode.toUpperCase()) || DEFAULT_MOBILE_SHIFTS[0];
     if (!shiftObj) return null;
@@ -1727,11 +1740,13 @@ export const MachineModal: React.FC<MachineModalProps> = ({
                                       <Text variant="body" weight="semibold" style={[styles.operatorCardName, { color: theme.colors.ink }]} numberOfLines={1}>
                                         {o.full_name}
                                       </Text>
-                                      <View style={[styles.shiftBadge, conflictMsg ? { backgroundColor: '#ef444420', borderColor: '#ef444450' } : null]}>
-                                        <Text variant="micro" weight="bold" style={[styles.shiftBadgeText, conflictMsg ? { color: '#ef4444' } : null]}>
-                                          Shift {currentShift}
-                                        </Text>
-                                      </View>
+                                      {!(clientsList.find((c) => c.id === selectedClient?.id)?.shift_type === 'variable' || selectedClient?.shift_type === 'variable') && (
+                                        <View style={[styles.shiftBadge, conflictMsg ? { backgroundColor: '#ef444420', borderColor: '#ef444450' } : null]}>
+                                          <Text variant="micro" weight="bold" style={[styles.shiftBadgeText, conflictMsg ? { color: '#ef4444' } : null]}>
+                                            Shift {currentShift}
+                                          </Text>
+                                        </View>
+                                      )}
                                     </View>
                                     {Boolean(o.phone || o.email) && (
                                       <Text variant="caption" style={[styles.operatorContactSubtitle, { color: theme.colors.mute }]} numberOfLines={1}>
@@ -1753,22 +1768,24 @@ export const MachineModal: React.FC<MachineModalProps> = ({
                                 </View>
                               )}
 
-                              {/* Shift Selection: Smooth Grow & Shrink ShiftCardSelector */}
-                              <View style={styles.shiftSelectionSection}>
-                                <View style={styles.shiftSelectionHeader}>
-                                  <Clock size={11} color="#0284c7" />
-                                  <Text variant="caption" weight="semibold" style={[styles.shiftSelectionLabel, { color: theme.colors.mute }]}>
-                                    SELECT ASSIGNED SHIFT:
-                                  </Text>
-                                </View>
+                              {/* Shift Selection: Smooth Grow & Shrink ShiftCardSelector (Fixed clients only) */}
+                              {!(clientsList.find((c) => c.id === selectedClient?.id)?.shift_type === 'variable' || selectedClient?.shift_type === 'variable') && clientShifts.length > 0 && (
+                                <View style={styles.shiftSelectionSection}>
+                                  <View style={styles.shiftSelectionHeader}>
+                                    <Clock size={11} color="#0284c7" />
+                                    <Text variant="caption" weight="semibold" style={[styles.shiftSelectionLabel, { color: theme.colors.mute }]}>
+                                      SELECT ASSIGNED SHIFT:
+                                    </Text>
+                                  </View>
 
-                                <ShiftCardSelector
-                                  shiftCodes={clientShifts}
-                                  selectedCode={currentShift}
-                                  onSelect={(sc) => handleSelectOperatorShift(o.id, sc.code)}
-                                  isConflicting={(code) => Boolean(getOperatorConflict(o.id, code))}
-                                />
-                              </View>
+                                  <ShiftCardSelector
+                                    shiftCodes={clientShifts}
+                                    selectedCode={currentShift}
+                                    onSelect={(sc) => handleSelectOperatorShift(o.id, sc.code)}
+                                    isConflicting={(code) => Boolean(getOperatorConflict(o.id, code))}
+                                  />
+                                </View>
+                              )}
                             </View>
                           );
                         })}

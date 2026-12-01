@@ -67,6 +67,7 @@ export interface SearchableSelectProps {
   presentation?: 'dropdown' | 'modal';
   onDropdownOpen?: () => void;
   inlineDescription?: boolean;
+  compactText?: boolean;
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -89,6 +90,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   presentation = 'dropdown',
   onDropdownOpen,
   inlineDescription = false,
+  compactText = false,
 }) => {
   const { theme, isDark } = useTheme();
   const windowDim = useWindowDimensions();
@@ -339,7 +341,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             <View style={{ flex: 1, justifyContent: 'center' }}>
               <View style={styles.triggerTitleRow}>
                 <Text
-                  variant="body"
+                  variant={compactText ? 'label' : 'body'}
+                  weight={compactText ? 'semibold' : undefined}
                   style={[
                     styles.triggerText,
                     {
@@ -372,7 +375,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 )}
                 {selectedOption?.description && inlineDescription && (
                   <Text
-                    variant="caption"
+                    variant={compactText ? 'micro' : 'caption'}
                     style={[
                       styles.triggerDesc,
                       { color: isDark ? '#a1a1aa' : '#71717a', flexShrink: 1 },
@@ -385,7 +388,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               </View>
               {selectedOption?.description && !inlineDescription ? (
                 <Text
-                  variant="caption"
+                  variant={compactText ? 'micro' : 'caption'}
                   style={[
                     styles.triggerDesc,
                     { color: isDark ? '#71717a' : '#888888', marginTop: 2 },
@@ -537,7 +540,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                           <View style={{ flex: 1 }}>
                             <View style={styles.itemTitleRow}>
                               <Text
-                                variant={isSelected ? "subheading" : "body"}
+                                variant={compactText ? 'label' : isSelected ? 'subheading' : 'body'}
+                                weight={compactText ? 'semibold' : undefined}
                                 style={[
                                   styles.itemTitle,
                                   {
@@ -568,7 +572,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                             </View>
                             {item.description ? (
                               <Text
-                                variant="caption"
+                                variant={compactText ? 'micro' : 'caption'}
                                 style={[
                                   styles.itemDesc,
                                   { color: isDark ? '#71717a' : '#888888' },

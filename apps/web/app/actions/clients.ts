@@ -86,12 +86,12 @@ export async function createClientAction(state: ClientFormState, formData: FormD
       };
     }
 
-    // Provision industry shift template preset if selected
+    // Provision industry shift template preset if selected (Fixed-shift clients ONLY)
     const presetId =
       (formData.get("shift_preset") as string)?.trim() ||
       (formData.get("shiftPreset") as string)?.trim() ||
       "";
-    if (presetId && presetId !== "none" && result.client?.id) {
+    if (payload.shiftType !== "variable" && presetId && presetId !== "none" && result.client?.id) {
       const preset = getClientShiftPresetById(presetId);
       if (preset && preset.shifts.length > 0) {
         const adminSupabase = createSupabaseAdminClient();
@@ -324,7 +324,7 @@ export async function getClientListAction(
  */
 export async function getClientShiftCodesAction(
   clientId: string
-): Promise<{ success: boolean; data?: any[]; error?: string }> {
+): Promise<{ success: boolean; data?: any[]; shiftType?: "fixed" | "variable"; error?: string }> {
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -332,18 +332,28 @@ export async function getClientShiftCodesAction(
     }
 
     const supabase = createSupabaseAdminClient();
-    const { data, error } = await supabase
-      .from("client_shift_codes")
-      .select("*")
-      .eq("client_id", clientId)
-      .order("display_order", { ascending: true })
-      .order("code", { ascending: true });
+    const [{ data: clientRow }, { data, error }] = await Promise.all([
+      supabase.from("clients").select("shift_type").eq("id", clientId).maybeSingle(),
+      supabase
+        .from("client_shift_codes")
+        .select("*")
+        .eq("client_id", clientId)
+        .order("display_order", { ascending: true })
+        .order("code", { ascending: true }),
+    ]);
 
     if (error) {
       return { success: false, error: error.message };
     }
 
-    return { success: true, data: data || [] };
+    const shiftType: "fixed" | "variable" =
+      clientRow?.shift_type === "variable" ? "variable" : "fixed";
+
+    return {
+      success: true,
+      shiftType,
+      data: shiftType === "variable" ? [] : data || [],
+    };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to fetch shift codes." };
   }
@@ -366,6 +376,19 @@ export async function upsertClientShiftCodeAction(
     }
 
     const supabase = createSupabaseAdminClient();
+
+    const { data: clientRow } = await supabase
+      .from("clients")
+      .select("shift_type")
+      .eq("id", input.clientId)
+      .maybeSingle();
+
+    if (clientRow?.shift_type === "variable") {
+      return {
+        success: false,
+        error: "Variable-shift clients do not use configured shift codes. Shifts are recorded manually at entry time.",
+      };
+    }
 
     const record = {
       client_id: input.clientId,
@@ -545,6 +568,19 @@ export async function applyClientShiftPresetAction(
     }
 
     const supabase = createSupabaseAdminClient();
+
+    const { data: clientRow } = await supabase
+      .from("clients")
+      .select("shift_type")
+      .eq("id", clientId)
+      .maybeSingle();
+
+    if (clientRow?.shift_type === "variable") {
+      return {
+        success: false,
+        error: "Variable-shift clients cannot apply shift presets.",
+      };
+    }
 
     if (mode === "replace") {
       // Clear existing shift codes for this client

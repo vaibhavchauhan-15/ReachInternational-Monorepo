@@ -1,14 +1,52 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
+import { useState, useRef, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   AnimatedCheck,
   AnimatedX,
 } from "./animated-icons";
 import { Search, ChevronDown } from "lucide-react";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+
+function getMachineOperationalBadge(m?: { status?: string | null; health_status?: string | null } | null): {
+  label: string;
+  className: string;
+} | null {
+  if (!m) return null;
+  if (m.status === "decommissioned" || m.status === "scrapped") {
+    return {
+      label: "Decommissioned",
+      className: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25",
+    };
+  }
+  if (m.status === "inactive") {
+    return {
+      label: "Inactive",
+      className: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25",
+    };
+  }
+  if (m.health_status === "breakdown") {
+    return {
+      label: "Breakdown",
+      className: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25",
+    };
+  }
+  if (m.health_status === "under_maintenance" || m.status === "under_maintenance" || m.status === "maintenance") {
+    return {
+      label: "Maintenance",
+      className: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25",
+    };
+  }
+  if (m.health_status === "spare") {
+    return {
+      label: "Spare",
+      className: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25",
+    };
+  }
+  return null;
+}
 
 export interface MachineSelectItem {
   id: string;
@@ -39,6 +77,7 @@ export interface MachineSelectProps {
   allowAll?: boolean;
   allLabel?: string;
   compact?: boolean;
+  showClientMeta?: boolean;
   error?: string;
   className?: string;
 }
@@ -56,6 +95,7 @@ export function MachineSelect({
   allowAll = false,
   allLabel = "All Machines",
   compact = false,
+  showClientMeta = true,
   error,
   className = "",
 }: MachineSelectProps) {
@@ -65,6 +105,7 @@ export function MachineSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   const { mounted, position, isPositioned, portalTarget, updatePosition } = useDynamicDropdownPosition({
     isOpen,
@@ -73,8 +114,8 @@ export function MachineSelect({
     onClose: () => {
       setIsOpen(false);
     },
-    minWidth: 260,
-    maxHeightCap: 320,
+    minWidth: 240,
+    maxHeightCap: 280,
   });
 
   const isAllSelected = allowAll && (value === "all" || value === "");
@@ -165,8 +206,8 @@ export function MachineSelect({
         type="button"
         disabled={disabled}
         onClick={handleOpenToggle}
-        className={`w-full px-3 sm:px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between transition-all shadow-2xs touch-manipulation select-none active:scale-[0.99] ${
-          compact ? "h-[40px] min-h-[40px] sm:h-[38px] sm:min-h-[38px] py-1.5" : "h-[46px] min-h-[46px] sm:h-[44px] sm:min-h-[44px]"
+        className={`w-full px-2.5 sm:px-3.5 rounded-lg border text-left text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between transition-all shadow-2xs touch-manipulation select-none active:scale-[0.99] ${
+          compact ? "min-h-[40px] sm:min-h-[38px] py-1.5" : "min-h-[44px] py-1.5"
         } ${
           error
             ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"
@@ -177,7 +218,7 @@ export function MachineSelect({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
-        <span className="truncate flex items-center gap-2 pr-1 min-w-0 flex-1">
+        <span className="flex items-center gap-2 pr-1 min-w-0 flex-1">
           {isAllSelected ? (
             <span className="font-bold text-[var(--color-ink)] flex items-center gap-2 truncate">
               <span className="truncate">{allLabel}</span>
@@ -186,21 +227,34 @@ export function MachineSelect({
               </span>
             </span>
           ) : selectedMachine ? (
-            <span className="truncate flex items-center gap-1.5 min-w-0">
-              <span className="truncate font-bold text-[var(--color-ink)]">
-                {selectedMachine.model || selectedMachine.machine_name}
-              </span>
-              {(selectedMachine.machine_code || selectedMachine.machine_id) && (
-                <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-mono text-[10px] shrink-0 font-bold border border-sky-500/20">
-                  {selectedMachine.machine_code || selectedMachine.machine_id}
+            (() => {
+              const selectedBadge = showClientMeta ? getMachineOperationalBadge(selectedMachine) : null;
+              const selectedCode = selectedMachine.machine_code || selectedMachine.machine_id;
+              return (
+                <span className="flex flex-col items-start justify-center min-w-0 flex-1 gap-0.5">
+                  <span className="flex items-center gap-1.5 min-w-0 max-w-full">
+                    <span className="truncate font-semibold text-[11px] sm:text-xs text-[var(--color-ink)] leading-tight">
+                      {selectedMachine.model || selectedMachine.machine_name || "Equipment"}
+                    </span>
+                    {selectedCode && (
+                      <span className="px-1.5 py-[1px] rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-mono text-[9.5px] sm:text-[10px] shrink-0 font-bold border border-sky-500/20 whitespace-nowrap leading-tight">
+                        {selectedCode}
+                      </span>
+                    )}
+                    {selectedBadge && (
+                      <span className={`px-1.5 py-[1px] rounded text-[9px] font-semibold uppercase tracking-wide shrink-0 whitespace-nowrap leading-tight ${selectedBadge.className}`}>
+                        {selectedBadge.label}
+                      </span>
+                    )}
+                  </span>
+                  {!compact && (
+                    <span className="text-[10px] text-[var(--color-mute)] font-mono truncate max-w-full leading-tight">
+                      S/N: {selectedMachine.serial_number || "—"}
+                    </span>
+                  )}
                 </span>
-              )}
-              {!compact && selectedMachine.serial_number && (
-                <span className="text-[10px] text-[var(--color-mute)] font-mono shrink-0 whitespace-nowrap">
-                  (S/N: {selectedMachine.serial_number})
-                </span>
-              )}
-            </span>
+              );
+            })()
           ) : (
             <span className="text-[var(--color-mute)] font-normal truncate">{placeholder}</span>
           )}
@@ -241,23 +295,31 @@ export function MachineSelect({
               key="machine-select-popover"
               data-portal-dropdown="true"
               data-portal-select="true"
-              initial={{
-                opacity: 0,
-                scale: 0.97,
-                y: position.placement === "top" ? 6 : -6,
-              }}
+              initial={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : {
+                      opacity: 0,
+                      scale: 0.97,
+                      y: position.placement === "top" ? 6 : -6,
+                    }
+              }
               animate={{
                 opacity: 1,
                 scale: 1,
                 y: 0,
               }}
-              exit={{
-                opacity: 0,
-                scale: 0.97,
-                y: position.placement === "top" ? 4 : -4,
-              }}
+              exit={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : {
+                      opacity: 0,
+                      scale: 0.97,
+                      y: position.placement === "top" ? 4 : -4,
+                    }
+              }
               transition={{
-                duration: 0.16,
+                duration: shouldReduceMotion ? 0.08 : 0.16,
                 ease: [0.16, 1, 0.3, 1],
               }}
               style={{
@@ -273,38 +335,40 @@ export function MachineSelect({
               }}
               className="rounded-xl border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas-elevated)] shadow-2xl overflow-hidden flex flex-col backdrop-blur-md"
             >
-              {/* Search Header */}
-              <div className="p-2 sm:p-2.5 border-b border-[var(--color-hairline)] flex items-center gap-2 bg-[var(--color-canvas)] shrink-0">
-                <Search className="h-4 w-4 text-[var(--color-mute)] shrink-0 ml-1" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by model, code, S/N..."
-                  className="w-full bg-transparent text-base sm:text-xs text-[var(--color-ink)] focus:outline-none placeholder:text-[var(--color-mute)] py-1"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="text-[var(--color-mute)] hover:text-[var(--color-ink)] p-1.5 rounded-md hover:bg-[var(--color-hairline-soft-surface)] cursor-pointer touch-manipulation"
-                  >
-                    <AnimatedX size={14} />
-                  </button>
-                )}
-              </div>
+              {/* Search Header (shown when > 3 machines or search active) */}
+              {(machines.length > 3 || Boolean(searchQuery)) && (
+                <div className="px-2.5 py-2 border-b border-[var(--color-hairline)] flex items-center gap-2 bg-[var(--color-canvas)] shrink-0">
+                  <Search className="h-3.5 w-3.5 text-[var(--color-mute)] shrink-0" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search model, ID, S/N..."
+                    className="w-full bg-transparent text-[13px] sm:text-xs text-[var(--color-ink)] focus:outline-none placeholder:text-[11px] placeholder:text-[var(--color-mute)] py-0.5"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="text-[var(--color-mute)] hover:text-[var(--color-ink)] p-1 rounded-md hover:bg-[var(--color-hairline-soft-surface)] cursor-pointer touch-manipulation"
+                    >
+                      <AnimatedX size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Listbox — Touch-optimized scrolling with hardware acceleration & zero dialog scroll chaining */}
               <div
-                className="overflow-y-auto overscroll-contain p-1.5 space-y-1 flex-1 min-h-0 touch-pan-y"
+                className="overflow-y-auto overscroll-contain p-1 sm:p-1.5 space-y-0.5 flex-1 min-h-0 touch-pan-y"
                 style={{ WebkitOverflowScrolling: "touch" }}
               >
                 {allowAll && !searchQuery.trim() && (
                   <button
                     type="button"
                     onClick={() => handleSelect("all")}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between px-2.5 py-2 min-h-[40px] rounded-lg text-[11px] sm:text-xs text-left transition-colors cursor-pointer touch-manipulation ${
                       isAllSelected
                         ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
                         : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
@@ -323,47 +387,62 @@ export function MachineSelect({
                 )}
 
                 {filteredMachines.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-[var(--color-mute)]">
-                    No matching machines found
+                  <div className="py-4 px-3 text-center text-[11px] text-[var(--color-mute)] space-y-1">
+                    <p>
+                      {searchQuery.trim()
+                        ? `No equipment matching "${searchQuery.trim()}"`
+                        : "No machinery available"}
+                    </p>
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                      >
+                        Clear search
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredMachines.map((m) => {
                     const isSelected = m.id === value;
                     const modelTitle = m.model || m.machine_name || "Machine Unit";
+                    const machineBadge = showClientMeta ? getMachineOperationalBadge(m) : null;
                     return (
                       <button
                         key={m.id}
                         type="button"
                         onClick={() => handleSelect(m.id)}
-                        className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 min-h-[42px] sm:min-h-[40px] rounded-lg text-left transition-colors cursor-pointer touch-manipulation ${
                           isSelected
                             ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
                             : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                         }`}
                       >
                         <div className="min-w-0 pr-2 flex-1">
-                          <div className="font-bold flex items-center gap-2 truncate">
-                            <span className="truncate">{modelTitle}</span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate text-[11px] sm:text-xs font-semibold leading-tight">
+                              {modelTitle}
+                            </span>
                             {(m.machine_code || m.machine_id) && (
-                              <span className="font-mono text-[10px] text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded shrink-0">
+                              <span className="font-mono text-[9.5px] sm:text-[10px] text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-[1px] rounded shrink-0 border border-sky-500/20 font-bold whitespace-nowrap leading-tight">
                                 {m.machine_code || m.machine_id}
                               </span>
                             )}
-                            {m.status && ["maintenance", "decommissioned", "inactive"].includes(m.status) && (
+                            {machineBadge && (
                               <span
-                                className={`text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0 uppercase tracking-wider ${
-                                  m.status === "maintenance"
-                                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                                    : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                                }`}
+                                className={`text-[9px] font-semibold px-1.5 py-[1px] rounded shrink-0 uppercase tracking-wider leading-tight ${machineBadge.className}`}
                               >
-                                {m.status.replace("_", " ")}
+                                {machineBadge.label}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 text-[10px] text-[var(--color-mute)] font-mono truncate mt-0.5">
-                            {m.serial_number && <span>S/N: {m.serial_number}</span>}
-                            {m.city && <span className="truncate">• {m.city}</span>}
+                          <div className="flex items-center gap-1.5 text-[10px] text-[var(--color-mute)] font-mono truncate mt-0.5 leading-tight">
+                            <span>S/N: {m.serial_number || "—"}</span>
+                            {showClientMeta && (m.client?.company_name || m.client_name) && (
+                              <span className="truncate">· {m.client?.company_name || m.client_name}</span>
+                            )}
+                            {showClientMeta && m.city && <span className="truncate">· {m.city}</span>}
                           </div>
                         </div>
                         {isSelected && (

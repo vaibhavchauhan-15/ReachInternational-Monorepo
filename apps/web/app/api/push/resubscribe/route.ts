@@ -18,7 +18,7 @@ const subscriptionSchema = z.object({
     p256dh: z.string().min(10).max(512),
     auth: z.string().min(10).max(512),
   }),
-  installationId: z.string().uuid().optional(),
+  installationId: z.string().guid().optional(),
   vapidVersion: z.string().max(32).optional(),
 });
 

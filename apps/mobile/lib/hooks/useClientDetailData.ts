@@ -168,6 +168,34 @@ export interface CandidateSupervisorItem {
   status: string;
 }
 
+export interface ClientOperatorItem {
+  id: string; // client_operator_assignments.id
+  client_id: string;
+  operator_id: string;
+  operator_name: string;
+  operator_email?: string | null;
+  operator_phone?: string | null;
+  employee_id?: string | null;
+  shift_code?: string | null;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  valid_from: string;
+  valid_to?: string | null;
+  is_active: boolean;
+  assigned_at: string;
+  assigned_by?: string | null;
+  notes?: string | null;
+}
+
+export interface CandidateOperatorItem {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  employee_id?: string | null;
+  status: string;
+}
+
 export type ClientDetailTabKey =
   | 'machines'
   | 'sites'
@@ -706,6 +734,67 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
   });
 
+
+  // 9c. Client Operators Query (client-level roster, any rented machine)
+  const {
+    data: clientOperators = [],
+    isLoading: isClientOperatorsLoading,
+    refetch: refetchClientOperators,
+  } = useQuery<ClientOperatorItem[]>({
+    queryKey: ['clientDetail', clientId, 'clientOperators'],
+    enabled: Boolean(clientId),
+    staleTime: 30 * 1000,
+    queryFn: async () => {
+      if (!clientId) return [];
+      const { data, error } = await supabase
+        .from('client_operator_assignments')
+        .select(`
+          id,
+          client_id,
+          operator_id,
+          shift_code,
+          shift_start_time,
+          shift_end_time,
+          valid_from,
+          valid_to,
+          is_active,
+          assigned_at,
+          assigned_by,
+          notes,
+          operator:users!client_operator_assignments_operator_id_fkey(id, full_name, email, phone, employee_id, status)
+        `)
+        .eq('client_id', clientId)
+        .eq('is_active', true)
+        .order('assigned_at', { ascending: false });
+
+      if (error) {
+        return [];
+      }
+
+      return (data || []).map((row: any) => {
+        const operator = Array.isArray(row.operator) ? row.operator[0] : row.operator;
+        return {
+          id: row.id,
+          client_id: row.client_id,
+          operator_id: row.operator_id,
+          operator_name: operator?.full_name || 'Unknown Operator',
+          operator_email: operator?.email || null,
+          operator_phone: operator?.phone || null,
+          employee_id: operator?.employee_id || null,
+          shift_code: row.shift_code || null,
+          shift_start: row.shift_start_time || null,
+          shift_end: row.shift_end_time || null,
+          valid_from: row.valid_from,
+          valid_to: row.valid_to || null,
+          is_active: row.is_active,
+          assigned_at: row.assigned_at,
+          assigned_by: row.assigned_by,
+          notes: row.notes || null,
+        };
+      });
+    },
+  });
+
   // 10. Mutation: Update Client
   const updateClientMutation = useMutation({
     mutationFn: async (payload: Partial<ClientDetailRecord>) => {
@@ -885,11 +974,121 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
   });
 
+
+  // 13b. Mutation: Assign Client Operator (client-level, one client at a time)
+  const assignClientOperatorMutation = useMutation({
+    mutationFn: async (payload: {
+      operatorId: string;
+      shiftCode?: string | null;
+      shiftStartTime?: string | null;
+      shiftEndTime?: string | null;
+      notes?: string | null;
+    }) => {
+      if (!clientId) throw new Error('No client selected');
+      const { data, error } = await supabase.rpc('assign_client_operator_atomic', {
+        p_client_id: clientId,
+        p_operator_id: payload.operatorId,
+        p_shift_code: payload.shiftCode || null,
+        p_shift_start_time: payload.shiftStartTime || null,
+        p_shift_end_time: payload.shiftEndTime || null,
+        p_notes: payload.notes || null,
+      });
+
+      if (error) throw error;
+      if (data && !data.success) {
+        throw new Error(data.error || 'Failed to assign operator to client.');
+      }
+      return data;
+    },
+    onMutate: async (payload) => {
+      await queryClient.cancelQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
+      const previousOperators =
+        queryClient.getQueryData<ClientOperatorItem[]>(['clientDetail', clientId, 'clientOperators']) || [];
+      const eligible =
+        queryClient.getQueryData<CandidateOperatorItem[]>(['eligibleClientOperators', clientId]) || [];
+      const candidate = eligible.find((c) => c.id === payload.operatorId);
+
+      if (candidate) {
+        const optimisticItem: ClientOperatorItem = {
+          id: `tmp_${payload.operatorId}_${Date.now()}`,
+          client_id: clientId!,
+          operator_id: payload.operatorId,
+          operator_name: candidate.full_name,
+          operator_phone: candidate.phone || null,
+          operator_email: candidate.email || null,
+          employee_id: candidate.employee_id || null,
+          shift_code: payload.shiftCode || null,
+          shift_start: payload.shiftStartTime || null,
+          shift_end: payload.shiftEndTime || null,
+          valid_from: new Date().toISOString().slice(0, 10),
+          valid_to: null,
+          is_active: true,
+          assigned_at: new Date().toISOString(),
+          notes: payload.notes || null,
+        };
+        queryClient.setQueryData<ClientOperatorItem[]>(
+          ['clientDetail', clientId, 'clientOperators'],
+          [optimisticItem, ...previousOperators]
+        );
+      }
+      return { previousOperators };
+    },
+    onError: (_err, _payload, context) => {
+      if (context?.previousOperators) {
+        queryClient.setQueryData(['clientDetail', clientId, 'clientOperators'], context.previousOperators);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators', clientId] });
+    },
+  });
+
+  // 13c. Mutation: Remove Client Operator (soft-end, rollback on failure)
+  const removeClientOperatorMutation = useMutation({
+    mutationFn: async (payload: { assignmentId: string }) => {
+      if (!clientId) throw new Error('No client selected');
+      const { data, error } = await supabase.rpc('remove_client_operator_atomic', {
+        p_assignment_id: payload.assignmentId,
+      });
+
+      if (error) throw error;
+      if (data && !data.success) {
+        throw new Error(data.error || 'Failed to remove operator from client.');
+      }
+      return data;
+    },
+    onMutate: async (payload) => {
+      await queryClient.cancelQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
+      const previousOperators =
+        queryClient.getQueryData<ClientOperatorItem[]>(['clientDetail', clientId, 'clientOperators']) || [];
+      queryClient.setQueryData<ClientOperatorItem[]>(
+        ['clientDetail', clientId, 'clientOperators'],
+        previousOperators.filter((operator) => operator.id !== payload.assignmentId)
+      );
+      return { previousOperators };
+    },
+    onError: (_err, _payload, context) => {
+      if (context?.previousOperators) {
+        queryClient.setQueryData(['clientDetail', clientId, 'clientOperators'], context.previousOperators);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators', clientId] });
+    },
+  });
+
   // 14. Combined Invalidation & Refresh Helper
   const refetchAll = useCallback(async () => {
     await Promise.all([
       refetchClient(),
       refetchSupervisors(),
+      refetchClientOperators(),
       activeTab === 'machines' ? refetchMachines() : Promise.resolve(),
       activeTab === 'sites' ? refetchSites() : Promise.resolve(),
       activeTab === 'logs' ? refetchLogs() : Promise.resolve(),
@@ -902,6 +1101,7 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     activeTab,
     refetchClient,
     refetchSupervisors,
+    refetchClientOperators,
     refetchMachines,
     refetchSites,
     refetchLogs,
@@ -934,6 +1134,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     isAssignmentsLoading,
     supervisors,
     isSupervisorsLoading,
+    clientOperators,
+    isClientOperatorsLoading,
     shiftCodes,
     isShiftsLoading,
     history,
@@ -949,6 +1151,10 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     isAssigningSupervisor: assignSupervisorMutation.isPending,
     removeSupervisor: removeSupervisorMutation.mutateAsync,
     isRemovingSupervisor: removeSupervisorMutation.isPending,
+    assignClientOperator: assignClientOperatorMutation.mutateAsync,
+    isAssigningClientOperator: assignClientOperatorMutation.isPending,
+    removeClientOperator: removeClientOperatorMutation.mutateAsync,
+    isRemovingClientOperator: removeClientOperatorMutation.isPending,
   };
 }
 
@@ -983,6 +1189,38 @@ export function useEligibleClientSupervisors(clientId?: string) {
 
       const assignedIds = new Set((assigned || []).map((a: any) => a.supervisor_id));
       return ((supervisors || []) as CandidateSupervisorItem[]).filter((s) => !assignedIds.has(s.id));
+    },
+  });
+}
+
+/**
+ * Hook to fetch active operators eligible for client-level assignment.
+ * Strict one-client-at-a-time rule: operators already rostered to any client
+ * are excluded, so a transfer always requires an explicit unassign first.
+ */
+export function useEligibleClientOperators(clientId?: string) {
+  return useQuery<CandidateOperatorItem[]>({
+    queryKey: ['eligibleClientOperators', clientId || 'all'],
+    staleTime: 30 * 1000,
+    queryFn: async () => {
+      const { data: operators, error } = await supabase
+        .from('users')
+        .select('id, full_name, phone, email, employee_id, status')
+        .eq('role', 'operator')
+        .eq('status', 'active')
+        .order('full_name', { ascending: true });
+
+      if (error || !operators) {
+        return [];
+      }
+
+      const { data: assigned } = await supabase
+        .from('client_operator_assignments')
+        .select('operator_id')
+        .eq('is_active', true);
+
+      const assignedIds = new Set((assigned || []).map((a: any) => a.operator_id));
+      return ((operators || []) as CandidateOperatorItem[]).filter((operator) => !assignedIds.has(operator.id));
     },
   });
 }

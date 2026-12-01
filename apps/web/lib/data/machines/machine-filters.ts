@@ -27,7 +27,7 @@ export const getActiveSupervisorsOnly = unstable_cache(
       .from("users")
       .select("id, full_name, employee_id, phone, email, role, status, shift_start_time, shift_end_time")
       .eq("role", "supervisor")
-      .neq("status", "inactive")
+      .eq("status", "active")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -55,7 +55,7 @@ export const getActiveSupervisorsOnly = unstable_cache(
       } as User;
     });
   },
-  ["active-supervisors-only-v1"],
+  ["active-supervisors-only-v2"],
   { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.machinesMeta, TAGS.users] }
 );
 
@@ -67,7 +67,7 @@ export const getActiveSupervisors = unstable_cache(
       .from("users")
       .select("id, full_name, employee_id, phone, email, role, status, shift_start_time, shift_end_time")
       .in("role", ["supervisor", "manager", "admin", "super_admin"])
-      .neq("status", "inactive")
+      .eq("status", "active")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -95,7 +95,7 @@ export const getActiveSupervisors = unstable_cache(
       } as User;
     });
   },
-  ["active-supervisors-v11"],
+  ["active-supervisors-v12"],
   { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.machinesMeta, TAGS.users] }
 );
 
@@ -105,9 +105,9 @@ export const getActiveOperators = unstable_cache(
 
     const { data: usersData, error } = await supabase
       .from("users")
-      .select("id, full_name, employee_id, phone, email, role, status, shift_start_time, shift_end_time")
+      .select("id, full_name, employee_id, phone, email, role, status, supervisor_id, shift_start_time, shift_end_time")
       .eq("role", "operator")
-      .neq("status", "inactive")
+      .eq("status", "active")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -128,6 +128,7 @@ export const getActiveOperators = unstable_cache(
         phone: u.phone,
         email: u.email,
         role: u.role,
+        supervisor_id: u.supervisor_id || null,
         shift_time: shiftTime,
         shift_start_time: u.shift_start_time,
         shift_end_time: u.shift_end_time,
@@ -135,7 +136,7 @@ export const getActiveOperators = unstable_cache(
       } as User;
     });
   },
-  ["active-operators-v11"],
+  ["active-operators-v12"],
   { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.machinesMeta, TAGS.users] }
 );
 
@@ -155,10 +156,10 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
         // Pathway 1: Direct supervisor_id in users
         supabase
           .from("users")
-          .select("id, full_name, employee_id, phone, email, role, status, shift_start_time, shift_end_time")
+          .select("id, full_name, employee_id, phone, email, role, status, supervisor_id, shift_start_time, shift_end_time")
           .eq("supervisor_id", supervisorId)
           .eq("role", "operator")
-          .neq("status", "inactive")
+          .eq("status", "active")
           .order("full_name", { ascending: true }),
         // Pathway 2: user_supervisors junction table
         supabase
@@ -250,10 +251,10 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
       // Fetch full operator user profiles for these IDs
       const { data: operators, error: opError } = await supabase
         .from("users")
-        .select("id, full_name, employee_id, phone, email, role, status, shift_start_time, shift_end_time")
+        .select("id, full_name, employee_id, phone, email, role, status, supervisor_id, shift_start_time, shift_end_time")
         .in("id", Array.from(operatorIdSet))
         .eq("role", "operator")
-        .neq("status", "inactive")
+        .eq("status", "active")
         .order("full_name", { ascending: true });
 
       if (opError) {
@@ -274,6 +275,8 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
           phone: u.phone,
           email: u.email,
           role: u.role,
+          supervisor_id: u.supervisor_id || null,
+          supervisor_ids: [supervisorId],
           shift_time: shiftTime,
           shift_start_time: u.shift_start_time,
           shift_end_time: u.shift_end_time,
@@ -281,7 +284,7 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
         } as User;
       });
     },
-    [`supervisor-operators-${supervisorId}`],
+    [`supervisor-operators-v2-${supervisorId}`],
     { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.machinesMeta, TAGS.users, TAGS.assignments] }
   )();
 
@@ -324,7 +327,7 @@ export const getActiveOperatorMachineAssignments = unstable_cache(
           shift_code,
           shift_start_time,
           shift_end_time,
-          machines!inner(id, machine_id, client_id),
+          machines!inner(id, machine_id, client_id, client:clients(shift_type)),
           users!operator_machine_assignments_operator_id_fkey(id, full_name)
         `)
       .lte("valid_from", dateFilter)
@@ -376,22 +379,25 @@ export const getActiveOperatorMachineAssignments = unstable_cache(
     return data
       .filter((row: any) => row.operator_id && row.machine_id)
       .map((row: any) => {
-        const clientShift = row.machines?.client_id && row.shift_code
+        const machineClient = Array.isArray(row.machines?.client) ? row.machines.client[0] : row.machines?.client;
+        const isVariable = machineClient?.shift_type === "variable" || !row.shift_code;
+        const clientShift = !isVariable && row.machines?.client_id && row.shift_code
           ? shiftMap.get(`${row.machines.client_id}:${row.shift_code.trim().toUpperCase()}`)
           : null;
 
-        const rawStart = clientShift?.start_time || row.shift_start_time || "06:00:00";
-        const rawEnd = clientShift?.end_time || row.shift_end_time || "14:00:00";
+        const rawStart = isVariable ? "" : (clientShift?.start_time || row.shift_start_time || "06:00:00");
+        const rawEnd = isVariable ? "" : (clientShift?.end_time || row.shift_end_time || "14:00:00");
 
         return {
           operatorId: row.operator_id,
           operatorName: row.users?.full_name || "Operator",
           machineId: row.machine_id,
           machineCode: row.machines?.machine_id || "Machine",
-          shiftCode: row.shift_code || null,
-          shiftName: (clientShift as any)?.name || (row.shift_code ? `Shift ${row.shift_code}` : null),
-          shiftStartTime: String(rawStart).slice(0, 8),
-          shiftEndTime: String(rawEnd).slice(0, 8),
+          shiftCode: isVariable ? null : (row.shift_code || null),
+          shiftName: isVariable ? null : ((clientShift as any)?.name || (row.shift_code ? `Shift ${row.shift_code}` : null)),
+          clientShiftType: isVariable ? ("variable" as const) : ("fixed" as const),
+          shiftStartTime: isVariable ? "" : String(rawStart).slice(0, 8),
+          shiftEndTime: isVariable ? "" : String(rawEnd).slice(0, 8),
         };
       });
   },

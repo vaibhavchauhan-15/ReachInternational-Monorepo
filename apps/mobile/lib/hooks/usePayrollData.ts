@@ -119,32 +119,14 @@ export function usePayrollData({
       operatorId: string;
       payload: Record<string, any>;
     }) => {
+      // Canonical RPC shared with web (p_fields jsonb); the previous
+      // update_operator_monthly_salary_statement name never existed in any environment.
       const { data, error: updateError } = await supabase.rpc(
-        'update_operator_monthly_salary_statement',
+        'update_operator_salary_statement',
         {
           p_operator_id: operatorId,
           p_payroll_month: targetDate,
-          p_basic_salary: payload.basic_salary,
-          p_working_days: payload.working_days,
-          p_attended_days: payload.attended_days,
-          p_ot_days: payload.ot_days,
-          p_pl_adjusted: payload.pl_adjusted,
-          p_night_travel_days: payload.night_travel_days || 0,
-          p_night_travel_amount: payload.night_travel_amount || 0,
-          p_loan_deduction: payload.loan_deduction || 0,
-          p_additional_balance_salary: payload.additional_balance_salary || 0,
-          p_advance_deduction: payload.advance_deduction || 0,
-          p_advance_balance: payload.advance_balance || 0,
-          p_other_deductions: payload.other_deductions || 0,
-          p_pl_used_as_on_date: payload.pl_used_as_on_date || 0,
-          p_paid_reach: payload.paid_reach || 0,
-          p_paid_ss: payload.paid_ss || 0,
-          p_paid_quess: payload.paid_quess || 0,
-          p_total_pl_quota: payload.total_pl_quota || 12,
-          p_bank_account_number: payload.bank_account_number || '',
-          p_bank_ifsc_code: payload.bank_ifsc_code || '',
-          p_status: payload.status || 'draft',
-          p_notes: payload.notes || '',
+          p_fields: payload,
         }
       );
 

@@ -577,6 +577,7 @@ export interface ActiveOperatorOtherAssignment {
   machineCode: string;
   shiftCode?: string | null;
   shiftName?: string | null;
+  clientShiftType?: "fixed" | "variable";
   shiftStartTime: string;
   shiftEndTime: string;
 }
@@ -702,17 +703,30 @@ export interface OperatorLastLogSummary {
   entry_source?: string | null;
 }
 
+export interface ClientOperatorAssignmentSummary {
+  id: string;
+  client_id: string;
+  shift_code?: string | null;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  raw_shift_start?: string | null;
+  raw_shift_end?: string | null;
+}
+
 export interface OperatorEntryContext {
   assignment_id?: string | null;
+  client_assignment_id?: string | null;
+  client_assignment?: ClientOperatorAssignmentSummary | null;
   operator: {
     id: string;
     name: string;
     role: string;
     shift_code?: string | null;
-    shift_start: string;
-    shift_end: string;
-    raw_shift_start: string;
-    raw_shift_end: string;
+    shift_name?: string | null;
+    shift_start: string | null;
+    shift_end: string | null;
+    raw_shift_start: string | null;
+    raw_shift_end: string | null;
   } | null;
   machine: {
     id: string;
@@ -748,6 +762,7 @@ export interface OperatorEntryContext {
     client_id?: string | null;
     site_id?: string | null;
     client_name?: string | null;
+    client_shift_type?: "fixed" | "variable" | null;
     site_name?: string | null;
     site_city?: string | null;
   }>;
@@ -760,22 +775,24 @@ export interface OperatorEntryContext {
     assignment_id: string;
     machine_id: string;
     machine_code: string;
-    shift_code: string;
-    shift_start: string;
-    shift_end: string;
-    raw_shift_start: string;
-    raw_shift_end: string;
+    client_shift_type?: "fixed" | "variable" | null;
+    shift_code: string | null;
+    shift_start: string | null;
+    shift_end: string | null;
+    raw_shift_start: string | null;
+    raw_shift_end: string | null;
   }>;
   assigned_machines?: Array<{
     id: string;
     machine_id: string;
     model?: string | null;
     serial_number?: string | null;
+    client_shift_type?: "fixed" | "variable" | null;
   }>;
   today_logged_shift_codes?: string[];
   today_logs?: Array<{
     id?: string;
-    shift_code: string;
+    shift_code: string | null;
     start_meter: number;
     end_meter: number;
     running_hours: number;
@@ -813,9 +830,10 @@ export interface TodayShiftMonitorRow {
   client_code?: string | null;
   client_name: string;
   client_city?: string | null;
+  client_shift_type?: "fixed" | "variable" | null;
   site_name?: string | null;
   current_meter?: number | null;
-  shift_code: string;
+  shift_code: string | null;
   shift_name?: string | null;
   shift_start: string | null;
   shift_end: string | null;

@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     if (!parsed.success) {
       // Deny by default: never silently fall back to page 1 for a malformed cursor.
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Invalid pagination query parameters." },
+        { error: parsed.error.issues[0]?.message || "Invalid pagination query parameters." },
         { status: 400, headers: NO_CACHE_HEADERS }
       );
     }

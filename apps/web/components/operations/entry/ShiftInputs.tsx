@@ -8,13 +8,8 @@ import { formatTo12Hour, isShiftCodeEqual } from "@reachinternational/utils";
 import { ShiftCardSelector, getShiftDisplayTitle } from "./ShiftCardSelector";
 export { ShiftCardSelector, formatCompactTime, formatCompactShiftRange, getShiftDisplayTitle, getShiftSubtitle } from "./ShiftCardSelector";
 
-export const STANDBY_REASONS = [
-  { id: "heavy_rain", label: "Heavy Rain / Adverse Weather" },
-  { id: "site_stoppage", label: "Site Work Stoppage" },
-  { id: "no_material", label: "No Material / Supply Wait" },
-  { id: "client_request", label: "Client Directed Standby" },
-  { id: "site_access", label: "Site Inaccessible / Road Blocked" },
-] as const;
+import { STANDBY_REASONS, DEFAULT_STANDBY_REASON } from "@reachinternational/utils";
+export { STANDBY_REASONS };
 
 export const DEFAULT_CLIENT_SHIFTS: ClientShiftCode[] = [
   {
@@ -161,39 +156,42 @@ export function ShiftInputs({
   isVariableShift = false,
   isStandby = false,
   onToggleStandby,
-  standbyReason = "heavy_rain",
+  standbyReason = DEFAULT_STANDBY_REASON,
   onStandbyReasonChange,
   mechanicalWarning,
   regularHoursToday,
 }: ShiftInputsProps) {
-  const effectiveShiftCodes =
-    shiftCodes && shiftCodes.length > 0 ? shiftCodes : DEFAULT_CLIENT_SHIFTS;
+  const effectiveShiftCodes = isVariableShift
+    ? []
+    : shiftCodes !== undefined
+    ? shiftCodes
+    : DEFAULT_CLIENT_SHIFTS;
 
-  const activeShift = effectiveShiftCodes.find((s) => isShiftCodeEqual(s.code, selectedShiftCode));
+  const activeShift = isVariableShift
+    ? undefined
+    : effectiveShiftCodes.find((s) => isShiftCodeEqual(s.code, selectedShiftCode));
 
   const handlePickShift = (sc: ClientShiftCode) => {
+    if (isVariableShift) return;
     if (onSelectShiftCode) {
       onSelectShiftCode(sc.code);
     }
-    // Only lock to preset times if fixed shift
-    if (!isVariableShift) {
-      const s = formatTo12Hour(sc.start_time || sc.raw_start_time);
-      if (s) onStartTimeChange(s);
-      const e = formatTo12Hour(sc.end_time || sc.raw_end_time);
-      if (e) onEndTimeChange(e);
+    const s = formatTo12Hour(sc.start_time || sc.raw_start_time);
+    if (s) onStartTimeChange(s);
+    const e = formatTo12Hour(sc.end_time || sc.raw_end_time);
+    if (e) onEndTimeChange(e);
 
-      const defaultOtHours = sc.default_ot_minutes && sc.default_ot_minutes > 0
-        ? (sc.default_ot_minutes / 60).toString()
-        : "0";
-      onOvertimeChange(defaultOtHours);
-    }
+    const defaultOtHours = sc.default_ot_minutes && sc.default_ot_minutes > 0
+      ? (sc.default_ot_minutes / 60).toString()
+      : "0";
+    onOvertimeChange(defaultOtHours);
   };
 
   // Ensure an operational shift is selected by default without entry conflict.
   // 1. By default, select assigned shift if not yet logged.
   // 2. If assigned shift is already recorded today, pick the first available unlogged shift.
   useEffect(() => {
-    if (!effectiveShiftCodes || effectiveShiftCodes.length === 0 || !onSelectShiftCode) return;
+    if (isVariableShift || !effectiveShiftCodes || effectiveShiftCodes.length === 0 || !onSelectShiftCode) return;
 
     const hasMatch = selectedShiftCode && effectiveShiftCodes.some((s) => isShiftCodeEqual(s.code, selectedShiftCode));
 
@@ -219,7 +217,7 @@ export function ShiftInputs({
 
       handlePickShift(firstUnlogged || preferred || effectiveShiftCodes[0]);
     }
-  }, [selectedShiftCode, effectiveShiftCodes, onSelectShiftCode, assignedShiftCodes, todayLoggedShiftCodes]);
+  }, [isVariableShift, selectedShiftCode, effectiveShiftCodes, onSelectShiftCode, assignedShiftCodes, todayLoggedShiftCodes]);
 
   const isCurrentShiftUnassigned = Boolean(
     activeShift &&
@@ -384,23 +382,6 @@ export function ShiftInputs({
             </div>
           </div>
 
-          {/* Live Hours Calculation Feedback Strip */}
-          <div className="flex items-center gap-2 flex-wrap text-xs pt-1">
-            <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-800 dark:text-sky-300 font-medium border border-sky-500/20">
-              Total Duration: <strong>{(shiftDurationHours || 0).toFixed(1)} hrs</strong>
-            </span>
-            {regularHoursToday !== undefined && (
-              <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-medium border border-emerald-500/20">
-                Regular Pay: <strong>{regularHoursToday.toFixed(1)} hrs</strong>
-              </span>
-            )}
-            {parseFloat(overtimeHours) > 0 && (
-              <span className="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-800 dark:text-amber-300 font-medium border border-amber-500/20">
-                Daily Overtime: <strong>{parseFloat(overtimeHours).toFixed(1)} hrs</strong>
-              </span>
-            )}
-          </div>
-
           {/* Mechanical Plausibility Warning */}
           {mechanicalWarning && (
             <div className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg flex items-start gap-2 animate-in fade-in duration-150">
@@ -433,13 +414,19 @@ export function ShiftInputs({
                   <span className="truncate">Select Shift Slot</span>
                   <span className="text-rose-500 font-semibold ml-0.5 shrink-0 select-none leading-none">*</span>
                 </label>
-                <ShiftCardSelector
-                  shiftCodes={effectiveShiftCodes}
-                  selectedCode={selectedShiftCode}
-                  onSelect={handlePickShift}
-                  todayLoggedShiftCodes={todayLoggedShiftCodes}
-                  todayLogs={todayLogs}
-                />
+                {effectiveShiftCodes.length > 0 ? (
+                  <ShiftCardSelector
+                    shiftCodes={effectiveShiftCodes}
+                    selectedCode={selectedShiftCode}
+                    onSelect={handlePickShift}
+                    todayLoggedShiftCodes={todayLoggedShiftCodes}
+                    todayLogs={todayLogs}
+                  />
+                ) : (
+                  <div className="rounded-lg border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-3 py-2.5 text-xs text-muted-foreground">
+                    No fixed shifts have been created for this client yet. Create shifts in Client &rarr; Shifts.
+                  </div>
+                )}
                 {!isVariableShift && isCurrentShiftLogged && (
                   <div className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg flex items-start gap-2 animate-in fade-in duration-150">
                     <AlertTriangle size={15} className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -451,7 +438,7 @@ export function ShiftInputs({
                 {isCurrentShiftUnassigned && (
                   <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md flex items-center gap-1.5">
                     <span>⚠️</span>
-                    <span>Assigned to Shift {assignedShiftCodes.join(", ")} only.</span>
+                    <span>Assigned to Shift {assignedShiftCodes.join(", ")} · Logging Shift {selectedShiftCode} (client scope).</span>
                   </p>
                 )}
               </div>

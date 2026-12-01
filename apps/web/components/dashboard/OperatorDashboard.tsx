@@ -71,6 +71,7 @@ import {
   findLatestMachineLogTimeline,
   checkIntervalOverlap,
   getISTDateString,
+  parseOperationalErrorMessage,
 } from "@reachinternational/utils";
 const PrintableOperatorLogsModal = dynamic(
   () => import("./PrintableOperatorLogsModal").then((mod) => mod.PrintableOperatorLogsModal),
@@ -877,7 +878,7 @@ export function OperatorDashboard({
 
       if (exStart && exEnd && !isNaN(exStart.getTime()) && !isNaN(exEnd.getTime())) {
         if (checkIntervalOverlap(currentStart, currentEnd, exStart, exEnd)) {
-          return `Shift overlaps with existing log (${exRangeFormatted}) on this machine.`;
+          return `This equipment already has a shift (${exRangeFormatted}). Choose a different time.`;
         }
       }
     }
@@ -1068,7 +1069,7 @@ export function OperatorDashboard({
     }
 
     if (meterValidationWarning) {
-      toast("error", "Invalid Meter Reading", meterValidationWarning);
+      toast("error", "Meter Reading Error", meterValidationWarning);
       return;
     }
 
@@ -1078,26 +1079,26 @@ export function OperatorDashboard({
     }
 
     if (sequencingValidation?.isInvalid) {
-      toast("error", "Shift Sequencing Error", sequencingValidation.message);
+      toast("error", "Shift Time Conflict", sequencingValidation.message);
       return;
     }
 
     if (shiftOverlapWarning) {
-      toast("error", "Shift Time Overlap Error", shiftOverlapWarning);
+      toast("error", "Shift Already Entered", shiftOverlapWarning);
       return;
     }
 
     if (isBreakdown) {
       if (!breakdownStats?.isValid) {
-        toast("error", "Invalid Breakdown Time", breakdownStats?.errorMessage || "Please enter valid breakdown start and end times.");
+        toast("error", "Invalid Breakdown Time", "Enter both the breakdown start and end times.");
         return;
       }
       const maxAllowedDuration = operatingStats.durationHours > 0 ? operatingStats.durationHours : 24;
       if (operatingStats.isValid && breakdownStats.durationDecimalHours > maxAllowedDuration) {
         toast(
           "error",
-          "Invalid Breakdown Duration",
-          `Breakdown duration (${breakdownStats.durationDecimalHours}h) cannot exceed total shift duration (${maxAllowedDuration}h).`
+          "Breakdown Too Long",
+          "Breakdown time cannot be longer than the shift."
         );
         return;
       }
@@ -1114,12 +1115,12 @@ export function OperatorDashboard({
 
     try {
       if (!startMeter.trim() || isNaN(parseFloat(startMeter)) || parseFloat(startMeter) < 0) {
-        toast("error", "Invalid Meter Reading", "Starting hour meter reading is required and must be non-negative.");
+        toast("error", "Meter Reading Required", "Enter a start meter reading of zero or more.");
         setSubmitting(false);
         return;
       }
       if (!endMeter.trim() || isNaN(parseFloat(endMeter)) || parseFloat(endMeter) < 0) {
-        toast("error", "Invalid Meter Reading", "Ending hour meter reading is required and must be non-negative.");
+        toast("error", "Meter Reading Required", "Enter an end meter reading of zero or more.");
         setSubmitting(false);
         return;
       }
@@ -1129,13 +1130,13 @@ export function OperatorDashboard({
       const endMtrNum = parseFloat(endMeter);
 
       if (endMtrNum < startMtrNum) {
-        toast("error", "Invalid Meter Reading", "Ending hour meter reading cannot be less than starting hour meter reading.");
+        toast("error", "Meter Reading Error", "End meter cannot be lower than start meter.");
         setSubmitting(false);
         return;
       }
 
       if (endMtrNum - startMtrNum > 24) {
-        toast("error", "Invalid Meter Reading", "Machine running hours cannot exceed 24 hours in a single log.");
+        toast("error", "Too Many Hours", "A single shift cannot exceed 24 hours.");
         setSubmitting(false);
         return;
       }
@@ -1199,12 +1200,18 @@ export function OperatorDashboard({
         });
       } else {
         setMessage({ type: "error", text: res.error || "Failed to submit daily machine log." });
-        toast("error", "Submission Failed", res.error || "Could not submit daily machine log.");
+        toast("error", res.errorTitle || "Submission Failed", res.error || "Could not submit daily machine log.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to submit daily machine log.";
-      setMessage({ type: "error", text: msg });
-      toast("error", "Submission Failed", msg);
+      const parsed = parseOperationalErrorMessage(err, {
+        startTime,
+        endTime,
+        logDate: operatingStats?.resolvedStartDate,
+        startMeter: parseFloat(startMeter),
+        endMeter: parseFloat(endMeter),
+      });
+      setMessage({ type: "error", text: parsed.message });
+      toast("error", parsed.title, parsed.message);
     } finally {
       setSubmitting(false);
     }
@@ -1304,12 +1311,12 @@ export function OperatorDashboard({
     }
 
     if (editShiftOverlapWarning) {
-      toast("error", "Shift Overlap Error", editShiftOverlapWarning);
+      toast("error", "Shift Already Entered", editShiftOverlapWarning);
       return;
     }
 
     if (editBreakdown && !editBreakdownStats?.isValid) {
-      toast("error", "Invalid Breakdown Timings", editBreakdownStats?.errorMessage || "Please verify breakdown start and end times.");
+      toast("error", "Invalid Breakdown Time", "Enter both the breakdown start and end times.");
       return;
     }
 
@@ -1320,7 +1327,7 @@ export function OperatorDashboard({
 
     if (endMtrNum < startMtrNum) {
       setUpdatingLog(false);
-      toast("error", "Invalid Meter Reading", "Ending hour meter reading cannot be less than starting hour meter reading.");
+      toast("error", "Meter Reading Error", "End meter cannot be lower than start meter.");
       return;
     }
 
@@ -1540,7 +1547,7 @@ export function OperatorDashboard({
                           event: e,
                           schema: HmrSchema as any,
                           onSuccess: (val) => setStartMeter(String(val)),
-                          onError: (msg) => toast("error", "Validation Error", msg),
+                          onError: (msg) => toast("error", "Meter Reading Error", msg),
                         })
                       }
                       placeholder="e.g. 1250.0"
@@ -1566,7 +1573,7 @@ export function OperatorDashboard({
                           event: e,
                           schema: HmrSchema as any,
                           onSuccess: (val) => setEndMeter(String(val)),
-                          onError: (msg) => toast("error", "Validation Error", msg),
+                          onError: (msg) => toast("error", "Meter Reading Error", msg),
                         })
                       }
                       placeholder="e.g. 1258.0"
@@ -1705,7 +1712,7 @@ export function OperatorDashboard({
                             setOvertimeHours(String(num));
                             setIsManualOvertime(true);
                           },
-                          onError: (msg) => toast("error", "Validation Error", msg),
+                          onError: (msg) => toast("error", "Invalid Overtime", msg),
                         })
                       }
                       title="Hours worked beyond normal 8h shift (0.0 for standard shift)"

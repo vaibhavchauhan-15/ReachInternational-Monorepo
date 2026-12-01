@@ -41,7 +41,10 @@
     "postcss": ">=8.5.23",
     "uuid": ">=11.1.1",
     "@xmldom/xmldom": ">=0.9.12",
-    "@babel/generator": "^7.29.8"
+    "@babel/generator": "^7.29.8",
+    "sharp": ">=0.35.5",
+    "cross-spawn": ">=7.1.0 <8",
+    "node-forge": ">=1.4.3"
   },
   "packageManager": "pnpm@11.21.0"
 }

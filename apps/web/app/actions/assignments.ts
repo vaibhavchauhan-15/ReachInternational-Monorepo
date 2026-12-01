@@ -679,7 +679,8 @@ export async function getOperatorActiveAssignmentsAction(
     serialNumber: string | null;
     clientId: string | null;
     clientName: string | null;
-    shiftCode: string;
+    clientShiftType?: "fixed" | "variable";
+    shiftCode: string | null;
     shiftStartTime: string | null;
     shiftEndTime: string | null;
     notes?: string | null;
@@ -754,7 +755,7 @@ export async function getOperatorActiveAssignmentsAction(
 
     // 3. Fetch the operator's machine assignments that are effective on the selected date
     const todayDate = resolveAssignmentDate(targetDate);
-    const { data: rawAssignments, error: assErr } = await supabase
+    let assQuery = supabase
       .from("operator_machine_assignments")
       .select(`
         id,
@@ -774,13 +775,19 @@ export async function getOperatorActiveAssignmentsAction(
           client_id,
           supervisor_ids,
           current_supervisor_id,
-          client:clients(id, company_name)
+          client:clients(id, company_name, shift_type)
         )
       `)
       .eq("operator_id", operatorId)
       .lte("valid_from", todayDate)
       .or(`valid_to.is.null,valid_to.gte.${todayDate}`)
       .order("assigned_at", { ascending: false });
+
+    if (todayDate >= getISTDateString()) {
+      assQuery = assQuery.eq("is_active", true);
+    }
+
+    const { data: rawAssignments, error: assErr } = await assQuery;
 
     if (assErr) {
       return { success: false, error: assErr.message };
@@ -856,6 +863,26 @@ export async function getOperatorActiveAssignmentsAction(
     const assignments = combinedRawAssignments.map((row: any) => {
       const m = row.machine || {};
       const cl = m.client || {};
+      const isVariableClient = cl?.shift_type === "variable";
+      if (isVariableClient) {
+        return {
+          id: row.id,
+          machineId: row.machine_id,
+          machineCode: m.machine_id || "Machine",
+          machineName: m.machine_name || m.model || "Equipment",
+          model: m.model || "",
+          serialNumber: m.serial_number || null,
+          clientId: m.client_id || null,
+          clientName: cl.company_name || null,
+          clientShiftType: "variable" as const,
+          shiftCode: null,
+          shiftStartTime: null,
+          shiftEndTime: null,
+          notes: "Variable machinery assignment",
+          clientShifts: undefined,
+        };
+      }
+
       const cShifts = m.client_id ? clientShiftsByClient.get(m.client_id) || [] : [];
 
       let assignedCode = row.shift_code || "S1";
@@ -883,6 +910,7 @@ export async function getOperatorActiveAssignmentsAction(
         serialNumber: m.serial_number || null,
         clientId: m.client_id || null,
         clientName: cl.company_name || null,
+        clientShiftType: "fixed" as const,
         shiftCode: assignedCode,
         shiftStartTime: startTime12,
         shiftEndTime: endTime12,
@@ -990,12 +1018,15 @@ export async function updateOperatorMachineAssignmentsAction(
     const resolvedAssignments = assignments.map((a) => {
       const machine = machineMap.get(a.machineId) as any;
       const isVariableClient = (machine?.client as any)?.shift_type === "variable";
-      const shiftCode = a.shiftCode || "S1";
-      const cs = machine?.client_id && !isVariableClient ? csMap.get(`${machine.client_id}:${shiftCode.trim().toUpperCase()}`) : null;
+      const shiftCode = isVariableClient ? null : a.shiftCode || "S1";
+      const cs =
+        machine?.client_id && !isVariableClient && shiftCode
+          ? csMap.get(`${machine.client_id}:${shiftCode.trim().toUpperCase()}`)
+          : null;
       const rawStart = a.shiftStartTime === "Flexible" ? null : a.shiftStartTime;
       const rawEnd = a.shiftEndTime === "Variable" ? null : a.shiftEndTime;
-      const start = cs?.start_time || (rawStart ? normalizeTimeTo24Hour(rawStart) : "08:00:00");
-      const end = cs?.end_time || (rawEnd ? normalizeTimeTo24Hour(rawEnd) : "16:00:00");
+      const start = isVariableClient ? "08:00:00" : (cs?.start_time || (rawStart ? normalizeTimeTo24Hour(rawStart) : "08:00:00"));
+      const end = isVariableClient ? "16:00:00" : (cs?.end_time || (rawEnd ? normalizeTimeTo24Hour(rawEnd) : "16:00:00"));
       return {
         ...a,
         shiftCode,
@@ -1012,9 +1043,14 @@ export async function updateOperatorMachineAssignmentsAction(
       if (!isValidUuid(a.machineId)) {
         return { success: false, error: "One or more machine IDs are invalid." };
       }
-      const shiftKey = `${a.machineId}:${a.shiftCode}`;
+      const shiftKey = a.isVariable ? `${a.machineId}:VAR` : `${a.machineId}:${a.shiftCode}`;
       if (seenMachineShifts.has(shiftKey)) {
-        return { success: false, error: `Duplicate assignment: Shift ${a.shiftCode} is already assigned for this machine.` };
+        return {
+          success: false,
+          error: a.isVariable
+            ? `Operator is already assigned to ${a.machineCode}.`
+            : `Duplicate assignment: Shift ${a.shiftCode} is already assigned for this machine.`,
+        };
       }
       seenMachineShifts.add(shiftKey);
     }
@@ -1042,27 +1078,39 @@ export async function updateOperatorMachineAssignmentsAction(
 
     // 4. Query the operator's assignments that are effective on the selected date
     const todayDate = getISTDateString();
-    const { data: currentActive, error: fetchErr } = await supabase
+    let currentActiveQuery = supabase
       .from("operator_machine_assignments")
       .select("id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to")
       .eq("operator_id", operatorId)
       .lte("valid_from", targetDate)
       .or(`valid_to.is.null,valid_to.gte.${targetDate}`);
 
+    if (targetDate >= todayDate) {
+      currentActiveQuery = currentActiveQuery.eq("is_active", true);
+    }
+
+    const { data: currentActive, error: fetchErr } = await currentActiveQuery;
+
     if (fetchErr) {
       return { success: false, error: fetchErr.message };
     }
 
     const currentActiveList = currentActive || [];
-    const targetKeys = new Set(resolvedAssignments.map((a) => `${a.machineId}:${a.shiftCode || "S1"}`));
+    const targetKeys = new Set(
+      resolvedAssignments.map((a) => (a.isVariable ? `${a.machineId}:VAR` : `${a.machineId}:${a.shiftCode || "S1"}`))
+    );
+    const variableMachineIds = new Set(resolvedAssignments.filter((a) => a.isVariable).map((a) => a.machineId));
     const targetMachineIds = new Set(resolvedAssignments.map((a) => a.machineId));
 
     // 5. Relieve any assignments that were removed on the target date.
     // Date-aware relief truncates the covered range and re-opens the continuation the day
     // after the target date, so back-dating never wipes today's or tomorrow's coverage.
-    const assignmentsToRelieve = currentActiveList.filter(
-      (a) => !targetKeys.has(`${a.machine_id}:${a.shift_code || "S1"}`)
-    );
+    const assignmentsToRelieve = currentActiveList.filter((a) => {
+      const key = variableMachineIds.has(a.machine_id)
+        ? `${a.machine_id}:VAR`
+        : `${a.machine_id}:${a.shift_code || "S1"}`;
+      return !targetKeys.has(key);
+    });
     for (const relieved of assignmentsToRelieve) {
       targetMachineIds.add(relieved.machine_id);
       await supabase.rpc("end_assignment_on_date_atomic", {
@@ -1202,7 +1250,10 @@ export async function getAssignableMachinesAction(): Promise<{
     health_status: string;
     client_id: string | null;
     site_id: string | null;
+    current_supervisor_id: string | null;
     client_name: string | null;
+    client_shift_type?: "fixed" | "variable";
+    client?: { id: string; company_name: string; shift_type?: "fixed" | "variable" | null } | null;
     operator_ids: string[];
     supervisor_ids: string[];
   }>;
@@ -1223,10 +1274,12 @@ export async function getAssignableMachinesAction(): Promise<{
         health_status,
         client_id,
         site_id,
+        current_supervisor_id,
         operator_ids,
         supervisor_ids,
-        client:clients(id, company_name)
+        client:clients(id, company_name, shift_type)
       `)
+      .not("status", "in", '("decommissioned","scrapped")')
       .order("machine_id", { ascending: true });
 
     if (caller.role === "supervisor") {
@@ -1235,7 +1288,7 @@ export async function getAssignableMachinesAction(): Promise<{
         .select("client_id")
         .eq("supervisor_id", caller.id);
 
-      const supervisedClientIds = (clientSupervisors || []).map((cs) => cs.client_id);
+      const supervisedClientIds = (clientSupervisors || []).map((cs) => cs.client_id).filter(Boolean);
 
       if (supervisedClientIds.length > 0) {
         query = query.or(
@@ -1263,7 +1316,10 @@ export async function getAssignableMachinesAction(): Promise<{
       health_status: m.health_status || "active",
       client_id: m.client_id || null,
       site_id: m.site_id || null,
+      current_supervisor_id: m.current_supervisor_id || null,
       client_name: m.client?.company_name || null,
+      client_shift_type: m.client?.shift_type === "variable" ? ("variable" as const) : ("fixed" as const),
+      client: m.client || null,
       operator_ids: Array.isArray(m.operator_ids) ? m.operator_ids : [],
       supervisor_ids: Array.isArray(m.supervisor_ids) ? m.supervisor_ids : [],
     }));

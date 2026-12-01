@@ -301,8 +301,10 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
   const handleHourInputChange = (val: string) => {
     const digits = val.replace(/\D/g, '');
     let next = digits;
-    if (digits.length > 2) {
-      next = digits.slice(-1);
+    if (digits.length === 3 && hourInputText.length === 2) {
+      next = digits.startsWith(hourInputText) ? digits.slice(-1) : digits.endsWith(hourInputText) ? digits.slice(0, 1) : digits.slice(-2);
+    } else if (digits.length > 2) {
+      next = digits.slice(-2);
     }
     setHourInputText(next);
     if (next.length > 0) {
@@ -334,8 +336,10 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
   const handleMinuteInputChange = (val: string) => {
     const digits = val.replace(/\D/g, '');
     let next = digits;
-    if (digits.length > 2) {
-      next = digits.slice(-1);
+    if (digits.length === 3 && minuteInputText.length === 2) {
+      next = digits.startsWith(minuteInputText) ? digits.slice(-1) : digits.endsWith(minuteInputText) ? digits.slice(0, 1) : digits.slice(-2);
+    } else if (digits.length > 2) {
+      next = digits.slice(-2);
     }
     setMinuteInputText(next);
     if (next.length > 0) {

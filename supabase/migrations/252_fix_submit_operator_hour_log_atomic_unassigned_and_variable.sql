@@ -1,4 +1,64 @@
+-- ==============================================================================
+-- Migration 252: Fix 30-arg submit_operator_hour_log_atomic (Unassigned + Variable)
+-- ==============================================================================
+-- 1. Drops the accidental 25-arg overload created by Migration 251.
+-- 2. Updates the canonical 30-arg submit_operator_hour_log_atomic() used by
+--    Web Server Actions and Native Mobile:
+--    - Restores unassigned worksite operator shift entry (Migration 246),
+--      removing the stale 42501 self-entry block.
+--    - Filters operator_machine_assignments by (is_active = true OR v_log_date < v_today_ist)
+--      so assignments ended/unassigned today are not matched.
+--    - Enforces assigned shift-code matching ONLY on fixed-shift clients;
+--      for variable-shift clients, auto-populates shift_code without rigid slot errors.
+--    - Validates non-empty standby_reason when p_is_standby = true.
+-- 3. Reloads PostgREST schema cache.
+-- ==============================================================================
 
+DROP FUNCTION IF EXISTS public.submit_operator_hour_log_atomic(
+  uuid, uuid, uuid, text, date, date,
+  timestamp with time zone, timestamp with time zone,
+  numeric, numeric, text, text, text,
+  numeric, numeric, boolean, text, text, text,
+  text, integer, boolean, text, uuid, text
+);
+
+CREATE OR REPLACE FUNCTION public.submit_operator_hour_log_atomic(
+  p_machine_id uuid,
+  p_operator_id uuid,
+  p_client_id uuid DEFAULT NULL::uuid,
+  p_shift_code text DEFAULT NULL::text,
+  p_log_date date DEFAULT NULL::date,
+  p_end_date date DEFAULT NULL::date,
+  p_start_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone,
+  p_end_datetime timestamp with time zone DEFAULT NULL::timestamp with time zone,
+  p_start_meter numeric DEFAULT 0,
+  p_end_meter numeric DEFAULT 0,
+  p_start_time text DEFAULT NULL::text,
+  p_end_time text DEFAULT NULL::text,
+  p_overtime_hours numeric DEFAULT 0,
+  p_normal_working_hours numeric DEFAULT 8,
+  p_is_breakdown boolean DEFAULT false,
+  p_breakdown_start_time text DEFAULT NULL::text,
+  p_breakdown_end_time text DEFAULT NULL::text,
+  p_breakdown_duration text DEFAULT NULL::text,
+  p_breakdown_hours numeric DEFAULT 0,
+  p_shift text DEFAULT NULL::text,
+  p_machine_condition text DEFAULT 'good'::text,
+  p_location text DEFAULT NULL::text,
+  p_remarks text DEFAULT NULL::text,
+  p_idempotency_key text DEFAULT NULL::text,
+  p_entered_by uuid DEFAULT NULL::uuid,
+  p_assignment_id uuid DEFAULT NULL::uuid,
+  p_is_standby boolean DEFAULT false,
+  p_standby_reason text DEFAULT NULL::text,
+  p_standby_minutes integer DEFAULT 0,
+  p_replaces_log_id uuid DEFAULT NULL::uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
 DECLARE
   v_actor_id               UUID;
   v_entry_source           TEXT;
@@ -79,21 +139,6 @@ BEGIN
     END IF;
   END IF;
 
-  -- 1b. Equipment Assignment Enforcement for Operator Self-Entry
-  IF v_entry_source = 'operator' THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.operator_machine_assignments oma
-      WHERE oma.machine_id  = p_machine_id
-        AND oma.operator_id = p_operator_id
-        AND oma.valid_from <= v_log_date
-        AND (oma.valid_to IS NULL OR oma.valid_to >= v_log_date)
-    ) THEN
-      RAISE EXCEPTION 'Operator is not authorized to submit shift logs for this equipment on date %. You must have a valid assignment covering this work date.',
-        v_log_date
-        USING ERRCODE = '42501';
-    END IF;
-  END IF;
-
   -- 2. Client, Site & Shift-Type Resolution
   IF p_client_id IS NOT NULL THEN
     IF EXISTS (SELECT 1 FROM public.client_sites WHERE id = p_client_id) THEN
@@ -110,8 +155,12 @@ BEGIN
     SELECT COALESCE(shift_type, 'fixed') INTO v_client_shift_type FROM public.clients WHERE id = v_resolved_client_id;
   END IF;
 
-  -- 3. Meter Validation
+  -- 3. Meter & Standby Validation
   IF p_is_standby = true THEN
+    IF NULLIF(TRIM(p_standby_reason), '') IS NULL THEN
+      RAISE EXCEPTION 'Standby log error: A standby reason is required when marking equipment on standby.'
+        USING ERRCODE = '23514';
+    END IF;
     IF p_end_meter IS NOT NULL AND p_end_meter <> COALESCE(p_start_meter, 0) THEN
       RAISE EXCEPTION 'Standby log error: End meter (%) must equal start meter (%) on standby days.',
         p_end_meter, p_start_meter
@@ -148,7 +197,7 @@ BEGIN
   -- 5. Shift Code Resolution
   v_shift_code := NULLIF(TRIM(COALESCE(p_shift_code, p_shift)), '');
   IF v_shift_code IS NOT NULL THEN
-    v_shift_code := regexp_replace(v_shift_code, '^shift\\s*', '', 'i');
+    v_shift_code := regexp_replace(v_shift_code, '^shift\s*', '', 'i');
   END IF;
 
   -- 6. Normalization of Dates and Times
@@ -217,24 +266,25 @@ BEGIN
     END IF;
   END IF;
 
-  -- 7. Operator 7-Day Retrospective Window Guard [today - 6, today]
+  -- 7. Operator 7-Day Retrospective Window Guard [today - 7, today]
   IF v_entry_source = 'operator' THEN
-    IF v_log_date < (v_today_ist - 6) OR v_log_date > v_today_ist THEN
+    IF v_log_date < (v_today_ist - 7) OR v_log_date > v_today_ist THEN
       RAISE EXCEPTION 'Operators can only record logs within the allowed 7-day retrospective window IST (date %, allowed: % to %)',
-        v_log_date, (v_today_ist - 6), v_today_ist
+        v_log_date, (v_today_ist - 7), v_today_ist
         USING ERRCODE = '23514';
     END IF;
   END IF;
 
-  -- 8. Authoritative Assignment ID Resolution
+  -- 8. Authoritative Assignment ID Resolution (active assignments on target date)
   IF v_shift_code IS NOT NULL THEN
     SELECT oma.id INTO v_resolved_assignment_id
     FROM public.operator_machine_assignments oma
     WHERE oma.machine_id  = p_machine_id
       AND oma.operator_id = p_operator_id
+      AND (oma.is_active = true OR v_log_date < v_today_ist)
       AND oma.valid_from <= v_log_date
       AND (oma.valid_to IS NULL OR oma.valid_to >= v_log_date)
-      AND lower(trim(regexp_replace(oma.shift_code, '^shift\\s*', '', 'i'))) = lower(trim(v_shift_code))
+      AND lower(trim(regexp_replace(oma.shift_code, '^shift\s*', '', 'i'))) = lower(trim(v_shift_code))
     ORDER BY oma.valid_from DESC
     LIMIT 1;
   END IF;
@@ -245,6 +295,7 @@ BEGIN
     WHERE oma.id = p_assignment_id
       AND oma.machine_id  = p_machine_id
       AND oma.operator_id = p_operator_id
+      AND (oma.is_active = true OR v_log_date < v_today_ist)
       AND oma.valid_from <= v_log_date
       AND (oma.valid_to IS NULL OR oma.valid_to >= v_log_date);
   END IF;
@@ -254,49 +305,66 @@ BEGIN
     FROM public.operator_machine_assignments oma
     WHERE oma.machine_id  = p_machine_id
       AND oma.operator_id = p_operator_id
+      AND (oma.is_active = true OR v_log_date < v_today_ist)
       AND oma.valid_from <= v_log_date
       AND (oma.valid_to IS NULL OR oma.valid_to >= v_log_date)
     ORDER BY oma.valid_from DESC
     LIMIT 1;
   END IF;
 
-  -- 9. Assigned Shift Code Enforcement
+  -- 9. Assigned Shift Code Enforcement (Strict on Fixed Clients ONLY)
   IF p_operator_id IS NOT NULL AND p_machine_id IS NOT NULL THEN
     SELECT ARRAY_AGG(DISTINCT shift_code)
     INTO v_assigned_shift_codes
     FROM public.operator_machine_assignments
     WHERE machine_id  = p_machine_id
       AND operator_id = p_operator_id
+      AND (is_active = true OR v_log_date < v_today_ist)
       AND valid_from <= v_log_date
       AND (valid_to IS NULL OR valid_to >= v_log_date)
       AND shift_code IS NOT NULL;
 
-    IF v_assigned_shift_codes IS NOT NULL AND array_length(v_assigned_shift_codes, 1) > 0 THEN
-      IF v_shift_code IS NOT NULL THEN
-        IF NOT EXISTS (
-          SELECT 1 FROM unnest(v_assigned_shift_codes) c
-          WHERE lower(trim(regexp_replace(c, '^shift\\s*', '', 'i'))) = lower(trim(v_shift_code))
-        ) THEN
-          IF v_entry_source = 'operator' THEN
-            RAISE EXCEPTION 'Operator is assigned to Shift % on this equipment, but attempted to log for Shift %. Please select your assigned shift slot.',
-              array_to_string(v_assigned_shift_codes, ', '), v_shift_code
-              USING ERRCODE = '23514';
+    IF v_client_shift_type = 'fixed' THEN
+      IF v_assigned_shift_codes IS NOT NULL AND array_length(v_assigned_shift_codes, 1) > 0 THEN
+        IF v_shift_code IS NOT NULL THEN
+          IF NOT EXISTS (
+            SELECT 1 FROM unnest(v_assigned_shift_codes) c
+            WHERE lower(trim(regexp_replace(c, '^shift\s*', '', 'i'))) = lower(trim(v_shift_code))
+          ) THEN
+            IF v_entry_source = 'operator' THEN
+              RAISE EXCEPTION 'Operator is assigned to Shift % on this equipment, but attempted to log for Shift %. Please select your assigned shift slot.',
+                array_to_string(v_assigned_shift_codes, ', '), v_shift_code
+                USING ERRCODE = '23514';
+            ELSE
+              v_is_assisted_override := true;
+            END IF;
+          END IF;
+        ELSE
+          IF array_length(v_assigned_shift_codes, 1) = 1 THEN
+            v_shift_code := v_assigned_shift_codes[1];
           ELSE
-            v_is_assisted_override := true;
+            RAISE EXCEPTION 'Operator is assigned to shifts % on this equipment. Please select which assigned shift is being logged.',
+              array_to_string(v_assigned_shift_codes, ', ')
+              USING ERRCODE = '23514';
           END IF;
         END IF;
       ELSE
-        IF array_length(v_assigned_shift_codes, 1) = 1 THEN
+        -- Unassigned field entry (no formal assignment row for this machine/date)
+        v_is_assisted_override := true;
+      END IF;
+    ELSE
+      -- Variable Client: Default to assigned shift code or 'S1' without rigid mismatch exceptions
+      IF v_shift_code IS NULL THEN
+        IF v_assigned_shift_codes IS NOT NULL AND array_length(v_assigned_shift_codes, 1) > 0 THEN
           v_shift_code := v_assigned_shift_codes[1];
         ELSE
-          RAISE EXCEPTION 'Operator is assigned to shifts % on this equipment. Please select which assigned shift is being logged.',
-            array_to_string(v_assigned_shift_codes, ', ')
-            USING ERRCODE = '23514';
+          v_shift_code := 'S1';
         END IF;
       END IF;
     END IF;
   END IF;
 
+  v_shift_code := COALESCE(v_shift_code, 'S1');
   v_shift_name := COALESCE(p_shift, CASE WHEN v_shift_code IS NOT NULL THEN 'Shift ' || v_shift_code ELSE 'Standard Shift' END);
 
   -- 10. Duplicate Machine Shift Guard (Enforced on Fixed Clients Only)
@@ -488,3 +556,15 @@ BEGIN
     'is_assisted_override', v_is_assisted_override
   );
 END;
+$function$;
+
+GRANT EXECUTE ON FUNCTION public.submit_operator_hour_log_atomic(
+  uuid, uuid, uuid, text, date, date,
+  timestamp with time zone, timestamp with time zone,
+  numeric, numeric, text, text, numeric, numeric,
+  boolean, text, text, text, numeric, text,
+  text, text, text, text, uuid, uuid,
+  boolean, text, integer, uuid
+) TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';

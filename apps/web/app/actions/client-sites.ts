@@ -24,7 +24,7 @@ export async function createClientSite(
 
   const parsed = SiteSchema.safeParse(formData);
   if (!parsed.success) {
-    return { error: parsed.error.errors[0]?.message || 'Validation failed' };
+    return { error: parsed.error.issues[0]?.message || 'Validation failed' };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -107,7 +107,7 @@ export async function updateClientSite(
   // Validate only the provided fields
   const parsed = SiteSchema.partial().safeParse(formData);
   if (!parsed.success) {
-    return { error: parsed.error.errors[0]?.message || 'Validation failed' };
+    return { error: parsed.error.issues[0]?.message || 'Validation failed' };
   }
 
   const supabase = await createSupabaseServerClient();

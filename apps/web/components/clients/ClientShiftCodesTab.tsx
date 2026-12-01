@@ -223,17 +223,19 @@ export function ClientShiftCodesTab({
               Operational Shift Templates
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
-              {shiftCodes.length} {shiftCodes.length === 1 ? "Shift" : "Shifts"}
+              {clientShiftType === "variable"
+                ? "Variable Mode"
+                : `${shiftCodes.length} ${shiftCodes.length === 1 ? "Shift" : "Shifts"}`}
             </span>
           </div>
           <p className="text-xs text-[var(--color-mute)] mt-0.5">
             {clientShiftType === "variable"
-              ? `Variable Shift Operating Model Active for ${clientName}. Daily shift hours vary per site work; operators record actual clock times dynamically upon shift completion.`
+              ? `Variable Shift Operating Model Active for ${clientName}. Variable-shift clients do not use shift codes; shifts are marked as null and operators enter actual start and end times during shift entry.`
               : `Configured shift windows and built-in overtime policies for ${clientName}. Active machine assignments dynamically reflect these shifts.`}
           </p>
         </div>
 
-        {canManage && (
+        {canManage && clientShiftType !== "variable" && (
           <div className="flex items-center gap-2 flex-wrap">
             <Button
               type="button"
@@ -249,69 +251,21 @@ export function ClientShiftCodesTab({
       </div>
 
       {/* ─── Shift Codes List / Empty State with 1-Click Presets or Variable Operating Model ─── */}
-      {shiftCodes.length === 0 ? (
-        clientShiftType === "variable" ? (
-          <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-5 space-y-4">
-            <div className="text-center max-w-lg mx-auto space-y-1.5">
-              <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
-                <Clock size={22} />
-              </div>
-              <h4 className="text-sm font-bold text-[var(--color-ink)]">
-                Variable Shift Operating Model Active
-              </h4>
-              <p className="text-xs text-[var(--color-mute)] leading-relaxed">
-                Daily shift timings for {clientName} vary per site requirements and are not fixed in advance. Nominal duty slots (S1, S2, S3) are enabled by default, and operators record their exact start and end clock times upon completing work.
-              </p>
+      {clientShiftType === "variable" ? (
+        <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-6 space-y-3">
+          <div className="text-center max-w-lg mx-auto space-y-2">
+            <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
+              <Clock size={22} />
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-              {[
-                { code: "S1", name: "Shift S1", desc: "Primary Day Duty Slot", timing: "Flexible Start • Dynamic End" },
-                { code: "S2", name: "Shift S2", desc: "Secondary Duty Slot", timing: "Flexible Start • Dynamic End" },
-                { code: "S3", name: "Shift S3", desc: "Night / Relief Duty Slot", timing: "Flexible Start • Dynamic End" },
-              ].map((slot) => (
-                <div
-                  key={slot.code}
-                  className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 space-y-2 shadow-xs"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/20">
-                      Duty Slot {slot.code}
-                    </span>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                      Active
-                    </span>
-                  </div>
-                  <h5 className="text-xs font-bold text-[var(--color-ink)]">
-                    {slot.name}
-                  </h5>
-                  <p className="text-[11px] text-[var(--color-mute)]">
-                    {slot.desc}
-                  </p>
-                  <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between text-[10px] font-mono text-[var(--color-mute)]">
-                    <span>{slot.timing}</span>
-                    <span className="text-sky-600 dark:text-sky-400 font-semibold">8h Normal</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {canManage && (
-              <div className="text-center pt-2 border-t border-[var(--color-hairline)]">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={openCreateModal}
-                  className="gap-1.5 text-xs font-semibold"
-                >
-                  <Plus size={13} />
-                  <span>Add Custom Duty Slot Override</span>
-                </Button>
-              </div>
-            )}
+            <h4 className="text-sm font-bold text-[var(--color-ink)]">
+              Variable Shift Operating Model Active
+            </h4>
+            <p className="text-xs text-[var(--color-mute)] leading-relaxed">
+              {clientName} uses variable working hours. Creating fixed shifts is disabled — operators are assigned directly to rented equipment with shift marked as <span className="font-mono font-semibold text-[var(--color-ink)]">null</span>, and manual shift start and end times are entered during shift entry.
+            </p>
           </div>
-        ) : (
+        </div>
+      ) : shiftCodes.length === 0 ? (
           <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-5 space-y-4">
             <div className="text-center max-w-lg mx-auto space-y-1.5">
               <div className="inline-flex p-3 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-1 border border-sky-500/20">
@@ -395,7 +349,6 @@ export function ClientShiftCodesTab({
               </div>
             )}
           </div>
-        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {shiftCodes.map((shift) => {

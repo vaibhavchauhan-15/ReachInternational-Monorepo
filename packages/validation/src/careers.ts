@@ -41,7 +41,7 @@ const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const JobPostingInputSchema = z
   .object({
-    id: z.string().uuid().optional(),
+    id: z.string().guid().optional(),
     title: z.string().trim().min(3, 'Title must be at least 3 characters').max(120, 'Title must not exceed 120 characters'),
     slug: z
       .string()
@@ -50,9 +50,9 @@ export const JobPostingInputSchema = z
       .max(100, 'Slug must not exceed 100 characters')
       .regex(SLUG_REGEX, 'Slug must contain only lowercase alphanumeric characters and single hyphens'),
     department_id: z.coerce.number().int().positive('Please select a department'),
-    employment_type: z.enum(EMPLOYMENT_TYPES, { errorMap: () => ({ message: 'Invalid employment type' }) }),
-    workplace_type: z.enum(WORKPLACE_TYPES, { errorMap: () => ({ message: 'Invalid workplace type' }) }),
-    experience_level: z.enum(EXPERIENCE_LEVELS, { errorMap: () => ({ message: 'Invalid experience level' }) }),
+    employment_type: z.enum(EMPLOYMENT_TYPES, { error: 'Invalid employment type' }),
+    workplace_type: z.enum(WORKPLACE_TYPES, { error: 'Invalid workplace type' }),
+    experience_level: z.enum(EXPERIENCE_LEVELS, { error: 'Invalid experience level' }),
     min_experience_years: z.coerce.number().min(0, 'Minimum experience cannot be negative').max(50, 'Max experience is 50'),
     max_experience_years: z.coerce
       .number()
@@ -145,7 +145,7 @@ export const ApplicationListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().refine((val) => [10, 25, 50, 100].includes(val), 'Invalid page size').default(10),
   search: z.string().trim().max(80).optional(),
-  job_id: z.string().uuid().optional(),
+  job_id: z.string().guid().optional(),
   status: z.enum(['all', ...APPLICATION_STATUSES]).default('all'),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   sortField: z.enum(['created_at', 'rating', 'total_experience_yrs']).default('created_at'),
@@ -155,23 +155,23 @@ export const ApplicationListQuerySchema = z.object({
 export type ApplicationListQuery = z.infer<typeof ApplicationListQuerySchema>;
 
 export const ApplicationStatusUpdateSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   status: z.enum(APPLICATION_STATUSES),
   rejection_reason: z.string().trim().max(500).optional(),
 });
 
 export const ApplicationNoteSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   notes: z.string().trim().max(4000),
 });
 
 export const ApplicationRatingSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   rating: z.coerce.number().int().min(1).max(5).nullable(),
 });
 
 export const PublicApplyInputSchema = z.object({
-  job_id: z.string().uuid().nullable().optional(),
+  job_id: z.string().guid().nullable().optional(),
   full_name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name must not exceed 100 characters'),
   email: z.string().trim().max(255).regex(EMAIL_REGEX, 'Please enter a valid email address'),
   phone: z.string().trim().regex(INDIAN_PHONE_REGEX, 'Enter a valid 10-digit Indian mobile number'),
@@ -190,7 +190,7 @@ export const PublicApplyInputSchema = z.object({
 export type PublicApplyInput = z.infer<typeof PublicApplyInputSchema>;
 
 export const PublicJobListItemSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   job_code: z.string(),
   slug: z.string(),
   title: z.string(),

@@ -265,11 +265,11 @@ export function TodayShiftMonitorCard({
           <span className="w-24 shrink-0 text-muted-foreground font-medium">Shift:</span>
           <div className="flex items-baseline gap-1.5 flex-wrap font-medium">
             <span className="font-mono font-bold text-[var(--color-ink)]">
-              {row.shift_code
-                ? row.shift_code.trim().toUpperCase().startsWith("SHIFT")
+              {row.client_shift_type === "variable" || !row.shift_code
+                ? (row.client_shift_type === "variable" ? "Variable" : "—")
+                : row.shift_code.trim().toUpperCase().startsWith("SHIFT")
                   ? row.shift_code.trim()
-                  : `Shift ${row.shift_code.trim()}`
-                : "—"}
+                  : `Shift ${row.shift_code.trim()}`}
             </span>
             {(row.shift_start || row.shift_end) && (
               <span className="text-muted-foreground font-mono text-[11px]">
@@ -396,7 +396,7 @@ export function TodayShiftMonitorCard({
               }`}
             >
               <Edit2 size={14} className="shrink-0" />
-              <span className="truncate">{isEntered ? "Edit Shift" : "Enter Shift"}</span>
+              <span className="truncate">{isEntered ? "Add Shift" : "Enter Shift"}</span>
             </Button>
           ) : null}
         </div>

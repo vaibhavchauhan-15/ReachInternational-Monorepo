@@ -21,7 +21,7 @@ import {
   isValidAssignmentDate,
   resolveAssignmentDate,
 } from "@reachinternational/utils";
-import { updateMachinePersonnelAction } from "@/app/actions/machines";
+import { updateMachinePersonnelWithCaller } from "@/app/actions/machines";
 
 export const dynamic = "force-dynamic";
 
@@ -95,14 +95,74 @@ export async function GET(
     }
     const assignmentDate = resolveAssignmentDate(dateParam);
 
-    // ⚡ Execute in parallel: Machine metadata, Active Machine Assignments, Candidate Operators, and Other Machine Assignments
-    const [machineRes, assignmentsRes, candidateOperators, otherAssignments] = await Promise.all([
+    const skipOperators = req.nextUrl.searchParams.get("skip_operators") === "1";
+    const includeMachines = req.nextUrl.searchParams.get("include_machines") === "1";
+
+    // ⚡ Execute in parallel: Machine metadata, Active Machine Assignments, Candidate Operators, Other Machine Assignments, and optional assignable fleet
+    const machinesPromise = includeMachines
+      ? (async () => {
+          let mq = supabase
+            .from("machines")
+            .select(`
+              id,
+              machine_id,
+              model,
+              serial_number,
+              status,
+              health_status,
+              client_id,
+              site_id,
+              current_supervisor_id,
+              operator_ids,
+              supervisor_ids,
+              client:clients(id, company_name, shift_type)
+            `)
+            .not("status", "in", '("decommissioned","scrapped")')
+            .order("machine_id", { ascending: true });
+
+          if (user.role === "supervisor") {
+            const { data: csRows } = await supabase
+              .from("client_supervisors")
+              .select("client_id")
+              .eq("supervisor_id", user.id);
+            const supervisedClientIds = (csRows || []).map((cs: any) => cs.client_id).filter(Boolean);
+            if (supervisedClientIds.length > 0) {
+              mq = mq.or(
+                `client_id.in.(${supervisedClientIds.join(",")}),supervisor_ids.cs.{${user.id}},current_supervisor_id.eq.${user.id}`
+              );
+            } else {
+              mq = mq.or(`supervisor_ids.cs.{${user.id}},current_supervisor_id.eq.${user.id}`);
+            }
+          }
+
+          const { data: mRows } = await mq;
+          return (mRows || []).map((m: any) => ({
+            id: m.id,
+            machine_id: m.machine_id,
+            model: m.model || "",
+            serial_number: m.serial_number || null,
+            status: m.status || "available",
+            health_status: m.health_status || "active",
+            client_id: m.client_id || null,
+            site_id: m.site_id || null,
+            current_supervisor_id: m.current_supervisor_id || null,
+            client_name: m.client?.company_name || null,
+            client_shift_type: m.client?.shift_type === "variable" ? ("variable" as const) : ("fixed" as const),
+            client: m.client || null,
+            operator_ids: Array.isArray(m.operator_ids) ? m.operator_ids : [],
+            supervisor_ids: Array.isArray(m.supervisor_ids) ? m.supervisor_ids : [],
+          }));
+        })()
+      : Promise.resolve(undefined);
+
+    const [machineRes, assignmentsRes, candidateOperators, otherAssignments, assignableMachines] = await Promise.all([
       supabase
         .from("machines")
         .select(`
           id,
           machine_id,
           model,
+          serial_number,
           status,
           health_status,
           client_id,
@@ -138,8 +198,9 @@ export async function GET(
             ? {}
             : { is_active: true }
         ),
-      getActiveOperatorsForUser(user.id, user.role),
+      skipOperators ? Promise.resolve(undefined) : getActiveOperatorsForUser(user.id, user.role),
       getActiveOperatorMachineAssignments(assignmentDate, user.id, user.role),
+      machinesPromise,
     ]);
 
     if (machineRes.error) {
@@ -193,6 +254,26 @@ export async function GET(
     // Build active roster items for this machine on the selected date
     const roster = (assignmentsRes.data || []).map((a: any, idx: number) => {
       const op = Array.isArray(a.operator) ? a.operator[0] : a.operator || {};
+      if (isVariableClient) {
+        return {
+          operatorId: a.operator_id || op.id,
+          operatorName: op.full_name || "Operator",
+          employeeId: op.employee_id || null,
+          phone: op.phone || null,
+          email: op.email || null,
+          shiftCode: null,
+          internalShiftCode: null,
+          shiftName: null,
+          shiftStartTime: null,
+          shiftEndTime: null,
+          shiftTiming: null,
+          assignmentId: a.id || null,
+          validFrom: a.valid_from || null,
+          validTo: a.valid_to || null,
+          notes: "Variable shift assignment",
+        };
+      }
+
       const rawShiftCode = a.shift_code || `S${idx + 1}`;
       const shiftObj = clientShifts.find((s) => s.code.toUpperCase() === rawShiftCode.toUpperCase());
 
@@ -209,6 +290,7 @@ export async function GET(
         phone: op.phone || null,
         email: op.email || null,
         shiftCode: hasShifts ? rawShiftCode : null,
+        internalShiftCode: rawShiftCode,
         shiftName: hasShifts ? (shiftObj?.name || `Shift ${rawShiftCode}`) : null,
         shiftStartTime: hasShifts ? start : null,
         shiftEndTime: hasShifts ? end : null,
@@ -216,7 +298,7 @@ export async function GET(
         assignmentId: a.id || null,
         validFrom: a.valid_from || null,
         validTo: a.valid_to || null,
-        notes: isVariableClient ? "Variable shift assignment" : "Assigned via personnel dialog",
+        notes: "Assigned via personnel dialog",
       };
     });
 
@@ -234,7 +316,8 @@ export async function GET(
         assignment_date: assignmentDate,
         window: getAssignmentDateWindow(),
         client_shifts: clientShifts,
-        operators: candidateOperators,
+        ...(candidateOperators !== undefined ? { operators: candidateOperators } : {}),
+        ...(assignableMachines !== undefined ? { machines: assignableMachines } : {}),
         other_assignments: otherAssignments,
       },
       { status: 200, headers: NO_CACHE_HEADERS }
@@ -331,31 +414,33 @@ export async function POST(
     }
     const assignmentDate = resolveAssignmentDate(requestedDate);
 
-    // Delegate to canonical updateMachinePersonnelAction with atomic ACID execution
-    const res = await updateMachinePersonnelAction(id, {
-      operators: sanitizedOperators,
-      activateMachine,
-      supervisorIds: undefined,
-      assignmentDate,
-    });
+    // Delegate directly to verified caller handler (single auth pass + atomic ACID transaction)
+    const res = await updateMachinePersonnelWithCaller(
+      id,
+      {
+        operators: sanitizedOperators,
+        activateMachine,
+        supervisorIds: undefined,
+        assignmentDate,
+      },
+      { id: user.id, role: user.role }
+    );
 
     if (!res.success || res.error) {
+      const httpStatus = res.code === "FORBIDDEN" ? 403 : 400;
       return NextResponse.json(
         {
           error: res.error || "Failed to update operator roster.",
           code: res.code,
         },
-        { status: 400, headers: NO_CACHE_HEADERS }
+        { status: httpStatus, headers: NO_CACHE_HEADERS }
       );
     }
 
-    // Revalidate cache tags
+    // Revalidate additional route cache tags
     try {
-      revalidateTag(TAGS.machineDetail(id), "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.machines, "max");
-      revalidateTag(TAGS.assignments, "max");
-      revalidateTag(TAGS.todayShiftMonitor, "max");
+      revalidateTag(TAGS.machinesMeta, "max");
+      revalidateTag(TAGS.operationsAssignments, "max");
     } catch (tagErr) {
       console.warn("[api/machines/operators] Cache tag revalidation warning:", tagErr);
     }

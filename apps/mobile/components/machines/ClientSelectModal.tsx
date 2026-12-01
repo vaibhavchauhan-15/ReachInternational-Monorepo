@@ -28,6 +28,7 @@ export interface SelectableClient {
   state?: string;
   pincode?: string;
   address?: string;
+  shift_type?: 'fixed' | 'variable';
 }
 
 export interface ClientSelectModalProps {

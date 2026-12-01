@@ -36,7 +36,8 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-const today = new Date().toISOString().split('T')[0];
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+let yesterday = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 console.log('=================================================================');
 console.log('🚀 TESTING ASSIGNMENT/UNASSIGNMENT & SHIFT ENTRY SCENARIOS');
@@ -56,17 +57,43 @@ async function run() {
       .eq('role', 'operator')
       .eq('status', 'active');
 
-    const { data: active } = await supabase
+    const { data: activeToday } = await supabase
       .from('operator_machine_assignments')
       .select('operator_id')
       .eq('is_active', true)
       .lte('valid_from', today)
       .or(`valid_to.is.null,valid_to.gte.${today}`);
 
-    const activeOpIds = new Set((active || []).map((a) => a.operator_id));
-    const freeOps = (users || []).filter((u) => !activeOpIds.has(u.id));
+    const activeTodayIds = new Set((activeToday || []).map((a) => a.operator_id));
+    const freeOpsToday = (users || []).filter((u) => !activeTodayIds.has(u.id));
 
-    assert.ok(freeOps.length >= 3, `Need at least 3 completely free operators, found ${freeOps.length}`);
+    // Find a completed date within [today-1 .. today-5] where 3 operators from freeOpsToday have zero assignments & logs
+    let freeOps = [];
+    for (let d = 1; d <= 5; d++) {
+      const candidateDate = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const { data: assOnDate } = await supabase
+        .from('operator_machine_assignments')
+        .select('operator_id')
+        .lte('valid_from', candidateDate)
+        .or(`valid_to.is.null,valid_to.gte.${candidateDate}`);
+      const { data: logsOnDate } = await supabase
+        .from('machine_hour_logs')
+        .select('operator_id')
+        .eq('log_date', candidateDate);
+
+      const busyOnDate = new Set([
+        ...(assOnDate || []).map((a) => a.operator_id),
+        ...(logsOnDate || []).map((l) => l.operator_id),
+      ]);
+      const eligible = freeOpsToday.filter((u) => !busyOnDate.has(u.id));
+      if (eligible.length >= 3) {
+        yesterday = candidateDate;
+        freeOps = eligible;
+        break;
+      }
+    }
+
+    assert.ok(freeOps.length >= 3, `Need at least 3 completely free operators across today & completed date, found ${freeOps.length}`);
     const [op1, op2, op3] = freeOps;
     console.log(`✅ STEP 0: Using 3 test operators: ${op1.full_name}, ${op2.full_name}, ${op3.full_name}`);
 
@@ -303,19 +330,22 @@ async function run() {
     // SCENARIO 3: BOTH TYPES OF SHIFT ENTRY VIA OPERATORS
     // ------------------------------------------------------------------
     console.log('\n--- SCENARIO 3: Both Types of Shift Entry (Fixed vs Variable) ---');
-    // Re-assign Op 1 to fixedMachine (Shift A) and Op 2 to varMachine for logging tests
-    await supabase.rpc('save_machine_roster_on_date_atomic', {
+    // Re-assign Op 1 to fixedMachine (Shift A) and Op 2 to varMachine on yesterday (completed shift window)
+    const { data: s3FixRes, error: s3FixErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
       p_machine_id: fixedMachine.id,
       p_operators: [{ operatorId: op1.id, shiftCode: 'A', shiftStartTime: '06:00:00', shiftEndTime: '14:00:00' }],
       p_caller_id: callerId,
-      p_assignment_date: today,
+      p_assignment_date: yesterday,
     });
-    await supabase.rpc('save_machine_roster_on_date_atomic', {
+    assert.ok(!s3FixErr && s3FixRes?.success, `Scenario 3 fixed roster assign failed: ${JSON.stringify(s3FixErr || s3FixRes)}`);
+
+    const { data: s3VarRes, error: s3VarErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
       p_machine_id: varMachine.id,
       p_operators: [{ operatorId: op2.id, shiftCode: 'S1', shiftStartTime: '08:00:00', shiftEndTime: '16:00:00' }],
       p_caller_id: callerId,
-      p_assignment_date: today,
+      p_assignment_date: yesterday,
     });
+    assert.ok(!s3VarErr && s3VarRes?.success, `Scenario 3 variable roster assign failed: ${JSON.stringify(s3VarErr || s3VarRes)}`);
 
     // 3A. FIXED SHIFT ENTRY:
     // Operator logs shift for fixed client with Shift Code 'A'
@@ -323,7 +353,7 @@ async function run() {
       p_machine_id: fixedMachine.id,
       p_operator_id: op1.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 100.0,
       p_end_meter: 108.0,
       p_start_time: '06:00 AM',
@@ -340,7 +370,7 @@ async function run() {
       p_machine_id: fixedMachine.id,
       p_operator_id: op1.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 108.0,
       p_end_meter: 114.0,
       p_start_time: '06:00 AM',
@@ -358,7 +388,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 200.0,
       p_end_meter: 204.0,
       p_start_time: '08:00 AM',
@@ -374,7 +404,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 204.0,
       p_end_meter: 208.0,
       p_start_time: '12:30 PM',
@@ -390,7 +420,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 208.0,
       p_end_meter: 210.0,
       p_start_time: '10:00 AM',
@@ -411,7 +441,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 300.0,
       p_end_meter: 295.0, // LESS THAN START
       p_start_time: '05:00 PM',
@@ -427,7 +457,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 300.0,
       p_end_meter: 326.0, // > 24 hours
       p_start_time: '05:00 PM',
@@ -443,11 +473,11 @@ async function run() {
       p_machine_id: fixedMachine.id,
       p_operator_id: op1.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 150.0,
       p_end_meter: 155.0, // MISMATCHED FOR STANDBY
       p_is_standby: true,
-      p_standby_reason: 'Heavy Rain',
+      p_standby_reason: 'weather_heavy_rain',
       p_entered_by: op1.id,
       p_idempotency_key: `test_inv_standby_meter_${Date.now()}`,
     });
@@ -459,7 +489,7 @@ async function run() {
       p_machine_id: fixedMachine.id,
       p_operator_id: op1.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 150.0,
       p_end_meter: 150.0,
       p_is_standby: true,
@@ -486,15 +516,24 @@ async function run() {
       .single();
     cleanupMachineIds.push(validStandbyMachine.id);
 
+    // Assign op3 to validStandbyMachine so op3 belongs to fixedClient scope on yesterday
+    const { data: stbyAssRes, error: stbyAssErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+      p_machine_id: validStandbyMachine.id,
+      p_operators: [{ operatorId: op3.id, shiftCode: 'A', shiftStartTime: '06:00:00', shiftEndTime: '14:00:00' }],
+      p_caller_id: callerId,
+      p_assignment_date: yesterday,
+    });
+    assert.ok(!stbyAssErr && stbyAssRes?.success, `Assign op3 to validStandbyMachine failed: ${JSON.stringify(stbyAssErr || stbyAssRes)}`);
+
     const { data: validStandbyRes, error: vsErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
       p_machine_id: validStandbyMachine.id,
       p_operator_id: op3.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 50.0,
       p_end_meter: 50.0,
       p_is_standby: true,
-      p_standby_reason: 'Heavy Rain / Site Stoppage',
+      p_standby_reason: 'weather_heavy_rain',
       p_entered_by: op3.id,
       p_idempotency_key: `test_valid_standby_${Date.now()}`,
     });
@@ -506,7 +545,7 @@ async function run() {
       p_machine_id: validStandbyMachine.id,
       p_operator_id: op3.id,
       p_client_id: fixedClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 50.0,
       p_end_meter: 55.0,
       p_start_time: '08:00 AM',
@@ -522,7 +561,7 @@ async function run() {
       p_machine_id: varMachine.id,
       p_operator_id: op2.id,
       p_client_id: varClient.id,
-      p_log_date: today,
+      p_log_date: yesterday,
       p_start_meter: 208.0,
       p_end_meter: 218.0, // 10h running
       p_start_time: '05:00 PM',
@@ -532,6 +571,208 @@ async function run() {
     });
     assert.ok(!otErr && otLogRes?.success, `Valid shift log with overtime failed: ${JSON.stringify(otErr || otLogRes)}`);
     console.log('✅ PASS 4.7: Valid operational shift log submitted with overtime (10 hours duration)');
+
+    // Invalid 6: Negative hour meter reading
+    const { data: invNegMeterRes } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: varMachine.id,
+      p_operator_id: op2.id,
+      p_client_id: varClient.id,
+      p_log_date: yesterday,
+      p_start_meter: -5.0,
+      p_end_meter: 5.0,
+      p_start_time: '04:00 AM',
+      p_end_time: '06:00 AM',
+      p_entered_by: op2.id,
+      p_idempotency_key: `test_inv_neg_${Date.now()}`,
+    });
+    assert.ok(!invNegMeterRes?.success, 'Negative meter reading must be rejected');
+    console.log('✅ PASS 4.8: Invalid entry (negative meter reading) correctly rejected');
+
+    // Invalid 7: Mechanical plausibility violation (> 30 min discrepancy on variable client)
+    const { data: invMechRes } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: varMachine.id,
+      p_operator_id: op2.id,
+      p_client_id: varClient.id,
+      p_log_date: yesterday,
+      p_start_meter: 220.0,
+      p_end_meter: 228.0, // 8h mechanical
+      p_start_time: '05:00 AM',
+      p_end_time: '06:00 AM', // 1h clock duration -> 7h excess!
+      p_entered_by: op2.id,
+      p_idempotency_key: `test_inv_mech_${Date.now()}`,
+    });
+    assert.ok(!invMechRes?.success, 'Mechanical hours exceeding clock duration by > 30 min must be rejected');
+    console.log('✅ PASS 4.9: Invalid entry (mechanical hours > clock duration + 30m) correctly rejected');
+
+    // Invalid 8: Future shift end guard (cannot log for shift ending after current time on today)
+    const { data: invFutureEndRes } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: varMachine.id,
+      p_operator_id: op2.id,
+      p_client_id: varClient.id,
+      p_log_date: today,
+      p_start_meter: 218.0,
+      p_end_meter: 220.0,
+      p_start_time: '11:30 PM',
+      p_end_time: '11:55 PM', // Future on today unless 23:55-23:59
+      p_entered_by: op2.id,
+      p_idempotency_key: `test_inv_future_end_${Date.now()}`,
+    });
+    if (new Date().getHours() < 23) {
+      assert.ok(!invFutureEndRes?.success, 'Logging before shift end time must be rejected');
+      console.log('✅ PASS 4.10: Invalid entry (logging before shift end time) correctly rejected');
+    }
+
+    // ------------------------------------------------------------------
+    // SCENARIO 5: ASSIGNED vs UNASSIGNED OPERATOR SHIFT ENTRY & YARD EQUIPMENT
+    // ------------------------------------------------------------------
+    console.log('\n--- SCENARIO 5: Assigned vs Unassigned Operator Shift Entry & Yard Equipment ---');
+
+    // 5.1: Fixed client assigned operator (op1 assigned to Shift A) covering open Shift B succeeds (assignment_id = null)
+    const { data: openCoverRes, error: openCoverErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: fixedMachine.id,
+      p_operator_id: op1.id,
+      p_client_id: fixedClient.id,
+      p_log_date: yesterday,
+      p_start_meter: 108.0,
+      p_end_meter: 114.0,
+      p_start_time: '02:00 PM',
+      p_end_time: '10:00 PM',
+      p_shift_code: 'B', // Op1 covers open Shift B while rostered on A
+      p_entered_by: op1.id,
+      p_idempotency_key: `test_fixed_open_cover_${Date.now()}`,
+    });
+    assert.ok(!openCoverErr && openCoverRes?.success && openCoverRes?.assignment_id === null,
+      `Assigned operator covering open Shift B must succeed with null assignment_id: ${JSON.stringify(openCoverErr || openCoverRes)}`);
+    console.log('✅ PASS 5.1: Assigned operator on fixed client permitted to cover open Shift B (assignment_id=null)');
+
+    // 5.2: Client-scoped operator (op3 assigned to validStandbyMachine at fixedClient, unassigned on fixedMachine) logging open slot Shift C succeeds
+    const { data: unassignedOpLogRes, error: uoErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: fixedMachine.id,
+      p_operator_id: op3.id,
+      p_client_id: fixedClient.id,
+      p_log_date: yesterday,
+      p_start_meter: 114.0,
+      p_end_meter: 122.0,
+      p_start_time: '10:00 PM',
+      p_end_time: '06:00 AM',
+      p_shift_code: 'C',
+      p_entered_by: op3.id,
+      p_idempotency_key: `test_fixed_unassigned_op_${Date.now()}`,
+    });
+    assert.ok(!uoErr && unassignedOpLogRes?.success, `Client-scoped other-machine open shift entry failed: ${JSON.stringify(uoErr || unassignedOpLogRes)}`);
+    console.log('✅ PASS 5.2: Client-scoped operator permitted to submit open shift log (Shift C) on other site machine');
+
+    // 5.3: Client-scoped unassigned operator entry on variable machine after unassignment + cross-client guard
+    const { data: varMachine2 } = await supabase
+      .from('machines')
+      .insert({
+        machine_id: `M-VAR2-${Date.now().toString().slice(-4)}`,
+        machine_name: 'Variable Second Rig',
+        serial_number: `SN-VAR2-${Date.now().toString().slice(-6)}`,
+        client_id: varClient.id,
+        status: 'rented',
+        health_status: 'active',
+        hour_meter: 300.0,
+      })
+      .select('id, machine_id')
+      .single();
+    cleanupMachineIds.push(varMachine2.id);
+
+    await supabase.rpc('save_machine_roster_on_date_atomic', {
+      p_machine_id: varMachine2.id,
+      p_operators: [{ operatorId: op2.id, shiftCode: 'S1', shiftStartTime: '08:00:00', shiftEndTime: '16:00:00' }],
+      p_caller_id: callerId,
+      p_assignment_date: yesterday,
+    });
+    await supabase.rpc('save_machine_roster_on_date_atomic', {
+      p_machine_id: varMachine.id,
+      p_operators: [],
+      p_caller_id: callerId,
+      p_assignment_date: yesterday,
+    });
+
+    // Cross-client op1 (fixedClient only) must be rejected on varMachine
+    const { error: crossClientErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: varMachine.id,
+      p_operator_id: op1.id,
+      p_client_id: varClient.id,
+      p_log_date: yesterday,
+      p_start_meter: 218.0,
+      p_end_meter: 220.0,
+      p_start_time: '04:00 AM',
+      p_end_time: '06:00 AM',
+      p_entered_by: op1.id,
+      p_idempotency_key: `test_var_cross_client_${Date.now()}`,
+    });
+    assert.ok(crossClientErr?.code === '42501', `Cross-client operator op1 must be blocked with 42501, got ${JSON.stringify(crossClientErr)}`);
+
+    // Same-client op2 (assigned to varMachine2 at varClient, unassigned on varMachine) succeeds
+    const { data: varUnassignedLogRes, error: vuErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
+      p_machine_id: varMachine.id,
+      p_operator_id: op2.id,
+      p_client_id: varClient.id,
+      p_log_date: yesterday,
+      p_start_meter: 218.0,
+      p_end_meter: 220.0,
+      p_start_time: '04:00 AM',
+      p_end_time: '06:00 AM',
+      p_entered_by: op2.id,
+      p_idempotency_key: `test_var_unassigned_op_${Date.now()}`,
+    });
+    assert.ok(!vuErr && varUnassignedLogRes?.success, `Variable client-scoped unassigned operator entry failed: ${JSON.stringify(vuErr || varUnassignedLogRes)}`);
+    console.log('✅ PASS 5.3: Client-scoped unassigned operator permitted on variable machine (04:00–06:00) & cross-client blocked (42501)');
+
+    // 5.4: Yard equipment (null client_id) assign and unassign
+    const { data: yardMachine, error: ymErr } = await supabase
+      .from('machines')
+      .insert({
+        machine_id: `M-YARD-${Date.now().toString().slice(-4)}`,
+        machine_name: 'Yard Equipment Unit',
+        serial_number: `SN-YARD-${Date.now().toString().slice(-6)}`,
+        client_id: null,
+        status: 'available',
+        health_status: 'active',
+        hour_meter: 10.0,
+      })
+      .select('id, machine_id')
+      .single();
+    assert.ok(!ymErr && yardMachine, `Yard machine creation failed: ${ymErr?.message}`);
+    cleanupMachineIds.push(yardMachine.id);
+
+    const { data: yardAssignRes, error: yaErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+      p_machine_id: yardMachine.id,
+      p_operators: [{ operatorId: op1.id, shiftCode: 'S1', shiftStartTime: '08:00:00', shiftEndTime: '16:00:00' }],
+      p_caller_id: callerId,
+      p_assignment_date: today,
+    });
+    assert.ok(!yaErr && yardAssignRes?.success, `Yard machine assign failed: ${JSON.stringify(yaErr || yardAssignRes)}`);
+
+    const { data: yardUnassignRes, error: yuErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+      p_machine_id: yardMachine.id,
+      p_operators: [],
+      p_caller_id: callerId,
+      p_assignment_date: today,
+    });
+    assert.ok(!yuErr && yardUnassignRes?.success, `Yard machine unassign failed: ${JSON.stringify(yuErr || yardUnassignRes)}`);
+    console.log('✅ PASS 5.4: Yard equipment (null client) assignment & unassignment succeeded');
+
+    // ------------------------------------------------------------------
+    // SCENARIO 6: WEB & MOBILE UI UNASSIGN / VARIABLE SHIFT CONTRACT CHECKS
+    // ------------------------------------------------------------------
+    console.log('\n--- SCENARIO 6: Web & Mobile UI Unassign & Shift Handling Contracts ---');
+    const dialogSrc = fs.readFileSync('apps/web/components/assignments/AssignOperatorToMachineDialog.tsx', 'utf8');
+    const summarySrc = fs.readFileSync('apps/web/components/assignments/AssignmentSelectionSummary.tsx', 'utf8');
+    const routeSrc = fs.readFileSync('apps/web/app/api/machines/[id]/operators/route.ts', 'utf8');
+    const mobileModalSrc = fs.readFileSync('apps/mobile/components/operations/MobileAssignPersonnelModal.tsx', 'utf8');
+
+    assert.match(routeSrc, /internalShiftCode:\s*rawShiftCode/);
+    assert.match(dialogSrc, /r\.internalShiftCode\s*\|\|\s*r\.shiftCode/);
+    assert.match(dialogSrc, /id:\s*r\.assignmentId\s*\|\|\s*r\.operatorId/);
+    assert.match(dialogSrc, /byAssignmentId/);
+    assert.match(dialogSrc, /\(r\.shiftCode\s*\|\|\s*""\)\.trim\(\)/);
+    assert.match(summarySrc, /shiftBadgeText\s*\?\s*`Remove \$\{item\.title\} from \$\{shiftBadgeText\}`\s*:\s*`Remove \$\{item\.title\}`/);
+    assert.match(mobileModalSrc, /!hasConfiguredShifts/);
+    console.log('✅ PASS 6.1: Web & Mobile unassign/variable-shift UI contracts verified');
 
     console.log('\n=================================================================');
     console.log('🎉 ALL ASSIGNMENT/UNASSIGNMENT & SHIFT ENTRY SCENARIOS PASSED 100%!');

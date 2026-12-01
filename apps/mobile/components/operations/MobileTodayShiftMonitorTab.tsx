@@ -296,8 +296,10 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const shiftOptions = useMemo<FilterOption[]>(() => {
     const counts = new Map<string, number>();
     rows.forEach((r) => {
-      const rawCode = (r.shift_code || 'S1').trim();
-      const norm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
+      const isVar = r.client_shift_type === 'variable' || !r.shift_code;
+      const norm = isVar
+        ? 'VARIABLE'
+        : (r.shift_code || 'S1').trim().toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
       counts.set(norm, (counts.get(norm) || 0) + 1);
     });
 
@@ -305,7 +307,10 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     Array.from(counts.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .forEach(([code, count]) => {
-        list.push({ id: code, label: `Shift ${code} (${count})` });
+        list.push({
+          id: code,
+          label: code === 'VARIABLE' ? `Variable Shift (${count})` : `Shift ${code} (${count})`,
+        });
       });
     return list;
   }, [rows]);
@@ -385,7 +390,10 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     if (shiftFilter !== 'all') {
       const target = shiftFilter.toUpperCase().replace(/^SHIFT\s*/i, '');
       r = r.filter((row) => {
-        const rowShift = (row.shift_code || 'S1').toUpperCase().replace(/^SHIFT\s*/i, '');
+        if (target === 'VARIABLE') {
+          return row.client_shift_type === 'variable' || !row.shift_code;
+        }
+        const rowShift = (row.shift_code || '').toUpperCase().replace(/^SHIFT\s*/i, '');
         return rowShift === target;
       });
     }
@@ -524,8 +532,9 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       const isMaintenance =
         row.machine_health_status === 'under_maintenance' ||
         row.machine_status === 'under_maintenance';
+      const isSpare = row.machine_health_status === 'spare';
 
-      if (isBreakdown || isMaintenance) {
+      if (isBreakdown || isMaintenance || isSpare) {
         setRowToReactivate(row);
         return;
       }
@@ -1183,13 +1192,21 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         onConfirm={handleConfirmReactivation}
         title={
           rowToReactivate
-            ? `Equipment in ${rowToReactivate.machine_health_status === 'breakdown' ? 'Breakdown' : 'Under Maintenance'}`
+            ? rowToReactivate.machine_health_status === 'breakdown'
+              ? 'Equipment in Breakdown'
+              : rowToReactivate.machine_health_status === 'spare'
+              ? 'Equipment Marked as Spare'
+              : 'Equipment in Under Maintenance'
             : 'Equipment Alert'
         }
         message={
           rowToReactivate
             ? `Machine ${rowToReactivate.machine_code} is currently flagged as ${
-                rowToReactivate.machine_health_status === 'breakdown' ? 'Breakdown' : 'Under Maintenance'
+                rowToReactivate.machine_health_status === 'breakdown'
+                  ? 'Breakdown'
+                  : rowToReactivate.machine_health_status === 'spare'
+                  ? 'Spare (standby)'
+                  : 'Under Maintenance'
               }. Reactivating this machinery will set it to Active status and allow assigning an operator. Proceed?`
             : ''
         }

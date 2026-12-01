@@ -54,6 +54,7 @@ import { ClientDetailSkeleton } from './ClientDetailSkeleton';
 import { ClientModal } from './ClientModal';
 import { ClientSiteModal } from './ClientSiteModal';
 import { AssignClientSupervisorModal } from './AssignClientSupervisorModal';
+import { AssignClientOperatorModal } from './AssignClientOperatorModal';
 import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
 import { MobileMachineCard } from '../machines/MobileMachineCard';
 
@@ -81,6 +82,8 @@ function formatAuditAction(action: string): string {
     'client_supervisor.assigned': 'Supervisor Assigned',
     'client.supervisor_removed': 'Supervisor Removed',
     'client_supervisor.removed': 'Supervisor Removed',
+    'client.operator_assigned': 'Client Operator Assigned',
+    'client.operator_removed': 'Client Operator Removed',
     'shift_code.created': 'Shift Code Created',
     'shift_code.updated': 'Shift Code Updated',
     'shift_code.deleted': 'Shift Code Removed',
@@ -159,6 +162,11 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const [supervisorToRemove, setSupervisorToRemove] = useState<{ id: string; name: string } | null>(null);
   const [isRemovingSupervisor, setIsRemovingSupervisor] = useState(false);
 
+  // Assign Client Operator (client-wide) Modal state
+  const [assignClientOperatorModalVisible, setAssignClientOperatorModalVisible] = useState(false);
+  const [clientOperatorToRemove, setClientOperatorToRemove] = useState<{ id: string; name: string } | null>(null);
+  const [isRemovingClientOperator, setIsRemovingClientOperator] = useState(false);
+
   // Assign Operator Modal state
   const [assignOperatorModalVisible, setAssignOperatorModalVisible] = useState(false);
   const [selectedMachineForAssign, setSelectedMachineForAssign] = useState<string | undefined>(undefined);
@@ -182,6 +190,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     isAssignmentsLoading,
     supervisors,
     isSupervisorsLoading,
+    clientOperators,
+    isClientOperatorsLoading,
     shiftCodes,
     isShiftsLoading,
     history,
@@ -192,6 +202,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     updateClient,
     addSite,
     removeSupervisor,
+    removeClientOperator,
   } = useClientDetailData(id, activeTab);
 
   // Trigger supervisor assignment workflow directly if routed via action=assign-supervisor
@@ -354,6 +365,29 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
       setIsRemovingSupervisor(false);
     }
   }, [supervisorToRemove, client, removeSupervisor, toast, refetchAll]);
+
+  // Remove Client Operator Handler (client-wide assignment)
+  const handleConfirmRemoveClientOperator = useCallback(async () => {
+    if (!clientOperatorToRemove || !client) return;
+    try {
+      setIsRemovingClientOperator(true);
+      await removeClientOperator({ assignmentId: clientOperatorToRemove.id });
+      haptics.confirm();
+      toast(
+        'success',
+        'Operator Unassigned',
+        `Removed ${clientOperatorToRemove.name} from client operators.`
+      );
+      setClientOperatorToRemove(null);
+      refetchAll();
+    } catch (err: any) {
+      haptics.reject();
+      toast('error', 'Removal Failed', err.message || 'Unable to remove client operator.');
+    } finally {
+      setIsRemovingClientOperator(false);
+    }
+  }, [clientOperatorToRemove, client, removeClientOperator, toast, refetchAll]);
+
 
   // Header Actions
   const headerActions = useMemo<HeaderActionItem[]>(() => {
@@ -1127,7 +1161,163 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                   )}
                 </View>
 
-                {/* 2. Workforce & Equipment Deployments Section */}
+                {/* 2. Client-Wide Operators (any rented machine) */}
+                <View style={[styles.assignmentSection, { marginTop: spacingNumeric.lg }]}>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionHeaderLeft}>
+                      <View style={styles.sectionTitleRow}>
+                        <Text variant="subheading" weight="bold" style={{ color: theme.colors.ink }}>
+                          Client Operators (All Machines)
+                        </Text>
+                        <Badge
+                          variant="outline"
+                          customLabel={String(clientOperators.length)}
+                        />
+                      </View>
+                      <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
+                        One client per operator. Assigned here, they can log shifts on every rented machine.
+                      </Text>
+                    </View>
+
+                    {canManageClients && (
+                      <Button
+                        variant="primary"
+                        label="Assign"
+                        icon={<UserPlus size={14} color="#ffffff" />}
+                        onPress={() => setAssignClientOperatorModalVisible(true)}
+                        style={styles.assignSupBtn}
+                      />
+                    )}
+                  </View>
+
+                  {isClientOperatorsLoading ? (
+                    <View style={styles.loadingContainer}>
+                      <ActivityIndicator size="small" color={theme.colors.primary} />
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>Loading client operators...</Text>
+                    </View>
+                  ) : clientOperators.length === 0 ? (
+                    <View style={[styles.emptySupCard, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
+                      <UserCheck size={32} color={theme.colors.mute} />
+                      <Text variant="body" weight="semibold" style={{ color: theme.colors.ink, textAlign: 'center' }}>
+                        No Client-Wide Operators Assigned
+                      </Text>
+                      <Text variant="caption" style={{ color: theme.colors.mute, textAlign: 'center', maxWidth: 360 }}>
+                        Assign an operator to this client once and they can log shifts on every rented
+                        machine without a separate per-machine assignment.
+                      </Text>
+                      {canManageClients && (
+                        <Button
+                          variant="primary"
+                          label="Assign First Client Operator"
+                          icon={<UserPlus size={14} color="#ffffff" />}
+                          onPress={() => setAssignClientOperatorModalVisible(true)}
+                          style={{ marginTop: spacingNumeric.xs }}
+                        />
+                      )}
+                    </View>
+                  ) : (
+                    clientOperators.map((operator) => {
+                      const initials = getUserInitials(operator.operator_name);
+                      const shiftLabel = operator.shift_code
+                        ? `${operator.shift_code}${operator.shift_start && operator.shift_end ? ` • ${operator.shift_start.slice(0, 5)} – ${operator.shift_end.slice(0, 5)}` : ''}`
+                        : 'All shifts';
+                      return (
+                        <Card
+                          key={operator.id}
+                          style={[
+                            styles.supervisorCard,
+                            {
+                              backgroundColor: theme.colors.canvasElevated,
+                              borderColor: theme.colors.hairline,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.supervisorAvatar,
+                              {
+                                backgroundColor: isDark ? '#ffffff' : '#171717',
+                                borderColor: theme.colors.hairline,
+                              },
+                            ]}
+                          >
+                            <Text
+                              variant="body"
+                              weight="bold"
+                              style={{ color: isDark ? '#171717' : '#ffffff' }}
+                            >
+                              {initials}
+                            </Text>
+                          </View>
+
+                          <View style={styles.supervisorInfoCol}>
+                            <Text variant="body" weight="semibold" style={{ color: theme.colors.ink }}>
+                              {operator.operator_name}
+                            </Text>
+
+                            <View style={styles.supervisorContactsRow}>
+                              {Boolean(operator.operator_phone) && (
+                                <Pressable
+                                  variant="buttonGhost"
+                                  hitSlopToMin48
+                                  onPress={() => Linking.openURL(`tel:${operator.operator_phone}`)}
+                                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
+                                >
+                                  <Phone size={12} color={theme.colors.primary} />
+                                  <Text variant="caption" weight="medium" style={{ color: theme.colors.primary }}>
+                                    {operator.operator_phone}
+                                  </Text>
+                                </Pressable>
+                              )}
+                              {Boolean(operator.operator_email) && (
+                                <Pressable
+                                  variant="buttonGhost"
+                                  hitSlopToMin48
+                                  onPress={() => Linking.openURL(`mailto:${operator.operator_email}`)}
+                                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
+                                >
+                                  <Mail size={12} color={theme.colors.primary} />
+                                  <Text variant="caption" weight="medium" style={{ color: theme.colors.primary }} numberOfLines={1}>
+                                    {operator.operator_email}
+                                  </Text>
+                                </Pressable>
+                              )}
+                            </View>
+
+                            <Text variant="micro" style={{ color: theme.colors.mute }}>
+                              Default shift: {shiftLabel} • Assigned {formatDate(operator.assigned_at)}
+                            </Text>
+                          </View>
+
+                          <View style={styles.supervisorActionsCol}>
+                            <Badge
+                              status="active"
+                              customLabel="ALL MACHINES"
+                            />
+                            {canManageClients && (
+                              <Pressable
+                                variant="buttonGhost"
+                                hitSlopToMin48
+                                onPress={() => {
+                                  setClientOperatorToRemove({ id: operator.id, name: operator.operator_name });
+                                }}
+                                style={styles.removeSupBtn}
+                                accessibilityLabel={`Unassign ${operator.operator_name} from this client`}
+                              >
+                                <UserMinus size={14} color="#ef4444" />
+                                <Text variant="caption" weight="semibold" style={{ color: '#ef4444' }}>
+                                  Unassign
+                                </Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        </Card>
+                      );
+                    })
+                  )}
+                </View>
+
+                {/* 3. Workforce & Equipment Deployments Section (machine-specific, legacy parallel mode) */}
                 <View style={[styles.assignmentSection, { marginTop: spacingNumeric.lg }]}>
                   <View style={styles.sectionHeaderRow}>
                     <View style={styles.sectionHeaderLeft}>
@@ -1243,10 +1433,15 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                     <ActivityIndicator size="small" color={theme.colors.primary} />
                     <Text variant="caption" style={{ color: theme.colors.mute }}>Loading client shift presets...</Text>
                   </View>
+                ) : (client as any)?.shift_type === 'variable' ? (
+                  <EmptyState
+                    title="Variable Shift Operating Model"
+                    description="Creating fixed shift codes is disabled for variable clients. Assignments mark shift as null, and manual start & end clock times are entered during shift entry."
+                  />
                 ) : shiftCodes.length === 0 ? (
                   <EmptyState
-                    title="Standard Shift Rules Active"
-                    description="This client uses the standard organization shift rules (8-hour standard shifts)."
+                    title="No Fixed Shifts Created"
+                    description="No fixed shift schedules have been created for this client yet."
                   />
                 ) : (
                   shiftCodes.map((sc) => (
@@ -1461,6 +1656,19 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         />
       )}
 
+      {/* Assign Client-Wide Operator Modal */}
+      {client && (
+        <AssignClientOperatorModal
+          visible={assignClientOperatorModalVisible}
+          clientId={client.id}
+          clientName={client.company_name}
+          onClose={() => setAssignClientOperatorModalVisible(false)}
+          onSuccess={() => {
+            refetchAll();
+          }}
+        />
+      )}
+
       {/* Assign Operator to Client Equipment Modal */}
       {client && (
         <MobileAssignPersonnelModal
@@ -1487,6 +1695,21 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           isLoading={isRemovingSupervisor}
           onClose={() => setSupervisorToRemove(null)}
           onConfirm={handleConfirmRemoveSupervisor}
+        />
+      )}
+
+      {/* Remove Client Operator Confirmation Dialog */}
+      {client && (
+        <ConfirmDialog
+          visible={Boolean(clientOperatorToRemove)}
+          title="Remove Client Operator"
+          message={`Are you sure you want to remove operator ${clientOperatorToRemove?.name || 'this operator'} from ${client.company_name}? They will lose shift-entry access to every rented machine under this client.`}
+          confirmText="Remove Operator"
+          cancelText="Cancel"
+          variant="danger"
+          isLoading={isRemovingClientOperator}
+          onClose={() => setClientOperatorToRemove(null)}
+          onConfirm={handleConfirmRemoveClientOperator}
         />
       )}
     </View>

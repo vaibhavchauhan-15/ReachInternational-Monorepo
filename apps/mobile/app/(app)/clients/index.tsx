@@ -100,6 +100,7 @@ interface ClientItem {
   billing_state?: string;
   billing_pincode?: string;
   maintenance_allowance_minutes?: number;
+  shift_type?: 'fixed' | 'variable';
   status: 'active' | 'inactive';
   deleted_at?: string | null;
   client_sites?: { id: string; site_code: string; site_name: string; city: string; status: string }[];
@@ -215,6 +216,7 @@ export default function ClientsScreen() {
   const [billingPincode, setBillingPincode] = useState('');
   const [allowanceHours, setAllowanceHours] = useState('0');
   const [allowanceMinutes, setAllowanceMinutes] = useState('0');
+  const [shiftType, setShiftType] = useState<'fixed' | 'variable'>('fixed');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(DEFAULT_CLIENT_SHIFT_PRESET_ID);
 
   // Site Modal Form State
@@ -299,7 +301,7 @@ export default function ClientsScreen() {
 
         // Lean projection: strictly returns CODE, COMPANY & TAX, CONTACT PERSON, PHONE, SITE LOCATION, STATUS
         const CLIENT_PROJECTION =
-          'id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, client_sites(id, site_code, site_name, city, status)';
+          'id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, shift_type, client_sites(id, site_code, site_name, city, status)';
 
         let dbQuery = supabase
           .from('clients')
@@ -492,6 +494,7 @@ export default function ClientsScreen() {
     setBillingPincode('');
     setAllowanceHours('0');
     setAllowanceMinutes('0');
+    setShiftType('fixed');
     setSelectedPresetId(DEFAULT_CLIENT_SHIFT_PRESET_ID);
     setModalVisible(true);
   };
@@ -517,6 +520,7 @@ export default function ClientsScreen() {
     const totalMin = client.maintenance_allowance_minutes ?? 0;
     setAllowanceHours(String(Math.floor(totalMin / 60)));
     setAllowanceMinutes(String(totalMin % 60));
+    setShiftType(client.shift_type === 'variable' ? 'variable' : 'fixed');
     setModalVisible(true);
   }, []);
 
@@ -566,6 +570,7 @@ export default function ClientsScreen() {
         billing_state: isBillingAddressDifferent ? billingState.trim() : undefined,
         billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : undefined,
         maintenance_allowance_minutes: parsedAllowanceMin,
+        shift_type: shiftType,
       };
       setClients((prev) => prev.map((c) => (c.id === editingClient.id ? updatedClient : c)));
       mobileQueryCacheRef.current.clear();
@@ -591,6 +596,7 @@ export default function ClientsScreen() {
             billing_state: isBillingAddressDifferent ? billingState.trim() : null,
             billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : null,
             maintenance_allowance_minutes: parsedAllowanceMin,
+            shift_type: shiftType,
             updated_at: new Date().toISOString(),
           };
           const { error } = await supabase.from('clients').update(updatePayload).eq('id', editingClient.id);
@@ -625,6 +631,7 @@ export default function ClientsScreen() {
         billing_state: isBillingAddressDifferent ? billingState.trim() : undefined,
         billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : undefined,
         maintenance_allowance_minutes: parsedAllowanceMin,
+        shift_type: shiftType,
         status: 'active',
       };
       setClients([newClient, ...clients]);
@@ -652,12 +659,13 @@ export default function ClientsScreen() {
             billing_state: isBillingAddressDifferent ? billingState.trim() : null,
             billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : null,
             maintenance_allowance_minutes: parsedAllowanceMin,
+            shift_type: shiftType,
           };
           const { data, error } = await supabase.from('clients').insert(insertPayload).select().single();
           if (error) throw error;
           if (data) {
             setClients((current) => reconcileRow(current, tempId, data as any));
-            if (selectedPresetId && selectedPresetId !== 'none') {
+            if (shiftType !== 'variable' && selectedPresetId && selectedPresetId !== 'none') {
               const preset = getClientShiftPresetById(selectedPresetId);
               if (preset && preset.shifts.length > 0) {
                 const shiftRecords = preset.shifts.map((s) => ({
@@ -1263,6 +1271,8 @@ export default function ClientsScreen() {
         setAllowanceHours={setAllowanceHours}
         allowanceMinutes={allowanceMinutes}
         setAllowanceMinutes={setAllowanceMinutes}
+        shiftType={shiftType}
+        setShiftType={setShiftType}
         selectedPresetId={selectedPresetId}
         setSelectedPresetId={setSelectedPresetId}
         onSave={handleSave}

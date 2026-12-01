@@ -147,6 +147,7 @@ export function MachineClientView({
   canDelete,
   canAssignOperator,
   capabilities,
+  currentUserId,
   userRole = "admin",
 }: MachineClientViewProps) {
   const router = useRouter();
@@ -967,6 +968,7 @@ export function MachineClientView({
           machine={machineData}
           operators={operators && operators.length > 0 ? operators : ((machineData.operators || []) as any)}
           userRole={userRole}
+          userId={currentUserId}
           onMachineUpdated={handleMachineUpdated}
         />
       )}
@@ -978,6 +980,7 @@ export function MachineClientView({
           supervisors={supervisors && supervisors.length > 0 ? supervisors : undefined}
           operators={operators && operators.length > 0 ? operators : ((machineData.operators || []) as any)}
           userRole={userRole}
+          userId={currentUserId}
           onMachineUpdated={handleMachineUpdated}
         />
       )}

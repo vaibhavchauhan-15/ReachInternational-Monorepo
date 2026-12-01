@@ -130,7 +130,8 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
   // Active machines query
   const { data: machines = [], isLoading: isLoadingMachines } = useAssignPersonnelMachines({
     visible,
-    isSupervisorRole: false,
+    isSupervisorRole: (user?.role || '').toLowerCase() === 'supervisor',
+    supervisorId: user?.id,
     search: '',
   });
 
@@ -141,13 +142,18 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
     staleTime: 30_000,
     queryFn: async () => {
       if (!operatorId) return [];
-      const { data, error } = await supabase
+      let q = supabase
         .from('operator_machine_assignments')
         .select('id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to, machine:machines(id, machine_id, model, serial_number, client_id, client:clients(id, company_name, shift_type))')
         .eq('operator_id', operatorId)
-        .eq('is_active', true)
         .lte('valid_from', assignmentDate)
         .or(`valid_to.is.null,valid_to.gte.${assignmentDate}`);
+
+      if (!isPastAssignment) {
+        q = q.eq('is_active', true);
+      }
+
+      const { data, error } = await q;
       if (error) return [];
       return data || [];
     },
@@ -202,9 +208,9 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
         machineModel: a.machine?.model || 'Equipment',
         clientId: a.machine?.client_id || null,
         clientName: a.machine?.client?.company_name || null,
-        shiftCode: (a.shift_code || 'S1').toUpperCase(),
-        shiftStartTime: formatTo12Hour(a.shift_start_time) || a.shift_start_time || '06:00 AM',
-        shiftEndTime: formatTo12Hour(a.shift_end_time) || a.shift_end_time || '02:00 PM',
+        shiftCode: isVariable ? '' : (a.shift_code || 'S1').toUpperCase(),
+        shiftStartTime: isVariable ? '' : (formatTo12Hour(a.shift_start_time) || a.shift_start_time || '06:00 AM'),
+        shiftEndTime: isVariable ? '' : (formatTo12Hour(a.shift_end_time) || a.shift_end_time || '02:00 PM'),
         assignmentId: a.id,
         isVariable,
       };
@@ -227,14 +233,17 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
         return Boolean(matchCode || matchModel || matchSN);
       })
       .map((m) => {
+        const isVarMach = m.client?.shift_type === 'variable';
         const shiftsOnThisMach = roster.filter((r) => r.machineId === m.id).length;
-        const isMaxShiftsOnMach = shiftsOnThisMach >= 3;
+        const isMaxShiftsOnMach = isVarMach ? shiftsOnThisMach >= 1 : shiftsOnThisMach >= 3;
         const isAlreadyAssigned = shiftsOnThisMach > 0;
         const isOperatorFull = roster.length >= 3;
         const clientCompany = m.client?.company_name || null;
 
         let subtitle = `S/N: ${m.serial_number || 'N/A'}${clientCompany ? ` • ${clientCompany}` : ''}`;
-        if (isMaxShiftsOnMach) {
+        if (isVarMach && isAlreadyAssigned) {
+          subtitle = `Already assigned to this operator • S/N: ${m.serial_number || 'N/A'}`;
+        } else if (isMaxShiftsOnMach) {
           subtitle = `3/3 shifts assigned to this operator • S/N: ${m.serial_number || 'N/A'}`;
         } else if (shiftsOnThisMach > 0) {
           subtitle = `${shiftsOnThisMach}/3 shifts assigned to this operator • S/N: ${m.serial_number || 'N/A'}`;
@@ -285,6 +294,10 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
     }
 
     const isVar = selectedCandidateMachine.client?.shift_type === 'variable';
+    if (isVar && roster.some((r) => r.machineId === selectedCandidateMachine.id)) {
+      toast('warning', 'Already Assigned', `${selectedCandidateMachine.machine_id} is already in this operator's roster.`);
+      return;
+    }
     if (!isVar && !selectedShiftCode) return;
     if (!isVar && shiftConflictWarning) {
       haptics.reject();
@@ -297,11 +310,9 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
     let shiftEndTime = '04:00 PM';
 
     if (isVar) {
-      const usedCodes = new Set(roster.map((r) => r.shiftCode.toUpperCase()));
-      const availableCode = ['S1', 'S2', 'S3'].find((c) => !usedCodes.has(c)) || 'S1';
-      shiftCode = availableCode;
-      shiftStartTime = '08:00 AM';
-      shiftEndTime = '04:00 PM';
+      shiftCode = '';
+      shiftStartTime = '';
+      shiftEndTime = '';
     } else {
       const shiftObj = candidateMachineShifts.find(
         (s) => s.code.toUpperCase() === selectedShiftCode.toUpperCase()
@@ -407,11 +418,11 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
           const { error: rpcErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
             p_machine_id: rItem.machineId,
             p_operator_id: operatorId,
-            p_shift_start_time: to24HourTime(rItem.shiftStartTime),
-            p_shift_end_time: to24HourTime(rItem.shiftEndTime),
-            p_shift_code: rItem.shiftCode,
+            p_shift_start_time: rItem.isVariable ? '08:00:00' : to24HourTime(rItem.shiftStartTime),
+            p_shift_end_time: rItem.isVariable ? '16:00:00' : to24HourTime(rItem.shiftEndTime),
+            p_shift_code: rItem.isVariable ? null : rItem.shiftCode,
             p_assigned_by: currentUserId,
-            p_notes: 'Assigned via mobile operator equipment dialog',
+            p_notes: rItem.isVariable ? 'Variable machinery assignment' : 'Assigned via mobile operator equipment dialog',
             p_assignment_date: assignmentDate,
           });
 

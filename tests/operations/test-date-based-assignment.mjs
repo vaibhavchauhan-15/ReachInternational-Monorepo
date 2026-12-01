@@ -576,22 +576,26 @@ if (!supabase) {
 
     const { data: machines } = await supabase
       .from('machines')
-      .select('id, machine_id, status')
+      .select('id, machine_id, status, client_id, clients(shift_type)')
       .not('status', 'in', '("decommissioned","scrapped")')
       .order('machine_id')
-      .limit(40);
+      .limit(80);
 
     for (const machine of machines || []) {
+      const shiftType = (Array.isArray(machine.clients) ? machine.clients[0]?.shift_type : machine.clients?.shift_type) || 'fixed';
+      if (shiftType === 'variable') continue;
+
       const { data: rows } = await supabase
         .from('operator_machine_assignments')
         .select('id, operator_id, shift_code, valid_from, valid_to, is_active')
         .eq('machine_id', machine.id)
         .eq('is_active', true)
-        .lte('valid_from', TMR)
-        .or(`valid_to.is.null,valid_to.gte.${TMR}`);
+        .lte('valid_from', TODAY)
+        .or(`valid_to.is.null,valid_to.gte.${TODAY}`);
       if (!rows || rows.length === 0 || rows.length >= 3) continue;
 
-      const codes = rows.map((r) => (r.shift_code || '').toUpperCase());
+      const codes = rows.map((r) => (r.shift_code || '').toUpperCase()).filter(Boolean);
+      if (codes.length === 0) continue;
       const freeShift = ['A', 'B', 'C', 'S1', 'S2', 'S3'].find((c) => !codes.includes(c));
       if (!freeShift) continue;
 

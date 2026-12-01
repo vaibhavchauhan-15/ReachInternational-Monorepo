@@ -4,7 +4,7 @@ import { z } from "zod";
  * Validation schema for public equipment quotation and hire enquiries.
  */
 export const equipmentEnquirySchema = z.object({
-  equipment_id: z.string().uuid("Invalid equipment reference").optional().nullable(),
+  equipment_id: z.string().guid("Invalid equipment reference").optional().nullable(),
   customer_name: z
     .string()
     .trim()
@@ -32,7 +32,7 @@ export const equipmentEnquirySchema = z.object({
     .min(2, "Project location / city is required")
     .max(150, "Project location must not exceed 150 characters"),
   requirement_type: z.enum(["rental", "purchase", "both"], {
-    errorMap: () => ({ message: "Please select rental, purchase, or both" }),
+    error: "Please select rental, purchase, or both",
   }),
   rental_duration: z
     .string()
@@ -63,7 +63,7 @@ export type EquipmentEnquiryInput = z.infer<typeof equipmentEnquirySchema>;
  * Validation schema for updating equipment enquiry status
  */
 export const equipmentEnquiryStatusSchema = z.object({
-  id: z.string().uuid("Invalid enquiry reference"),
+  id: z.string().guid("Invalid enquiry reference"),
   status: z.enum(["new", "contacted", "quoted", "closed", "rejected"]),
 });
 export type EquipmentEnquiryStatusInput = z.infer<typeof equipmentEnquiryStatusSchema>;
@@ -72,9 +72,9 @@ export type EquipmentEnquiryStatusInput = z.infer<typeof equipmentEnquiryStatusS
  * Validation schema for creating or updating an equipment model
  */
 export const equipmentUpsertSchema = z.object({
-  id: z.string().uuid().optional(),
-  brand_id: z.string().uuid("Please select a brand"),
-  category_id: z.string().uuid("Please select a category"),
+  id: z.string().guid().optional(),
+  brand_id: z.string().guid("Please select a brand"),
+  category_id: z.string().guid("Please select a category"),
   model_name: z.string().trim().min(2, "Model name must be at least 2 characters").max(150),
   model_number: z.string().trim().min(1, "Model number is required").max(60),
   slug: z

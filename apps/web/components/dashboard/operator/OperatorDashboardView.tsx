@@ -15,6 +15,7 @@ import {
   Timer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getShiftDisplayTitle } from "@reachinternational/utils";
 
 interface OperatorDashboardViewProps {
   userId: string;
@@ -119,14 +120,20 @@ export async function OperatorDashboardView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5 lg:gap-4">
-            {data.assigned_shifts.map((s) => {
+            {data.assigned_shifts.map((s, index) => {
               const isLogged = s.is_logged_today;
-              const shiftClean = s.code.replace(/^shift\s*/i, "").trim();
-              const shiftCodeName = shiftClean ? `Shift ${shiftClean}` : s.code;
+              const shiftCodeName = getShiftDisplayTitle(s);
+              const shiftQuery = s.code
+                ? `shift=${encodeURIComponent(s.code)}`
+                : "";
+              const hasTiming = Boolean(s.start_time && s.end_time);
+              const timingLabel = hasTiming
+                ? `${s.start_time} – ${s.end_time}`
+                : "Flexible timing";
 
               return (
                 <div
-                  key={s.code}
+                  key={`${s.code ?? "variable"}-${index}`}
                   className={cn(
                     "relative overflow-hidden rounded-[var(--radius-md)] border p-3.5 sm:p-4 flex flex-col justify-between transition-all",
                     isLogged
@@ -153,7 +160,7 @@ export async function OperatorDashboardView({
                         <Clock className="w-3 h-3" /> Timings:
                       </span>
                       <span className="font-mono text-[var(--color-ink)] font-medium">
-                        {s.start_time} – {s.end_time} {s.crosses_midnight ? "🌙" : ""}
+                        {timingLabel} {hasTiming && s.crosses_midnight ? "🌙" : ""}
                       </span>
                     </div>
                     {isLogged && (
@@ -183,14 +190,14 @@ export async function OperatorDashboardView({
                   <div className="pt-2 border-t border-[var(--color-hairline)]/50 mt-1">
                     {isLogged ? (
                       <Link
-                        href={`/operations?tab=history&shift=${s.code}`}
+                        href={`/operations?tab=history${shiftQuery ? `&${shiftQuery}` : ""}`}
                         className="text-xs font-semibold text-[var(--color-link)] hover:text-[var(--color-link-deep)] hover:underline inline-flex items-center gap-1 min-h-[36px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] rounded"
                       >
                         View Shift Log <ArrowRight className="w-3 h-3" />
                       </Link>
                     ) : (
                       <Link
-                        href={`/operations?shift=${s.code}`}
+                        href={`/operations${shiftQuery ? `?${shiftQuery}` : ""}`}
                         className="w-full text-center text-xs font-semibold px-3 py-2 rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary)]/90 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 min-h-[44px] transition-all shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]"
                       >
                         Log {shiftCodeName} <ArrowRight className="w-3 h-3" />

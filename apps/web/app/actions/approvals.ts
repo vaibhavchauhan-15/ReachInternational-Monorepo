@@ -74,7 +74,7 @@ export async function submitApprovalAction(
 
     const parseResult = ApprovalSubmitInputSchema.safeParse(rawInput);
     if (!parseResult.success) {
-      const firstErr = parseResult.error.errors[0]?.message || "Invalid approval request payload.";
+      const firstErr = parseResult.error.issues[0]?.message || "Invalid approval request payload.";
       return { success: false, error: firstErr };
     }
 
@@ -170,7 +170,7 @@ export async function decideApprovalAction(
     // Parse input first (synchronous) so we can skip wasted work early
     const parseResult = ApprovalDecideInputSchema.safeParse(rawInput);
     if (!parseResult.success) {
-      const firstErr = parseResult.error.errors[0]?.message || "Invalid decision payload.";
+      const firstErr = parseResult.error.issues[0]?.message || "Invalid decision payload.";
       return { success: false, error: firstErr };
     }
     const input: ApprovalDecideInput = parseResult.data;
@@ -368,7 +368,7 @@ export async function cancelApprovalAction(
 
     const parseResult = ApprovalCancelInputSchema.safeParse(rawInput);
     if (!parseResult.success) {
-      const firstErr = parseResult.error.errors[0]?.message || "Invalid cancel payload.";
+      const firstErr = parseResult.error.issues[0]?.message || "Invalid cancel payload.";
       return { success: false, error: firstErr };
     }
 
@@ -446,7 +446,7 @@ export async function approveAllAction(
 
     const parseResult = ApprovalApproveAllInputSchema.safeParse(rawInput || {});
     if (!parseResult.success) {
-      const firstErr = parseResult.error.errors[0]?.message || "Invalid approve all payload.";
+      const firstErr = parseResult.error.issues[0]?.message || "Invalid approve all payload.";
       return { success: false, error: firstErr };
     }
 
@@ -523,7 +523,7 @@ export async function getApprovalsListPageAction(
 
     const parseResult = ApprovalListQuerySchema.safeParse(rawInput || {});
     if (!parseResult.success) {
-      const firstErr = parseResult.error.errors[0]?.message || "Invalid pagination query parameters.";
+      const firstErr = parseResult.error.issues[0]?.message || "Invalid pagination query parameters.";
       return { success: false, error: firstErr };
     }
 

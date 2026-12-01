@@ -111,6 +111,7 @@ interface MachineListClientProps {
   operators?: User[];
   clients?: any[];
   userRole: UserRole;
+  userId?: string;
   /** Capability set computed once on the server from @reachinternational/permissions. */
   capabilities?: readonly MachineCapability[];
   /** Manager tier only: supervisor filter can target another supervisor. */
@@ -740,6 +741,7 @@ export function MachineListClient({
   operators = [],
   clients = [],
   userRole,
+  userId,
   capabilities,
   canFilterBySupervisor = false,
   currentSearch = "",
@@ -2479,6 +2481,7 @@ export function MachineListClient({
           machine={operatorMachine}
           operators={lazyOperators}
           userRole={userRole}
+          userId={userId}
           onMachineUpdated={handleMachineUpdatedFromModal}
         />
       )}
@@ -2495,6 +2498,7 @@ export function MachineListClient({
           supervisors={lazySupervisors}
           operators={lazyOperators}
           userRole={userRole}
+          userId={userId}
           onMachineUpdated={handleMachineUpdatedFromModal}
         />
       )}

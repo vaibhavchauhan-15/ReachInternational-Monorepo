@@ -15,6 +15,7 @@ import {
   getClientShiftCodes,
   getClientSites,
   getClientSupervisors,
+  getClientOperators,
   checkSupervisorClientAccess,
 } from "@/lib/data/clients";
 import { INDIAN_STATES } from "@reachinternational/utils";
@@ -106,6 +107,7 @@ export default async function ClientDetailPage(props: {
     shiftCodes,
     sites,
     supervisors,
+    clientOperators,
   ] = await Promise.all([
     getClientDetail(clientId),
     getClientDetailLocation(clientId),
@@ -118,6 +120,7 @@ export default async function ClientDetailPage(props: {
     getClientShiftCodes(clientId),
     getClientSites(clientId),
     getClientSupervisors(clientId),
+    getClientOperators(clientId),
   ]);
 
   if (!detailRes.client) {
@@ -152,8 +155,10 @@ export default async function ClientDetailPage(props: {
       initialShiftCodes={shiftCodes}
       initialSites={sites}
       initialSupervisors={supervisors}
+      initialOperators={clientOperators}
       states={[...INDIAN_STATES]}
       currentUserRole={user.role}
+      currentUserId={user.id}
     />
   );
 }

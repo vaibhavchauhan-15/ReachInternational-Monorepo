@@ -388,7 +388,8 @@ export function TodayShiftMonitorTab({
         const isMaintenance =
           targetRow.machine_health_status === "under_maintenance" ||
           targetRow.machine_status === "under_maintenance";
-        if (isBreakdown || isMaintenance) {
+        const isSpare = targetRow.machine_health_status === "spare";
+        if (isBreakdown || isMaintenance || isSpare) {
           setWarningMachine({
             id: targetRow.machine_id,
             code: targetRow.machine_code,
@@ -527,15 +528,21 @@ export function TodayShiftMonitorTab({
   const shiftOptions: FilterDropdownOption[] = useMemo(() => {
     const counts = new Map<string, number>();
     rows.forEach((r) => {
-      const rawCode = (r.shift_code || "S1").trim();
-      const norm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, "") || "S1";
+      const isVar = r.client_shift_type === "variable" || !r.shift_code;
+      const norm = isVar
+        ? "VARIABLE"
+        : (r.shift_code || "S1").trim().toUpperCase().replace(/^SHIFT\s*/i, "") || "S1";
       counts.set(norm, (counts.get(norm) || 0) + 1);
     });
     const list: FilterDropdownOption[] = [{ value: "all", label: "All Shifts", count: rows.length }];
     Array.from(counts.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .forEach(([code, count]) => {
-        list.push({ value: code, label: `Shift ${code}`, count });
+        list.push({
+          value: code,
+          label: code === "VARIABLE" ? "Variable Shift" : `Shift ${code}`,
+          count,
+        });
       });
     return list;
   }, [rows]);
@@ -569,7 +576,10 @@ export function TodayShiftMonitorTab({
     if (shiftFilter !== "all") {
       const target = shiftFilter.toUpperCase().replace(/^SHIFT\s*/i, "");
       r = r.filter((row) => {
-        const rowShift = (row.shift_code || "S1").toUpperCase().replace(/^SHIFT\s*/i, "");
+        if (target === "VARIABLE") {
+          return row.client_shift_type === "variable" || !row.shift_code;
+        }
+        const rowShift = (row.shift_code || "").toUpperCase().replace(/^SHIFT\s*/i, "");
         return rowShift === target;
       });
     }
@@ -734,7 +744,7 @@ export function TodayShiftMonitorTab({
       startMeter: number;
       endMeter: number;
       runningHours: number;
-      shiftCode: string;
+      shiftCode?: string | null;
       logDate: string;
     }) => {
       if (entryData) {
@@ -742,17 +752,23 @@ export function TodayShiftMonitorTab({
         setRows((prev) =>
           dedupeShiftMonitorRows(
             prev.map((r) => {
+              const norm = (s?: string | null) => (s || "").replace(/^shift\s*/i, "").trim().toUpperCase();
+              const isVar = r.client_shift_type === "variable";
               const isMatch =
                 r.machine_id === entryData.machineId &&
-                (!entryData.operatorId || r.operator_id === entryData.operatorId || !r.operator_id);
+                (isVar
+                  ? r.status !== "entered" && (!entryData.operatorId || r.operator_id === entryData.operatorId || !r.operator_id)
+                  : ((Boolean(entryData.shiftCode) && norm(r.shift_code) === norm(entryData.shiftCode)) ||
+                     (!r.operator_id && r.status === "unassigned")));
               if (isMatch) {
                 return {
                   ...r,
+                  operator_id: r.operator_id || entryData.operatorId || null,
                   status: "entered",
                   start_meter: entryData.startMeter,
                   end_meter: entryData.endMeter,
                   running_hours: entryData.runningHours,
-                  shift_code: entryData.shiftCode || r.shift_code,
+                  shift_code: isVar ? null : (entryData.shiftCode || r.shift_code),
                   entered_by_name: user?.full_name || "Supervisor",
                   entry_source: user?.role === "operator" ? "operator" : (user?.role || "supervisor"),
                 };
@@ -1128,7 +1144,7 @@ export function TodayShiftMonitorTab({
 
                     return (
                       <tr
-                        key={`${row.machine_id}-${(row.shift_code || "S1").toUpperCase()}-${row.operator_id || "unassigned"}-${row.log_id || idx}`}
+                        key={`${row.machine_id}-${(row.shift_code || "var").toUpperCase()}-${row.operator_id || "unassigned"}-${row.log_id || idx}`}
                         onClick={() => {
                           if (isUnassigned) handleInitiateAssign(row);
                         }}
@@ -1232,16 +1248,24 @@ export function TodayShiftMonitorTab({
                         <td className="px-3 py-2 whitespace-nowrap">
                           {isUnassigned ? (
                             <span className="text-muted-foreground/60 text-[10px]">—</span>
+                          ) : row.client_shift_type === "variable" || !row.shift_code ? (
+                            <div className="flex items-center">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--color-canvas)] text-muted-foreground border border-[var(--color-hairline)] whitespace-nowrap shrink-0">
+                                {row.client_shift_type === "variable" ? "Variable" : "—"}
+                              </span>
+                            </div>
                           ) : (
                             <div className="flex items-center">
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 whitespace-nowrap shrink-0">
-                                {row.shift_code ? (row.shift_code.trim().toUpperCase().startsWith("SHIFT") ? row.shift_code.trim() : `Shift ${row.shift_code.trim()}`) : "—"}
+                                {row.shift_code.trim().toUpperCase().startsWith("SHIFT") ? row.shift_code.trim() : `Shift ${row.shift_code.trim()}`}
                               </span>
                             </div>
                           )}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground text-[10px]">
-                          {isUnassigned ? "—" : `${formatTime(row.shift_start)} – ${formatTime(row.shift_end)}`}
+                          {isUnassigned || (!row.shift_start && !row.shift_end)
+                            ? "—"
+                            : `${formatTime(row.shift_start)} – ${formatTime(row.shift_end)}`}
                         </td>
                         <td className="px-3 py-2 text-center">
                           <Badge
@@ -1409,7 +1433,7 @@ export function TodayShiftMonitorTab({
             ) : (
               filtered.map((row, idx) => (
                 <TodayShiftMonitorCard
-                  key={`m-${row.machine_id}-${(row.shift_code || "S1").toUpperCase()}-${row.operator_id || "unassigned"}-${row.log_id || idx}`}
+                  key={`m-${row.machine_id}-${(row.shift_code || "var").toUpperCase()}-${row.operator_id || "unassigned"}-${row.log_id || idx}`}
                   row={row}
                   idx={idx}
                   searchQuery={deferredSearchQuery}
@@ -1474,6 +1498,11 @@ export function TodayShiftMonitorTab({
             const existingMachineRows = prevRows.filter((r) => r.machine_id === machineId);
 
             const matchedMachine = combinedMachines.find((m) => m.id === machineId);
+            const isVariableMachine = Boolean(
+              (matchedMachine as any)?.client_shift_type === "variable" ||
+              (matchedMachine as any)?.client?.shift_type === "variable" ||
+              existingMachineRows[0]?.client_shift_type === "variable"
+            );
             const templateRow = existingMachineRows[0] || (matchedMachine ? ({
               machine_id: matchedMachine.id,
               machine_code: matchedMachine.machine_id,
@@ -1483,14 +1512,15 @@ export function TodayShiftMonitorTab({
               client_name: matchedMachine.client?.company_name || "Direct Client",
               client_code: matchedMachine.client?.code || null,
               client_city: matchedMachine.city || null,
+              client_shift_type: isVariableMachine ? "variable" : "fixed",
               site_name: null,
               current_meter: matchedMachine.hour_meter || null,
               machine_status: matchedMachine.status || "active",
               machine_health_status: matchedMachine.health_status || "active",
-              shift_code: "S1",
-              shift_name: "Shift S1",
-              shift_start: "06:00:00",
-              shift_end: "14:00:00",
+              shift_code: isVariableMachine ? null : "S1",
+              shift_name: isVariableMachine ? null : "Shift S1",
+              shift_start: isVariableMachine ? null : "06:00:00",
+              shift_end: isVariableMachine ? null : "14:00:00",
               status: "unassigned",
               log_id: null,
               log_date: selectedDate,
@@ -1523,8 +1553,11 @@ export function TodayShiftMonitorTab({
                 operator_name: "Unassigned",
                 operator_phone: null,
                 operator_employee_id: null,
-                shift_code: templateRow.shift_code || "S1",
-                shift_name: templateRow.shift_name || "Shift S1",
+                client_shift_type: isVariableMachine ? "variable" : (templateRow.client_shift_type || "fixed"),
+                shift_code: isVariableMachine ? null : (templateRow.shift_code || "S1"),
+                shift_name: isVariableMachine ? null : (templateRow.shift_name || "Shift S1"),
+                shift_start: isVariableMachine ? null : templateRow.shift_start,
+                shift_end: isVariableMachine ? null : templateRow.shift_end,
                 status: "unassigned",
                 log_id: null,
                 start_meter: null,
@@ -1535,10 +1568,38 @@ export function TodayShiftMonitorTab({
               return dedupeShiftMonitorRows([...otherMachinesRows, unassignedRow]);
             }
 
-            // 2. If 1 or more operators assigned to shifts on this machine
+            // 2. If 1 or more operators assigned on this machine
             const updatedMachineRows: TodayShiftMonitorRow[] = [...enteredLogRows];
 
             newOps.forEach((op) => {
+              if (isVariableMachine) {
+                const existingEntered = enteredLogRows.find((r) => r.operator_id === op.id);
+                if (existingEntered) return;
+
+                const existingForOp = existingMachineRows.find((r) => r.operator_id === op.id);
+                const row: TodayShiftMonitorRow = {
+                  ...(existingForOp || templateRow),
+                  operator_id: op.id,
+                  operator_name: op.full_name || "Operator",
+                  operator_phone: op.phone || null,
+                  operator_employee_id: op.employee_id || null,
+                  client_shift_type: "variable",
+                  shift_code: null,
+                  shift_name: null,
+                  shift_start: null,
+                  shift_end: null,
+                  status: "pending",
+                  log_id: null,
+                  start_meter: null,
+                  end_meter: null,
+                  running_hours: null,
+                  remarks: null,
+                  log_date: selectedDate,
+                };
+                updatedMachineRows.push(row);
+                return;
+              }
+
               const rawCode = (op.shift_code || "S1").trim();
               const normCode = rawCode.toUpperCase().replace(/^SHIFT\s*/i, "");
 
@@ -1557,6 +1618,7 @@ export function TodayShiftMonitorTab({
                 operator_name: op.full_name || "Operator",
                 operator_phone: op.phone || null,
                 operator_employee_id: op.employee_id || null,
+                client_shift_type: "fixed",
                 shift_code: rawCode,
                 shift_name: op.shift_name || (rawCode.toUpperCase().startsWith("SHIFT") ? rawCode : `Shift ${rawCode}`),
                 shift_start: op.shift_start_time || existingForShift?.shift_start || templateRow.shift_start || null,

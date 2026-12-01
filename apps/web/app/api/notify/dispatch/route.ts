@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { ClaimedPushRow } from '@/lib/notifications/types';
 
 const dispatchBodySchema = z.object({
-  ids: z.array(z.string().uuid()).max(500).optional(),
+  ids: z.array(z.string().guid()).max(500).optional(),
 });
 
 export const runtime = 'nodejs';

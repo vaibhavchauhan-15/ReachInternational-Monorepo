@@ -147,6 +147,11 @@ export function OperatorShiftRosterEditor({
         getClientShiftCodesAction(clientId)
           .then((res) => {
             if (!active) return;
+            if (res.shiftType === "variable") {
+              setInternalShifts([]);
+              onShiftsLoaded?.([]);
+              return;
+            }
             if (res.success && res.data && res.data.length > 0) {
               const formatted: ClientShiftCode[] = res.data
                 .filter((s: any) => s.is_active !== false)
@@ -395,7 +400,9 @@ export function OperatorShiftRosterEditor({
       if (rThis.length === 0) continue;
 
       for (const other of others) {
-        if (!other.shiftStartTime || !other.shiftEndTime) continue;
+        if (other.clientShiftType === "variable" || !other.shiftCode || !other.shiftStartTime || !other.shiftEndTime) {
+          continue;
+        }
         const rOther = shiftToMinuteRanges(other.shiftStartTime, other.shiftEndTime);
         if (doRangesOverlap(rThis, rOther)) {
           const otherTimes = `${formatTo12Hour(other.shiftStartTime)} – ${formatTo12Hour(other.shiftEndTime)}`;
@@ -647,6 +654,9 @@ export function OperatorShiftRosterEditor({
                       const isSelected = item.shiftCode.toUpperCase() === sc.code.toUpperCase();
                       const others = otherAssignmentsMap.get(item.operatorId);
                       const isShiftOverlappingOther = others?.some((other) => {
+                        if (other.clientShiftType === "variable" || !other.shiftCode || !other.shiftStartTime || !other.shiftEndTime) {
+                          return false;
+                        }
                         const rOther = shiftToMinuteRanges(other.shiftStartTime, other.shiftEndTime);
                         const rSc = shiftToMinuteRanges(sc.start_time, sc.end_time);
                         return doRangesOverlap(rOther, rSc);
@@ -805,9 +815,16 @@ export function OperatorShiftRosterEditor({
                         const totalCount = thisCount + otherAssList.length;
 
                         const nextShift = getNextAvailableShift();
-                        const willOverlapNext = otherAss && doRangesOverlap(
-                          shiftToMinuteRanges(nextShift.start_time, nextShift.end_time),
-                          shiftToMinuteRanges(otherAss.shiftStartTime, otherAss.shiftEndTime)
+                        const willOverlapNext = otherAssList.some(
+                          (oa) =>
+                            oa.clientShiftType !== "variable" &&
+                            Boolean(oa.shiftCode) &&
+                            Boolean(oa.shiftStartTime) &&
+                            Boolean(oa.shiftEndTime) &&
+                            doRangesOverlap(
+                              shiftToMinuteRanges(nextShift.start_time, nextShift.end_time),
+                              shiftToMinuteRanges(oa.shiftStartTime, oa.shiftEndTime)
+                            )
                         );
 
                         return (

@@ -392,11 +392,11 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           </View>
           <View style={styles.valueCol}>
             <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
-              {row.shift_code
-                ? row.shift_code.trim().toUpperCase().startsWith('SHIFT')
+              {row.client_shift_type === 'variable' || !row.shift_code
+                ? (row.client_shift_type === 'variable' ? 'Variable' : '—')
+                : row.shift_code.trim().toUpperCase().startsWith('SHIFT')
                   ? row.shift_code.trim()
-                  : `Shift ${row.shift_code.trim()}`
-                : '—'}
+                  : `Shift ${row.shift_code.trim()}`}
             </Text>
             {row.shift_start || row.shift_end ? (
               <Text variant="micro" style={{ color: theme.colors.mute }}>
@@ -576,7 +576,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                     : '#ffffff',
                 }}
               >
-                {isEntered ? 'Edit Shift' : 'Enter Shift'}
+                {isEntered ? 'Add Shift' : 'Enter Shift'}
               </Text>
             </Pressable>
           ) : null}

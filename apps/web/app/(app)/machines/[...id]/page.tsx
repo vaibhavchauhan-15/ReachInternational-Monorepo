@@ -7,7 +7,7 @@ import {
   getMachineById,
   getMachineActiveRental,
   getActiveSupervisorsOnly,
-  getActiveOperators,
+  getActiveOperatorsForUser,
 } from "@/lib/data/machines";
 import { getClientOptions } from "@/lib/queries/clients";
 import { EmptyState, MachineDetailSkeleton } from "@/components/ui";
@@ -95,7 +95,7 @@ async function MachineDetailContent({ id, user }: { id: string; user: User }) {
       ? Promise.resolve(null)
       : getMachineActiveRental(machine.id, { includeRate: canViewRates }),
     canAssignSupervisor ? getActiveSupervisorsOnly() : Promise.resolve([]),
-    canAssignOperator ? getActiveOperators() : Promise.resolve([]),
+    canAssignOperator ? getActiveOperatorsForUser(user.id, user.role) : Promise.resolve([]),
     canAssignClient || canEdit ? getClientOptions() : Promise.resolve([]),
   ]);
 

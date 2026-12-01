@@ -53,6 +53,7 @@ async function MachinesContent({ searchParams }: MachinesPageProps) {
         totalPages={1}
         clients={[]}
         userRole={user.role}
+        userId={user.id}
         capabilities={auth.capabilities}
         currentSearch=""
         currentStatus="all"
@@ -131,6 +132,7 @@ async function MachinesContent({ searchParams }: MachinesPageProps) {
       totalPages={machineData.totalPages}
       clients={clientOptions}
       userRole={user.role}
+      userId={user.id}
       capabilities={auth.capabilities}
       canFilterBySupervisor={canFilterBySupervisor}
       currentSearch={search}
