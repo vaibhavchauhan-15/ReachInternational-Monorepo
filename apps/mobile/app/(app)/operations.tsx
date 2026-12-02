@@ -224,31 +224,21 @@ export default function OperationsScreen() {
     );
 
     try {
-      const { error } = await supabase
-        .from('machine_hour_logs')
-        .delete()
-        .eq('id', log.id);
-      if (error) {
-        rollback();
-        toast('error', 'Delete Failed', sanitizeDatabaseError(error, 'Failed to delete log.').message);
-        return;
-      }
-      if (log.machine_id) {
-        const { data: latest } = await supabase
-          .from('machine_hour_logs')
-          .select('end_meter')
-          .eq('machine_id', log.machine_id)
-          .order('log_date', { ascending: false })
-          .order('end_meter', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (latest && typeof latest.end_meter === 'number') {
-          await supabase
-            .from('machines')
-            .update({ hour_meter: latest.end_meter, updated_at: new Date().toISOString() })
-            .eq('id', log.machine_id);
-        }
-      }
+          // Atomic server-side deletion: re-checks Super Admin authority, deletes the log,
+    // recomputes machines.hour_meter and writes the audit row in one transaction.
+    const { data: rpcRes, error } = await supabase.rpc('delete_machine_hour_log', {
+      p_log_id: log.id,
+    });
+    if (error) {
+      rollback();
+      toast('error', 'Delete Failed', sanitizeDatabaseError(error, 'Failed to delete log.').message);
+      return;
+    }
+    if (rpcRes?.success === false) {
+      rollback();
+      toast('error', 'Delete Failed', rpcRes?.error || 'Failed to delete log.');
+      return;
+    }
       toast('success', 'Daily Log Deleted', `The running hour log for ${log.machine?.model || log.machine_code || 'equipment'} has been deleted.`);
       setLogToDelete(null);
       await handleDataRefresh();

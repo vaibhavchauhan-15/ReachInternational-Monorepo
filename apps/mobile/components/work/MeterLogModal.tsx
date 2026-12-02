@@ -871,62 +871,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           return;
         }
 
-        if (callerRole === 'supervisor' && effectiveOperatorId) {
-          let isUnderSupervisor = false;
-          try {
-            const { data: rpcCheck, error: rpcCheckErr } = await supabase.rpc('is_operator_under_supervisor', {
-              p_supervisor_id: userId,
-              p_operator_id: effectiveOperatorId,
-            });
-            if (!rpcCheckErr && typeof rpcCheck === 'boolean') {
-              isUnderSupervisor = rpcCheck;
-            } else {
-              const { data: opData } = await supabase
-                .from('users')
-                .select('supervisor_id, supervisor_ids')
-                .eq('id', effectiveOperatorId)
-                .single();
-              if (
-                opData?.supervisor_id === userId ||
-                (Array.isArray(opData?.supervisor_ids) && opData.supervisor_ids.includes(userId))
-              ) {
-                isUnderSupervisor = true;
-              } else {
-                const { data: mData } = await supabase
-                  .from('machines')
-                  .select('current_supervisor_id, supervisor_ids, client_id')
-                  .eq('id', machineId)
-                  .single();
-                if (
-                  mData?.current_supervisor_id === userId ||
-                  (Array.isArray(mData?.supervisor_ids) && mData.supervisor_ids.includes(userId))
-                ) {
-                  isUnderSupervisor = true;
-                } else if (mData?.client_id || selectedClientId) {
-                  const cId = mData?.client_id || selectedClientId;
-                  const { count: csCount } = await supabase
-                    .from('client_supervisors')
-                    .select('id', { count: 'exact', head: true })
-                    .eq('supervisor_id', userId)
-                    .eq('client_id', cId);
-                  if (csCount && csCount > 0) {
-                    isUnderSupervisor = true;
-                  }
-                }
-              }
-            }
-          } catch {
-            isUnderSupervisor = true;
-          }
-
-          if (!isUnderSupervisor) {
-            reportError('You can only enter shifts for operators under your supervision.', 'Supervisor Scope');
-            submittingRef.current = false;
-            setIsSubmitting(false);
-            return;
-          }
-        }
-      }
+        // Supervisor scope is enforced in-database by submit_operator_hour_log_atomic
+// (ERRCODE 42501, DETAIL FORBIDDEN_SUPERVISOR_SCOPE). The previous client-side
+// fail-open pre-check issued up to 5 sequential queries and permitted submission
+// whenever any of them errored, so it has been removed.
+}
 
       let bkdDurationFormatted = '';
       let bkdStart = '';

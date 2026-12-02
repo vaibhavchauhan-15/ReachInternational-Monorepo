@@ -37,7 +37,13 @@ export default async function OperationsPage(props: {
   const currentDate = parsedDate && /^\d{4}-\d{2}-\d{2}$/.test(parsedDate) ? parsedDate : undefined;
 
   const rawMachine = searchParams?.machine;
-  const currentMachine = typeof rawMachine === "string" ? rawMachine : Array.isArray(rawMachine) ? rawMachine[0] : undefined;
+  const machineCandidate = typeof rawMachine === "string" ? rawMachine : Array.isArray(rawMachine) ? rawMachine[0] : undefined;
+// Allowlist the deep-link machine param: anything that is not a UUID is dropped instead of
+// being forwarded to the entry-context query.
+const currentMachine =
+  machineCandidate && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(machineCandidate)
+    ? machineCandidate
+    : undefined;
 
   // Fast Path: Operator Entry/History landing loads ONLY the lightweight entry context
   if (user?.role === "operator") {

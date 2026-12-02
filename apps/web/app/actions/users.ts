@@ -683,58 +683,30 @@ export async function updateUserRole(userId: string, newRole: UserRole): Promise
     return { error: "Invalid user ID format." };
   }
   try {
-    const currentUser = await requireRole("admin", "super_admin");
+    await requireRole("admin", "super_admin");
     const supabase = await createSupabaseServerClient();
 
-    // Get user details
-    const { data: targetUser, error: fetchError } = await supabase
-      .from("users")
-      .select("*")
-      .eq("id", userId)
-      .single();
-
-    if (fetchError || !targetUser) {
-      return { error: "User not found." };
-    }
-
-    if (targetUser.id === currentUser.id) {
-      return { error: "You cannot change your own role." };
-    }
-
-    if (currentUser.role !== "super_admin" && (newRole === "super_admin" || targetUser.role === "super_admin")) {
-      return { error: "Only Super Admins can assign or modify Super Admin roles." };
-    }
-
-    const adminSupabase = createSupabaseAdminClient();
-    const { error: updateError } = await adminSupabase
-      .from("users")
-      .update({ role: newRole })
-      .eq("id", userId);
-
-    if (updateError) {
-      console.error("Error updating user role:", updateError);
-      return { error: "Failed to update user role. Please try again." };
-    }
-
-    await logAudit({
-      action: "user.role_updated",
-      entity_type: "user",
-      entity_id: userId,
-      user_id: currentUser.id,
-      metadata: { 
-        user_email: targetUser.email,
-        user_name: targetUser.full_name,
-        old_role: targetUser.role,
-        new_role: newRole,
-        updated_by_name: currentUser.full_name,
-        updated_by_email: currentUser.email,
-      },
+    // Server-authoritative mutation: update_user_role re-validates the caller role, blocks
+    // self-mutation and Super Admin escalation, and writes the audit row in the same
+    // transaction as the UPDATE. No path can bypass it.
+    const { data: rpcData, error: rpcError } = await supabase.rpc("update_user_role", {
+      p_target_user_id: userId,
+      p_new_role: newRole,
     });
 
+    if (rpcError) {
+      return { error: rpcError.message || "Failed to update user role. Please try again." };
+    }
+
+    if (rpcData && rpcData.success === false) {
+      return { error: rpcData.error || "Failed to update user role. Please try again." };
+    }
+
     revalidatePath("/users");
+    revalidatePath(`/users/${userId}`);
     revalidateTag(CACHE_TAGS.users, "max");
     revalidateTag(CACHE_TAGS.machineMeta, "max");
-    return { message: `User ${targetUser.full_name}'s role has been updated to ${newRole}.` };
+    return { message: rpcData?.message || `User role has been updated to ${newRole}.` };
   } catch (error) {
     console.error("Error in updateUserRole:", error);
     return { error: "Unauthorized or an error occurred." };

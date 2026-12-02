@@ -484,13 +484,18 @@ export const UserDetailModal: React.FC<UserDetailModalProps> = ({
     setIsUpdating(true);
     setActionErrorMessage(null);
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({ role: newRole, updated_at: new Date().toISOString() })
-        .eq('id', user.id);
+      // Server-authoritative role mutation: update_user_role re-validates the caller's role,
+      // blocks self-mutation and Super Admin escalation, and writes the audit row atomically.
+      const { data: rpcRes, error } = await supabase.rpc('update_user_role', {
+        p_target_user_id: user.id,
+        p_new_role: newRole,
+      });
       if (error) throw error;
+      if (rpcRes?.success === false) {
+        throw new Error(rpcRes?.error || 'Failed to update user role.');
+      }
       notifyUserUpdated(user.full_name, newRole);
-      showToast('success', 'Role Updated', `Updated ${user.full_name}'s role.`);
+      showToast('success', 'Role Updated', rpcRes?.message || `Updated ${user.full_name}'s role.`);
       onSuccess({ ...user, role: newRole });
       onClose();
     } catch (err: any) {
