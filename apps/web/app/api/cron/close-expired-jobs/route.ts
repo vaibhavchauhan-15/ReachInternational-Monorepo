@@ -6,9 +6,11 @@ import { TAGS } from "@/lib/cache";
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
-    const cronSecret = process.env.CRON_SECRET || process.env.SUPABASE_SECRET_KEY;
+    // Fail closed: without an explicit CRON_SECRET the endpoint must never run.
+    // Never fall back to the service-role key as a bearer token.
+    const cronSecret = process.env.CRON_SECRET;
 
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

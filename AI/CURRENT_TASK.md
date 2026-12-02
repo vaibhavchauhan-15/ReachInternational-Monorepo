@@ -1,5 +1,32 @@
 # Current Task
 
+## Task: Production-Readiness Remediation (Audit Fix Round)
+**Status**: 🟡 IMPLEMENTED — VERIFIED LOCALLY, BLOCKED ON PRODUCTION DATABASE SCHEMA
+**Date**: 2026-12-01
+
+### Completed
+1. Toolchain: Next 16.4.6 (web), Zod 4.6.7 (web/mobile/utils/validation), `xlsx` 0.20.3 from the SheetJS CDN, pnpm overrides closing every remaining advisory. `pnpm audit`: 0 vulnerabilities.
+2. Zod 4 API migration across all shared schemas plus the web call sites that read validation errors.
+3. ESLint: `pnpm lint` now exits 0. React-Compiler advisory rules stay visible as warnings; the real bugs they flagged were fixed in code.
+4. Cron/worker endpoints fail closed without `CRON_SECRET` (web routes + Netlify scheduled functions).
+5. CI now gates `pnpm lint`, the full test battery and `pnpm audit --audit-level=high` on `main`, `development` and `production`.
+6. Repaired stale tests and fixtures instead of relaxing assertions (utils ESM export, hourMeter copy, mobile haptics, payroll RPC, push clock skew, shift-entry DB fixtures).
+
+### Verification
+- `pnpm typecheck`: 7/7 tasks, exit 0.
+- `pnpm lint`: exit 0 (0 errors, 2203 warnings).
+- `pnpm test`: 39/39 suites passed (includes live Dev DB suites).
+- `node apps/mobile/run-tests.mjs`: 358/358.
+- `pnpm check:type`: 0 raw typography violations.
+- `pnpm audit`: no known vulnerabilities.
+- Isolated copy install + `pnpm --filter @reachinternational/web build` (Next 16.4.6): exit 0.
+
+### Blocked (requires explicit production authorization)
+- Production project `dhbbgfzbyatzvqafnsqp` is missing migrations 180–259. The current `SUPABASE_ACCESS_TOKEN` is scoped to the Dev project only, and production writes require explicit user instruction.
+
+---
+# Current Task
+
 ## Task: Specific Shift-Entry Error Messages (Web + Native)
 **Status**: 🟡 IMPLEMENTED — VERIFICATION PARTIAL (utils tests 94/94, mobile suite 358/358, web/mobile typecheck exit 0; web build blocked by guard-build.js while dev server runs)
 **Date**: 2026-12-01

@@ -1,5 +1,20 @@
 # AI State
 
+## Task: Production-Readiness Remediation (Audit Fix Round)
+**Status**: 🟡 IMPLEMENTED — VERIFIED LOCALLY, BLOCKED ON PRODUCTION DATABASE SCHEMA
+**Date**: 2026-12-01
+**Scope**: `.github/workflows/ci.yml`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `apps/web/package.json`, `apps/web/eslint.config.mjs`, `apps/web/app/api/cron/*`, `apps/web/app/api/approvals/outbox/route.ts`, `netlify/functions/*.mts`, `apps/web/app/(app)/payroll/PayrollClient.tsx`, `packages/validation/src/*`, `apps/mobile/package.json`, `packages/utils/package.json`, `tests/*`, Dev DB `vlmxciuogczumumrwyot`
+
+- **Dependencies**: Next 16.4.6 + eslint-config-next 16.4.6, `xlsx` 0.20.3 (SheetJS CDN tarball — the only patched release), Zod 4.6.7 in web/mobile/utils/validation, pnpm overrides for `sharp`, `cross-spawn`, `node-forge`, `ws@7`→7.5.14, `ws@8`→8.23.1, `terser`→>=5.51.4, `minimatch@^10`→11.0.10, `glob@^13`→14.0.7. `pnpm audit` now reports **0 vulnerabilities** (was 2 critical / 8 high / 11 moderate at audit start).
+- **Zod 4 migration**: `z.record(z.string(), …)`, `{ error: … }` replacing `required_error`/`invalid_type_error`/`errorMap`, `.error.issues[0]` replacing `.error.errors[0]`, and `.uuid()`→`.guid()` for the Postgres-native UUIDs stored in the Dev project.
+- **ESLint**: React-Compiler advisory rules (`set-state-in-effect`, `preserve-manual-memoization`, `immutability`) downgraded to warnings with justification (compiler not enabled); real defects fixed instead of suppressed: render-phase ref writes in `NotificationPanel` and `useFormDraft`, unused hook return `sessionToken`, unescaped entities, and the `PayrollClient` search debounce ref-capture (now an effect-driven URL sync). `pnpm lint`: **0 errors**, 2203 warnings.
+- **Cron auth**: all `/api/cron/*`, `/api/approvals/outbox` and the Netlify scheduled functions now fail closed — a missing `CRON_SECRET` rejects the call instead of allowing it, and the service-role key is no longer accepted as a bearer token.
+- **CI**: `.github/workflows/ci.yml` now triggers on `main` too, runs `pnpm lint`, the full `pnpm test` battery (when Dev secrets exist), `pnpm audit --audit-level=high`, then the web build. `pnpm/action-setup` bumped to v4.
+- **Test drift fixed (not silenced)**: `packages/utils` ESM export (`.ts`), hourMeter message expectations, mobile haptics assertion, payroll RPC name, offline notification sync restore, clock-skew in push hardening fixtures, and DB fixtures in the shift-entry suite (variable vs. fixed clients) — cleanup scoped to test idempotency keys.
+- **Verification**: `pnpm typecheck` 7/7, `pnpm lint` 0 errors, `pnpm test` **39/39 suites**, mobile 358/358, `pnpm check:type` clean, `pnpm audit` 0, isolated Next 16.4.6 production build exit 0.
+- **Remaining blocker (cannot be fixed from code)**: the Production project `dhbbgfzbyatzvqafnsqp` is missing migrations 180–259 (tables `job_postings`, `job_applications`, `job_departments`, `account_deletion_requests`, `machine_log_reviews`, `client_operator_assignments`; columns `clients.shift_type`, `machine_hour_logs.is_standby`; 14+ RPCs including the careers, notification-delete, document-replacement, machine-log-review and client-operator-assign families). Deploying the current app to production before those migrations are applied breaks the careers, hiring, approvals/document-replacement, notifications, assignments and operator-entry modules.
+
+---
 ## Task: Specific Shift-Entry Error Messages (Web + Native)
 **Status**: 🟡 IMPLEMENTED — VERIFICATION PARTIAL (utils 94/94, mobile 358/358, web + mobile typecheck exit 0; web build blocked by `guard-build.js` while dev server PID 35372 runs)
 **Date**: 2026-12-01

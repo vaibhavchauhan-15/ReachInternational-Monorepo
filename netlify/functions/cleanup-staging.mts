@@ -5,7 +5,11 @@
  */
 export default async () => {
   const siteUrl = process.env.URL || process.env.DEPLOY_PRIME_URL || "https://dashboard-reachinternational.vercel.app";
-  const cronSecret = process.env.CRON_SECRET || process.env.SUPABASE_SECRET_KEY || "";
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
+    console.error("[Netlify Cron] CRON_SECRET is not configured; refusing to call the endpoint.");
+    return new Response(JSON.stringify({ error: "CRON_SECRET is not configured" }), { status: 500 });
+  }
 
   try {
     const endpoint = `${siteUrl.replace(/\/$/, "")}/api/cron/cleanup-staging`;

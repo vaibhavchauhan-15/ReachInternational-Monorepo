@@ -10,15 +10,11 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    // Verify bearer token or cron secret if configured
+    // Fail closed: without an explicit CRON_SECRET the worker must never run.
     const authHeader = req.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      // In production/staging, block unauthorized triggers
-      const isDev = process.env.NODE_ENV === "development";
-      if (!isDev) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const res = await processPendingApprovalOutboxItems(25);

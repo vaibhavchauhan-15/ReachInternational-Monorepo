@@ -2,14 +2,29 @@ name: ReachInternational Monorepo — CI Pipeline
 
 on:
   push:
-    branches: [development, production]
+    branches: [main, development, production]
   pull_request:
-    branches: [production]
+    branches: [main, production]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
-    name: Validation & Typecheck Suite
+    name: Validation, Lint, Test & Build Suite
     runs-on: ubuntu-latest
+    # Live-DB suites (Dev Supabase project) need the service-role key. They run
+    # only when the secret is configured; forks without secrets skip them safely.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+      UPLOAD_SESSION_SECRET: ${{ secrets.UPLOAD_SESSION_SECRET }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
 
     steps:
       - name: Checkout Repository
@@ -21,7 +36,7 @@ jobs:
           node-version: 22
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v4
         with:
           version: 11.21.0
 
@@ -31,8 +46,8 @@ jobs:
       - name: Workspace Typecheck Validation
         run: pnpm typecheck
 
-      - name: Mobile Package Typecheck Validation
-        run: pnpm --filter @reachinternational/mobile typecheck
+      - name: Workspace Lint Validation
+        run: pnpm lint
 
       - name: Typography Guard Validation
         run: pnpm check:type
@@ -46,24 +61,16 @@ jobs:
       - name: Run Permissions RBAC Test Suite
         run: pnpm --filter @reachinternational/permissions test
 
+      # Full monorepo acceptance battery (static + live Dev DB suites).
+      - name: Full Monorepo Test Suite
+        if: ${{ env.SUPABASE_SECRET_KEY != '' }}
+        run: pnpm test
+
+      # Supply-chain gate: fail on high/critical advisories only. Moderate
+      # advisories currently gate nothing reachable at runtime (build tooling).
+      - name: Dependency Vulnerability Audit
+        run: pnpm audit --audit-level=high
+
       - name: Web Application Build Validation
         run: pnpm --filter @reachinternational/web build
-
-      # Guard: Catch Supabase RPC / schema type drift before it reaches production.
-      # Fails if the committed packages/types/src/database.ts diverges from what
-      # `supabase gen types` would produce against the dev project.
-      # Requires SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_ID secrets.
-      - name: Supabase Type Drift Check
-        if: ${{ env.SUPABASE_ACCESS_TOKEN != '' }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_PROJECT_ID: vlmxciuogczumumrwyot
-        run: |
-          npx supabase gen types typescript --project-id $SUPABASE_PROJECT_ID > /tmp/generated_types.ts
-          if ! diff -q /tmp/generated_types.ts packages/types/src/database.ts > /dev/null 2>&1; then
-            echo "❌ Supabase type drift detected! Run: npx supabase gen types typescript --project-id $SUPABASE_PROJECT_ID > packages/types/src/database.ts"
-            diff /tmp/generated_types.ts packages/types/src/database.ts
-            exit 1
-          fi
-          echo "✅ Supabase types are in sync with the database schema."
 

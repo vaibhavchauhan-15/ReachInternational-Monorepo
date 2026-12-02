@@ -139,7 +139,6 @@ export function PayrollClient({
 
   // Search state with debouncing to URL
   const [searchQuery, setSearchQuery] = useState(() => searchParams?.get("search") || "");
-  const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
 
   // Filters hydrated from URL searchParams
   const [payoutFilter, setPayoutFilter] = useState<string>(() => searchParams?.get("payout") || "all");
@@ -158,15 +157,18 @@ export function PayrollClient({
     }
   }, []);
 
+  // Debounce URL synchronization outside the event handler so the handler stays
+  // a plain state setter (no ref capture, safe to pass into rendered chip data).
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      updateUrlParam("search", searchQuery.trim(), "");
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, updateUrlParam]);
+
   const handleSearchChange = useCallback((newVal: string) => {
     setSearchQuery(newVal);
-    if (searchDebounceRef.current) {
-      clearTimeout(searchDebounceRef.current);
-    }
-    searchDebounceRef.current = setTimeout(() => {
-      updateUrlParam("search", newVal.trim(), "");
-    }, 300);
-  }, [updateUrlParam]);
+  }, []);
 
   const handleViewModeChange = useCallback((newMode: string) => {
     const validMode = newMode as ViewMode;
@@ -221,7 +223,6 @@ export function PayrollClient({
     window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("popstate", onPopState);
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, []);
 
@@ -337,12 +338,15 @@ export function PayrollClient({
       });
     }
     if (searchQuery.trim()) {
-      chips.push({
-        id: "search",
-        label: "Search",
-        valueLabel: searchQuery.trim(),
-        onRemove: () => handleSearchChange(""),
-      });
+      return [
+        ...chips,
+        {
+          id: "search",
+          label: "Search",
+          valueLabel: searchQuery.trim(),
+          onRemove: () => handleSearchChange(""),
+        },
+      ];
     }
     return chips;
   }, [

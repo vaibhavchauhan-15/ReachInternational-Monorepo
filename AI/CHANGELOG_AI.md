@@ -1,3 +1,12 @@
+## [2026-12-01] Production-Readiness Remediation (Audit Fix Round)
+- **Dependencies**: Next 16.4.6 + eslint-config-next 16.4.6, Zod 4.6.7 (web/mobile/utils/validation), `xlsx` 0.20.3 (SheetJS CDN tarball — no patched npm release exists). pnpm overrides added for `sharp`, `cross-spawn`, `node-forge`, `ws@^7`→7.5.14, `ws@^8`→8.23.1, `terser`→>=5.51.4, `minimatch@^10`→11.0.10, `glob@^13`→14.0.7. `pnpm audit` went from 2 critical / 8 high / 11 moderate to **0 vulnerabilities**.
+- **Zod 4 migration**: `z.record(z.string(), …)`, `{ error: … }` instead of `required_error` / `invalid_type_error` / `errorMap`, `.error.issues[0]` instead of `.errors[0]`, and `.guid()` instead of `.uuid()` so Postgres-native UUIDs in the Dev project validate.
+- **ESLint**: React-Compiler adoption rules (`react-hooks/set-state-in-effect`, `preserve-manual-memoization`, `immutability`) downgraded to warnings with an in-file justification (the compiler is not enabled). Real defects fixed: render-phase ref writes in `NotificationPanel` and `useFormDraft`, unused `sessionToken` return in `useSignupDocumentUploads`, unescaped entities in `SitesList` and `OperatorDashboard`, and the `PayrollClient` search debounce that captured a timer ref during render (now an effect-driven URL sync). `pnpm lint` exits 0.
+- **Cron/worker auth**: `/api/cron/{cleanup-staging,cleanup-superseded,close-expired-jobs}`, `/api/approvals/outbox`, and the three Netlify scheduled functions now reject requests when `CRON_SECRET` is missing and no longer accept `SUPABASE_SECRET_KEY` as a bearer token.
+- **CI**: `.github/workflows/ci.yml` adds `main` to push/PR triggers, `pnpm lint`, the full `pnpm test` battery (when Dev secrets are present), Job-scoped env wiring (every variable the build reads is declared at job level, so `secrets.*` is legal), and `pnpm audit --audit-level=high`. The old "Supabase type drift" step was removed: it diffed against `packages/types/src/database.ts`, which is a hand-maintained domain-type barrel, not generated output — it would have failed every run. A real drift gate can be added later against a committed generated `types/database.ts` (CLI v3.5 `gen types` output now differs from the committed copy by ~1.9k lines).
+- **Regression tests repaired (assertions not weakened)**: `packages/utils` ESM export path, hourMeter standby message expectations, mobile haptics assertion, mobile payroll RPC name, web offline-notification sync restored, push-hardening `send_after` clock skew, and the shift-entry suite's stale machine fixtures (split into variable-client and fixed-client duplicate cases with test-scoped cleanup).
+- **Verification**: `pnpm typecheck` 7/7, `pnpm lint` 0 errors, `pnpm test` 39/39 suites, mobile 358/358, `pnpm check:type` clean, `pnpm audit` 0, isolated Next 16.4.6 production build exit 0.
+- **Open blocker**: production `dhbbgfzbyatzvqafnsqp` still lacks migrations 180–259 (careers/hiring objects, `client_operator_assignments`, `machine_log_reviews`, `clients.shift_type`, `machine_hour_logs.is_standby`, `notification_delete`, `apply_document_replacement_pointer`, `set_client_shift_type`, `review_machine_log`, client-operator assign/unassign RPCs). Deploying before those migrations are applied will break those modules.
 ## [2026-12-01] Specific Shift-Entry Errors (Web + Native)
 - **Reported bug**: duplicate/overlapping shifts returned the generic "The entered values violate database consistency rules. Please verify meter readings and shift times." Root cause was SQLSTATE `23514` being handled before overlap/duplicate checks in the web action.
 - **Shared**: `packages/utils/src/shift.ts` now exposes `parseOperationalErrorMessage()` with one sanitized, actionable title/message/code for every known shift-entry failure (same-machine overlap, operator overlap/cross-machine duplicate, fixed-shift duplicate, shift in progress, meter regression/negative/excess, >24h, standby conflicts, date window, future/invalid date, breakdown, immutable, equipment/client/scope/authorization, missing machine, idempotency, 23505/23503/23514, network, unknown). Added `shift-errors.test.ts` (12 cases) and registered it in the utils test script.
@@ -21255,9 +21264,9 @@ so i can tract each and everythings"
   - Secured cron route and resend actions.
 - **JS Bundle Size Optimization (Dynamic Imports)**:
   - Dynamically loaded heavy React components using `next/dynamic` with `ssr: false`.
--   A d d e d   S Q L   i n j e c t i o n   d e f e n s e s   ( a l l o w e d   s o r t   m a p p i n g s ,   P o s t g R E S T   f i l t e r   s a n i t i z a t i o n ,   U U I D   t y p e   v a l i d a t i o n ) 
- 
- 
+- Added SQL injection defenses (allowed sort mappings, PostgREST filter sanitization, UUID type validation)
+
+
 
 
 ---
