@@ -1,3 +1,43 @@
+## Task: Operations Authority Hardening + Shift-Monitor Page RPC (Phases 1 & 2B)
+**Status**: ⚠️ PARTIAL — Phases 1 and 2B (DB + client authority wiring) verified; Phases 2–6 (client pagination, realtime scoping, cron batching, tab model, hex sweep, load test) NOT done
+**Date**: 2026-12-02
+**Scope**: `supabase/migrations/260…266`, `apps/mobile/app/(app)/operations.tsx`, `apps/mobile/components/users/UserDetailModal.tsx`, `apps/mobile/components/work/MeterLogModal.tsx`, `apps/web/app/actions/users.ts`, `apps/web/app/(app)/operations/page.tsx`
+
+- **Authority now lives in the database**, not in client checks: `update_user_role` (Admin/Super Admin, self-mutation blocked, Super-Admin-target protected, 6-role allowlist, audit in-transaction), `delete_machine_hour_log` (Super Admin only, delete + `machines.hour_meter` recompute + audit atomically), `assert_operations_actor` / `assert_operations_entry_actor` guards on `get_today_shift_log_monitor`, `get_today_shift_monitor_summary`, `get_operator_entry_context`.
+- **Actor-claim spoofing closed**: `submit_operator_hour_log_atomic` rejects `p_entered_by <> auth.uid()` (`FORBIDDEN_ACTOR_CLAIM`), resolves the actor as `COALESCE(auth.uid(), p_entered_by, p_operator_id)`, and tags out-of-scope supervisor writes with `FORBIDDEN_SUPERVISOR_SCOPE`.
+- **Verified negative matrix**: supervisor claiming another supervisor → `42501`; operator claiming supervisor → `42501`; admin assigning `super_admin` → `SUPER_ADMIN_PROTECTED`; self role change → `SELF_MUTATION`; supervisor deleting a log → `FORBIDDEN`. Positive paths confirmed (audit row written, meter recomputed, log removed) inside rolled-back transactions.
+- **Single-pass monitor RPC**: `get_today_shift_monitor_page` materializes the day roster once (was 3 passes) and pushes client scope into `machines_slim`; `actor_covers_operator` / `actor_covers_client` replace per-request `array_agg` scope arrays; `idx_mhl_latest_by_machine` covers latest-log lookups. Parity proven: 48/48 identical jsonb vs the legacy paginated RPC; 9 actor/date `EXCEPT ALL` comparisons → 0 rows either way.
+- **Measured, not assumed**: `EXPLAIN (ANALYZE, BUFFERS)` for a 6-machine supervisor day = 34.2 ms → 24.2 ms. The 3× target was NOT reachable because the mobile tab already issues exactly one roster call, so the DB work was reduced 30% rather than divided by three. Roster row pick deliberately left as `ROW_NUMBER` (EXPLAIN shows one hash join, no per-row loop → LATERAL conversion unjustified).
+- **Not verified**: no synthetic 200-machine/2,000-log benchmark (Dev DB is 6 machines / 117 logs); mobile still calls the unpaginated monitor RPC (the page RPC is verified but not yet adopted by the tab); no component split / hex sweep / a11y pass; `pnpm lint` unavailable for mobile (no local ESLint binary).
+
+---
+## Task: Expo Go Worklets Remote Function Crash (`MobileNotificationBell`)
+**Status**: ✅ COMPLETE — VERIFIED (typecheck, 364/364 mobile tests, typography check, clean Android Metro/Hermes export)
+**Date**: 2026-12-02
+**Scope**: `apps/mobile/components/notifications/MobileNotificationBell.tsx`, `apps/mobile/test/run-tests.mjs`
+
+- **Root cause**: `MobileNotificationBell.tsx` called React's `setDisplayedCount(formatted)` (`bound dispatchSetState`) directly inside a Reanimated `withTiming` completion worklet running on the UI Runtime, throwing `[Worklets] Tried to synchronously call a Remote Function. Called "bound dispatchSetState" on the UI Runtime.` when unread notification count changed after mount.
+- **Fix**: Switched to `scheduleOnRN(setDisplayedCount, formatted)` from `react-native-worklets`, added `if (!finished) return;` guard on the completion worklet, and tracked `displayedCountRef` to avoid re-running the effect when `displayedCount` commits. Audited all other Reanimated worklet callbacks in `apps/mobile` (all already use `runOnJS`).
+- **Verification**: `pnpm --filter @reachinternational/mobile exec tsc --noEmit` exit 0, `pnpm --filter @reachinternational/mobile test` 364/364 passed, `node scripts/check-typography.mjs` 0 violations, clean Android Metro export (`5048 modules`, 13 MB `.hbc`) exit 0. On-device Expo Go reload not run on this host.
+
+---
+
+## Task: Expo Go Launch Crash — Zod 3 Leak (`z.guid is not a function`)
+**Status**: ✅ COMPLETE — VERIFIED (bundle, web boot, typecheck, tests)
+**Date**: 2026-12-02
+**Scope**: `packages/validation/src/*` (13 schema files), `apps/web/app/api/push/resubscribe/route.ts`, `apps/web/app/api/notify/dispatch/route.ts`, `apps/mobile/metro.config.js`, `apps/mobile/test/run-tests.mjs`, stale `node_modules/.pnpm` entries
+
+- **Symptom**: the native app never mounted in Expo Go (blank/red screen, no bundling error). Metro returned HTTP 200 for the android, iOS and bytecode bundles, so the failure was runtime-only and invisible to bundle checks.
+- **Root cause**: Metro bundled **`zod@3.25.76`** for `@reachinternational/validation` (a leftover pnpm virtual-store copy that a stale Metro module graph kept resolving), although every `package.json` declares `zod@4.6.7`. The shared schemas used the Zod-3-only string method `.guid()`, which **Zod 3.25 removed**, so `packages/validation/src/machine.ts:9` threw `TypeError: z.string(...).guid is not a function` at **module scope**. That import sits in the root layout graph, so `<ContextNavigator>` never rendered and Expo Go showed an empty screen.
+- **Fix (code)**: migrated all 88 `.guid(...)` string-method call sites (86 in `packages/validation/src`, 2 in web API routes) to the canonical Zod 4 **`z.guid(...)`**; the one trimmed chain in `clipboard.ts` became `.trim().pipe(z.guid(...))`. `z.guid` keeps the permissive 8-4-4-4-12 shape used for Supabase/Postgres UUIDs, so runtime validation behaviour is unchanged. Zero Zod-3-only string validators remain.
+- **Fix (resolution)**: deleted the stale `node_modules/.pnpm/zod@3.25.76` and `node_modules/.pnpm/zod-validation-error@4.0.2_zod@3.25.76` directories after confirming nothing links to them (`pnpm-lock.yaml` only contains `zod@4.6.7`).
+- **Fix (guard)**: `apps/mobile/metro.config.js` now replays `zod`/`zod/*` through the workspace resolver and throws an actionable error when the resolved path is a Zod 3 build, instead of silently bundling it.
+- **Fix (regression tests)**: 3 new checks in `apps/mobile/test/run-tests.mjs` — no Zod-3-only string validator anywhere in `packages/validation/src`, `machine.ts` uses `z.guid(`, and the Metro guard is present (negative control verified the detector catches both `.guid(` and `.uuid()` chains).
+- **Verification**: fresh Android bundle HTTP 200 / 28.3 MB containing `zod@4.6.7` ×95 and `zod@3.25.76` ×0; Expo web boot renders the `/login` screen with no `guid` error; mobile suite **361/361**; validation suite **87/87**; `tsc --noEmit` exit 0 for `packages/validation`, `apps/mobile` and `apps/web`.
+- **Not verified here**: launching on a physical device/emulator is impossible on this host (no Android SDK/`adb`, no iOS simulator). The native runtime path was verified through the Metro manifest + Android bundle + the shared JS startup graph; a device smoke test in Expo Go is still recommended.
+- **Follow-up note**: whenever `zod` or a native module version changes, restart Metro with a cleared cache (`pnpm --filter @reachinternational/mobile start:clean`). A stale Metro graph can pin an old module for a whole session even after `node_modules` is correct.
+
+---
 # AI State
 
 ## Task: Production-Readiness Remediation (Audit Fix Round)
