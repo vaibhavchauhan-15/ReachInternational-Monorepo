@@ -129,6 +129,7 @@ A task passes the Global Testing Policy only when:
 3. **Zero Security Regressions**: No RLS policies were bypassed or disabled; all mutations enforce RBAC.
 4. **Parity Maintained**: Any change in `apps/web` has an identical implementation in `apps/mobile`.
 5. **Clean Diff**: `git diff` contains no leftover `console.log` statements or commented-out code.
+6. **Zero Test Flooding & Clean Post-Test Dev DB**: No test users (`auth.users`/`public.users`), test clients, test machines, assignments, or synthetic logs remain in the Development DB (`vlmxciuogczumumrwyot`) after test and verification completion. Every script/verification creating fixtures cleans up in `try { ... } finally { ... }` and checks `deleteUser` errors.
 
 ---
 
@@ -144,6 +145,7 @@ FAIL → READ COMPLETE ERROR → IDENTIFY ROOT CAUSE → APPLY FIX → RE-RUN SU
 - **NEVER** hide or suppress error messages.
 - **NEVER** delete or disable an existing test to make a suite pass.
 - **NEVER** alter business requirements merely to accommodate failing tests.
+- **NEVER** leave ephemeral test users, clients, machines, shifts, or logs behind in the Development DB after a passed, failed, or aborted test/verification run (wrap creation in `try { ... } finally { ... }` and never swallow errors from `deleteUser()`).
 
 ---
 

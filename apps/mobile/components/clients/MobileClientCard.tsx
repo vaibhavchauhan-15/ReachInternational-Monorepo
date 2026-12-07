@@ -42,6 +42,8 @@ export interface MobileClientCardProps {
     billing_state?: string;
     billing_pincode?: string;
     maintenance_allowance_minutes?: number;
+    shift_type?: 'fixed' | 'variable';
+    machine_type?: 'fixed' | 'variable';
     status: 'active' | 'inactive';
     deleted_at?: string | null;
     client_sites?: { id: string; site_code: string; site_name: string; city: string; status: string }[];
@@ -176,6 +178,42 @@ export const MobileClientCard: React.FC<MobileClientCardProps> = ({
               {displayId}
             </Text>
           )}
+          <View style={styles.modePillsRow}>
+            <View
+              style={[
+                styles.modePill,
+                {
+                  backgroundColor: client.machine_type === 'variable' ? (isDark ? 'rgba(2, 132, 199, 0.14)' : '#f0f9ff') : theme.colors.canvas,
+                  borderColor: client.machine_type === 'variable' ? (isDark ? 'rgba(56, 189, 248, 0.3)' : '#bae6fd') : theme.colors.hairline,
+                },
+              ]}
+            >
+              <Text
+                variant="micro"
+                weight="semibold"
+                style={{ color: client.machine_type === 'variable' ? (isDark ? '#38bdf8' : '#0284c7') : theme.colors.mute }}
+              >
+                {client.machine_type === 'variable' ? 'Var M/C' : 'Fixed M/C'}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.modePill,
+                {
+                  backgroundColor: client.shift_type === 'variable' ? (isDark ? 'rgba(245, 158, 11, 0.14)' : '#fffbeb') : theme.colors.canvas,
+                  borderColor: client.shift_type === 'variable' ? (isDark ? 'rgba(251, 191, 36, 0.3)' : '#fde68a') : theme.colors.hairline,
+                },
+              ]}
+            >
+              <Text
+                variant="micro"
+                weight="semibold"
+                style={{ color: client.shift_type === 'variable' ? (isDark ? '#fbbf24' : '#b45309') : theme.colors.mute }}
+              >
+                {client.shift_type === 'variable' ? 'Var Shift' : 'Fixed Shift'}
+              </Text>
+            </View>
+          </View>
         </View>
 
         {/* Compact Status Pill */}
@@ -443,6 +481,18 @@ const styles = StyleSheet.create({
   headerLeft: {
     flex: 1,
     gap: 2,
+  },
+  modePillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 4,
+  },
+  modePill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radiusNumeric.sm,
+    borderWidth: 1,
   },
   statusPill: {
     flexDirection: 'row',

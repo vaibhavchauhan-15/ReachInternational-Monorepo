@@ -86,6 +86,8 @@ export {
   AttendanceSkeleton,
   AttendanceTableSkeletonRows,
   AttendanceMobileCardSkeleton,
+  SettingsSkeleton,
+  DetailPageSkeleton,
 } from "./Skeleton";
 
 // 7. Export Controls

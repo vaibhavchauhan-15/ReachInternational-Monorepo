@@ -11,11 +11,13 @@ import {
   computeBreakdownDuration,
   resolveDefaultOperatorShift,
   formatTo12Hour,
+  formatDate,
   calculateEffectiveShiftDurationHours,
   isShiftCodeEqual,
   estimateShiftHoursAndOvertime,
   DEFAULT_STANDBY_REASON,
   parseOperationalErrorMessage,
+  resolveOperatorEntryConstraints,
 } from "@reachinternational/utils";
 import type { User, OperatorEntryContext, Machine, OperatorLastLogSummary, ClientShiftCode } from "@reachinternational/types";
 import { submitOperatorHourLogAction, getOperatorEntryContextAction } from "@/app/actions/operators";
@@ -280,11 +282,22 @@ export function OperatorEntryClient({
             const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0
               ? newCtx.shift_codes
               : (newCtx.client?.id ? [] : DEFAULT_CLIENT_SHIFTS);
+            const nextConstraints = resolveOperatorEntryConstraints({
+              clientShiftType: newCtx.client_shift_type ?? (newCtx.client as any)?.shift_type,
+              clientMachineType: newCtx.client_machine_type ?? (newCtx.client as any)?.machine_type,
+              assignedMachineCount: newCtx.assigned_machines?.length ?? (newCtx.assigned_machine?.id ? 1 : 0),
+              siteMachineCount: newCtx.site_machines?.length ?? 0,
+              assignedShiftCodes: newCtx.assigned_shift_codes || (newCtx.assigned_shift_code ? [newCtx.assigned_shift_code] : []),
+              isAssistedOverride: user.role !== "operator",
+            });
             const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
+            const allowedPool = nextConstraints.isShiftLocked && nextConstraints.allowedShiftCodes.length > 0
+              ? effShifts.filter((s) => nextConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code)))
+              : effShifts;
             const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
-            let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || effShifts[0]?.code || "";
+            let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || allowedPool[0]?.code || effShifts[0]?.code || "";
             if (isAssignedLogged) {
-              const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+              const unlogged = allowedPool.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
               if (unlogged) targetShiftCode = unlogged.code;
             }
             setSelectedShiftCode(targetShiftCode);
@@ -350,11 +363,22 @@ export function OperatorEntryClient({
           const effShifts = newCtx.shift_codes && newCtx.shift_codes.length > 0
             ? newCtx.shift_codes
             : (newCtx.client?.id ? [] : DEFAULT_CLIENT_SHIFTS);
+          const nextConstraints = resolveOperatorEntryConstraints({
+            clientShiftType: newCtx.client_shift_type ?? (newCtx.client as any)?.shift_type,
+            clientMachineType: newCtx.client_machine_type ?? (newCtx.client as any)?.machine_type,
+            assignedMachineCount: newCtx.assigned_machines?.length ?? (newCtx.assigned_machine?.id ? 1 : 0),
+            siteMachineCount: newCtx.site_machines?.length ?? 0,
+            assignedShiftCodes: newCtx.assigned_shift_codes || (newCtx.assigned_shift_code ? [newCtx.assigned_shift_code] : []),
+            isAssistedOverride: user.role !== "operator",
+          });
           const resolved = resolveDefaultOperatorShift(newCtx, effShifts);
+          const allowedPool = nextConstraints.isShiftLocked && nextConstraints.allowedShiftCodes.length > 0
+            ? effShifts.filter((s) => nextConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code)))
+            : effShifts;
           const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
-          let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || effShifts[0]?.code || "";
+          let targetShiftCode = resolved?.code || newCtx.assigned_shift_code || allowedPool[0]?.code || effShifts[0]?.code || "";
           if (isAssignedLogged) {
-            const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+            const unlogged = allowedPool.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
             if (unlogged) targetShiftCode = unlogged.code;
           }
           setSelectedShiftCode(targetShiftCode);
@@ -386,11 +410,39 @@ export function OperatorEntryClient({
     setStartMeter(val);
   }, [startMeter]);
 
-  // Variable shift detection from client context
-  const isVariableShift = Boolean(
-    context.client_shift_type === "variable" ||
-    (context.client as any)?.shift_type === "variable"
+  // Active assigned machine IDs & 2x2 Client Operating Model Constraints (Machine Allocation × Shift Timing)
+  const allowedMachineIds = useMemo<string[]>(() => {
+    const ids = [
+      ...(context.assigned_machines || []).map((am) => am.id),
+      ...(context.assigned_machine?.id ? [context.assigned_machine.id] : []),
+    ].filter(Boolean);
+    return Array.from(new Set(ids));
+  }, [context.assigned_machines, context.assigned_machine?.id]);
+
+  const entryConstraints = useMemo(
+    () =>
+      resolveOperatorEntryConstraints({
+        clientShiftType: context.client_shift_type ?? (context.client as any)?.shift_type,
+        clientMachineType: context.client_machine_type ?? (context.client as any)?.machine_type,
+        assignedMachineCount: allowedMachineIds.length,
+        siteMachineCount: context.site_machines?.length ?? 0,
+        assignedShiftCodes: context.assigned_shift_codes || (context.assigned_shift_code ? [context.assigned_shift_code] : []),
+        isAssistedOverride: user.role !== "operator",
+      }),
+    [
+      context.client_shift_type,
+      context.client_machine_type,
+      context.client,
+      context.site_machines?.length,
+      context.assigned_shift_codes,
+      context.assigned_shift_code,
+      allowedMachineIds.length,
+      user.role,
+    ]
   );
+
+  // Variable shift detection from client context
+  const isVariableShift = entryConstraints.shiftType === "variable";
 
   // Compute effective shifts available for this machine / client
   // Fixed clients read ONLY their created shifts; variable clients have NO shift slots.
@@ -516,15 +568,21 @@ export function OperatorEntryClient({
     }
 
     if (resolvedInitialShift) {
+      const allowedPool =
+        entryConstraints.isShiftLocked && entryConstraints.allowedShiftCodes.length > 0
+          ? availableShifts.filter((s) =>
+              entryConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code))
+            )
+          : availableShifts;
       const isAssignedLogged = todayLoggedCodes.some((c: string) => isShiftCodeEqual(c, resolvedInitialShift.code));
       let targetShift = resolvedInitialShift;
       if (isAssignedLogged) {
-        const unlogged = availableShifts.find((s) => !todayLoggedCodes.some((c: string) => isShiftCodeEqual(c, s.code)));
+        const unlogged = allowedPool.find((s) => !todayLoggedCodes.some((c: string) => isShiftCodeEqual(c, s.code)));
         if (unlogged) targetShift = unlogged;
       }
       handleSelectShiftCode(targetShift.code);
     }
-  }, [resolvedInitialShift, searchParams, availableShifts, handleSelectShiftCode]);
+  }, [resolvedInitialShift, searchParams, availableShifts, handleSelectShiftCode, entryConstraints.isShiftLocked, entryConstraints.allowedShiftCodes, todayLoggedCodes]);
 
   // NOTE: the entry context is fetched server-side (SSR) and re-fetched whenever the
   // operator changes the log date. No extra "eager" client fetch is performed on mount:
@@ -686,12 +744,38 @@ export function OperatorEntryClient({
 
     // Strict Unassigned Operator Guard
     if (!context.machine?.id) {
-      toast("error", "No Machine Selected", "Please select an operated machine to submit a shift log.");
+      toast("error", "Select a Machine", "Select a machine before submitting.");
       return;
     }
 
     if (!isVariableShift && (!selectedShiftCode || !selectedShiftCode.trim())) {
-      toast("error", "Shift Required", "Please select an operational shift.");
+      toast("error", "Select a Shift", "Select a shift slot before submitting.");
+      return;
+    }
+
+    if (
+      entryConstraints.isShiftLocked &&
+      entryConstraints.allowedShiftCodes.length > 0 &&
+      !entryConstraints.allowedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode))
+    ) {
+      toast(
+        "error",
+        "Shift Locked",
+        `You can only log your assigned shift (Shift ${entryConstraints.allowedShiftCodes.join(", ")}).`
+      );
+      return;
+    }
+
+    if (
+      entryConstraints.isMachineLocked &&
+      allowedMachineIds.length > 0 &&
+      !allowedMachineIds.includes(context.machine.id)
+    ) {
+      toast(
+        "error",
+        "Machine Locked",
+        "You can only log shifts on your assigned machine."
+      );
       return;
     }
 
@@ -699,23 +783,23 @@ export function OperatorEntryClient({
       toast(
         "error",
         "Shift Already Entered",
-        `Shift ${selectedShiftCode} is already recorded for ${context.machine?.machine_id || "this machine"} on ${logDate}.`
+        `Shift ${selectedShiftCode} is already logged on ${context.machine?.machine_id || "this machine"} for ${formatDate(logDate)}.`
       );
       return;
     }
 
     if (isStandby) {
       if (startNum !== endNum) {
-        toast("error", "Invalid Standby Meter", "Start and end meter readings must be the same for standby.");
+        toast("error", "Invalid Standby Meter", "Start and end meters must match on standby.");
         return;
       }
       if (!standbyReason) {
-        toast("error", "Standby Reason Required", "Select a reason why the equipment was idle.");
+        toast("error", "Standby Reason Required", "Select why the machine was idle.");
         return;
       }
     } else {
       if (!endMeter.trim() || endNum < startNum) {
-        toast("error", "Meter Reading Error", `End meter must be at least the start meter (${startNum.toFixed(1)}).`);
+        toast("error", "Meter Reading Error", `End meter cannot be lower than start meter (${startNum.toFixed(1)}).`);
         return;
       }
 
@@ -726,7 +810,7 @@ export function OperatorEntryClient({
 
       if (isBreakdown) {
         if (!breakdownStartTime || !breakdownEndTime) {
-          toast("error", "Breakdown Time Required", "Enter both the breakdown start and end times.");
+          toast("error", "Breakdown Time Required", "Enter both breakdown start and end times.");
           return;
         }
         const maxAllowedDuration = shiftDurationHours > 0 ? shiftDurationHours : 24;
@@ -734,7 +818,7 @@ export function OperatorEntryClient({
           toast(
             "error",
             "Breakdown Too Long",
-            "Breakdown time cannot be longer than the shift."
+            "Breakdown time cannot exceed the shift duration."
           );
           return;
         }
@@ -880,7 +964,7 @@ export function OperatorEntryClient({
           localStorage.removeItem(DRAFT_KEY);
         } catch {}
       } else {
-        toast("error", res.errorTitle || "Submission Failed", res.error || "Could not save log entry.");
+        toast("error", res.errorTitle || "Couldn't Submit Shift", res.error || "Unable to save this shift right now.");
       }
     } catch (err: unknown) {
       const parsed = parseOperationalErrorMessage(err, {
@@ -888,8 +972,10 @@ export function OperatorEntryClient({
         startTime,
         endTime,
         shiftCode: effectiveShift,
+        machineCode: context.machine?.machine_id,
         startMeter: startNum,
         endMeter: endNum,
+        assignedShifts: assignedShiftCodes,
       });
       toast("error", parsed.title, parsed.message);
     } finally {
@@ -940,6 +1026,10 @@ export function OperatorEntryClient({
                 client={context.client}
                 operator={context.operator}
                 siteMachines={context.site_machines}
+                assignedMachines={context.assigned_machines}
+                machineType={entryConstraints.machineType}
+                isLocked={entryConstraints.isMachineLocked}
+                lockReason={entryConstraints.isMachineLocked ? entryConstraints.ruleDescription : null}
                 onSelectMachine={handleSelectMachine}
                 isLoading={isContextLoading}
               />
@@ -979,6 +1069,8 @@ export function OperatorEntryClient({
                 todayLoggedShiftCodes={todayLoggedCodes}
                 todayLogs={todayLogs}
                 isVariableShift={isVariableShift}
+                isShiftLocked={entryConstraints.isShiftLocked}
+                allowedShiftCodes={entryConstraints.allowedShiftCodes}
                 mechanicalWarning={shiftEstimate.mechanicalWarning}
                 regularHoursToday={shiftEstimate.regularHours}
               />

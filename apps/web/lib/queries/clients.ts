@@ -6,7 +6,7 @@ import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type { CRMClient } from "@/lib/types/database";
 
 const CLIENT_SELECT_COLUMNS =
-  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode, status, deleted_at, created_at, updated_at";
+  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode, shift_type, machine_type, status, deleted_at, created_at, updated_at";
 
 const getCachedClients = unstable_cache(
   async (includeDeleted: boolean = false): Promise<CRMClient[]> => {
@@ -73,6 +73,8 @@ export interface ClientOptionItem {
   state?: string;
   address?: string;
   phone?: string;
+  shift_type?: "fixed" | "variable";
+  machine_type?: "fixed" | "variable";
 }
 
 export const getClientOptions = unstable_cache(
@@ -80,7 +82,7 @@ export const getClientOptions = unstable_cache(
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("clients")
-      .select("id, code, company_name, city, district, state, pincode, street, phone")
+      .select("id, code, company_name, city, district, state, pincode, street, phone, shift_type, machine_type")
       .is("deleted_at", null)
       .order("company_name", { ascending: true });
 
@@ -101,12 +103,14 @@ export const getClientOptions = unstable_cache(
           state: c.state || undefined,
           address: fullAddress || undefined,
           phone: c.phone || undefined,
+          shift_type: c.shift_type === "variable" ? "variable" : "fixed",
+          machine_type: c.machine_type === "variable" ? "variable" : "fixed",
         };
       });
     }
     return [];
   },
-  ["client-options-v4"],
+  ["client-options-v5"],
   { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.clients] }
 );
 

@@ -56,15 +56,15 @@ runAssertion('Legacy apps/mobile/app/(app)/clients.tsx is completely eradicated'
   assert.ok(!fs.existsSync(filePath), 'Expected legacy clients.tsx to be removed');
 });
 
-runAssertion('_layout.tsx registers clients/index tab and clients/[id] screen', () => {
+runAssertion('_layout.tsx registers clients/index tab and clients/[id] push screen', () => {
   const layoutPath = path.join(mobileRoot, 'app', '(app)', '_layout.tsx');
   const content = fs.readFileSync(layoutPath, 'utf8');
   assert.ok(
-    content.includes('<Tabs.Screen name="clients/index" options={{ title: \'Clients\' }} />'),
+    content.includes("<FastAppNavigator.Screen name=\"clients/index\" options={{ ...motion.appTab, title: 'Clients' }} />"),
     '_layout.tsx should register clients/index'
   );
   assert.ok(
-    content.includes('<Tabs.Screen name="clients/[id]" options={{ ...motion.tabsShift, title: \'Client Details\' }} />'),
+    content.includes("<FastAppNavigator.Screen name=\"clients/[id]\" options={{ ...motion.appPush, title: 'Client Details' }} />"),
     '_layout.tsx should register clients/[id]'
   );
 });

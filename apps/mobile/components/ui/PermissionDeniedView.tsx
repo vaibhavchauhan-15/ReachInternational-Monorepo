@@ -161,6 +161,7 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
         <Pressable
           variant="buttonPrimary"
           hitSlopToMin48
+          haptic="select"
           onPress={handleReturnHome}
           style={[styles.returnBtn, { backgroundColor: theme.colors.ink }]}
           accessibilityRole="button"

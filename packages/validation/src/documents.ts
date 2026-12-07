@@ -4,7 +4,7 @@ export const DOC_TYPES = ["bank_document", "aadhaar", "driving_license"] as cons
 export type DocType = (typeof DOC_TYPES)[number];
 
 export const StagingUploadRequestSchema = z.object({
-  sessionId: z.string().guid("Invalid staging session ID"),
+  sessionId: z.guid("Invalid staging session ID"),
   docTypes: z
     .array(z.enum(DOC_TYPES))
     .min(1, "At least one document type must be specified")

@@ -81,6 +81,15 @@ export function normalizeRole(role?: string | null): UserRole | "" {
 }
 
 /**
+ * Checks whether a given role is an administrator (super_admin or admin).
+ */
+export function isAdminRole(role?: string | null): boolean {
+  if (!role) return false;
+  const normalized = role.toLowerCase().trim().replace(/[\s-]/g, "_");
+  return normalized === "super_admin" || normalized === "admin";
+}
+
+/**
  * Checks whether a given role is Manager tier or above (super_admin, admin, manager).
  */
 export function isManagerOrAbove(role?: string | null): boolean {

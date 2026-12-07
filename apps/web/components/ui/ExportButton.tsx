@@ -86,7 +86,7 @@ export const ExportButton = forwardRef<HTMLButtonElement, ExportButtonProps>(
             variant={variant}
             onClick={onClick}
             aria-label={effectiveTooltip}
-            className={`h-9 w-9 p-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs flex items-center justify-center cursor-pointer active:scale-[0.98] transition-all ${className}`}
+            className={`h-9 w-9 p-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs flex items-center justify-center cursor-pointer motion-press-tight ${className}`}
             {...props}
           >
             {effectiveIcon}

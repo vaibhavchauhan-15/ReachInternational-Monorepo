@@ -225,7 +225,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             onClick={() => {
               if (!disabled) setIsOpen((prev) => !prev);
             }}
-            className={`w-full h-[42px] sm:h-[44px] min-h-[42px] sm:min-h-[44px] px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between transition-all shadow-2xs ${
+            className={`w-full h-[42px] sm:h-[44px] min-h-[42px] sm:min-h-[44px] px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs ${
               error
                 ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"
                 : isOpen

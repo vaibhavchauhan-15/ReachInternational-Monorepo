@@ -62,7 +62,7 @@ async function acheck(name, fn) {
 }
 
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
-const readMobile = (rel) => fs.readFileSync(path.join(mobileRoot, rel), 'utf8');
+const readMobile = (rel) => fs.readFileSync(path.join(mobileRoot, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const machinesScreen = readMobile('app/(app)/machines.tsx');
 const machinesHook = readMobile('lib/hooks/useMachinesData.ts');
@@ -166,7 +166,7 @@ console.log('\n--- 4. UI layer (not mounted, not merely hidden) ---');
 
 check('operator never mounts fleet KPIs or filters', () => {
   assert(machinesScreen.includes('{canViewFleet && kpis && <MachineKPIStrip'), 'KPI strip must be capability gated');
-  assert(machinesScreen.includes('{canViewFleet && (\n          <MachineFilterPanel'), 'Filter panel must be capability gated');
+  assert(machinesScreen.includes('{canViewFleet && (\n        <FilterSidebar'), 'Filter sidebar must be capability gated');
 });
 
 check('every header action is capability gated', () => {
@@ -187,13 +187,13 @@ check('modals and the filter drawer mount lazily after first authorized open', (
     '{categoryModalMounted && canEditSpecs && (',
     '{importModalMounted && canImport && (',
     '{exportModalMounted && canExport && (',
-    '{filterDrawerMounted && canViewFleet && (',
+    '{canViewFleet && (\n        <FilterSidebar',
   ].forEach((token) => assert(machinesScreen.includes(token), `Missing lazy mount guard: ${token}`));
 });
 
 check('machine detail gates audit, edit, delete and client assignment by capability', () => {
   assert(machineDetail.includes('hasMachineCapability(userRole, MACHINE_CAPABILITIES.AUDIT_VIEW)'), 'Audit capability missing');
-  assert(machineDetail.includes('canViewAudit\n        ? ['), 'Audit tab must use the capability');
+  assert(machineDetail.includes('...(canViewAudit'), 'Audit tab must use the capability');
   assert(machineDetail.includes('hasMachineCapability(userRole, MACHINE_CAPABILITIES.DELETE)'), 'Delete capability missing');
   assert(machineDetail.includes('hasMachineCapability(userRole, MACHINE_CAPABILITIES.EDIT_SPECS)'), 'Edit spec capability missing');
   assert(machineDetail.includes('if (!machine.id || !canViewAudit) return;'), 'Audit query must be capability gated');

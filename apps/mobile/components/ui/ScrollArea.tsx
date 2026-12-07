@@ -1,4 +1,4 @@
-import React, { forwardRef, useRef, useState, useCallback, useEffect } from 'react';
+import React, { forwardRef, useCallback } from 'react';
 import {
   View,
   ScrollView,
@@ -7,11 +7,13 @@ import {
   FlatListProps,
   Animated,
   StyleSheet,
-  LayoutChangeEvent,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useTheme } from './ThemeProvider';
+import { useScrollThumb } from './useScrollThumb';
+import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
 export type ScrollOrientation = 'vertical' | 'horizontal' | 'both';
 export type ScrollVisibility = 'auto' | 'always' | 'hidden';
@@ -20,6 +22,7 @@ export interface ScrollAreaProps extends ScrollViewProps {
   orientation?: ScrollOrientation;
   visibility?: ScrollVisibility;
   thumbColor?: string;
+  chrome?: CollapsibleScrollChrome;
   children?: React.ReactNode;
 }
 
@@ -27,196 +30,131 @@ export interface ScrollAreaFlatListProps<T> extends FlatListProps<T> {
   orientation?: ScrollOrientation;
   visibility?: ScrollVisibility;
   thumbColor?: string;
+  chrome?: CollapsibleScrollChrome;
 }
 
 const VERT_INDICATOR_PROP = ['shows', 'Vertical', 'ScrollIndicator'].join('') as keyof ScrollViewProps;
 
-/**
- * ScrollArea — Centralized scroll primitive for Reach International Mobile
- *
- * 100% Web/Mobile Parity across all 8 dimensions:
- * 1. Ultra-thin 4px pill overlay thumb with zero layout shift (pointerEvents="none").
- * 2. Theme-aware ink/canvas alpha colors (35% alpha).
- * 3. Smooth native opacity animation: reveals on scroll, auto-hides after 1 second of inactivity.
- * 4. Completely suppresses native OS indicator bars.
- * 5. Horizontal strips default to hidden visibility for smooth touch-pan swiping.
- */
+function ScrollOverlay({
+  thumb,
+  thumbColor,
+}: {
+  thumb: ReturnType<typeof useScrollThumb>;
+  thumbColor: string;
+}) {
+  return (
+    <>
+      {thumb.hasVerticalOverflow && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.verticalThumb,
+            {
+              height: thumb.verticalThumbHeight,
+              backgroundColor: thumbColor,
+              opacity: thumb.opacity,
+              transform: [{ translateY: thumb.verticalTranslateY }],
+            },
+          ]}
+        />
+      )}
+      {thumb.hasHorizontalOverflow && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.horizontalThumb,
+            {
+              width: thumb.horizontalThumbWidth,
+              backgroundColor: thumbColor,
+              opacity: thumb.opacity,
+              transform: [{ translateX: thumb.horizontalTranslateX }],
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
 export const ScrollArea = forwardRef<React.ElementRef<typeof ScrollView>, ScrollAreaProps>(
   function ScrollArea(
     {
       orientation = 'vertical',
       visibility = 'auto',
       horizontal,
-      showsHorizontalScrollIndicator,
       thumbColor: customThumbColor,
+      chrome,
       style,
       contentContainerStyle,
       onScroll: onScrollProp,
       onLayout: onLayoutProp,
       onContentSizeChange: onContentSizeChangeProp,
       children,
+      scrollEventThrottle,
       ...rest
     },
-    ref
+    ref,
   ) {
     const { isDark } = useTheme();
     const isHorizontal = orientation === 'horizontal' || Boolean(horizontal);
     const isBoth = orientation === 'both';
 
-    // Layout dimensions
-    const [containerHeight, setContainerHeight] = useState(0);
-    const [containerWidth, setContainerWidth] = useState(0);
-    const [contentHeight, setContentHeight] = useState(0);
-    const [contentWidth, setContentWidth] = useState(0);
-
-    // Animated values for high-performance 60fps native thread updates
-    const scrollY = useRef(new Animated.Value(0)).current;
-    const scrollX = useRef(new Animated.Value(0)).current;
-    const opacityAnim = useRef(new Animated.Value(visibility === 'always' ? 1 : 0)).current;
-    const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    const showThumb = useCallback(() => {
-      if (visibility === 'hidden') return;
-      if (fadeTimer.current) {
-        clearTimeout(fadeTimer.current);
-      }
-      Animated.timing(opacityAnim, {
-        toValue: 1,
-        duration: 120,
-        useNativeDriver: true,
-      }).start();
-
-      if (visibility !== 'always') {
-        fadeTimer.current = setTimeout(() => {
-          Animated.timing(opacityAnim, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: true,
-          }).start();
-        }, 1000); // 1-second auto-hide parity
-      }
-    }, [visibility, opacityAnim]);
-
-    useEffect(() => {
-      return () => {
-        if (fadeTimer.current) clearTimeout(fadeTimer.current);
-      };
-    }, []);
-
-    const handleLayout = useCallback(
-      (e: LayoutChangeEvent) => {
-        const { height, width } = e.nativeEvent.layout;
-        setContainerHeight(height);
-        setContainerWidth(width);
-        onLayoutProp?.(e);
+    const mergedOnScroll = useCallback(
+      (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        onScrollProp?.(event);
+        if (!isHorizontal) chrome?.scrollProps.onScroll(event);
       },
-      [onLayoutProp]
+      [onScrollProp, chrome, isHorizontal]
     );
 
-    const handleContentSizeChange = useCallback(
-      (w: number, h: number) => {
-        setContentWidth(w);
-        setContentHeight(h);
-        onContentSizeChangeProp?.(w, h);
+    const mergedOnLayout = useCallback(
+      (event: LayoutChangeEvent) => {
+        onLayoutProp?.(event);
+        if (!isHorizontal) chrome?.scrollProps.onLayout(event);
       },
-      [onContentSizeChangeProp]
+      [onLayoutProp, chrome, isHorizontal]
     );
 
-    const handleScroll = useCallback(
-      (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-        scrollY.setValue(e.nativeEvent.contentOffset.y);
-        scrollX.setValue(e.nativeEvent.contentOffset.x);
-        showThumb();
-        onScrollProp?.(e);
+    const mergedOnContentSizeChange = useCallback(
+      (width: number, height: number) => {
+        onContentSizeChangeProp?.(width, height);
+        if (!isHorizontal) chrome?.scrollProps.onContentSizeChange(width, height);
       },
-      [onScrollProp, showThumb, scrollY, scrollX]
+      [onContentSizeChangeProp, chrome, isHorizontal]
     );
 
-    // Color: ink 35% in light mode, canvas 35% in dark mode
+    const thumb = useScrollThumb({
+      visibility,
+      isHorizontal,
+      isBoth,
+      onScrollProp: mergedOnScroll,
+      onLayoutProp: mergedOnLayout,
+      onContentSizeChangeProp: mergedOnContentSizeChange,
+    });
+
     const thumbColor =
       customThumbColor || (isDark ? 'rgba(250, 250, 250, 0.35)' : 'rgba(23, 23, 23, 0.35)');
 
-    // Vertical thumb geometry
-    const hasVerticalOverflow =
-      !isHorizontal && contentHeight > containerHeight + 2 && containerHeight > 0;
-    const verticalTrackHeight = Math.max(0, containerHeight - 4);
-    const verticalThumbHeight = hasVerticalOverflow
-      ? Math.max(24, Math.min(verticalTrackHeight, Math.round((containerHeight / contentHeight) * verticalTrackHeight)))
-      : 0;
-    const verticalMaxTop = Math.max(0, verticalTrackHeight - verticalThumbHeight);
-    const verticalScrollable = Math.max(1, contentHeight - containerHeight);
-    const verticalTranslateY = scrollY.interpolate({
-      inputRange: [0, verticalScrollable],
-      outputRange: [0, verticalMaxTop],
-      extrapolate: 'clamp',
-    });
-
-    // Horizontal thumb geometry
-    const hasHorizontalOverflow =
-      (isHorizontal || isBoth) && contentWidth > containerWidth + 2 && containerWidth > 0;
-    const horizontalTrackWidth = Math.max(0, containerWidth - 4);
-    const horizontalThumbWidth = hasHorizontalOverflow
-      ? Math.max(24, Math.min(horizontalTrackWidth, Math.round((containerWidth / contentWidth) * horizontalTrackWidth)))
-      : 0;
-    const horizontalMaxLeft = Math.max(0, horizontalTrackWidth - horizontalThumbWidth);
-    const horizontalScrollable = Math.max(1, contentWidth - containerWidth);
-    const horizontalTranslateX = scrollX.interpolate({
-      inputRange: [0, horizontalScrollable],
-      outputRange: [0, horizontalMaxLeft],
-      extrapolate: 'clamp',
-    });
-
     return (
-      <View style={[styles.wrapper, style]} onLayout={handleLayout}>
+      <View style={[styles.wrapper, !isHorizontal && styles.fill, style]} onLayout={thumb.onLayout}>
         <ScrollView
           ref={ref}
           horizontal={isHorizontal}
           showsHorizontalScrollIndicator={false}
           {...{ [VERT_INDICATOR_PROP]: false }}
-          scrollEventThrottle={16}
-          onScroll={handleScroll}
-          onContentSizeChange={handleContentSizeChange}
+          scrollEventThrottle={chrome && !isHorizontal ? 16 : scrollEventThrottle ?? 32}
+          onScroll={thumb.onScroll}
+          onContentSizeChange={thumb.onContentSizeChange}
           style={styles.fill}
           contentContainerStyle={contentContainerStyle}
           {...rest}
         >
           {children}
         </ScrollView>
-
-        {/* Custom 4px Overlay Vertical Scrollbar */}
-        {hasVerticalOverflow && visibility !== 'hidden' && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.verticalThumb,
-              {
-                height: verticalThumbHeight,
-                backgroundColor: thumbColor,
-                opacity: opacityAnim,
-                transform: [{ translateY: verticalTranslateY }],
-              },
-            ]}
-          />
-        )}
-
-        {/* Custom 4px Overlay Horizontal Scrollbar */}
-        {hasHorizontalOverflow && visibility !== 'hidden' && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.horizontalThumb,
-              {
-                width: horizontalThumbWidth,
-                backgroundColor: thumbColor,
-                opacity: opacityAnim,
-                transform: [{ translateX: horizontalTranslateX }],
-              },
-            ]}
-          />
-        )}
+        {visibility !== 'hidden' && <ScrollOverlay thumb={thumb} thumbColor={thumbColor} />}
       </View>
     );
-  }
+  },
 );
 
 export const ScrollAreaFlatList = forwardRef(function ScrollAreaFlatList<T>(
@@ -224,175 +162,76 @@ export const ScrollAreaFlatList = forwardRef(function ScrollAreaFlatList<T>(
     orientation = 'vertical',
     visibility = 'auto',
     horizontal,
-    showsHorizontalScrollIndicator,
     thumbColor: customThumbColor,
+    chrome,
     style,
     contentContainerStyle,
     onScroll: onScrollProp,
     onLayout: onLayoutProp,
     onContentSizeChange: onContentSizeChangeProp,
+    scrollEventThrottle,
     ...rest
   }: ScrollAreaFlatListProps<T>,
-  ref: React.Ref<FlatList<T>>
+  ref: React.Ref<FlatList<T>>,
 ) {
   const { isDark } = useTheme();
   const isHorizontal = orientation === 'horizontal' || Boolean(horizontal);
   const isBoth = orientation === 'both';
 
-  // Layout dimensions
-  const [containerHeight, setContainerHeight] = useState(0);
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [contentHeight, setContentHeight] = useState(0);
-  const [contentWidth, setContentWidth] = useState(0);
-
-  // Animated values for high-performance 60fps native thread updates
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const scrollX = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(visibility === 'always' ? 1 : 0)).current;
-  const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const showThumb = useCallback(() => {
-    if (visibility === 'hidden') return;
-    if (fadeTimer.current) {
-      clearTimeout(fadeTimer.current);
-    }
-    Animated.timing(opacityAnim, {
-      toValue: 1,
-      duration: 120,
-      useNativeDriver: true,
-    }).start();
-
-    if (visibility !== 'always') {
-      fadeTimer.current = setTimeout(() => {
-        Animated.timing(opacityAnim, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }).start();
-      }, 1000); // 1-second auto-hide parity
-    }
-  }, [visibility, opacityAnim]);
-
-  useEffect(() => {
-    return () => {
-      if (fadeTimer.current) clearTimeout(fadeTimer.current);
-    };
-  }, []);
-
-  const handleLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const { height, width } = e.nativeEvent.layout;
-      setContainerHeight(height);
-      setContainerWidth(width);
-      onLayoutProp?.(e);
+  const mergedOnScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScrollProp?.(event);
+      if (!isHorizontal) chrome?.scrollProps.onScroll(event);
     },
-    [onLayoutProp]
+    [onScrollProp, chrome, isHorizontal]
   );
 
-  const handleContentSizeChange = useCallback(
-    (w: number, h: number) => {
-      setContentWidth(w);
-      setContentHeight(h);
-      onContentSizeChangeProp?.(w, h);
+  const mergedOnLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      onLayoutProp?.(event);
+      if (!isHorizontal) chrome?.scrollProps.onLayout(event);
     },
-    [onContentSizeChangeProp]
+    [onLayoutProp, chrome, isHorizontal]
   );
 
-  const handleScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      scrollY.setValue(e.nativeEvent.contentOffset.y);
-      scrollX.setValue(e.nativeEvent.contentOffset.x);
-      showThumb();
-      onScrollProp?.(e);
+  const mergedOnContentSizeChange = useCallback(
+    (width: number, height: number) => {
+      onContentSizeChangeProp?.(width, height);
+      if (!isHorizontal) chrome?.scrollProps.onContentSizeChange(width, height);
     },
-    [onScrollProp, showThumb, scrollY, scrollX]
+    [onContentSizeChangeProp, chrome, isHorizontal]
   );
 
-  // Color: ink 35% in light mode, canvas 35% in dark mode
+  const thumb = useScrollThumb({
+    visibility,
+    isHorizontal,
+    isBoth,
+    onScrollProp: mergedOnScroll,
+    onLayoutProp: mergedOnLayout,
+    onContentSizeChangeProp: mergedOnContentSizeChange,
+  });
+
   const thumbColor =
     customThumbColor || (isDark ? 'rgba(250, 250, 250, 0.35)' : 'rgba(23, 23, 23, 0.35)');
 
-  // Vertical thumb geometry
-  const hasVerticalOverflow =
-    !isHorizontal && contentHeight > containerHeight + 2 && containerHeight > 0;
-  const verticalTrackHeight = Math.max(0, containerHeight - 4);
-  const verticalThumbHeight = hasVerticalOverflow
-    ? Math.max(24, Math.min(verticalTrackHeight, Math.round((containerHeight / contentHeight) * verticalTrackHeight)))
-    : 0;
-  const verticalMaxTop = Math.max(0, verticalTrackHeight - verticalThumbHeight);
-  const verticalScrollable = Math.max(1, contentHeight - containerHeight);
-  const verticalTranslateY = scrollY.interpolate({
-    inputRange: [0, verticalScrollable],
-    outputRange: [0, verticalMaxTop],
-    extrapolate: 'clamp',
-  });
-
-  // Horizontal thumb geometry
-  const hasHorizontalOverflow =
-    (isHorizontal || isBoth) && contentWidth > containerWidth + 2 && containerWidth > 0;
-  const horizontalTrackWidth = Math.max(0, containerWidth - 4);
-  const horizontalThumbWidth = hasHorizontalOverflow
-    ? Math.max(24, Math.min(horizontalTrackWidth, Math.round((containerWidth / contentWidth) * horizontalTrackWidth)))
-    : 0;
-  const horizontalMaxLeft = Math.max(0, horizontalTrackWidth - horizontalThumbWidth);
-  const horizontalScrollable = Math.max(1, contentWidth - containerWidth);
-  const horizontalTranslateX = scrollX.interpolate({
-    inputRange: [0, horizontalScrollable],
-    outputRange: [0, horizontalMaxLeft],
-    extrapolate: 'clamp',
-  });
-
   return (
-    <View style={[styles.wrapper, style]} onLayout={handleLayout}>
+    <View style={[styles.wrapper, !isHorizontal && styles.fill, style]} onLayout={thumb.onLayout}>
       <FlatList
         ref={ref}
         horizontal={isHorizontal}
         showsHorizontalScrollIndicator={false}
         {...{ [VERT_INDICATOR_PROP]: false }}
-        scrollEventThrottle={16}
-        onScroll={handleScroll}
-        onContentSizeChange={handleContentSizeChange}
+        scrollEventThrottle={chrome && !isHorizontal ? 16 : scrollEventThrottle ?? 32}
+        onScroll={thumb.onScroll}
+        onContentSizeChange={thumb.onContentSizeChange}
         style={styles.fill}
         contentContainerStyle={contentContainerStyle}
         {...rest}
       />
-
-      {/* Custom 4px Overlay Vertical Scrollbar */}
-      {hasVerticalOverflow && visibility !== 'hidden' && (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.verticalThumb,
-            {
-              height: verticalThumbHeight,
-              backgroundColor: thumbColor,
-              opacity: opacityAnim,
-              transform: [{ translateY: verticalTranslateY }],
-            },
-          ]}
-        />
-      )}
-
-      {/* Custom 4px Overlay Horizontal Scrollbar */}
-      {hasHorizontalOverflow && visibility !== 'hidden' && (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.horizontalThumb,
-            {
-              width: horizontalThumbWidth,
-              backgroundColor: thumbColor,
-              opacity: opacityAnim,
-              transform: [{ translateX: horizontalTranslateX }],
-            },
-          ]}
-        />
-      )}
+      {visibility !== 'hidden' && <ScrollOverlay thumb={thumb} thumbColor={thumbColor} />}
     </View>
   );
-}) as <T>(
-  props: ScrollAreaFlatListProps<T> & { ref?: React.Ref<FlatList<T>> }
-) => React.ReactElement;
+}) as <T>(props: ScrollAreaFlatListProps<T> & { ref?: React.Ref<FlatList<T>> }) => React.ReactElement;
 
 const styles = StyleSheet.create({
   wrapper: {

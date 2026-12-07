@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -9,8 +8,8 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const SIDEBAR_WIDTH_EXPANDED = 280;
-export const SIDEBAR_WIDTH_COLLAPSED = 72;
+export const SIDEBAR_WIDTH_EXPANDED = 256;
+export const SIDEBAR_WIDTH_COLLAPSED = 64;
 export const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 
 interface SidebarContextValue {
@@ -42,6 +41,22 @@ export interface SidebarProviderProps {
   isInteractive?: boolean;
 }
 
+const subscribeMobileQuery = (callback: () => void) => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mq = window.matchMedia("(max-width: 767px)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+};
+
+const getMobileSnapshot = () => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(max-width: 767px)").matches;
+};
+
 export function SidebarProvider({
   children,
   defaultCollapsed = false,
@@ -51,19 +66,29 @@ export function SidebarProvider({
 }: SidebarProviderProps) {
   const [internalCollapsed, setInternalCollapsed] = React.useState(defaultCollapsed);
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [isMobile, setIsMobile] = React.useState(false);
+  const isMobile = React.useSyncExternalStore(
+    subscribeMobileQuery,
+    getMobileSnapshot,
+    () => false
+  );
   const [internalIsInteractive, setInternalIsInteractive] = React.useState(false);
 
   const isControlled = controlledCollapsed !== undefined;
   const collapsed = isControlled ? controlledCollapsed : internalCollapsed;
-  const isInteractive = controlledIsInteractive !== undefined ? controlledIsInteractive : internalIsInteractive;
+  const isInteractive =
+    controlledIsInteractive !== undefined ? controlledIsInteractive : internalIsInteractive;
 
   React.useEffect(() => {
-    // Enable animations only after mount so initial SSR/refresh renders stiffly without animation
-    const timer = requestAnimationFrame(() => {
-      setInternalIsInteractive(true);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setInternalIsInteractive(true);
+      });
     });
-    return () => cancelAnimationFrame(timer);
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, []);
 
   const setCollapsed = React.useCallback(
@@ -86,17 +111,15 @@ export function SidebarProvider({
   }, []);
 
   React.useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
-
-  React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (target?.isContentEditable) return;
         event.preventDefault();
         toggleCollapse();
       }
@@ -138,9 +161,9 @@ export function Sidebar({ className, style, children, ...props }: SidebarProps) 
         ...style,
       }}
       className={cn(
-        "fixed top-0 left-0 bottom-0 z-40 hidden md:flex flex-col bg-[var(--color-canvas-elevated)] border-r border-[var(--color-hairline)] select-none overflow-hidden will-change-[width] print:hidden",
+        "fixed top-0 left-0 bottom-0 z-40 hidden md:flex flex-col bg-[var(--color-canvas-elevated)] select-none overflow-hidden [contain:layout_style] print:hidden after:content-[''] after:absolute after:top-0 after:bottom-0 after:right-0 after:w-px after:bg-[var(--color-hairline)] after:pointer-events-none after:z-20",
         isInteractive
-          ? "transition-[width] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+          ? "transition-[width] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] motion-reduce:transition-none"
           : "transition-none",
         className
       )}
@@ -166,10 +189,16 @@ export function SidebarHeader({ className, children, ...props }: React.HTMLAttri
 }
 
 export function SidebarContent({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const { collapsed, isInteractive } = useSidebar();
+
   return (
     <div
       className={cn(
-        "flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-6 min-w-0",
+        "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 min-w-0",
+        isInteractive
+          ? "transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          : "transition-none",
+        collapsed ? "py-3 space-y-1.5" : "py-2.5 space-y-2",
         className
       )}
       {...props}
@@ -183,7 +212,7 @@ export function SidebarFooter({ className, children, ...props }: React.HTMLAttri
   return (
     <div
       className={cn(
-        "p-3 border-t border-[var(--color-hairline)] shrink-0 overflow-hidden",
+        "px-3 py-2 border-t border-[var(--color-hairline)] shrink-0 overflow-hidden bg-[var(--color-canvas-elevated)]",
         className
       )}
       {...props}
@@ -195,32 +224,68 @@ export function SidebarFooter({ className, children, ...props }: React.HTMLAttri
 
 export function SidebarGroup({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("space-y-1 overflow-hidden", className)} {...props}>
+    <div className={cn("space-y-0.5", className)} {...props}>
       {children}
     </div>
   );
 }
 
-export function SidebarGroupLabel({ className, children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  const { collapsed } = useSidebar();
+export function SidebarGroupLabel({
+  className,
+  children,
+  hideDividerWhenCollapsed = false,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement> & { hideDividerWhenCollapsed?: boolean }) {
+  const { collapsed, isInteractive } = useSidebar();
 
   return (
-    <p
+    <div
       className={cn(
-        "px-3 text-[10px] font-extrabold uppercase tracking-wider text-[var(--color-mute)] mb-2 select-none truncate transition-all duration-200 whitespace-nowrap overflow-hidden",
-        collapsed ? "opacity-0 max-h-0 mb-0 py-0 pointer-events-none" : "opacity-100 max-h-6",
+        "relative flex items-center select-none overflow-hidden",
+        isInteractive
+          ? "transition-[height,margin,padding,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          : "transition-none",
+        collapsed
+          ? hideDividerWhenCollapsed
+            ? "h-0 my-0 px-0 opacity-0 pointer-events-none"
+            : "h-3 my-0.5 px-0"
+          : "h-5 mb-0.5 px-2.5",
         className
       )}
       {...props}
     >
-      {children}
-    </p>
+      <span
+        className={cn(
+          "font-mono text-[10.5px] font-medium uppercase tracking-[0.07em] text-[var(--color-mute)] truncate whitespace-nowrap",
+          isInteractive
+            ? "transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+            : "transition-none",
+          collapsed
+            ? "opacity-0 -translate-x-2 duration-100 delay-0 pointer-events-none"
+            : "opacity-100 translate-x-0 duration-200 delay-[55ms]"
+        )}
+      >
+        {children}
+      </span>
+      {!hideDividerWhenCollapsed ? (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute left-1/2 -translate-x-1/2 w-5 h-px rounded-full bg-[var(--color-hairline)] pointer-events-none",
+            isInteractive
+              ? "transition-opacity duration-150 ease-out motion-reduce:transition-none"
+              : "transition-none",
+            collapsed ? "opacity-100 delay-[65ms]" : "opacity-0 delay-0"
+          )}
+        />
+      ) : null}
+    </div>
   );
 }
 
 export function SidebarGroupContent({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("space-y-1", className)} {...props}>
+    <div className={cn("space-y-0.5", className)} {...props}>
       {children}
     </div>
   );
@@ -228,7 +293,7 @@ export function SidebarGroupContent({ className, children, ...props }: React.HTM
 
 export function SidebarMenu({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <nav className={cn("space-y-1 overflow-hidden", className)} {...props}>
+    <nav className={cn("space-y-0.5", className)} {...props}>
       {children}
     </nav>
   );
@@ -236,7 +301,7 @@ export function SidebarMenu({ className, children, ...props }: React.HTMLAttribu
 
 export function SidebarMenuItem({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("relative space-y-1 overflow-hidden", className)} {...props}>
+    <div className={cn("relative", className)} {...props}>
       {children}
     </div>
   );
@@ -252,19 +317,29 @@ export interface SidebarMenuButtonProps extends React.HTMLAttributes<HTMLElement
 
 export const SidebarMenuButton = React.forwardRef<HTMLElement, SidebarMenuButtonProps>(
   ({ className, active, as: Component = "button", children, type, ...props }, ref) => {
-    const { collapsed } = useSidebar();
+    const { collapsed, isInteractive } = useSidebar();
     const Comp = (Component === "div" ? "div" : "button") as React.ElementType;
 
     return (
       <Comp
         ref={ref}
         type={Component === "button" ? (type || "button") : undefined}
+        data-active={active ? "true" : undefined}
+        data-collapsed={collapsed ? "true" : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center rounded-xl transition-all duration-200 cursor-pointer select-none font-semibold text-xs overflow-hidden",
-          collapsed ? "justify-center h-10 w-10 mx-auto p-0" : "w-full h-10 px-3",
+          "group group/nav interactive-parent relative flex items-center w-full h-9 rounded-sm cursor-pointer select-none text-[13.5px] leading-5 overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+          isInteractive
+            ? "transition-[background-color,color,box-shadow,transform,padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            : "transition-none",
+          collapsed ? "pr-0" : "pr-2.5",
           active
-            ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-bold border border-sky-500/20 shadow-2xs"
-            : "text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]",
+            ? cn(
+                "bg-[#0284c7]/[0.09] dark:bg-[#0ea5e9]/[0.15] text-[#0284c7] dark:text-[#0ea5e9] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[2.5px] before:rounded-r-full before:bg-[var(--color-primary)] before:transition-[height,opacity,transform] before:duration-150",
+                collapsed
+                  ? "before:h-0 before:opacity-0 before:scale-y-50"
+                  : "before:h-4 hover:before:h-[18px] before:opacity-100 before:scale-y-100"
+              )
+            : "font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] active:bg-[var(--color-hairline)]/60",
           className
         )}
         {...props}
@@ -280,7 +355,7 @@ export function SidebarMenuSub({ className, children, ...props }: React.HTMLAttr
   return (
     <div
       className={cn(
-        "pl-4 space-y-0.5 border-l-2 border-[var(--color-hairline)] ml-4 my-1",
+        "ml-[19.5px] pl-3.5 space-y-0.5 border-l border-[var(--color-hairline)] my-1",
         className
       )}
       {...props}
@@ -312,10 +387,10 @@ export const SidebarMenuSubButton = React.forwardRef<HTMLElement, SidebarMenuSub
         ref={ref}
         type={Component === "button" ? (type || "button") : undefined}
         className={cn(
-          "group group/nav interactive-parent flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer select-none",
+          "group group/nav interactive-parent relative flex items-center gap-2 w-full h-8 px-2.5 rounded-sm text-[12.5px] leading-4 transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
           active
-            ? "text-sky-600 dark:text-sky-400 font-bold bg-sky-500/10"
-            : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]",
+            ? "text-[#0284c7] dark:text-[#0ea5e9] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
+            : "font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5",
           className
         )}
         {...props}
@@ -327,7 +402,7 @@ export const SidebarMenuSubButton = React.forwardRef<HTMLElement, SidebarMenuSub
 );
 SidebarMenuSubButton.displayName = "SidebarMenuSubButton";
 
-// Collapsible Component Primitives for Smooth Accordion Animations
+// Lightweight Zero-JS-Measurement CSS Grid Collapsible Primitives
 interface CollapsibleContextValue {
   open: boolean;
   toggleOpen: () => void;
@@ -420,18 +495,16 @@ export function CollapsibleContent({
   const { open } = React.useContext(CollapsibleContext);
 
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-          className={cn("overflow-hidden", className)}
-        >
-          {children}
-        </motion.div>
+    <div
+      aria-hidden={!open}
+      inert={!open ? true : undefined}
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-[190ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none",
+        className
       )}
-    </AnimatePresence>
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
   );
 }

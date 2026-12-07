@@ -16,6 +16,11 @@ import { useNotification } from "./NotificationContext";
 import { capNotificationCount } from "@reachinternational/utils";
 import { NotificationPanel } from "./NotificationPanel";
 import { Drawer } from "@/components/ui/Drawer";
+import { haptics } from "@/lib/haptics";
+import {
+  lockMobileScrollChrome,
+  unlockMobileScrollChrome,
+} from "@/lib/navigation/mobileScrollChromeStore";
 import { cn } from "@/lib/utils";
 
 export interface NotificationBellProps {
@@ -23,12 +28,32 @@ export interface NotificationBellProps {
   count?: number;
   initialUnreadCount?: number;
   placement?: "header" | "sidebar";
+  /** Renders a 44x44 hit target wrapping a crisp 34x34 circular hairline surface for the mobile top header */
+  mobileCompact?: boolean;
 }
+
+const subscribeDesktopQuery = (callback: () => void) => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mq = window.matchMedia("(min-width: 1024px)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+};
+
+const getDesktopSnapshot = () => {
+  if (typeof window === "undefined") return false;
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia("(min-width: 1024px)").matches;
+  }
+  return window.innerWidth >= 1024;
+};
 
 export function NotificationBell({
   className = "",
   count: propCount,
   placement,
+  mobileCompact = false,
 }: NotificationBellProps) {
   const { role } = useCurrentUser();
   const {
@@ -49,7 +74,7 @@ export function NotificationBell({
   const hasMountedRef = useRef(false);
   const prevCountRef = useRef(unreadCount);
 
-  // Desktop vs Mobile/Tablet detection via useSyncExternalStore to avoid hydration mismatch and setState in effect
+  // Desktop vs Mobile/Tablet detection via matchMedia external store (fires only across 1024px boundary)
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -57,11 +82,8 @@ export function NotificationBell({
   );
 
   const isDesktop = useSyncExternalStore(
-    (callback) => {
-      window.addEventListener("resize", callback);
-      return () => window.removeEventListener("resize", callback);
-    },
-    () => window.innerWidth >= 1024,
+    subscribeDesktopQuery,
+    getDesktopSnapshot,
     () => false
   );
 
@@ -174,7 +196,17 @@ export function NotificationBell({
     };
   }, [isOpen, isDesktop]);
 
+  // Lock mobile header/nav visibility while the mobile notification drawer is open
+  useEffect(() => {
+    if (!mobileCompact || !isOpen) return;
+    lockMobileScrollChrome("mobile-notification-drawer");
+    return () => unlockMobileScrollChrome("mobile-notification-drawer");
+  }, [mobileCompact, isOpen]);
+
   const toggleOpen = () => {
+    if (mobileCompact) {
+      haptics.tap();
+    }
     setIsOpen((prev) => !prev);
   };
 
@@ -185,6 +217,94 @@ export function NotificationBell({
         unreadCount > 0 ? `${unreadCount} unread` : "no unread"
       }`,
     [unreadCount]
+  );
+
+  const bellIconAndBadge = (
+    <>
+      {/* Swinging Bell Container */}
+      <motion.div
+        animate={
+          isSwinging && !shouldReduceMotion
+            ? {
+                rotate: [0, 18, -14, 10, -6, 2, 0],
+              }
+            : { rotate: 0 }
+        }
+        transition={{
+          duration: 0.65,
+          ease: "easeOut",
+        }}
+        style={{ transformOrigin: "top center" }}
+        className="flex items-center justify-center shrink-0"
+      >
+        <Bell
+          className={mobileCompact ? "h-[15px] w-[15px]" : "h-4.5 w-4.5"}
+          strokeWidth={mobileCompact ? 1.9 : 2}
+          aria-hidden
+        />
+      </motion.div>
+
+      {/* Spring-based Unread Badge with Rolling Count */}
+      <AnimatePresence mode="wait">
+        {unreadCount > 0 && (
+          <motion.span
+            key="unread-badge"
+            initial={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { scale: 0, opacity: 0 }
+            }
+            animate={{ scale: 1, opacity: 1 }}
+            exit={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { scale: 0, opacity: 0 }
+            }
+            transition={{
+              type: "spring",
+              stiffness: 500,
+              damping: 25,
+            }}
+            className={cn(
+              "absolute flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-[var(--color-primary)] text-[9.5px] font-bold text-white font-mono ring-2 leading-none select-none pointer-events-none",
+              placement === "sidebar"
+                ? "-top-1 -right-1 ring-[var(--color-canvas-elevated)]"
+                : mobileCompact
+                  ? "-top-1 -right-1 ring-[var(--color-canvas)]"
+                  : "-top-0.5 -right-0.5 ring-[var(--color-canvas)] shadow-xs"
+            )}
+          >
+            {/* Rolling Count Animation */}
+            <span className="relative overflow-hidden h-[12px] flex items-center justify-center">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span
+                  key={badgeText}
+                  initial={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { y: direction === "up" ? 8 : -8, opacity: 0 }
+                  }
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { y: direction === "up" ? -8 : 8, opacity: 0 }
+                  }
+                  transition={{
+                    type: "spring",
+                    stiffness: 450,
+                    damping: 26,
+                  }}
+                  className="inline-block leading-none"
+                >
+                  {badgeText}
+                </motion.span>
+              </AnimatePresence>
+            </span>
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </>
   );
 
   return (
@@ -199,86 +319,32 @@ export function NotificationBell({
         aria-expanded={isOpen}
         title={accessibleLabel}
         className={cn(
-          "relative flex items-center justify-center h-8.5 w-8.5 rounded-lg transition-all cursor-pointer shrink-0 select-none",
-          isOpen
-            ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
-            : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]",
-          "active:scale-95 focus:outline-none focus:ring-2 focus:ring-sky-500/30",
+          mobileCompact
+            ? "group relative flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0 select-none"
+            : cn(
+                "relative flex items-center justify-center h-8.5 w-8.5 rounded-lg transition-all cursor-pointer shrink-0 select-none",
+                isOpen
+                  ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
+                  : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]",
+                "active:scale-95 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              ),
           className
         )}
       >
-        {/* Swinging Bell Container */}
-        <motion.div
-          animate={
-            isSwinging && !shouldReduceMotion
-              ? {
-                  rotate: [0, 18, -14, 10, -6, 2, 0],
-                }
-              : { rotate: 0 }
-          }
-          transition={{
-            duration: 0.65,
-            ease: "easeOut",
-          }}
-          style={{ transformOrigin: "top center" }}
-          className="flex items-center justify-center shrink-0"
-        >
-          <Bell className="h-4.5 w-4.5" />
-        </motion.div>
-
-        {/* Spring-based Unread Badge with Rolling Count */}
-        <AnimatePresence mode="wait">
-          {unreadCount > 0 && (
-            <motion.span
-              key="unread-badge"
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { scale: 0, opacity: 0 }
-              }
-              animate={{ scale: 1, opacity: 1 }}
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { scale: 0, opacity: 0 }
-              }
-              transition={{
-                type: "spring",
-                stiffness: 500,
-                damping: 25,
-              }}
-              className="absolute -top-0.5 -right-0.5 flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-sky-500 text-[10px] font-bold text-white font-mono shadow-xs ring-2 ring-[var(--color-canvas)] leading-none select-none pointer-events-none"
-            >
-              {/* Rolling Count Animation */}
-              <span className="relative overflow-hidden h-[12px] flex items-center justify-center">
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={badgeText}
-                    initial={
-                      shouldReduceMotion
-                        ? { opacity: 0 }
-                        : { y: direction === "up" ? 8 : -8, opacity: 0 }
-                    }
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={
-                      shouldReduceMotion
-                        ? { opacity: 0 }
-                        : { y: direction === "up" ? -8 : 8, opacity: 0 }
-                    }
-                    transition={{
-                      type: "spring",
-                      stiffness: 450,
-                      damping: 26,
-                    }}
-                    className="inline-block leading-none"
-                  >
-                    {badgeText}
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {mobileCompact ? (
+          <span
+            className={cn(
+              "relative flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] transition-colors duration-150",
+              isOpen
+                ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
+                : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)]"
+            )}
+          >
+            {bellIconAndBadge}
+          </span>
+        ) : (
+          bellIconAndBadge
+        )}
 
         {/* Screen Reader Live Count Announcement */}
         <span className="sr-only" aria-live="polite">

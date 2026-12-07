@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
-import { Text } from '../../ui/Text';
 import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { HRDashboardDTO } from '@reachinternational/types';
 import {
+  ActionGrid,
+  SectionEyebrow,
   KPIGrid,
   KPICard,
   PrimaryAction,
@@ -24,10 +24,7 @@ export interface HRDashboardCardProps {
 }
 
 export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
-  const { theme, isDark } = useTheme();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
 
   const totalEmployees = data?.totalEmployees ?? 0;
   const activeOperators = data?.activeOperators ?? 0;
@@ -54,13 +51,7 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
 
       {/* Personnel Overview */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Personnel & Operations Roster
-        </Text>
+        <SectionEyebrow>Personnel &amp; Operations Roster</SectionEyebrow>
         <KPIGrid columns={4}>
           <KPICard
             label="Total Staff"
@@ -95,39 +86,24 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
 
       {/* HR Actions */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Personnel Actions
-        </Text>
-        <View
-          style={[
-            styles.actionList,
-            isTabletOrDesktop && styles.actionGrid,
-          ]}
-        >
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Profile Change Requests"
-              description="Review and approve operator contact details, banking info, and document updates"
-              href="/users"
-              icon={FileEdit}
-              variant={pendingProfileChanges > 0 ? 'warning' : 'primary'}
-              badgeText={pendingProfileChanges > 0 ? `${pendingProfileChanges} Pending` : undefined}
-            />
-          </View>
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Employee Access Directory"
-              description="Manage user credentials, role assignments, supervisor hierarchy, and HR records"
-              href="/users"
-              icon={UserPlus}
-              variant="secondary"
-            />
-          </View>
-        </View>
+        <SectionEyebrow>Personnel Actions</SectionEyebrow>
+        <ActionGrid columns={2}>
+          <PrimaryAction
+            title="Profile Change Requests"
+            description="Review and approve operator contact details, banking info, and document updates"
+            href="/users"
+            icon={FileEdit}
+            variant={pendingProfileChanges > 0 ? 'warning' : 'primary'}
+            badgeText={pendingProfileChanges > 0 ? `${pendingProfileChanges} Pending` : undefined}
+          />
+          <PrimaryAction
+            title="Employee Access Directory"
+            description="Manage user credentials, role assignments, supervisor hierarchy, and HR records"
+            href="/users"
+            icon={UserPlus}
+            variant="secondary"
+          />
+        </ActionGrid>
       </View>
     </View>
   );
@@ -139,25 +115,5 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacingNumeric.xs,
-  },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: spacingNumeric.sm,
-  },
-  actionList: {
-    gap: spacingNumeric.sm,
-  },
-  actionGrid: {
-    flexDirection: 'row',
-    gap: spacingNumeric.sm,
-    width: '100%',
-  },
-  actionGridItem: {
-    flex: 1,
-    minWidth: 0,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
   },
 });

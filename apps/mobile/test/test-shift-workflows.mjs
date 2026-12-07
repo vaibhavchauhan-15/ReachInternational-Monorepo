@@ -37,14 +37,16 @@ const hooksContent = fs.readFileSync(hooksPath, 'utf8');
 
 assert(
   hooksContent.includes("if (error) {") &&
-  hooksContent.includes("console.error('[useTodayShiftMonitor] RPC Error:', error);") &&
+  (hooksContent.includes("console.error('[useTodayShiftMonitor] RPC Error:', error);") ||
+    hooksContent.includes("reportRpcFailure('useTodayShiftMonitor', error);")) &&
   hooksContent.includes("throw error;"),
   'useTodayShiftMonitor throws on RPC error to prevent error masking'
 );
 
 assert(
   hooksContent.includes("if (error) {") &&
-  hooksContent.includes("console.error('[useOperatorEntryContext] RPC Error:', error);") &&
+  (hooksContent.includes("console.error('[useOperatorEntryContext] RPC Error:', error);") ||
+    hooksContent.includes("reportRpcFailure('useOperatorEntryContext', error);")) &&
   hooksContent.includes("throw error;"),
   'useOperatorEntryContext throws on RPC error to prevent error masking'
 );
@@ -97,7 +99,8 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('useOperationsClientShifts(effectiveClientId)') &&
+  (entryCardContent.includes('useOperationsClientShifts(effectiveClientId)') ||
+    (entryCardContent.includes('useOperationsClientShifts(') && entryCardContent.includes('effectiveClientId'))) &&
   hooksContent.includes('export function useOperationsClientShifts'),
   'MobileOperatorEntryCard fetches shift codes and timings directly for rented client'
 );
@@ -112,9 +115,18 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('isBreakdown && !breakdownReason.trim()') &&
-  entryCardContent.includes('<FormError message="Breakdown reason & action taken is required when reporting a breakdown." />'),
-  'MobileOperatorEntryCard displays inline FormError when breakdown is reported without a reason'
+  entryCardContent.includes('trimmedBreakdownRemark') &&
+  entryCardContent.includes('Optional remark (leave empty if none)...'),
+  'MobileOperatorEntryCard safely trims optional breakdown remarks on submission'
+);
+
+assert(
+  entryCardContent.includes('resolveOperatorEntryConstraints(') &&
+  entryCardContent.includes('entryConstraints.isMachineLocked') &&
+  entryCardContent.includes('entryConstraints.isShiftLocked') &&
+  shiftCardContent.includes('isLocked') &&
+  shiftCardContent.includes('allowedCodes'),
+  'MobileOperatorEntryCard enforces 2x2 client machine & shift operating matrix constraints'
 );
 
 assert(

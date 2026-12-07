@@ -75,6 +75,22 @@ const Card = React.forwardRef<any, CardProps>(
     const isInteractive = Boolean(onPress || interactive);
 
     if (isInteractive) {
+      const hasRenderCallback = typeof style === 'function' || typeof children === 'function';
+      if (!hasRenderCallback) {
+        return (
+          <Pressable
+            ref={ref as any}
+            variant="card"
+            onPress={onPress}
+            className={className}
+            style={style ? [defaultStyle, style] : defaultStyle}
+            {...(props as any)}
+          >
+            {children}
+          </Pressable>
+        );
+      }
+
       return (
         <Pressable
           ref={ref as any}

@@ -25,8 +25,18 @@ import { supabase } from '../supabase';
 import { notifyMachineDeleted } from '../notifications';
 import { isAbortError } from '@reachinternational/utils';
 
-// Module-level cache for hydrated user entities (supervisors/operators) across chunk boundaries
+// Bounded module-level cache for hydrated user entities (supervisors/operators) across chunk boundaries
+const MAX_KNOWN_USERS = 500;
 const knownUsersCache = new Map<string, { id: string; full_name: string }>();
+
+function rememberKnownUser(user: { id?: string; full_name?: string } | null | undefined) {
+  if (!user?.id || !user?.full_name) return;
+  if (!knownUsersCache.has(user.id) && knownUsersCache.size >= MAX_KNOWN_USERS) {
+    const oldestKey = knownUsersCache.keys().next().value;
+    if (oldestKey) knownUsersCache.delete(oldestKey);
+  }
+  knownUsersCache.set(user.id, { id: user.id, full_name: user.full_name });
+}
 
 export const MACHINE_SELECT_COLUMNS = `
   id,
@@ -207,11 +217,25 @@ export function useMachineKPIs({
       };
 
       try {
-        const { data, error } = await supabase.rpc('get_machines_directory_summary', {
-          p_supervisor_id,
-          p_operator_id,
-          p_client_id,
-        }).abortSignal(signal);
+        let { data, error } = await supabase
+          .rpc('get_machines_directory_summary', {
+            p_supervisor_id,
+            p_operator_id,
+            p_client_id,
+          })
+          .abortSignal(signal);
+
+        // Fallback if calling against an environment (e.g. Prod) where only 2-arg signature exists
+        if (error && ((error as any).code === 'PGRST202' || String(error.message || '').includes('Could not find the function'))) {
+          const fallback = await supabase
+            .rpc('get_machines_directory_summary', {
+              p_supervisor_id,
+              p_operator_id,
+            })
+            .abortSignal(signal);
+          data = fallback.data;
+          error = fallback.error;
+        }
 
         if (error) {
           if (isAbortError(error, signal)) return emptyStats;
@@ -431,10 +455,10 @@ export function useMachinesInfiniteQuery({
         const missingUserIds = new Set<string>();
         rawMachines.forEach((m: any) => {
           if (m.current_supervisor?.id && m.current_supervisor?.full_name) {
-            knownUsersCache.set(m.current_supervisor.id, m.current_supervisor);
+            rememberKnownUser(m.current_supervisor);
           }
           if (m.current_operator?.id && m.current_operator?.full_name) {
-            knownUsersCache.set(m.current_operator.id, m.current_operator);
+            rememberKnownUser(m.current_operator);
           }
           if (Array.isArray(m.supervisor_ids)) {
             m.supervisor_ids.forEach((id: string) => {
@@ -457,7 +481,7 @@ export function useMachinesInfiniteQuery({
               .abortSignal(signal);
 
             (usersData || []).forEach((u: any) => {
-              if (u?.id && u?.full_name) knownUsersCache.set(u.id, u);
+              rememberKnownUser(u);
             });
           } catch {
             // Silently handled non-fatal user hydration fallback
@@ -587,7 +611,7 @@ export function useMachinesData({
 
       const supervisors = (supsRes.data || []) as Array<{ id: string; full_name: string }>;
       supervisors.forEach((u) => {
-        if (u?.id && u?.full_name) knownUsersCache.set(u.id, u);
+        rememberKnownUser(u);
       });
 
       return {

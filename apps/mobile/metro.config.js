@@ -184,7 +184,25 @@ config.resolver = {
       }
     }
 
-    // Explicitly resolve critical packages across pnpm symlinks in monorepo
+    // Guard: `zod` must always resolve to the Zod 4 copy installed in this workspace.
+ // Zod 3 has no `z.guid()` (and Zod 3.25 dropped `.guid()`), so a stale Metro cache
+ // or a leftover pnpm virtual-store entry can silently bundle Zod 3 and crash the
+ // app at module scope (blank/red screen with no visible bundling error).
+ if (moduleName === 'zod' || moduleName.startsWith('zod/')) {
+ const resolved = originalResolveRequest
+ ? originalResolveRequest(context, moduleName, platform)
+ : context.resolveRequest(context, moduleName, platform);
+ const resolvedPath = typeof resolved === 'string' ? resolved : resolved && resolved.filePath;
+ if (typeof resolvedPath === 'string' && /[\\/]zod@3\./.test(resolvedPath)) {
+ throw new Error(
+ `[metro] zod resolved to Zod 3 (${resolvedPath}). This workspace requires Zod 4. ` +
+ 'Run `pnpm install` and restart the dev server with `pnpm --filter @reachinternational/mobile start:clean`.'
+ );
+ }
+ return resolved;
+ }
+
+ // Explicitly resolve critical packages across pnpm symlinks in monorepo
     if (
       moduleName === 'expo-linear-gradient' ||
       moduleName === '@sentry/react-native' ||

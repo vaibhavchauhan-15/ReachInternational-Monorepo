@@ -1,18 +1,20 @@
 import { cn } from '@/lib/utils';
 import * as React from 'react';
-import { Platform, TextInput } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 import { useTheme } from './ThemeProvider';
-import { useTypeStyle } from './Text';
+import { Text, useTypeStyle } from './Text';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 
 export type TextareaProps = React.ComponentPropsWithoutRef<typeof TextInput> & {
   placeholderClassName?: string;
+  label?: string;
 };
 
 const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaProps>(
   (
     {
       className,
+      label,
       multiline = true,
       numberOfLines = Platform.select({ web: 3, native: 4 }),
       placeholderClassName,
@@ -30,7 +32,7 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
     const { theme, isDark } = useTheme();
     const bodyStyle = useTypeStyle('body');
 
-    return (
+    const inputNode = (
       <TextInput
         ref={ref}
         autoComplete={autoComplete}
@@ -65,6 +67,17 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
         textAlignVertical="top"
         {...props}
       />
+    );
+
+    if (!label) return inputNode;
+
+    return (
+      <View style={{ width: '100%', gap: 6 }}>
+        <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+          {label}
+        </Text>
+        {inputNode}
+      </View>
     );
   }
 );

@@ -144,54 +144,37 @@ export const AssignSupervisorModal: React.FC<AssignSupervisorModalProps> = ({
     const previousUserDetail = queryClient.getQueryData(['userDetail', user.id]);
 
     try {
-      const { error: userErr } = await supabase
-        .from('users')
-        .update({
-          supervisor_id: selectedId,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', user.id);
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('assign_user_supervisor_atomic', {
+        p_target_user_id: user.id,
+        p_supervisor_ids: selectedId ? [selectedId] : [],
+      });
 
-      if (userErr) throw userErr;
-
-      // Sync user_supervisors junction table
-      if (selectedId) {
-        try {
-          await supabase
-            .from('user_supervisors')
-            .upsert(
-              { user_id: user.id, supervisor_id: selectedId },
-              { onConflict: 'user_id,supervisor_id' }
-            );
-        } catch {
-          // ignore junction table fallback if already synced
-        }
-      } else {
-        try {
-          await supabase
-            .from('user_supervisors')
-            .delete()
-            .eq('user_id', user.id);
-        } catch {
-          // ignore junction fallback
-        }
+      if (rpcErr) throw rpcErr;
+      if (!rpcRes?.success) {
+        throw new Error(rpcRes?.error || 'Failed to update reporting supervisor.');
       }
 
-      // Invalidate relevant query keys
-      queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['userDetail', user.id] });
 
       haptics.confirm();
       toast(
         'success',
         'Supervisor Assigned',
-        selectedSupervisor
-          ? `Assigned ${selectedSupervisor.full_name} as supervisor for ${user.full_name}.`
-          : `Removed reporting supervisor for ${user.full_name}.`
+        rpcRes?.message ||
+          (selectedSupervisor
+            ? `Assigned ${selectedSupervisor.full_name} as supervisor for ${user.full_name}.`
+            : `Removed reporting supervisor for ${user.full_name}.`)
       );
 
       const patch: Partial<UserRecord> = {
-        supervisor_id: selectedId,
+        supervisor_id: rpcRes?.supervisor_id ?? selectedId,
+        supervisor: selectedSupervisor
+          ? {
+              id: selectedSupervisor.id,
+              full_name: selectedSupervisor.full_name,
+              email: selectedSupervisor.email ?? null,
+            }
+          : null,
         supervisors: selectedSupervisor ? [selectedSupervisor as any] : [],
       };
       onSuccess(patch);

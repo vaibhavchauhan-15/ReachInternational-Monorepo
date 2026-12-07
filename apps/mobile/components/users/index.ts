@@ -12,4 +12,3 @@ export * from './UserDetailSkeletons';
 export * from './DeleteUserConfirmDialog';
 export * from './UserTouchCard';
 export * from './UserActionsPopover';
-export * from './UserFiltersPanel';

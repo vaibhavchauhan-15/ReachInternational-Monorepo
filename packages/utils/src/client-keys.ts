@@ -23,6 +23,8 @@
 export interface ClientDirectoryFilter {
   search?: string;
   status?: "all" | "active" | "inactive";
+  shiftType?: "all" | "fixed" | "variable";
+  machineType?: "all" | "fixed" | "variable";
   city?: string;
   district?: string;
   state?: string;
@@ -37,6 +39,8 @@ export interface ClientDirectoryFilter {
 
 export interface ClientKPIFilter {
   status?: "all" | "active" | "inactive";
+  shiftType?: "all" | "fixed" | "variable";
+  machineType?: "all" | "fixed" | "variable";
   city?: string;
   district?: string;
   state?: string;
@@ -115,10 +119,12 @@ export function decodeClientCursor(cursor: string): { sortValue: any; id: string
  */
 export function serializeClientFilter(filter?: ClientDirectoryFilter): string {
   if (!filter) {
-    return "status=all&search=all&city=all&district=all&state=all&page=1&pageSize=10&sort=company_name&order=asc";
+    return "status=all&shiftType=all&machineType=all&search=all&city=all&district=all&state=all&page=1&pageSize=10&sort=company_name&order=asc";
   }
 
   const status = cleanParam(filter.status, "all");
+  const shiftType = cleanParam(filter.shiftType, "all");
+  const machineType = cleanParam(filter.machineType, "all");
   const city = cleanParam(filter.city, "all");
   const district = cleanParam(filter.district, "all");
   const state = cleanParam(filter.state, "all");
@@ -130,7 +136,7 @@ export function serializeClientFilter(filter?: ClientDirectoryFilter): string {
   const page = Math.max(1, filter.page ?? 1);
   const pageSize = Math.max(1, Math.min(filter.pageSize ?? 10, 100));
 
-  let key = `status=${status}&search=${search}&city=${city}&district=${district}&state=${state}&page=${page}&pageSize=${pageSize}&sort=${sortField}&order=${sortOrder}`;
+  let key = `status=${status}&shiftType=${shiftType}&machineType=${machineType}&search=${search}&city=${city}&district=${district}&state=${state}&page=${page}&pageSize=${pageSize}&sort=${sortField}&order=${sortOrder}`;
   if (filter.afterCursor) {
     key += `&after=${filter.afterCursor}`;
   }
@@ -144,12 +150,23 @@ export function serializeClientFilter(filter?: ClientDirectoryFilter): string {
  * Deterministically serializes a KPI filter into a canonical key.
  */
 export function serializeClientKPIFilter(filter?: ClientKPIFilter): string {
-  if (!filter || (!filter.status && !filter.city && !filter.district && !filter.state)) return "all";
+  if (
+    !filter ||
+    (!filter.status &&
+      !filter.shiftType &&
+      !filter.machineType &&
+      !filter.city &&
+      !filter.district &&
+      !filter.state)
+  )
+    return "all";
   const status = cleanParam(filter.status, "all");
+  const shiftType = cleanParam(filter.shiftType, "all");
+  const machineType = cleanParam(filter.machineType, "all");
   const city = cleanParam(filter.city, "all");
   const district = cleanParam(filter.district, "all");
   const state = cleanParam(filter.state, "all");
-  return `status=${status}&city=${city}&district=${district}&state=${state}`;
+  return `status=${status}&shiftType=${shiftType}&machineType=${machineType}&city=${city}&district=${district}&state=${state}`;
 }
 
 /**

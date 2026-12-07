@@ -42,6 +42,7 @@ export interface MobileTodayShiftCardProps {
   index: number;
   searchQuery: string;
   canEnterLog: boolean;
+  isAdmin?: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   onOpenMenu?: (row: TodayShiftMonitorRow) => void;
@@ -90,6 +91,7 @@ function areShiftCardPropsEqual(
 ): boolean {
   if (prevProps.searchQuery !== nextProps.searchQuery) return false;
   if (prevProps.canEnterLog !== nextProps.canEnterLog) return false;
+  if (prevProps.isAdmin !== nextProps.isAdmin) return false;
   if (prevProps.selectedDate !== nextProps.selectedDate) return false;
 
   const pr = prevProps.row;
@@ -126,6 +128,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   index,
   searchQuery,
   canEnterLog,
+  isAdmin = false,
   onInitiateAssign,
   onEnterLog,
   selectedDate,
@@ -576,7 +579,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                     : '#ffffff',
                 }}
               >
-                {isEntered ? 'Add Shift' : 'Enter Shift'}
+                {isEntered ? (isAdmin ? 'Edit Shift' : 'Add Shift') : 'Enter Shift'}
               </Text>
             </Pressable>
           ) : null}

@@ -95,25 +95,26 @@ const registeredRoutes = [
 ];
 
 for (const routeName of registeredRoutes) {
-  const pattern = new RegExp(`<Tabs\\.Screen\\s+name=["']${routeName}["']`);
+  const pattern = new RegExp(`<FastAppNavigator\\.Screen\\s+name=["']${routeName}["']`);
   assert(pattern.test(layoutContent), `Route ${routeName} must be registered in (app)/_layout.tsx`);
-  console.log(`  ✓ Registered Tabs.Screen name="${routeName}"`);
+  console.log(`  ✓ Registered FastAppNavigator.Screen name="${routeName}"`);
 }
 
-// Verify Tabs backBehavior="history"
-assert(layoutContent.includes('backBehavior="history"'), 'Tabs must have backBehavior="history"');
-console.log('  ✓ Tabs backBehavior="history" configured for native navigation stack');
+// Verify navigator backBehavior="history"
+assert(layoutContent.includes('backBehavior="history"'), 'FastAppNavigator must have backBehavior="history"');
+console.log('  ✓ FastAppNavigator backBehavior="history" configured for deterministic history navigation');
 
-// Verify non-existent routes are excluded from Tabs.Screen
+// Verify non-existent routes are excluded
 assert(!layoutContent.includes('name="settings/account/edit-profile"'), 'settings/account/edit-profile must not be registered in (app)/_layout.tsx');
-console.log('  ✓ Verified non-existent route settings/account/edit-profile is excluded from Tabs.Screen');
+console.log('  ✓ Verified non-existent route settings/account/edit-profile is excluded from FastAppNavigator.Screen');
 
-// Ensure sub-pages are registered with motion.tabsShift and without href: null (prevents Expo v58 hidden redirection bug)
+// Ensure sub-pages are registered with motion.appPush and without href: null
 const subpageRoutes = registeredRoutes.filter((r) => r !== 'settings/index');
 for (const subRoute of subpageRoutes) {
-  const routeBlockMatch = layoutContent.match(new RegExp(`<Tabs\\.Screen\\s+name=["']${subRoute}["'][^>]+>`));
+  const routeBlockMatch = layoutContent.match(new RegExp(`<FastAppNavigator\\.Screen\\s+name=["']${subRoute}["'][^>]+>`));
   assert(routeBlockMatch, `Expected route definition for ${subRoute}`);
-  assert(!routeBlockMatch[0].includes('href: null'), `Sub-page ${subRoute} must not have href: null (causes redirect to dashboard in Expo SDK 58)`);
+  assert(routeBlockMatch[0].includes('motion.appPush'), `Sub-page ${subRoute} must use motion.appPush`);
+  assert(!routeBlockMatch[0].includes('href: null'), `Sub-page ${subRoute} must not have href: null`);
 }
 console.log(`  ✓ All ${subpageRoutes.length} settings sub-pages registered cleanly without href: null (safe for Expo SDK 58)`);
 

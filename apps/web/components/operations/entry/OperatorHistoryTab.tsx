@@ -29,6 +29,7 @@ import {
   getISTDateString,
 } from "@reachinternational/utils";
 import type { User, Machine, MachineHourLog } from "@/lib/types/database";
+import { isAdminRole } from "@reachinternational/permissions";
 import type { OperatorHourLog } from "@/components/dashboard/OperatorDashboard";
 import {
   getOperatorHistoryLogsAction,
@@ -458,21 +459,6 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
     }
   };
 
-  // Helper: check if a log is within the allowed 7-day edit window
-  const isLogWithin7Days = useCallback((logDate?: string | null) => {
-    if (!logDate) return false;
-    const logDateStr = logDate.split("T")[0];
-    const parts = logDateStr.split("-").map(Number);
-    const now = new Date();
-    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    if (parts.length >= 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-      const logDateMidnight = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
-      const diffDays = Math.floor((todayMidnight - logDateMidnight) / (1000 * 60 * 60 * 24));
-      return diffDays <= 7 && diffDays >= 0;
-    }
-    return false;
-  }, []);
-
   const handleLogUpdated = useCallback((updatedLog: MachineHourLog) => {
     setLogsList((prev) => {
       const next = prev.map((l) =>
@@ -787,12 +773,12 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-center">
-                        {isLogWithin7Days(log.log_date) ? (
+                        {isAdminRole(user.role) ? (
                           <button
                             type="button"
                             onClick={() => setEditingLog(log)}
                             className="px-2 py-1 rounded-md text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 inline-flex items-center gap-1 transition-colors"
-                            title="Edit log within 7 days"
+                            title="Edit shift log (Admin)"
                           >
                             <Pencil size={11} />
                             <span>Edit</span>
@@ -800,7 +786,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                         ) : (
                           <span
                             className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--color-mute)] opacity-60"
-                            title="Locked after 7 days"
+                            title="Only administrators can edit submitted shift logs"
                           >
                             <Lock size={11} />
                             <span>Locked</span>
@@ -833,7 +819,8 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
               <OperatorHistoryCard
                 key={log.id}
                 log={log}
-                onEditLog={setEditingLog}
+                isAdmin={isAdminRole(user.role)}
+                onEditLog={isAdminRole(user.role) ? setEditingLog : undefined}
               />
             ))}
 
@@ -862,7 +849,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
         />
       )}
 
-      {/* Edit Log Modal (Operators can edit own logs within 7 days, delete disabled) */}
+      {/* Edit Log Modal (Admin-only shift entry edit & machine change) */}
       {editingLog && (
         <OperationsEditLogModal
           log={editingLog as unknown as MachineHourLog}
@@ -870,6 +857,8 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
           onClose={() => setEditingLog(null)}
           onSuccess={handleLogUpdated}
           canDelete={false}
+          userRole={user.role}
+          isAdmin={isAdminRole(user.role)}
         />
       )}
     </div>

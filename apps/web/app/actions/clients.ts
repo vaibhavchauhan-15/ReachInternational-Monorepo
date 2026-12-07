@@ -1,9 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/dal";
+import { TAGS, CACHE_TAGS } from "@/lib/cache";
 import {
   createClient,
   updateClient,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/data/clients";
 import {
   type ClientDirectoryFilter,
+  DEFAULT_CLIENT_SHIFT_PRESET_ID,
   getClientShiftPresetById,
 } from "@reachinternational/utils";
 import type { CRMClient } from "@/lib/types/database";
@@ -75,6 +77,7 @@ export async function createClientAction(state: ClientFormState, formData: FormD
       status: ((formData.get("status") as string) || "active") as "active" | "inactive",
       maintenanceAllowanceMinutes: parseInt((formData.get("maintenanceAllowanceMinutes") as string) || "0", 10) || 0,
       shiftType: ((formData.get("shiftType") as string) || "fixed") as "fixed" | "variable",
+      machineType: ((formData.get("machineType") as string) || "fixed") as "fixed" | "variable",
     };
 
     const result = await createClient(payload, user.id);
@@ -175,7 +178,15 @@ export async function updateClientAction(state: ClientFormState, formData: FormD
       status: ((formData.get("status") as string) || "active") as "active" | "inactive",
       maintenanceAllowanceMinutes: parseInt((formData.get("maintenanceAllowanceMinutes") as string) || "0", 10) || 0,
       shiftType: ((formData.get("shiftType") as string) || "fixed") as "fixed" | "variable",
+      machineType: ((formData.get("machineType") as string) || "fixed") as "fixed" | "variable",
     };
+
+    const adminSupabase = createSupabaseAdminClient();
+    const { data: existingClient } = await adminSupabase
+      .from("clients")
+      .select("shift_type")
+      .eq("id", id)
+      .maybeSingle();
 
     const result = await updateClient(payload, user.id);
 
@@ -186,8 +197,55 @@ export async function updateClientAction(state: ClientFormState, formData: FormD
       };
     }
 
+    // If transitioning from Variable Shift -> Fixed Shift (or provisioning preset when no active fixed shifts exist)
+    const presetIdRaw =
+      (formData.get("shift_preset") as string)?.trim() ||
+      (formData.get("shiftPreset") as string)?.trim() ||
+      "";
+    const switchedToFixed =
+      existingClient?.shift_type === "variable" && payload.shiftType === "fixed";
+
+    if (payload.shiftType !== "variable" && (switchedToFixed || (presetIdRaw && presetIdRaw !== "none"))) {
+      const { count: activeShiftCount } = await adminSupabase
+        .from("client_shift_codes")
+        .select("id", { count: "exact", head: true })
+        .eq("client_id", id)
+        .eq("is_active", true);
+
+      if ((activeShiftCount ?? 0) === 0) {
+        const resolvedPresetId =
+          presetIdRaw && presetIdRaw !== "none"
+            ? presetIdRaw
+            : DEFAULT_CLIENT_SHIFT_PRESET_ID;
+        const preset = getClientShiftPresetById(resolvedPresetId);
+        if (preset && preset.shifts.length > 0) {
+          const shiftRecords = preset.shifts.map((s) => ({
+            client_id: id,
+            code: s.code,
+            name: s.name,
+            start_time: s.startTime,
+            end_time: s.endTime,
+            scheduled_minutes: s.scheduledMinutes,
+            normal_minutes: s.normalMinutes,
+            crosses_midnight: s.crossesMidnight,
+            display_order: s.displayOrder,
+            is_active: true,
+            updated_at: new Date().toISOString(),
+          }));
+          await adminSupabase
+            .from("client_shift_codes")
+            .upsert(shiftRecords, { onConflict: "client_id,code" });
+        }
+      }
+    }
+
+    updateTag(TAGS.clientDetail(id));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.todayShiftMonitor);
     revalidatePath(`/clients/${id}`);
     revalidatePath("/clients");
+    revalidatePath("/operations");
 
     return { success: true, client: result.client };
   } catch (err: any) {
@@ -477,13 +535,13 @@ export async function upsertClientShiftCodeAction(
     }
 
     try {
-      const { revalidateTag, revalidatePath } = await import("next/cache");
-      const { CACHE_TAGS, TAGS } = await import("@/lib/cache");
-      revalidateTag(CACHE_TAGS.clients, "max");
-      revalidateTag(CACHE_TAGS.operations, "max");
-      revalidateTag(TAGS.machines, "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.assignments, "max");
+      updateTag(TAGS.clientDetail(input.clientId));
+      updateTag(CACHE_TAGS.clients);
+      updateTag(CACHE_TAGS.operations);
+      updateTag(TAGS.todayShiftMonitor);
+      updateTag(TAGS.machines);
+      updateTag(TAGS.machinesList);
+      updateTag(TAGS.assignments);
       revalidatePath(`/clients/${input.clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");
@@ -524,13 +582,13 @@ export async function deleteClientShiftCodeAction(
     if (error) throw error;
 
     try {
-      const { revalidateTag, revalidatePath } = await import("next/cache");
-      const { CACHE_TAGS, TAGS } = await import("@/lib/cache");
-      revalidateTag(CACHE_TAGS.clients, "max");
-      revalidateTag(CACHE_TAGS.operations, "max");
-      revalidateTag(TAGS.machines, "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.assignments, "max");
+      updateTag(TAGS.clientDetail(clientId));
+      updateTag(CACHE_TAGS.clients);
+      updateTag(CACHE_TAGS.operations);
+      updateTag(TAGS.todayShiftMonitor);
+      updateTag(TAGS.machines);
+      updateTag(TAGS.machinesList);
+      updateTag(TAGS.assignments);
       revalidatePath(`/clients/${clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");
@@ -660,13 +718,13 @@ export async function applyClientShiftPresetAction(
       .order("code", { ascending: true });
 
     try {
-      const { revalidateTag, revalidatePath } = await import("next/cache");
-      const { CACHE_TAGS, TAGS } = await import("@/lib/cache");
-      revalidateTag(CACHE_TAGS.clients, "max");
-      revalidateTag(CACHE_TAGS.operations, "max");
-      revalidateTag(TAGS.machines, "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.assignments, "max");
+      updateTag(TAGS.clientDetail(clientId));
+      updateTag(CACHE_TAGS.clients);
+      updateTag(CACHE_TAGS.operations);
+      updateTag(TAGS.todayShiftMonitor);
+      updateTag(TAGS.machines);
+      updateTag(TAGS.machinesList);
+      updateTag(TAGS.assignments);
       revalidatePath(`/clients/${clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");

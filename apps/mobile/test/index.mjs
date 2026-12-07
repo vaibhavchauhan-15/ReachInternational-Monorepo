@@ -65,6 +65,13 @@ export const SUITES = [
     description: 'Shift rosters, supervisor assignment, time calculations, shift cards',
   },
   {
+    id: 'shift-kpi-strip',
+    file: 'test-today-shift-monitor-kpi-strip.mjs',
+    name: 'Today Shift Monitor KPI Strip Parity',
+    category: 'operations',
+    description: 'Shared 6-metric labels, click/haptic toggle, skeleton height, dark tokens, React.Profiler 0 re-renders',
+  },
+  {
     id: 'machines',
     file: 'test-machines-workflows.mjs',
     name: 'Machines Fleet Management',
@@ -261,8 +268,29 @@ export const SUITES = [
     category: 'navigation',
     description: '38 searchable destinations, single modal bottom-sheet, touch close button',
   },
+  {
+    id: 'menu-overlay',
+    file: 'test-menu-overlay.mjs',
+    name: 'Menu Overlay & Fast Bottom Navigation',
+    category: 'navigation',
+    description: 'Legacy MobileMenuDrawer removal, menuStore external store, pre-warmed overlay & zero-lag nav tabs',
+  },
+  {
+    id: 'scroll-chrome',
+    file: 'test-scroll-chrome-and-header.mjs',
+    name: 'Collapsible Scroll Chrome, Header & Bottom Nav',
+    category: 'navigation',
+    description: 'Scroll-driven header/navbar hide & reveal state machine, MobileHeader portal popover, circular buttons, active pill, dead-code removal',
+  },
 
   // UI System & Primitives
+  {
+    id: 'theme-switching',
+    file: 'test-theme-switching.mjs',
+    name: 'Circular Theme Switching & Store Optimization',
+    category: 'ui',
+    description: 'Zero-allocation theme store snapshot, Reanimated UI-thread circular curtain overlay, and View Transitions API parity',
+  },
   {
     id: 'badge',
     file: 'test-badge-component.mjs',

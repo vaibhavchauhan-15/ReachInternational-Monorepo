@@ -23,6 +23,7 @@ import { AssignmentDialog } from "./AssignmentDialog";
 import { AssignmentSelectionSummary, type SelectedAssignmentSummaryItem } from "./AssignmentSelectionSummary";
 import { AssignmentShiftPicker } from "./AssignmentShiftPicker";
 import { AssignmentActions } from "./AssignmentActions";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { MachineSelect } from "@/components/ui/MachineSelect";
 import { UserSelect } from "@/components/ui/UserSelect";
 import { CustomDatePicker } from "@/components/ui/CustomDatePicker";
@@ -44,6 +45,10 @@ import {
   getISTDateString,
   ASSIGNMENT_DATE_WINDOW_PAST_DAYS,
   ASSIGNMENT_DATE_WINDOW_FUTURE_DAYS,
+  findOperatorOtherClientConflicts,
+  formatOperatorClientConflictMessage,
+  type OperatorOtherClientConflict,
+  type OperatorClientAssignmentRef,
 } from "@reachinternational/utils";
 import { DEFAULT_CLIENT_SHIFTS, DEFAULT_VARIABLE_SHIFTS } from "../operations/entry/ShiftInputs";
 import { getClientShiftCodesAction } from "@/app/actions/clients";
@@ -176,6 +181,17 @@ export function AssignOperatorToMachineDialog({
     filterMachinesForCaller(machines || [])
   );
   const [otherAssignments, setOtherAssignments] = useState<ActiveOperatorOtherAssignment[]>([]);
+  const [clientAssignments, setClientAssignments] = useState<OperatorClientAssignmentRef[]>([]);
+  const [unassignOtherClientsConfirmed, setUnassignOtherClientsConfirmed] = useState(false);
+  const [pendingCandidateConflict, setPendingCandidateConflict] = useState<{
+    conflict: OperatorOtherClientConflict;
+    operator: any;
+    effectiveShiftCode: string;
+  } | null>(null);
+  const [pendingSaveConflict, setPendingSaveConflict] = useState<{
+    message: string;
+    existingClientName: string;
+  } | null>(null);
   const [isLoadingOptions, setIsLoadingOptions] = useState(false);
   const [isLoadingMachinePersonnel, setIsLoadingMachinePersonnel] = useState(false);
   const [isActivatingMachine, setIsActivatingMachine] = useState(false);
@@ -600,6 +616,14 @@ export function AssignOperatorToMachineDialog({
         if (Array.isArray(data.other_assignments)) {
           setOtherAssignments(data.other_assignments);
         }
+        if (Array.isArray(data.client_assignments)) {
+          setClientAssignments(data.client_assignments);
+        } else {
+          setClientAssignments([]);
+        }
+        setUnassignOtherClientsConfirmed(false);
+        setPendingCandidateConflict(null);
+        setPendingSaveConflict(null);
 
         // Set default shift to first open code
         const takenCodes = new Set(loadedRoster.map((r) => (r.shiftCode || "").trim().toUpperCase()));
@@ -715,6 +739,29 @@ export function AssignOperatorToMachineDialog({
     return new Set(roster.map((r) => (r.shiftCode || "").trim().toUpperCase()).filter(Boolean));
   }, [roster]);
 
+  const combinedClientRefs = useMemo<OperatorClientAssignmentRef[]>(() => {
+    const refs: OperatorClientAssignmentRef[] = [];
+    for (const oa of otherAssignments) {
+      refs.push({
+        operatorId: oa.operatorId,
+        operatorName: oa.operatorName,
+        clientId: oa.clientId ?? null,
+        clientName: oa.clientName ?? null,
+        machineId: oa.machineId,
+        machineCode: oa.machineCode,
+        shiftCode: oa.shiftCode ?? null,
+        source: "machine",
+      });
+    }
+    for (const ca of clientAssignments) {
+      refs.push({
+        ...ca,
+        source: "client",
+      });
+    }
+    return refs;
+  }, [otherAssignments, clientAssignments]);
+
   // Eligible Candidate Operators formatted for UserSelect
   // Strictly includes ONLY active operators (role === "operator" && status === "active")
   // and enforces supervisor RBAC across direct, junction, machine, and client pathways.
@@ -740,9 +787,20 @@ export function AssignOperatorToMachineDialog({
         const other = otherAssignments.filter(
           (a) => a.operatorId === o.id && a.machineId !== selectedMachineId
         );
+        const clientConflict = clientId
+          ? findOperatorOtherClientConflicts({
+              operatorIds: [o.id],
+              targetClientId: clientId,
+              activeAssignments: combinedClientRefs,
+              excludeMachineIds: selectedMachineId ? [selectedMachineId] : [],
+            })[0] || null
+          : null;
+        const sameClientOtherShifts = clientId
+          ? other.filter((a) => !a.clientId || a.clientId === clientId).length
+          : other.length;
         const shiftsOnOtherMachines = other.length;
-        const totalShifts = shiftsOnThisMachine + shiftsOnOtherMachines;
-        const isMaxTotal = totalShifts >= 3;
+        const totalSameClientShifts = shiftsOnThisMachine + sameClientOtherShifts;
+        const isMaxTotal = totalSameClientShifts >= 3;
         const isMaxThisMachine = isVariableClient ? shiftsOnThisMachine >= 1 : shiftsOnThisMachine >= 3;
         const isDisabled = isMaxTotal || isMaxThisMachine;
 
@@ -761,6 +819,10 @@ export function AssignOperatorToMachineDialog({
           badgeVariant = "warning";
           disabledReason = "Max 3 shifts (24h) reached";
           badgeTitle = "Max 3 shifts (24h) reached fleet-wide";
+        } else if (clientConflict) {
+          badge = `On ${clientConflict.existingClientName}`;
+          badgeVariant = "warning";
+          badgeTitle = `Currently assigned to ${clientConflict.existingClientName}. Selecting will prompt to unassign older client.`;
         } else if (shiftsOnThisMachine > 0) {
           badge = `${shiftsOnThisMachine}/3`;
           badgeVariant = "info";
@@ -783,9 +845,13 @@ export function AssignOperatorToMachineDialog({
           }),
           ...other.map((a) => {
             const shiftName = a.shiftName || (a.shiftCode ? `Shift ${a.shiftCode}` : "Active Shift");
-            return a.machineCode ? `${shiftName} (${a.machineCode})` : shiftName;
+            const clientTag = a.clientName && a.clientId !== clientId ? ` · ${a.clientName}` : "";
+            return a.machineCode ? `${shiftName} (${a.machineCode}${clientTag})` : shiftName;
           }),
         ];
+        if (assignedShiftDescriptions.length === 0 && clientConflict) {
+          assignedShiftDescriptions.push(`Client Roster (${clientConflict.existingClientName})`);
+        }
 
         const subtitle = assignedShiftDescriptions.length > 0
           ? `Assigned: ${assignedShiftDescriptions.join(" • ")}`
@@ -817,7 +883,7 @@ export function AssignOperatorToMachineDialog({
         if (a.disabled !== b.disabled) return a.disabled ? 1 : -1;
         return (a.full_name || "").localeCompare(b.full_name || "");
       });
-  }, [lazyOperators, roster, otherAssignments, selectedMachineId, clientShifts, isVariableClient, hasConfiguredShifts, isSupervisorRole, userId, hasLoadedServerOperators]);
+  }, [lazyOperators, roster, otherAssignments, combinedClientRefs, clientId, selectedMachineId, clientShifts, isVariableClient, hasConfiguredShifts, isSupervisorRole, userId, hasLoadedServerOperators]);
 
   // Shift conflict checking on candidate selection
   const shiftConflictNotice = useMemo(() => {
@@ -851,9 +917,10 @@ export function AssignOperatorToMachineDialog({
         }
       }
 
-      // 3. Does shift collide with another FIXED machine shift for this operator?
-      // Variable-client assignments have no fixed nominal hours (shift_code === null) so they never overlap here.
+      // 3. Does shift collide with another FIXED machine shift on the SAME client for this operator?
+      // (Assignments on another client will be relieved if the user proceeds with reassignment.)
       for (const other of opOther) {
+        if (clientId && other.clientId && other.clientId !== clientId) continue;
         if (other.clientShiftType === "variable" || !other.shiftCode || !other.shiftStartTime || !other.shiftEndTime) {
           continue;
         }
@@ -866,7 +933,7 @@ export function AssignOperatorToMachineDialog({
     });
 
     return notices;
-  }, [selectedCandidateId, lazyOperators, roster, otherAssignments, clientShifts, takenShiftCodes, selectedMachineId, hasConfiguredShifts]);
+  }, [selectedCandidateId, lazyOperators, roster, otherAssignments, clientId, clientShifts, takenShiftCodes, selectedMachineId, hasConfiguredShifts]);
 
   const handleActivateCurrentMachine = async () => {
     if (!selectedMachineId || isActivatingMachine) return;
@@ -965,13 +1032,37 @@ export function AssignOperatorToMachineDialog({
     const opOther = otherAssignments.filter(
       (a) => a.operatorId === op.id && a.machineId !== selectedMachineId
     );
+    const sameClientOther = clientId
+      ? opOther.filter((a) => !a.clientId || a.clientId === clientId)
+      : opOther;
+
+    // Cross-client single-client check FIRST (before shift-overlap & capacity caps from old client)
+    if (clientId) {
+      const clientConflict = findOperatorOtherClientConflicts({
+        operatorIds: [op.id],
+        targetClientId: clientId,
+        activeAssignments: combinedClientRefs,
+        excludeMachineIds: selectedMachineId ? [selectedMachineId] : [],
+      })[0];
+
+      if (clientConflict) {
+        setPendingCandidateConflict({
+          conflict: clientConflict,
+          operator: op,
+          effectiveShiftCode,
+        });
+        setSelectedCandidateId("");
+        return;
+      }
+    }
+
     if (opHere.length >= 3) {
       const msg = `${op.full_name || "Operator"} is already assigned to all 3 shifts on this machine.`;
       setAddCandidateError(msg);
       toast("warning", "Shift limit reached", msg);
       return;
     }
-    if (opHere.length + opOther.length >= 3) {
+    if (opHere.length + sameClientOther.length >= 3) {
       const msg = `${op.full_name || "Operator"} is already assigned to 3 active assignments (24h maximum).`;
       setAddCandidateError(msg);
       toast("warning", "Shift limit reached", msg);
@@ -997,8 +1088,8 @@ export function AssignOperatorToMachineDialog({
         }
       }
 
-      // Cross-machine interval collision check (skip variable-client assignments with no fixed shift window)
-      for (const other of opOther) {
+      // Cross-machine interval collision check (same client; skip variable-client assignments)
+      for (const other of sameClientOther) {
         if (other.clientShiftType === "variable" || !other.shiftCode || !other.shiftStartTime || !other.shiftEndTime) {
           continue;
         }
@@ -1011,6 +1102,14 @@ export function AssignOperatorToMachineDialog({
         }
       }
     }
+
+    appendOperatorToRoster(op, effectiveShiftCode);
+  };
+
+  const appendOperatorToRoster = (op: any, effectiveShiftCode: string) => {
+    const shift = hasConfiguredShifts
+      ? clientShifts.find((s) => s.code.trim().toUpperCase() === effectiveShiftCode.trim().toUpperCase())
+      : null;
 
     const shiftStart = !hasConfiguredShifts
       ? "08:00:00"
@@ -1140,8 +1239,12 @@ export function AssignOperatorToMachineDialog({
   }, [roster, initialSnapshot]);
 
   // Submit & Save with safe optimistic update and rollback
-  const handleSave = async () => {
+  const handleSave = async (overrideUnassignOtherClients?: boolean) => {
     if (!selectedMachineId || isSaving) return;
+    const effectiveUnassignOtherClients =
+      typeof overrideUnassignOtherClients === "boolean"
+        ? overrideUnassignOtherClients
+        : unassignOtherClientsConfirmed;
 
     // Guard against assigning operators onto restricted equipment (Breakdown, Under Maintenance, Spare, Inactive, Decommissioned)
     // Allowing empty roster (roster.length === 0) lets users relieve existing operators cleanly.
@@ -1209,11 +1312,14 @@ export function AssignOperatorToMachineDialog({
             : to24HourTimeString(item.shiftEndTime, "16:00:00"),
           notes: item.notes || (isVariableClient ? "Variable client equipment assignment" : "Assigned via personnel dialog"),
         })),
+        unassignOtherClients: effectiveUnassignOtherClients,
       };
 
       // ⚡ High-speed atomic POST execution (< 25ms)
       let saveSuccess = false;
       let saveError: string | null = null;
+      let saveErrorCode: string | null = null;
+      let saveExistingClientName: string | null = null;
       let shouldFallbackToAction = false;
       let resPayload: any = null;
 
@@ -1229,6 +1335,8 @@ export function AssignOperatorToMachineDialog({
           resPayload = postData.res || postData;
         } else {
           saveError = postData.error || `Failed to update operator roster (HTTP ${postRes.status}).`;
+          saveErrorCode = postData.code || null;
+          saveExistingClientName = postData.existingClientName || null;
           // Never re-run deliberate 4xx validation / RBAC / status rejections via fallback action
           if (postRes.status >= 500) {
             shouldFallbackToAction = true;
@@ -1241,9 +1349,16 @@ export function AssignOperatorToMachineDialog({
 
       if (!saveSuccess && !shouldFallbackToAction) {
         const err = saveError || "Failed to update machine personnel.";
+        if (isTodayAssignment) onMachineUpdated?.(rollbackSnapshot);
+        if (saveErrorCode === "OPERATOR_OTHER_CLIENT_ASSIGNED" && !effectiveUnassignOtherClients) {
+          setPendingSaveConflict({
+            message: err,
+            existingClientName: saveExistingClientName || "another client",
+          });
+          return;
+        }
         setSubmitError(err);
         toast("error", "Unable to Save Roster", err);
-        if (isTodayAssignment) onMachineUpdated?.(rollbackSnapshot);
         return;
       }
 
@@ -1253,14 +1368,22 @@ export function AssignOperatorToMachineDialog({
           supervisorIds: undefined,
           activateMachine: false,
           assignmentDate,
+          unassignOtherClients: effectiveUnassignOtherClients,
           operators: payload.operators,
         });
 
         if (!res.success || res.error) {
           const err = res.error || saveError || "Failed to update machine personnel.";
+          if (isTodayAssignment) onMachineUpdated?.(rollbackSnapshot);
+          if (res.code === "OPERATOR_OTHER_CLIENT_ASSIGNED" && !effectiveUnassignOtherClients) {
+            setPendingSaveConflict({
+              message: err,
+              existingClientName: res.existingClientName || "another client",
+            });
+            return;
+          }
           setSubmitError(err);
           toast("error", "Unable to Save Roster", err);
-          if (isTodayAssignment) onMachineUpdated?.(rollbackSnapshot);
           return;
         }
         resPayload = res;
@@ -1329,7 +1452,7 @@ export function AssignOperatorToMachineDialog({
       footer={
         <AssignmentActions
           onCancel={onClose}
-          onSubmit={handleSave}
+          onSubmit={() => handleSave()}
           isSaving={isSaving}
           isDirty={isDirty}
           disabled={!isDirty || isSaving || isLoadingMachinePersonnel || isActivatingMachine}
@@ -1521,7 +1644,7 @@ export function AssignOperatorToMachineDialog({
                   type="button"
                   onClick={() => setAssignmentDate(todayIst)}
                   disabled={isSaving}
-                  className="shrink-0 h-10 sm:h-[44px] px-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-canvas-elevated)] text-xs font-semibold text-[var(--color-ink)] hover:border-sky-500/40 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 flex items-center justify-center"
+                  className="shrink-0 h-10 sm:h-[44px] px-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-canvas-elevated)] text-xs font-semibold text-[var(--color-ink)] hover:border-sky-500/40 motion-press cursor-pointer disabled:opacity-50 flex items-center justify-center"
                   title="Jump to Today"
                 >
                   Today
@@ -1711,6 +1834,55 @@ export function AssignOperatorToMachineDialog({
           </div>
         )}
       </div>
+
+      <ConfirmationDialog
+        isOpen={Boolean(pendingCandidateConflict)}
+        onClose={() => setPendingCandidateConflict(null)}
+        onConfirm={() => {
+          if (!pendingCandidateConflict) return;
+          const { operator, effectiveShiftCode, conflict } = pendingCandidateConflict;
+          setUnassignOtherClientsConfirmed(true);
+          setOtherAssignments((prev) =>
+            prev.filter((a) => !(a.operatorId === operator.id && a.clientId === conflict.existingClientId))
+          );
+          setClientAssignments((prev) =>
+            prev.filter((a) => !(a.operatorId === operator.id && a.clientId === conflict.existingClientId))
+          );
+          setPendingCandidateConflict(null);
+          appendOperatorToRoster(operator, effectiveShiftCode);
+        }}
+        title="Reassign Operator From Current Client?"
+        description={
+          pendingCandidateConflict
+            ? formatOperatorClientConflictMessage(pendingCandidateConflict.conflict, clientName)
+            : ""
+        }
+        confirmLabel="Proceed & Unassign"
+        cancelLabel="Cancel"
+        variant="warning"
+      />
+
+      <ConfirmationDialog
+        isOpen={Boolean(pendingSaveConflict)}
+        onClose={() => {
+          if (!isSaving) setPendingSaveConflict(null);
+        }}
+        onConfirm={async () => {
+          setPendingSaveConflict(null);
+          setUnassignOtherClientsConfirmed(true);
+          await handleSave(true);
+        }}
+        title="Confirm Unassigning Previous Client"
+        description={
+          pendingSaveConflict
+            ? `${pendingSaveConflict.message} Do you want to unassign the conflicting assignment(s) on ${pendingSaveConflict.existingClientName} and save this roster?`
+            : ""
+        }
+        confirmLabel="Proceed & Unassign"
+        cancelLabel="Cancel"
+        variant="warning"
+        loading={isSaving}
+      />
     </AssignmentDialog>
   );
 }

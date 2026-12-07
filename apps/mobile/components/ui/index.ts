@@ -5,6 +5,7 @@
 
 export * from './Text';
 export * from './ThemeProvider';
+export * from './ThemeRevealLayer';
 export * from './Button';
 export * from './IconButton';
 export * from './Switch';
@@ -36,14 +37,12 @@ export * from './popover';
 export * from './separator';
 export * from '../branding';
 export * from './SharedLinkPreviewCard';
-export * from './DropdownFilterSelector';
+export { DropdownFilterSelector, type DropdownFilterSelectorProps } from './DropdownFilterSelector';
 export * from './FilterSidebar';
 export * from '../permissions';
 export * from './HighlightText';
 export * from './RefreshControl';
-export * from './InteractiveIcon';
 export * from './SearchableSelect';
-export * from './AppLinearGradient';
 export * from '../dashboard/shared';
 export * from './FilterToolbar';
 export * from './ConfirmDialog';

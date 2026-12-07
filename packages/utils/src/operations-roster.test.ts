@@ -1,0 +1,718 @@
+// packages/utils/src/operations-roster.test.ts
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  OPERATIONS_STATUS_ORDER,
+  OPERATIONS_ROSTER_UNKNOWN_DATE,
+  TODAY_SHIFT_KPI_STATUS_VALUES,
+  TODAY_SHIFT_KPI_LABELS,
+  TODAY_SHIFT_KPI_METRICS,
+  EMPTY_TODAY_SHIFT_SUMMARY,
+  resolveNextMonitorStatus,
+  toTodayShiftSummary,
+  normalizeRosterSearchQuery,
+  matchesSearch,
+  normalizeRoster,
+  dedupeRoster,
+  filterRoster,
+  sortRoster,
+  summarizeRoster,
+  groupRosterByMachine,
+  groupRosterByDate,
+  type OperationsRosterRow,
+} from './operations-roster.ts';
+
+type RosterTestRow = OperationsRosterRow & { extra_note?: string };
+
+function makeRow(overrides: Partial<RosterTestRow> = {}): RosterTestRow {
+  return {
+    machine_id: 'm-1',
+    machine_code: 'MC-001',
+    machine_serial_number: 'SN-001',
+    machine_model: 'Model X',
+    client_id: 'c-1',
+    client_code: 'CL-001',
+    client_name: 'Acme Corp',
+    client_city: 'Pune',
+    site_name: 'Site A',
+    operator_id: 'op-1',
+    operator_name: 'Ravi Sharma',
+    operator_phone: '9876543210',
+    operator_employee_id: 'EMP-001',
+    shift_code: 'S1',
+    shift_start: '06:00',
+    shift_end: '14:00',
+    status: 'entered',
+    log_id: 'log-1',
+    log_date: '2026-02-10',
+    created_at: '2026-02-10T06:05:00.000Z',
+    current_meter: 1008,
+    start_meter: 1000,
+    end_meter: 1008,
+    running_hours: 8,
+    remarks: 'Smooth run',
+    machine_status: 'active',
+    machine_health_status: 'active',
+    client_shift_type: 'fixed',
+    extra_note: 'kept',
+    ...overrides,
+  };
+}
+
+// ─── Status vocabulary ───────────────────────────────────────────────────────
+
+test('OPERATIONS_STATUS_ORDER matches the database status vocabulary', () => {
+  assert.deepEqual(
+    [...OPERATIONS_STATUS_ORDER],
+    ['pending', 'entered', 'unassigned', 'breakdown', 'maintenance']
+  );
+});
+
+// ─── Search normalization ────────────────────────────────────────────────────
+
+test('normalizeRosterSearchQuery trims, lowercases, and strips diacritics', () => {
+  assert.equal(normalizeRosterSearchQuery('  JOSÉ   Álvarez  '), 'jose alvarez');
+  assert.equal(normalizeRosterSearchQuery('\tRavi\nSharma\t'), 'ravi sharma');
+  assert.equal(normalizeRosterSearchQuery(null), '');
+  assert.equal(normalizeRosterSearchQuery(undefined), '');
+  assert.equal(normalizeRosterSearchQuery('   '), '');
+});
+
+test('matchesSearch matches the machine_id field', () => {
+  assert.equal(matchesSearch(makeRow(), 'm-1'), true);
+});
+
+test('matchesSearch matches the serial field', () => {
+  assert.equal(matchesSearch(makeRow(), normalizeRosterSearchQuery('sn-001')), true);
+});
+
+test('matchesSearch matches the model field', () => {
+  assert.equal(matchesSearch(makeRow(), 'model x'), true);
+});
+
+test('matchesSearch matches the location fields (site, location, city)', () => {
+  assert.equal(matchesSearch(makeRow(), 'site a'), true);
+  assert.equal(matchesSearch(makeRow(), 'pune'), true);
+  assert.equal(matchesSearch(makeRow({ site_name: null, location: 'Mumbai Yard' }), 'mumbai'), true);
+});
+
+test('matchesSearch matches the remarks field', () => {
+  assert.equal(matchesSearch(makeRow(), 'smooth run'), true);
+});
+
+test('matchesSearch matches operator name, phone, and employee id', () => {
+  assert.equal(matchesSearch(makeRow(), 'ravi'), true);
+  assert.equal(matchesSearch(makeRow(), '9876543210'), true);
+  assert.equal(matchesSearch(makeRow(), 'emp-001'), true);
+});
+
+test('matchesSearch matches client name and code', () => {
+  assert.equal(matchesSearch(makeRow(), 'acme'), true);
+  assert.equal(matchesSearch(makeRow(), 'cl-001'), true);
+});
+
+test('matchesSearch is diacritic-insensitive', () => {
+  assert.equal(matchesSearch(makeRow({ operator_name: 'José Álvarez' }), 'jose alvarez'), true);
+  assert.equal(
+    matchesSearch(makeRow({ client_city: 'Bogotá' }), normalizeRosterSearchQuery('BOGOTA')),
+    true
+  );
+});
+
+test('matchesSearch returns false when no field matches and true for an empty query', () => {
+  assert.equal(matchesSearch(makeRow(), 'zzz-not-present'), false);
+  assert.equal(matchesSearch(makeRow(), ''), true);
+  assert.equal(matchesSearch(makeRow(), null), true);
+});
+
+// ─── Status / client / machine / shift filters ───────────────────────────────
+
+const mixedRows: RosterTestRow[] = [
+  makeRow({ machine_id: 'm-1', log_id: 'log-1', status: 'entered' }),
+  makeRow({
+    machine_id: 'm-2',
+    machine_code: 'MC-002',
+    log_id: null,
+    status: 'pending',
+    operator_id: 'op-2',
+    operator_name: 'Neha',
+  }),
+  makeRow({
+    machine_id: 'm-3',
+    machine_code: 'MC-003',
+    log_id: null,
+    status: 'unassigned',
+    operator_id: null,
+    operator_name: null,
+    client_id: null,
+    client_name: null,
+  }),
+  makeRow({ machine_id: 'm-4', machine_code: 'MC-004', machine_health_status: 'breakdown' }),
+  makeRow({
+    machine_id: 'm-5',
+    machine_code: 'MC-005',
+    machine_status: 'under_maintenance',
+    machine_health_status: 'active',
+  }),
+];
+
+test('filterRoster filters by every canonical status', () => {
+  assert.deepEqual(filterRoster(mixedRows, { status: 'all' }).map((r) => r.machine_id), [
+    'm-1',
+    'm-2',
+    'm-3',
+    'm-4',
+    'm-5',
+  ]);
+  assert.deepEqual(filterRoster(mixedRows, { status: 'pending' }).map((r) => r.machine_id), ['m-2']);
+  assert.deepEqual(filterRoster(mixedRows, { status: 'entered' }).map((r) => r.machine_id), [
+    'm-1',
+    'm-4',
+    'm-5',
+  ]);
+  assert.deepEqual(filterRoster(mixedRows, { status: 'unassigned' }).map((r) => r.machine_id), [
+    'm-3',
+  ]);
+  assert.deepEqual(filterRoster(mixedRows, { status: 'breakdown' }).map((r) => r.machine_id), [
+    'm-4',
+  ]);
+  assert.deepEqual(filterRoster(mixedRows, { status: 'maintenance' }).map((r) => r.machine_id), [
+    'm-5',
+  ]);
+});
+
+test('filterRoster filters by client id, name selector, and unassigned selector', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', client_id: 'c-1', client_name: 'Acme Corp' }),
+    makeRow({ machine_id: 'm-2', client_id: 'c-2', client_name: 'Beta Ltd' }),
+    makeRow({ machine_id: 'm-3', client_id: null, client_name: 'Available / Unassigned' }),
+  ];
+  assert.deepEqual(filterRoster(rows, { clientId: 'c-2' }).map((r) => r.machine_id), ['m-2']);
+  assert.deepEqual(filterRoster(rows, { clientId: 'name:Beta Ltd' }).map((r) => r.machine_id), [
+    'm-2',
+  ]);
+  assert.deepEqual(filterRoster(rows, { clientId: 'unassigned' }).map((r) => r.machine_id), [
+    'm-3',
+  ]);
+  assert.equal(filterRoster(rows, { clientId: 'all' }).length, 3);
+});
+
+test('filterRoster filters by machine uuid or display code', () => {
+  assert.deepEqual(filterRoster(mixedRows, { machineId: 'm-3' }).map((r) => r.machine_id), [
+    'm-3',
+  ]);
+  assert.deepEqual(filterRoster(mixedRows, { machineId: 'MC-004' }).map((r) => r.machine_id), [
+    'm-4',
+  ]);
+});
+
+test('filterRoster filters by shift code and VARIABLE shifts', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', shift_code: 'S1' }),
+    makeRow({ machine_id: 'm-2', shift_code: 'S2' }),
+    makeRow({ machine_id: 'm-3', shift_code: null, client_shift_type: 'variable' }),
+  ];
+  assert.deepEqual(filterRoster(rows, { shift: 'S2' }).map((r) => r.machine_id), ['m-2']);
+  assert.deepEqual(filterRoster(rows, { shift: 'shift s2' }).map((r) => r.machine_id), ['m-2']);
+  assert.deepEqual(filterRoster(rows, { shift: 'VARIABLE' }).map((r) => r.machine_id), ['m-3']);
+  assert.equal(filterRoster(rows, { shift: 'all' }).length, 3);
+});
+
+test('filterRoster searches across fields and combines filters', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', operator_name: 'Ravi Sharma', shift_code: 'S1' }),
+    makeRow({ machine_id: 'm-2', operator_name: 'Neha Patil', shift_code: 'S1' }),
+    makeRow({ machine_id: 'm-3', operator_name: 'Neha Patil', shift_code: 'S2' }),
+  ];
+  assert.deepEqual(filterRoster(rows, { query: 'neha' }).map((r) => r.machine_id), ['m-2', 'm-3']);
+  assert.deepEqual(filterRoster(rows, { query: 'neha', shift: 'S1' }).map((r) => r.machine_id), [
+    'm-2',
+  ]);
+});
+
+test('filterRoster never mutates the input array', () => {
+  const rows = mixedRows;
+  const snapshot = rows.map((r) => r.machine_id);
+  filterRoster(rows, { status: 'pending', query: 'neha' });
+  assert.deepEqual(rows.map((r) => r.machine_id), snapshot);
+});
+
+// ─── normalizeRoster ─────────────────────────────────────────────────────────
+
+test('normalizeRoster trims, derives status, and flattens nested relations', () => {
+  const rows = [
+    makeRow({
+      machine_id: '  m-9  ',
+      machine_code: null,
+      machine_serial_number: null,
+      machine_model: null,
+      client_id: null,
+      client_name: null,
+      client_code: null,
+      client_city: null,
+      operator_name: null,
+      operator_phone: null,
+      operator_employee_id: null,
+      status: null,
+      machine_health_status: null,
+      log_id: null,
+      shift_code: '  shift s2  ',
+      machine: {
+        machine_id: 'MC-009',
+        serial_number: 'SN-009',
+        model: 'Model Z',
+        health_status: 'Under-Maintenance',
+      },
+      client: {
+        client_name: 'Gamma Ltd',
+        code: 'CL-009',
+        city: 'Nashik',
+        shift_type: 'fixed',
+      },
+      operator: { full_name: 'Asha Rao', phone: '9000000000', employee_id: 'EMP-009' },
+    }),
+  ];
+
+  const [normalized] = normalizeRoster(rows);
+  assert.equal(normalized.machine_id, 'm-9');
+  assert.equal(normalized.machine_code, 'MC-009');
+  assert.equal(normalized.machine_serial_number, 'SN-009');
+  assert.equal(normalized.machine_model, 'Model Z');
+  assert.equal(normalized.client_name, 'Gamma Ltd');
+  assert.equal(normalized.client_code, 'CL-009');
+  assert.equal(normalized.client_city, 'Nashik');
+  assert.equal(normalized.operator_name, 'Asha Rao');
+  assert.equal(normalized.operator_phone, '9000000000');
+  assert.equal(normalized.operator_employee_id, 'EMP-009');
+  assert.equal(normalized.shift_code, 'S2');
+  assert.equal(normalized.status, 'pending');
+  assert.equal(normalized.machine_health_status, 'under_maintenance');
+});
+
+test('normalizeRoster drops rows without a machine id and keeps extra fields', () => {
+  const rows = [makeRow(), makeRow({ machine_id: '   ' })];
+  const normalized = normalizeRoster(rows);
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0]!.extra_note, 'kept');
+});
+
+test('normalizeRoster clears the shift code for variable-shift clients', () => {
+  const [normalized] = normalizeRoster([
+    makeRow({ shift_code: 'S1', client_shift_type: 'variable' }),
+  ]);
+  assert.equal(normalized!.shift_code, null);
+});
+
+test('normalizeRoster coerces numeric strings and keeps the input intact', () => {
+  const rows = [
+    makeRow({
+      running_hours: '7.5' as unknown as number,
+      start_meter: '100' as unknown as number,
+      end_meter: '107.5' as unknown as number,
+    }),
+  ];
+  const originalRunning = rows[0]!.running_hours;
+  const normalized = normalizeRoster(rows);
+  assert.equal(normalized[0]!.running_hours, 7.5);
+  assert.equal(normalized[0]!.start_meter, 100);
+  assert.equal(normalized[0]!.end_meter, 107.5);
+  assert.equal(rows[0]!.running_hours, originalRunning);
+});
+
+// ─── dedupeRoster ───────────────────────────────────────────────────────────
+
+test('dedupeRoster collapses duplicate machine + shift tuples keeping the entered row', () => {
+  const rows = [
+    makeRow({
+      machine_id: 'm-1',
+      shift_code: 'S1',
+      status: 'pending',
+      log_id: null,
+      operator_id: 'op-1',
+      created_at: '2026-02-10T06:00:00.000Z',
+    }),
+    makeRow({
+      machine_id: 'm-1',
+      shift_code: 'S1',
+      status: 'entered',
+      log_id: 'log-1',
+      operator_id: 'op-1',
+      created_at: '2026-02-10T07:00:00.000Z',
+    }),
+    makeRow({
+      machine_id: 'm-1',
+      shift_code: 'S1',
+      status: 'unassigned',
+      log_id: null,
+      operator_id: null,
+      created_at: '2026-02-10T05:00:00.000Z',
+    }),
+  ];
+  const deduped = dedupeRoster(rows);
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0]!.status, 'entered');
+  assert.equal(deduped[0]!.log_id, 'log-1');
+});
+
+test('dedupeRoster keeps distinct machines and shift codes', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', shift_code: 'S1' }),
+    makeRow({ machine_id: 'm-1', shift_code: 'S2', log_id: 'log-2' }),
+    makeRow({ machine_id: 'm-2', shift_code: 'S1', log_id: 'log-3' }),
+  ];
+  assert.equal(dedupeRoster(rows).length, 3);
+});
+
+test('dedupeRoster returns empty for empty or null input', () => {
+  assert.deepEqual(dedupeRoster([]), []);
+  assert.deepEqual(dedupeRoster(null), []);
+});
+
+// ─── sortRoster ─────────────────────────────────────────────────────────────
+
+function sortFixture(): RosterTestRow[] {
+  return [
+    makeRow({
+      machine_id: 'm-b',
+      machine_code: 'MC-B',
+      shift_code: 'S2',
+      shift_start: '14:00',
+      log_date: '2026-02-10',
+      running_hours: 6,
+      current_meter: 200,
+      created_at: '2026-02-10T14:05:00.000Z',
+    }),
+    makeRow({
+      machine_id: 'm-a',
+      machine_code: 'MC-A',
+      shift_code: 'S1',
+      shift_start: '06:00',
+      log_date: '2026-02-10',
+      running_hours: 8,
+      current_meter: 100,
+      created_at: '2026-02-10T06:05:00.000Z',
+    }),
+    makeRow({
+      machine_id: 'm-c',
+      machine_code: 'MC-C',
+      shift_code: 'S1',
+      shift_start: '06:00',
+      log_date: '2026-02-11',
+      running_hours: 4,
+      current_meter: 300,
+      created_at: '2026-02-11T06:05:00.000Z',
+    }),
+  ];
+}
+
+test('sortRoster date-asc orders by date then shift timing', () => {
+  const sorted = sortRoster(sortFixture(), 'date-asc');
+  assert.deepEqual(sorted.map((r) => r.machine_id), ['m-a', 'm-b', 'm-c']);
+});
+
+test('sortRoster date-desc orders newest date and latest shift first', () => {
+  const sorted = sortRoster(sortFixture(), 'date-desc');
+  assert.deepEqual(sorted.map((r) => r.machine_id), ['m-c', 'm-b', 'm-a']);
+});
+
+test('sortRoster hours-asc and hours-desc order by running hours', () => {
+  assert.deepEqual(sortRoster(sortFixture(), 'hours-asc').map((r) => r.machine_id), [
+    'm-c',
+    'm-b',
+    'm-a',
+  ]);
+  assert.deepEqual(sortRoster(sortFixture(), 'hours-desc').map((r) => r.machine_id), [
+    'm-a',
+    'm-b',
+    'm-c',
+  ]);
+});
+
+test('sortRoster meter-asc and meter-desc order by current meter', () => {
+  assert.deepEqual(sortRoster(sortFixture(), 'meter-asc').map((r) => r.machine_id), [
+    'm-a',
+    'm-b',
+    'm-c',
+  ]);
+  assert.deepEqual(sortRoster(sortFixture(), 'meter-desc').map((r) => r.machine_id), [
+    'm-c',
+    'm-b',
+    'm-a',
+  ]);
+});
+
+test('sortRoster keeps null numeric values last in both directions', () => {
+  const rows = [
+    makeRow({
+      machine_id: 'm-null',
+      running_hours: null,
+      start_meter: null,
+      end_meter: null,
+      current_meter: null,
+    }),
+    makeRow({ machine_id: 'm-low', running_hours: 2, current_meter: 50 }),
+    makeRow({ machine_id: 'm-high', running_hours: 9, current_meter: 900 }),
+  ];
+  assert.deepEqual(sortRoster(rows, 'hours-asc').map((r) => r.machine_id), [
+    'm-low',
+    'm-high',
+    'm-null',
+  ]);
+  assert.deepEqual(sortRoster(rows, 'hours-desc').map((r) => r.machine_id), [
+    'm-high',
+    'm-low',
+    'm-null',
+  ]);
+  assert.deepEqual(sortRoster(rows, 'meter-desc').map((r) => r.machine_id), [
+    'm-high',
+    'm-low',
+    'm-null',
+  ]);
+});
+
+test('sortRoster is stable for equal keys with no timestamps', () => {
+  const rows = [
+    makeRow({
+      machine_id: 'm-1',
+      log_date: null,
+      shift_start: null,
+      created_at: null,
+      id: null,
+      log_id: null,
+    }),
+    makeRow({
+      machine_id: 'm-2',
+      log_date: null,
+      shift_start: null,
+      created_at: null,
+      id: null,
+      log_id: null,
+    }),
+    makeRow({
+      machine_id: 'm-3',
+      log_date: null,
+      shift_start: null,
+      created_at: null,
+      id: null,
+      log_id: null,
+    }),
+  ];
+  assert.deepEqual(sortRoster(rows, 'date-asc').map((r) => r.machine_id), ['m-1', 'm-2', 'm-3']);
+  assert.deepEqual(sortRoster(rows, 'date-desc').map((r) => r.machine_id), ['m-1', 'm-2', 'm-3']);
+});
+
+test('sortRoster tie-breaks equal primary keys by created_at DESC then id ASC', () => {
+  const rows = [
+    makeRow({
+      machine_id: 'm-old',
+      running_hours: 5,
+      created_at: '2026-02-10T06:00:00.000Z',
+      id: 'row-a',
+    }),
+    makeRow({
+      machine_id: 'm-new',
+      running_hours: 5,
+      created_at: '2026-02-10T09:00:00.000Z',
+      id: 'row-b',
+    }),
+    makeRow({
+      machine_id: 'm-mid-a',
+      running_hours: 5,
+      created_at: '2026-02-10T07:00:00.000Z',
+      id: 'row-a',
+    }),
+    makeRow({
+      machine_id: 'm-mid-b',
+      running_hours: 5,
+      created_at: '2026-02-10T07:00:00.000Z',
+      id: 'row-b',
+    }),
+  ];
+  assert.deepEqual(sortRoster(rows, 'hours-asc').map((r) => r.machine_id), [
+    'm-new',
+    'm-mid-a',
+    'm-mid-b',
+    'm-old',
+  ]);
+});
+
+test('sortRoster falls back to date-desc for unknown keys and accepts legacy aliases', () => {
+  const ascending = sortRoster(sortFixture(), 'time_asc');
+  assert.deepEqual(ascending.map((r) => r.machine_id), ['m-a', 'm-b', 'm-c']);
+  const fallback = sortRoster(sortFixture(), 'not-a-key');
+  assert.deepEqual(fallback.map((r) => r.machine_id), ['m-c', 'm-b', 'm-a']);
+});
+
+test('sortRoster does not mutate the input array', () => {
+  const rows = sortFixture();
+  const snapshot = rows.map((r) => r.machine_id);
+  sortRoster(rows, 'hours-asc');
+  assert.deepEqual(rows.map((r) => r.machine_id), snapshot);
+});
+
+// ─── summarizeRoster ────────────────────────────────────────────────────────
+
+test('summarizeRoster returns zeroed counts for empty input', () => {
+  const summary = summarizeRoster([]);
+  assert.deepEqual(summary, {
+    total: 0,
+    entered: 0,
+    pending: 0,
+    unassigned: 0,
+    breakdown: 0,
+    maintenance: 0,
+    uniqueMachines: 0,
+    uniqueOperators: 0,
+    totalRunningHours: 0,
+    byStatus: { pending: 0, entered: 0, unassigned: 0, breakdown: 0, maintenance: 0 },
+  });
+});
+
+test('summarizeRoster counts a single row', () => {
+  const summary = summarizeRoster([makeRow()]);
+  assert.equal(summary.total, 1);
+  assert.equal(summary.entered, 1);
+  assert.equal(summary.pending, 0);
+  assert.equal(summary.unassigned, 0);
+  assert.equal(summary.uniqueMachines, 1);
+  assert.equal(summary.uniqueOperators, 1);
+  assert.equal(summary.totalRunningHours, 8);
+});
+
+test('summarizeRoster counts a mixed roster', () => {
+  const summary = summarizeRoster(mixedRows);
+  assert.equal(summary.total, 5);
+  assert.equal(summary.entered, 3);
+  assert.equal(summary.pending, 1);
+  assert.equal(summary.unassigned, 1);
+  assert.equal(summary.breakdown, 1);
+  assert.equal(summary.maintenance, 1);
+  assert.equal(summary.uniqueMachines, 5);
+  assert.deepEqual(summary.byStatus, {
+    pending: 1,
+    entered: 3,
+    unassigned: 1,
+    breakdown: 1,
+    maintenance: 1,
+  });
+});
+
+test('summarizeRoster handles a breakdown-only roster', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', machine_health_status: 'breakdown' }),
+    makeRow({ machine_id: 'm-2', machine_health_status: 'breakdown', is_breakdown: true }),
+  ];
+  const summary = summarizeRoster(rows);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.breakdown, 2);
+  assert.equal(summary.maintenance, 0);
+  assert.equal(summary.entered, 2);
+});
+
+test('summarizeRoster tolerates null input', () => {
+  assert.equal(summarizeRoster(null).total, 0);
+});
+
+// ─── Grouping ───────────────────────────────────────────────────────────────
+
+test('groupRosterByMachine groups rows per machine in first-appearance order', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', machine_code: 'MC-001', shift_code: 'S1', log_id: 'log-1' }),
+    makeRow({ machine_id: 'm-2', machine_code: 'MC-002', shift_code: 'S1', log_id: 'log-2' }),
+    makeRow({
+      machine_id: 'm-1',
+      machine_code: 'MC-001',
+      shift_code: 'S2',
+      log_id: 'log-3',
+      shift_start: '14:00',
+    }),
+  ];
+  const groups = groupRosterByMachine(rows);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0]!.machineId, 'm-1');
+  assert.equal(groups[0]!.machineCode, 'MC-001');
+  assert.equal(groups[0]!.machineSerialNumber, 'SN-001');
+  assert.equal(groups[0]!.machineModel, 'Model X');
+  assert.equal(groups[0]!.clientName, 'Acme Corp');
+  assert.equal(groups[0]!.rows.length, 2);
+  assert.equal(groups[0]!.summary.total, 2);
+  assert.equal(groups[1]!.machineId, 'm-2');
+  assert.equal(groups[1]!.rows.length, 1);
+});
+
+test('groupRosterByMachine returns empty for empty input', () => {
+  assert.deepEqual(groupRosterByMachine([]), []);
+  assert.deepEqual(groupRosterByMachine(undefined), []);
+});
+
+test('groupRosterByDate groups rows by IST log date and puts unknown last', () => {
+  const rows = [
+    makeRow({ machine_id: 'm-1', log_date: '2026-02-10' }),
+    makeRow({ machine_id: 'm-2', log_date: '2026-02-10T00:00:00.000Z' }),
+    makeRow({ machine_id: 'm-3', log_date: null }),
+    makeRow({ machine_id: 'm-4', log_date: '2026-02-11T05:30:00.000Z' }),
+  ];
+  const groups = groupRosterByDate(rows);
+  assert.deepEqual(groups.map((g) => g.date), [
+    '2026-02-10',
+    '2026-02-11',
+    OPERATIONS_ROSTER_UNKNOWN_DATE,
+  ]);
+  assert.equal(groups[0]!.rows.length, 2);
+  assert.equal(groups[0]!.summary.total, 2);
+  assert.equal(groups[1]!.rows.length, 1);
+  assert.equal(groups[2]!.rows.length, 1);
+});
+
+test('groupRosterByDate keeps a single group for a single date', () => {
+  const groups = groupRosterByDate([
+    makeRow(),
+    makeRow({ machine_id: 'm-2', log_date: '2026-02-10' }),
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]!.date, '2026-02-10');
+  assert.equal(groups[0]!.summary.total, 2);
+});
+
+// ─── Today Shift Monitor KPI Strip Shared Contract ───────────────────────────
+
+test('TODAY_SHIFT_KPI_METRICS exposes canonical order, labels, tones, and status keys', () => {
+  assert.deepEqual(
+    TODAY_SHIFT_KPI_METRICS.map((m) => ({
+      key: m.key,
+      status: m.status,
+      label: m.label,
+      tone: m.tone,
+    })),
+    [
+      { key: 'total', status: 'all', label: TODAY_SHIFT_KPI_LABELS.total, tone: 'neutral' },
+      { key: 'entered', status: 'entered', label: TODAY_SHIFT_KPI_LABELS.entered, tone: 'success' },
+      { key: 'pending', status: 'pending', label: TODAY_SHIFT_KPI_LABELS.pending, tone: 'warning' },
+      { key: 'unassigned', status: 'unassigned', label: TODAY_SHIFT_KPI_LABELS.unassigned, tone: 'error' },
+      { key: 'breakdown', status: 'breakdown', label: TODAY_SHIFT_KPI_LABELS.breakdown, tone: 'error' },
+      { key: 'maintenance', status: 'maintenance', label: TODAY_SHIFT_KPI_LABELS.maintenance, tone: 'info' },
+    ]
+  );
+  assert.deepEqual(
+    TODAY_SHIFT_KPI_METRICS.map((m) => m.status),
+    [...TODAY_SHIFT_KPI_STATUS_VALUES]
+  );
+});
+
+test('resolveNextMonitorStatus toggles active status filters cleanly', () => {
+  assert.equal(resolveNextMonitorStatus('all', 'entered'), 'entered');
+  assert.equal(resolveNextMonitorStatus('entered', 'entered'), 'all');
+  assert.equal(resolveNextMonitorStatus('entered', 'pending'), 'pending');
+  assert.equal(resolveNextMonitorStatus('breakdown', 'breakdown'), 'all');
+  assert.equal(resolveNextMonitorStatus('maintenance', 'all'), 'all');
+  assert.equal(resolveNextMonitorStatus('all', 'all'), 'all');
+});
+
+test('toTodayShiftSummary normalizes partial and missing metrics to finite counts', () => {
+  assert.deepEqual(toTodayShiftSummary(null), EMPTY_TODAY_SHIFT_SUMMARY);
+  assert.deepEqual(
+    toTodayShiftSummary({ total: 12, entered: 5, pending: 4 }),
+    { total: 12, entered: 5, pending: 4, unassigned: 0, breakdown: 0, maintenance: 0 }
+  );
+});

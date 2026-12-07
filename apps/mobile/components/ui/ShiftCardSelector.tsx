@@ -24,8 +24,8 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
-import { Moon } from './icon';
-import { formatTo12Hour, getShiftDisplayTitle } from '@reachinternational/utils';
+import { Moon, Lock } from './icon';
+import { formatTo12Hour, getShiftDisplayTitle, isShiftCodeEqual } from '@reachinternational/utils';
 import { Text } from './Text';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from './touch/Pressable';
@@ -48,6 +48,8 @@ export interface ShiftCardSelectorProps {
   todayLoggedShiftCodes?: string[];
   isConflicting?: (code: string) => boolean;
   disabled?: boolean;
+  allowedCodes?: string[];
+  isLocked?: boolean;
   containerStyle?: ViewStyle;
 }
 
@@ -110,6 +112,8 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
   todayLoggedShiftCodes = [],
   isConflicting,
   disabled = false,
+  allowedCodes,
+  isLocked = false,
   containerStyle,
 }) => {
   const { theme, isDark } = useTheme();
@@ -185,6 +189,16 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
 
   const handlePress = (sc: ShiftCardItem, idx: number) => {
     if (disabled) return;
+    const isDisallowed = Boolean(
+      isLocked &&
+        allowedCodes &&
+        allowedCodes.length > 0 &&
+        !allowedCodes.some((c) => isShiftCodeEqual(c, sc.code))
+    );
+    if (isDisallowed) {
+      haptics.reject();
+      return;
+    }
     try {
       haptics.select();
     } catch {
@@ -242,11 +256,12 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
         const isSelected = idx === activeIndex;
         const displayTitle = formatShiftBadgeTitle(sc);
         const timeRange = resolveShiftTimeRange(sc);
-        const itemIsLogged = todayLoggedShiftCodes.some(
-          (c) =>
-            c.toUpperCase() === sc.code.toUpperCase() ||
-            c.replace(/^shift\s+/i, '').trim().toUpperCase() ===
-              sc.code.replace(/^shift\s+/i, '').trim().toUpperCase()
+        const itemIsLogged = todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code));
+        const itemIsDisallowed = Boolean(
+          isLocked &&
+            allowedCodes &&
+            allowedCodes.length > 0 &&
+            !allowedCodes.some((c) => isShiftCodeEqual(c, sc.code))
         );
 
         return (
@@ -255,14 +270,21 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
             variant="segmentedOption"
             haptic="select"
             onPress={() => handlePress(sc, idx)}
-            disabled={disabled}
+            disabled={disabled || itemIsDisallowed}
             accessibilityRole="radio"
-            accessibilityState={{ selected: isSelected }}
-            accessibilityLabel={`${displayTitle}${timeRange ? ` (${timeRange})` : ''}`}
-            style={[styles.optionBtn, { opacity: disabled ? 0.6 : 1 }]}
+            accessibilityState={{ selected: isSelected, disabled: disabled || itemIsDisallowed }}
+            accessibilityLabel={`${displayTitle}${timeRange ? ` (${timeRange})` : ''}${itemIsDisallowed ? ' (Locked)' : ''}`}
+            style={[styles.optionBtn, { opacity: disabled || itemIsDisallowed ? 0.45 : 1 }]}
           >
             <View style={styles.cardContent}>
               <View style={styles.titleRow}>
+                {itemIsDisallowed && (
+                  <Lock
+                    size={10}
+                    color={isSelected ? '#ffffff' : theme.colors.mute}
+                    style={{ marginRight: 3 }}
+                  />
+                )}
                 <Text
                   variant="caption"
                   weight={isSelected ? 'semibold' : 'medium'}

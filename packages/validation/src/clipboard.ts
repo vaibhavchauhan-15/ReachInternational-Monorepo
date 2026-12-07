@@ -34,7 +34,7 @@ export const HmrSchema = z
 export const UuidIdSchema = z
   .string()
   .trim()
-  .guid("Invalid resource identifier format");
+  .pipe(z.guid("Invalid resource identifier format"));
 
 /**
  * Machine ID Schema (allows UUID or standard machine code e.g. M/C-0001).

@@ -8,6 +8,7 @@ import React, {
   useRef,
   useCallback,
   useTransition,
+  useMemo,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ArrowDown, RefreshCw, Check } from "lucide-react";
@@ -67,20 +68,76 @@ export function PullToRefresh({
   const isFeatureEnabled = isPullToRefreshEnabledForRoute(pathname);
   const isEffectivelyDisabled = disabled || !isFeatureEnabled || !isTouchOrMobile;
 
-  const [pullDistance, setPullDistance] = useState(0);
   const [isPulling, setIsPulling] = useState(false);
+  const [isThresholdReached, setIsThresholdReached] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const indicatorRef = useRef<HTMLDivElement>(null);
+  const progressCircleRef = useRef<SVGCircleElement>(null);
+  const arrowRef = useRef<SVGSVGElement>(null);
   const customHandlersRef = useRef<Set<() => Promise<void> | void>>(new Set());
   const touchStartY = useRef(0);
   const touchStartX = useRef(0);
+  const pullDistanceRef = useRef(0);
+  const isPullingRef = useRef(false);
+  const isThresholdReachedRef = useRef(false);
   const isTouchActive = useRef(false);
   const canPullRef = useRef(false); // STRICT GUARD: Must be at scroll top at the EXACT moment touch starts (AC-04)
   const hasVibratedThreshold = useRef(false);
   const isMountedRef = useRef(true);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  const radius = 7;
+  const circumference = 2 * Math.PI * radius;
+
+  const updatePullDom = useCallback(
+    (distance: number, pulling: boolean) => {
+      pullDistanceRef.current = distance;
+      const clampedProgress = Math.min(1, distance / threshold);
+      const reached = distance >= threshold;
+
+      if (indicatorRef.current) {
+        if (pulling && !isRefreshing && !isCompleted) {
+          indicatorRef.current.style.transition = prefersReducedMotion
+            ? "opacity 0.15s ease"
+            : "none";
+          indicatorRef.current.style.transform = prefersReducedMotion
+            ? "translate3d(0, 14px, 0)"
+            : `translate3d(0, ${Math.max(0, distance - 42)}px, 0)`;
+          indicatorRef.current.style.opacity = "1";
+        } else if (!pulling && !isRefreshing && !isCompleted) {
+          indicatorRef.current.style.transition = prefersReducedMotion
+            ? "opacity 0.15s ease"
+            : "transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease";
+          indicatorRef.current.style.transform = "translate3d(0, -58px, 0)";
+          indicatorRef.current.style.opacity = "0";
+        }
+      }
+
+      if (progressCircleRef.current) {
+        progressCircleRef.current.style.strokeDashoffset = String(
+          circumference * (1 - clampedProgress)
+        );
+      }
+
+      if (arrowRef.current) {
+        arrowRef.current.style.transform = `rotate(${reached ? 180 : 0}deg)`;
+      }
+
+      if (isPullingRef.current !== pulling) {
+        isPullingRef.current = pulling;
+        setIsPulling(pulling);
+      }
+
+      if (isThresholdReachedRef.current !== reached) {
+        isThresholdReachedRef.current = reached;
+        setIsThresholdReached(reached);
+      }
+    },
+    [threshold, prefersReducedMotion, isRefreshing, isCompleted, circumference]
+  );
 
   // Lifecycle guard for unmount teardown (AC-07)
   useEffect(() => {
@@ -154,9 +211,12 @@ export function PullToRefresh({
     abortControllerRef.current = abortController;
 
     if (!isMountedRef.current) return;
+    isPullingRef.current = false;
+    isThresholdReachedRef.current = false;
+    pullDistanceRef.current = REFRESH_HOLD_DISTANCE;
     setIsRefreshing(true);
     setIsPulling(false);
-    setPullDistance(REFRESH_HOLD_DISTANCE);
+    setIsThresholdReached(false);
 
     // Network timeout guard: abort and smoothly reset UI if request stalls > 9s
     const timeoutTimer = setTimeout(() => {
@@ -224,7 +284,11 @@ export function PullToRefresh({
       clearTimeout(timeoutTimer);
       if (isMountedRef.current) {
         // Retract indicator back up smoothly (AC-02)
-        setPullDistance(0);
+        pullDistanceRef.current = 0;
+        isPullingRef.current = false;
+        isThresholdReachedRef.current = false;
+        setIsPulling(false);
+        setIsThresholdReached(false);
         setIsRefreshing(false);
         setIsCompleted(false);
         canPullRef.current = false;
@@ -284,9 +348,8 @@ export function PullToRefresh({
       // Upwards drag cancels pull-to-refresh
       if (deltaY < 0) {
         canPullRef.current = false;
-        if (isPulling) {
-          setIsPulling(false);
-          setPullDistance(0);
+        if (isPullingRef.current) {
+          updatePullDom(0, false);
         }
         return;
       }
@@ -296,9 +359,8 @@ export function PullToRefresh({
       // Prevents interference with horizontal carousels, tabs, or swipeable cards
       if (Math.abs(deltaX) > Math.abs(deltaY) * HORIZONTAL_ANGLE_RATIO) {
         canPullRef.current = false;
-        if (isPulling) {
-          setIsPulling(false);
-          setPullDistance(0);
+        if (isPullingRef.current) {
+          updatePullDom(0, false);
         }
         return;
       }
@@ -306,9 +368,8 @@ export function PullToRefresh({
       // Verify that page is still strictly at scroll top
       if (!isStrictlyAtScrollTop(targetElement, primaryScrollEl)) {
         canPullRef.current = false;
-        if (isPulling) {
-          setIsPulling(false);
-          setPullDistance(0);
+        if (isPullingRef.current) {
+          updatePullDom(0, false);
         }
         return;
       }
@@ -325,8 +386,7 @@ export function PullToRefresh({
             e.preventDefault();
           }
 
-          setIsPulling(true);
-          setPullDistance(dampened);
+          updatePullDom(dampened, true);
 
           const thresholdReached = dampened >= threshold;
           if (thresholdReached && !hasVibratedThreshold.current) {
@@ -344,12 +404,11 @@ export function PullToRefresh({
       isTouchActive.current = false;
 
       // THRESHOLD RELEASE EVALUATION (AC-02 vs AC-03)
-      if (canPullRef.current && pullDistance >= threshold) {
+      if (canPullRef.current && pullDistanceRef.current >= threshold) {
         executeRefresh();
       } else {
         // Smoothly spring back to top in <= 280ms
-        setIsPulling(false);
-        setPullDistance(0);
+        updatePullDom(0, false);
         hasVibratedThreshold.current = false;
       }
       canPullRef.current = false;
@@ -359,8 +418,7 @@ export function PullToRefresh({
       isTouchActive.current = false;
       canPullRef.current = false;
       if (!isRefreshing) {
-        setIsPulling(false);
-        setPullDistance(0);
+        updatePullDom(0, false);
         hasVibratedThreshold.current = false;
       }
     };
@@ -381,32 +439,27 @@ export function PullToRefresh({
   }, [
     isEffectivelyDisabled,
     isRefreshing,
-    pullDistance,
     threshold,
-    isPulling,
     isStrictlyAtScrollTop,
     executeRefresh,
+    updatePullDom,
   ]);
 
-  const progress = Math.min(1, pullDistance / threshold);
-  const isThresholdReached = pullDistance >= threshold;
-
-  // SVG Circular progress math (radius: 7, circumference: ~43.98)
-  const radius = 7;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - progress);
+  const contextValue = useMemo(
+    () => ({
+      isRefreshing,
+      registerRefreshHandler,
+      triggerManualRefresh,
+    }),
+    [isRefreshing, registerRefreshHandler, triggerManualRefresh]
+  );
 
   return (
-    <PullToRefreshContext.Provider
-      value={{
-        isRefreshing,
-        registerRefreshHandler,
-        triggerManualRefresh,
-      }}
-    >
+    <PullToRefreshContext.Provider value={contextValue}>
       <div ref={containerRef} className="contents">
-        {/* Floating Refresh Indicator (AC-06: 60 FPS GPU-accelerated translateY) */}
+        {/* Floating Refresh Indicator (AC-06: 60 FPS GPU-accelerated translateY, 0 React re-renders per drag frame) */}
         <div
+          ref={indicatorRef}
           aria-live="polite"
           aria-label={
             isCompleted
@@ -419,21 +472,17 @@ export function PullToRefresh({
           }
           className="fixed top-0 left-0 right-0 z-[99999] pointer-events-none flex justify-center items-start px-4"
           style={{
-            transform: prefersReducedMotion
-              ? (isRefreshing || isCompleted ? "translate3d(0, 14px, 0)" : "translate3d(0, -58px, 0)")
-              : `translate3d(0, ${
-                  isRefreshing || isCompleted
-                    ? 14
-                    : isPulling
-                    ? Math.max(0, pullDistance - 42)
-                    : -58
-                }px, 0)`,
+            transform: isRefreshing || isCompleted
+              ? "translate3d(0, 14px, 0)"
+              : isPulling
+              ? undefined
+              : "translate3d(0, -58px, 0)",
             transition: prefersReducedMotion
               ? "opacity 0.15s ease"
               : isPulling
               ? "none"
               : "transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease",
-            opacity: isPulling || isRefreshing || isCompleted ? 1 : 0,
+            opacity: isRefreshing || isCompleted ? 1 : isPulling ? undefined : 0,
             willChange: "transform, opacity",
           }}
         >
@@ -464,19 +513,21 @@ export function PullToRefresh({
                     />
                     {/* Active Progress Ring */}
                     <circle
+                      ref={progressCircleRef}
                       cx="9"
                       cy="9"
                       r={radius}
-                      className="stroke-sky-500 dark:stroke-sky-400 transition-[stroke-dashoffset] duration-75"
+                      className="stroke-sky-500 dark:stroke-sky-400"
                       strokeWidth="2"
                       strokeDasharray={circumference}
-                      strokeDashoffset={strokeDashoffset}
+                      strokeDashoffset={circumference}
                       strokeLinecap="round"
                       fill="none"
                     />
                   </svg>
                   {/* Downward Arrow rotating smoothly 180° upon reaching release threshold */}
                   <ArrowDown
+                    ref={arrowRef}
                     className="absolute w-2.5 h-2.5 text-[var(--color-ink)] transition-transform duration-200"
                     strokeWidth={2.5}
                     style={{

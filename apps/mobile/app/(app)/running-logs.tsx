@@ -15,15 +15,24 @@ import {
   EmptyState,
   ErrorState,
   PermissionDeniedView,
-  SearchInput,
   Button,
   Text,
+  FilterToolbar,
+  FilterSidebar,
+  FilterCategoryCard,
+  FilterOptionGroup,
+  CustomDatePicker,
+  type ActiveFilterChip,
+  type FilterOption,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import {
   MobileConflictResolutionModal,
   OperationsExportModal,
   OperationLogListSkeleton,
-  RunningLogFilterPanel,
   RunningLogShiftCard,
   RunningLogSummaryCard,
   RunningLogMachineHeaderCard,
@@ -42,7 +51,6 @@ import {
   AlertTriangle,
   RefreshCw,
   Printer,
-  Search,
   FileSpreadsheet,
 } from '../../components/ui/icon';
 import {
@@ -53,6 +61,35 @@ import { haptics } from '../../lib/haptics';
 
 export type { HourLogRecord } from '../../lib/hooks/useOperationsData';
 
+// Filter month dictionary (shared by every view mode)
+const MONTH_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Months' },
+  { id: '01', label: 'January' },
+  { id: '02', label: 'February' },
+  { id: '03', label: 'March' },
+  { id: '04', label: 'April' },
+  { id: '05', label: 'May' },
+  { id: '06', label: 'June' },
+  { id: '07', label: 'July' },
+  { id: '08', label: 'August' },
+  { id: '09', label: 'September' },
+  { id: '10', label: 'October' },
+  { id: '11', label: 'November' },
+  { id: '12', label: 'December' },
+  { id: 'custom', label: 'Custom Range' },
+];
+
+type RunningLogSortOption = 'date_desc' | 'date_asc' | 'hours_desc' | 'hours_asc' | 'meter_desc' | 'meter_asc';
+
+const RUNNING_LOG_SORT_OPTIONS: FilterOption[] = [
+  { id: 'date_desc', label: 'Date: Newest First' },
+  { id: 'date_asc', label: 'Date: Oldest First' },
+  { id: 'hours_desc', label: 'Running Hours: High to Low' },
+  { id: 'hours_asc', label: 'Running Hours: Low to High' },
+  { id: 'meter_desc', label: 'End Meter: High to Low' },
+  { id: 'meter_asc', label: 'End Meter: Low to High' },
+];
+
 export default function RunningLogsScreen() {
   const { theme, isDark } = useTheme();
   const { role, user, userProfile } = useAuth();
@@ -62,6 +99,10 @@ export default function RunningLogsScreen() {
 
   // Guard: Restrict operator role from accessing Daily Running Logs
   const isOperator = (role || '').toLowerCase() === 'operator';
+  const chrome = useCollapsibleScrollChrome({
+    estimatedExtraHeight: 54,
+    disabled: Boolean(role && isOperator),
+  });
 
   // Admin-only bulk logsheet import entry (Excel upload runs on the web portal)
   const canImportLogsheets = hasMachineCapability(
@@ -73,16 +114,20 @@ export default function RunningLogsScreen() {
   if (role && isOperator) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader
-          title="Daily Running Logs"
-          showBack={true}
-          backRoute="/dashboard"
-        />
-        <PermissionDeniedView
-          featureName="Daily Running Logs"
-          currentRole={role}
-          requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
-        />
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            title="Daily Running Logs"
+            showBack={true}
+            backRoute="/dashboard"
+          />
+        </CollapsibleTopChrome>
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          <PermissionDeniedView
+            featureName="Daily Running Logs"
+            currentRole={role}
+            requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
+          />
+        </View>
       </View>
     );
   }
@@ -104,11 +149,14 @@ export default function RunningLogsScreen() {
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthValue());
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
+  const [sortBy, setSortBy] = useState<RunningLogSortOption>('date_desc');
+
+  // Filter drawer visibility (mounted lazily by FilterSidebar)
+  const [filterPanelOpen, setFilterPanelOpen] = useState<boolean>(false);
 
   // Search
   const [search, setSearch] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [isSearchVisible, setIsSearchVisible] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   // Modals
@@ -368,7 +416,14 @@ export default function RunningLogsScreen() {
         );
         targetMachineList.push({
           machine: mach,
-          logs: machLogs.sort((a, b) => b.log_date.localeCompare(a.log_date)),
+          logs: [...machLogs].sort((a, b) => {
+            if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
+            if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+            if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+            if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+            if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+            return (b.log_date || '').localeCompare(a.log_date || '');
+          }),
           totalDays: dates.size,
           totalRunHours: Math.round(runH * 10) / 10,
           totalWorkingHours: Math.round(workH * 10) / 10,
@@ -390,7 +445,14 @@ export default function RunningLogsScreen() {
         );
         targetMachineList.push({
           machine: mach,
-          logs: machLogs.sort((a, b) => b.log_date.localeCompare(a.log_date)),
+          logs: [...machLogs].sort((a, b) => {
+            if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
+            if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+            if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+            if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+            if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+            return (b.log_date || '').localeCompare(a.log_date || '');
+          }),
           totalDays: dates.size,
           totalRunHours: Math.round(runH * 10) / 10,
           totalWorkingHours: Math.round(workH * 10) / 10,
@@ -399,12 +461,19 @@ export default function RunningLogsScreen() {
     });
 
     return targetMachineList;
-  }, [logsViewMode, filteredLogs, selectedClientMachineId, clientMachines]);
+  }, [logsViewMode, filteredLogs, selectedClientMachineId, clientMachines, sortBy]);
 
   // Machine / Operator sorted logs list
   const sortedLogs = useMemo(() => {
-    return [...filteredLogs].sort((a, b) => (b.log_date || '').localeCompare(a.log_date || ''));
-  }, [filteredLogs]);
+    return [...filteredLogs].sort((a, b) => {
+      if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
+      if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+      if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+      if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+      if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+      return (b.log_date || '').localeCompare(a.log_date || '');
+    });
+  }, [filteredLogs, sortBy]);
 
   // Header 3-dot Menu Actions
   const headerActions = useMemo<HeaderActionItem[]>(() => {
@@ -458,130 +527,416 @@ export default function RunningLogsScreen() {
     setSelectedMonth(getCurrentMonthValue());
     setSelectedSiteLocation('');
     setSelectedClientMachineId('all');
-  }, []);
+    setSelectedClientId(clientsList[0]?.id ?? '');
+    setSelectedMachineId(machinesList[0]?.id ?? '');
+    setSelectedOperatorId(activeOperators[0]?.id ?? '');
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setSortBy('date_desc');
+  }, [clientsList, machinesList, activeOperators]);
+
+  // ── Filter option dictionaries: derived once per master-data change ──
+  const clientOptions = useMemo<FilterOption[]>(
+    () =>
+      clientsList.map((c) => ({
+        id: c.id,
+        label: c.company_name,
+        description: c.city || undefined,
+      })),
+    [clientsList]
+  );
+
+  const siteOptions = useMemo<FilterOption[]>(() => {
+    const currentClientSites = clientSites.filter((s) => s.client_id === selectedClientId);
+    return [
+      { id: 'all', label: 'All Sites & Locations' },
+      ...currentClientSites.map((s) => ({
+        id: s.id,
+        label: `${s.code || s.site_code || 'S'} · ${s.site_name}`,
+        description: s.address_full || s.city || undefined,
+      })),
+    ];
+  }, [clientSites, selectedClientId]);
+
+  const clientMachineOptions = useMemo<FilterOption[]>(
+    () => [
+      { id: 'all', label: 'All Machines' },
+      ...clientMachines.map((m) => ({
+        id: m.id,
+        label: m.model || 'Equipment',
+        description: m.machine_id ? `Code: ${m.machine_id}` : undefined,
+      })),
+    ],
+    [clientMachines]
+  );
+
+  const machineOptions = useMemo<FilterOption[]>(
+    () =>
+      machinesList.map((m) => ({
+        id: m.id,
+        label: m.model || 'Equipment',
+        description: m.machine_id ? `Code: ${m.machine_id}` : undefined,
+      })),
+    [machinesList]
+  );
+
+  const operatorOptions = useMemo<FilterOption[]>(
+    () =>
+      activeOperators.map((o) => ({
+        id: o.id,
+        label: o.full_name,
+        description: o.employee_id ? `EMP: ${o.employee_id}` : undefined,
+      })),
+    [activeOperators]
+  );
+
+  // Active filter count excludes auto-selected default entity so count reflects intentional refinements.
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (logsViewMode === 'client') {
+      if (selectedClientId && clientsList[0]?.id && selectedClientId !== clientsList[0].id) count += 1;
+      if (selectedSiteLocation) count += 1;
+      if (selectedClientMachineId && selectedClientMachineId !== 'all') count += 1;
+    } else if (logsViewMode === 'machine') {
+      if (selectedMachineId && machinesList[0]?.id && selectedMachineId !== machinesList[0].id) count += 1;
+    } else if (logsViewMode === 'operator') {
+      if (selectedOperatorId && activeOperators[0]?.id && selectedOperatorId !== activeOperators[0].id) count += 1;
+    }
+    if (selectedMonth !== getCurrentMonthValue()) count += 1;
+    if (sortBy !== 'date_desc') count += 1;
+    return count;
+  }, [
+    logsViewMode,
+    selectedClientId,
+    clientsList,
+    selectedSiteLocation,
+    selectedClientMachineId,
+    selectedMachineId,
+    machinesList,
+    selectedOperatorId,
+    activeOperators,
+    selectedMonth,
+    sortBy,
+  ]);
+
+  const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (logsViewMode === 'client') {
+      if (selectedSiteLocation) {
+        const opt = siteOptions.find((o) => o.id === selectedSiteLocation);
+        chips.push({
+          id: 'site',
+          label: `Site: ${opt?.label || selectedSiteLocation}`,
+          onClear: () => setSelectedSiteLocation(''),
+        });
+      }
+      if (selectedClientMachineId && selectedClientMachineId !== 'all') {
+        const opt = clientMachineOptions.find((o) => o.id === selectedClientMachineId);
+        chips.push({
+          id: 'machine',
+          label: opt?.label || 'Machine',
+          onClear: () => setSelectedClientMachineId('all'),
+        });
+      }
+    }
+    if (selectedMonth !== getCurrentMonthValue()) {
+      const mOpt = MONTH_OPTIONS.find((o) => o.id === selectedMonth);
+      chips.push({
+        id: 'month',
+        label: `Month: ${mOpt?.label || selectedMonth}`,
+        onClear: () => {
+          setSelectedMonth(getCurrentMonthValue());
+          setCustomStartDate('');
+          setCustomEndDate('');
+        },
+      });
+    }
+    if (sortBy !== 'date_desc') {
+      const sOpt = RUNNING_LOG_SORT_OPTIONS.find((o) => o.id === sortBy);
+      chips.push({
+        id: 'sort',
+        label: `Sort: ${sOpt?.label || sortBy}`,
+        onClear: () => setSortBy('date_desc'),
+      });
+    }
+    return chips;
+  }, [
+    logsViewMode,
+    selectedSiteLocation,
+    siteOptions,
+    selectedClientMachineId,
+    clientMachineOptions,
+    selectedMonth,
+    sortBy,
+  ]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
 
 
-      {/* Main Header with Back Arrow, Title, Search Icon, 3-Dot More Menu */}
-      <MobileHeader
-        title="Daily Running Logs"
-        showBack={true}
-        showQuickAccess={false}
-        showMoreMenu={true}
-        backRoute="/dashboard"
-        actions={headerActions}
-        onSearchPress={() => setIsSearchVisible((prev) => !prev)}
-      />
+      {/* Main Header + View Mode Tabs (Auto-Hide on Scroll) */}
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Daily Running Logs"
+          showBack={true}
+          showQuickAccess={false}
+          showMoreMenu={true}
+          backRoute="/dashboard"
+          actions={headerActions}
+        />
 
-      {/* Optional Search Input Bar (smooth toggle) */}
-      {isSearchVisible && (
-        <View
-          style={[
-            styles.searchBarWrapper,
-            {
-              backgroundColor: theme.colors.canvasElevated,
-              borderBottomColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <SearchInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search by model, code, operator, remarks..."
-            onClear={() => setSearch('')}
-            autoFocus={true}
-          />
+        {/* 2. Top Navbar: Static View Mode Buttons (Clients | Machine | Operator) */}
+        <View style={[styles.segmentedToggleWrapper, { backgroundColor: theme.colors.canvas }]}>
+          <View style={[styles.tabButtonGroup, isWide && styles.segmentedToggleInnerWide]}>
+            <Button
+              variant={logsViewMode === 'client' ? 'primary' : 'outline'}
+              size="md"
+              shape="rounded"
+              style={styles.tabOptionBtn}
+              onPress={() => {
+                chrome.reset();
+                setLogsViewMode('client');
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: logsViewMode === 'client' }}
+              haptic="select"
+            >
+              Clients
+            </Button>
+            <Button
+              variant={logsViewMode === 'machine' ? 'primary' : 'outline'}
+              size="md"
+              shape="rounded"
+              style={styles.tabOptionBtn}
+              onPress={() => {
+                chrome.reset();
+                setLogsViewMode('machine');
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: logsViewMode === 'machine' }}
+              haptic="select"
+            >
+              Machine
+            </Button>
+            <Button
+              variant={logsViewMode === 'operator' ? 'primary' : 'outline'}
+              size="md"
+              shape="rounded"
+              style={styles.tabOptionBtn}
+              onPress={() => {
+                chrome.reset();
+                setLogsViewMode('operator');
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: logsViewMode === 'operator' }}
+              haptic="select"
+            >
+              Operator
+            </Button>
+          </View>
         </View>
-      )}
-
-      {/* 2. Top Navbar: Static View Mode Buttons (Clients | Machine | Operator) */}
-      <View style={styles.segmentedToggleWrapper}>
-        <View style={[styles.tabButtonGroup, isWide && styles.segmentedToggleInnerWide]}>
-          <Button
-            variant={logsViewMode === 'client' ? 'primary' : 'outline'}
-            size="md"
-            shape="rounded"
-            style={styles.tabOptionBtn}
-            onPress={() => setLogsViewMode('client')}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: logsViewMode === 'client' }}
-            haptic="select"
-          >
-            Clients
-          </Button>
-          <Button
-            variant={logsViewMode === 'machine' ? 'primary' : 'outline'}
-            size="md"
-            shape="rounded"
-            style={styles.tabOptionBtn}
-            onPress={() => setLogsViewMode('machine')}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: logsViewMode === 'machine' }}
-            haptic="select"
-          >
-            Machine
-          </Button>
-          <Button
-            variant={logsViewMode === 'operator' ? 'primary' : 'outline'}
-            size="md"
-            shape="rounded"
-            style={styles.tabOptionBtn}
-            onPress={() => setLogsViewMode('operator')}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: logsViewMode === 'operator' }}
-            haptic="select"
-          >
-            Operator
-          </Button>
-        </View>
-      </View>
+      </CollapsibleTopChrome>
 
       {/* Main Scrollable Body */}
       <ScrollView
+        {...chrome.scrollProps}
         style={styles.contentScroll}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingTop: chrome.topInset + spacingNumeric.md },
+        ]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={chrome.topInset}
             tintColor={theme.colors.link}
           />
         }
       >
-        {/* Reusable Filter Card */}
-        <RunningLogFilterPanel
-          viewMode={logsViewMode}
-          onViewModeChange={(mode) => setLogsViewMode(mode)}
-          showToggle={false}
-          machines={machinesList}
-          clients={clientsList}
-          clientSites={clientSites}
-          operators={activeOperators}
-          clientMachines={clientMachines}
-          selectedClientId={selectedClientId}
-          onSelectClient={(id) => {
-            setSelectedClientId(id);
-            setSelectedSiteLocation('');
-            setSelectedClientMachineId('all');
-          }}
-          selectedSite={selectedSiteLocation}
-          onSelectSite={(site) => setSelectedSiteLocation(site)}
-          selectedClientMachineId={selectedClientMachineId}
-          onSelectClientMachine={(mId) => setSelectedClientMachineId(mId)}
-          selectedMachineId={selectedMachineId}
-          onSelectMachine={(id) => setSelectedMachineId(id)}
-          selectedOperatorId={selectedOperatorId}
-          onSelectOperator={(id) => setSelectedOperatorId(id)}
-          selectedMonth={selectedMonth}
-          onSelectMonth={(m) => setSelectedMonth(m)}
-          customStartDate={customStartDate}
-          onSelectCustomStartDate={(d) => setCustomStartDate(d)}
-          customEndDate={customEndDate}
-          onSelectCustomEndDate={(d) => setCustomEndDate(d)}
+        {/* Canonical filter toolbar: search + active chips + sidebar trigger */}
+        <FilterToolbar
+          searchQuery={search}
+          onSearchChange={setSearch}
+          placeholder="Search model, code, operator, remarks..."
+          activeFilterCount={activeFilterCount}
+          activeFilters={activeFilterChips}
+          onResetFilters={handleResetFilters}
+          showFilterToggle
+          isFilterOpen={filterPanelOpen}
+          onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
+          style={{ marginBottom: spacingNumeric.sm }}
         />
+
+        {/* Canonical filter sidebar: one category-per-row right drawer */}
+        <FilterSidebar
+          visible={filterPanelOpen}
+          onClose={() => setFilterPanelOpen(false)}
+          title="Filters & Sorting"
+          activeFilterCount={activeFilterCount}
+          onResetAll={handleResetFilters}
+          onApply={() => setFilterPanelOpen(false)}
+          applyText={`Show ${filteredLogs.length} Log${filteredLogs.length === 1 ? '' : 's'}`}
+          testID="running-logs-filter-sidebar"
+        >
+          {logsViewMode === 'client' && (
+            <>
+              <FilterCategoryCard
+                title="Client"
+                isFiltered={Boolean(selectedClientId && clientsList[0]?.id && selectedClientId !== clientsList[0].id)}
+                testID="category-client"
+              >
+                <FilterOptionGroup
+                  label="Client"
+                  mode="accordion"
+                  searchable
+                  searchPlaceholder="Search client..."
+                  value={selectedClientId || 'all'}
+                  options={[{ id: 'all', label: 'All Clients' }, ...clientOptions]}
+                  onChange={(val) => {
+                    setSelectedClientId(val === 'all' ? '' : val);
+                    setSelectedSiteLocation('');
+                    setSelectedClientMachineId('all');
+                  }}
+                />
+              </FilterCategoryCard>
+
+              <FilterCategoryCard
+                title="Site & Location"
+                isFiltered={Boolean(selectedSiteLocation)}
+                testID="category-site"
+              >
+                <FilterOptionGroup
+                  label="Site"
+                  mode={siteOptions.length > 6 ? 'accordion' : 'chips'}
+                  searchable={siteOptions.length > 6}
+                  searchPlaceholder="Search site..."
+                  value={selectedSiteLocation || 'all'}
+                  options={siteOptions}
+                  onChange={(val) => setSelectedSiteLocation(val === 'all' ? '' : val)}
+                />
+              </FilterCategoryCard>
+
+              <FilterCategoryCard
+                title="Machine"
+                isFiltered={Boolean(selectedClientMachineId && selectedClientMachineId !== 'all')}
+                testID="category-client-machine"
+              >
+                <FilterOptionGroup
+                  label="Machine"
+                  mode={clientMachineOptions.length > 6 ? 'accordion' : 'chips'}
+                  searchable={clientMachineOptions.length > 6}
+                  searchPlaceholder="Search machine..."
+                  value={selectedClientMachineId || 'all'}
+                  options={clientMachineOptions}
+                  onChange={setSelectedClientMachineId}
+                />
+              </FilterCategoryCard>
+            </>
+          )}
+
+          {logsViewMode === 'machine' && (
+            <FilterCategoryCard
+              title="Machine"
+              isFiltered={Boolean(selectedMachineId && machinesList[0]?.id && selectedMachineId !== machinesList[0].id)}
+              testID="category-machine"
+            >
+              <FilterOptionGroup
+                label="Machine"
+                mode="accordion"
+                searchable
+                searchPlaceholder="Search machine..."
+                value={selectedMachineId}
+                options={machineOptions}
+                onChange={setSelectedMachineId}
+              />
+            </FilterCategoryCard>
+          )}
+
+          {logsViewMode === 'operator' && (
+            <FilterCategoryCard
+              title="Operator"
+              isFiltered={
+                Boolean(selectedOperatorId) &&
+                selectedOperatorId !== (activeOperators[0]?.id ?? '')
+              }
+              testID="category-operator"
+            >
+              <FilterOptionGroup
+                label="Operator"
+                mode="accordion"
+                searchable
+                searchPlaceholder="Search operator..."
+                value={selectedOperatorId}
+                options={operatorOptions}
+                onChange={setSelectedOperatorId}
+              />
+            </FilterCategoryCard>
+          )}
+
+          <FilterCategoryCard
+            title="Month"
+            isFiltered={selectedMonth !== getCurrentMonthValue()}
+            testID="category-month"
+          >
+            <FilterOptionGroup
+              label="Month"
+              mode="accordion"
+              searchable
+              searchPlaceholder="Search month..."
+              value={selectedMonth}
+              options={MONTH_OPTIONS}
+              onChange={setSelectedMonth}
+            />
+          </FilterCategoryCard>
+
+          {selectedMonth === 'custom' && (
+            <FilterCategoryCard title="Custom Date Range" testID="category-custom-range">
+              <View style={styles.customDateStack}>
+                <CustomDatePicker
+                  label="Start Date"
+                  outerLabel="Start Date"
+                  showPrefix={false}
+                  presentation="inline"
+                  value={customStartDate}
+                  onChange={(date) => setCustomStartDate(date)}
+                  placeholder="DD-MM-YYYY"
+                  allowAnyPast
+                  allowAnyFuture
+                  clearable
+                />
+                <CustomDatePicker
+                  label="End Date"
+                  outerLabel="End Date"
+                  showPrefix={false}
+                  presentation="inline"
+                  value={customEndDate}
+                  onChange={(date) => setCustomEndDate(date)}
+                  placeholder="DD-MM-YYYY"
+                  allowAnyPast
+                  allowAnyFuture
+                  clearable
+                />
+              </View>
+            </FilterCategoryCard>
+          )}
+
+          <FilterCategoryCard
+            title="Sort By"
+            isFiltered={sortBy !== 'date_desc'}
+            last
+            testID="category-sort-by"
+          >
+            <FilterOptionGroup
+              label="Sort Order"
+              mode="list"
+              value={sortBy}
+              options={RUNNING_LOG_SORT_OPTIONS}
+              onChange={(val) => setSortBy(val as RunningLogSortOption)}
+            />
+          </FilterCategoryCard>
+        </FilterSidebar>
 
         {/* Results Count Summary */}
         {!isLogsLoading && logs.length > 0 && (
@@ -786,6 +1141,32 @@ export default function RunningLogsScreen() {
         visible={showExportModal}
         onClose={() => setShowExportModal(false)}
         logs={filteredLogs}
+        fetchParams={{
+          viewMode: logsViewMode,
+          entityId:
+            logsViewMode === 'client'
+              ? selectedClientId
+              : logsViewMode === 'machine'
+              ? selectedMachineId
+              : selectedOperatorId,
+          clientId: logsViewMode === 'client' ? selectedClientId : undefined,
+          clientName:
+            logsViewMode === 'client' ? activeClient?.company_name : undefined,
+          machineId: logsViewMode === 'machine' ? selectedMachineId : undefined,
+          operatorId:
+            logsViewMode === 'operator' ? selectedOperatorId : undefined,
+          site: selectedSiteLocation || undefined,
+          clientMachineId:
+            logsViewMode === 'client' && selectedClientMachineId !== 'all'
+              ? selectedClientMachineId
+              : undefined,
+          month: selectedMonth,
+          customStartDate:
+            selectedMonth === 'custom' ? customStartDate : undefined,
+          customEndDate: selectedMonth === 'custom' ? customEndDate : undefined,
+          search: debouncedSearch || undefined,
+          sort: sortBy === 'date_asc' ? 'date-asc' : 'date-desc',
+        }}
         viewMode={logsViewMode}
         selectedEntityName={
           logsViewMode === 'client'
@@ -801,8 +1182,19 @@ export default function RunningLogsScreen() {
             ? `${customStartDate || 'Start'} to ${customEndDate || 'End'}`
             : 'Selected Month'
         }
+        selectedLocationLabel={selectedSiteLocation || undefined}
+        selectedMachineLabel={
+          logsViewMode === 'client' && selectedClientMachineId !== 'all'
+            ? machinesList.find((m) => m.id === selectedClientMachineId)
+                ?.model ||
+              machinesList.find((m) => m.id === selectedClientMachineId)
+                ?.machine_id ||
+              undefined
+            : undefined
+        }
         totalRunningHours={summaryMetrics.totalRunHours}
         totalBreakdowns={summaryMetrics.totalBreakdowns}
+        supervisorName={userProfile?.full_name || 'Operations Supervisor'}
       />
 
       {/* Admin-only Bulk Machine Logsheet Import guide (Excel upload runs on the web portal) */}
@@ -849,13 +1241,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     marginBottom: spacingNumeric.sm,
   },
-  searchBarWrapper: {
-    paddingHorizontal: spacingNumeric.md,
-    paddingVertical: spacingNumeric.sm,
-    borderBottomWidth: 1,
-    maxWidth: 1200,
-    width: '100%',
-    alignSelf: 'center',
+  customDateStack: {
+    gap: 10,
   },
   contentScroll: {
     flex: 1,

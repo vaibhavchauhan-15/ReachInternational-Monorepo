@@ -2,19 +2,25 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveOperationsSearchClauseDetailed } from "@/lib/data/operations/operations-search";
 import { getCurrentUser } from "@/lib/dal";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import { getMachines } from "@/lib/queries/machines";
 import { getClients } from "@/lib/queries/clients";
 import type { Machine, MachineWithEngineer, User } from "@reachinternational/types";
 import type { OperatorHourLog } from "@/components/dashboard/OperatorDashboard";
-import { parseBreakdownString, parseProfileShiftTime, parseTimeToMinutes, resolveSiteMatchCandidates } from "@reachinternational/utils";
+import {
+  parseBreakdownString,
+  parseProfileShiftTime,
+  parseTimeToMinutes,
+  resolveSiteMatchCandidates,
+  OPERATIONS_SEARCH_CANDIDATE_LIMIT,
+} from "@reachinternational/utils";
 import {
   getOperationsMachineLogsData,
   getOperationsClientLogsData,
   getOperationsOperatorLogsData,
   getOperationsAssignmentsData,
-  getCachedOperationsOperators,
 } from "@/lib/data/operations";
 
 /**
@@ -502,6 +508,8 @@ export interface OperationsLogsPageParams {
 export interface OperationsLogsPageResult {
   logs: any[];
   total: number;
+  /** True when entity pre-resolution hit the candidate cap; surface in the UI. */
+  searchTruncated: boolean;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -530,36 +538,19 @@ export const getOperationsLogsPage = cache(
 
     const supabase = createSupabaseAdminClient();
 
-    // Optimize: Pre-compute search relation lookups ONCE instead of duplicating across summaryQuery & dataQuery
+    // Canonical search (shared with Native): one resolution, one rule set.
+    // Entities are resolved from the cached filter lists without a silent 50-row
+    // cap; hitting the explicit candidate limit is reported to the caller.
     let searchOrClause: string | null = null;
+    let searchTruncated = false;
     if (params.search) {
-      const s = params.search.replace(/[,()"\n\r\\]/g, "").trim();
-      if (s) {
-        const [machRes, opRes, clientRes] = await Promise.all([
-          supabase
-            .from("machines")
-            .select("id")
-            .or(`machine_id.ilike.%${s}%,model.ilike.%${s}%,serial_number.ilike.%${s}%`)
-            .limit(50),
-          supabase.from("users").select("id").ilike("full_name", `%${s}%`).limit(50),
-          supabase.from("clients").select("id").ilike("company_name", `%${s}%`).limit(50),
-        ]);
-
-        const orClauses: string[] = [
-          `remarks.ilike.%${s}%`,
-          `location.ilike.%${s}%`,
-        ];
-        if (machRes.data && machRes.data.length > 0) {
-          orClauses.push(`machine_id.in.(${machRes.data.map((m) => m.id).join(",")})`);
-        }
-        if (opRes.data && opRes.data.length > 0) {
-          orClauses.push(`operator_id.in.(${opRes.data.map((u) => u.id).join(",")})`);
-        }
-        if (clientRes.data && clientRes.data.length > 0) {
-          orClauses.push(`client_id.in.(${clientRes.data.map((c) => c.id).join(",")})`);
-        }
-        searchOrClause = orClauses.join(",");
-      }
+      const resolution = await resolveOperationsSearchClauseDetailed(
+        params.search,
+        "all",
+        OPERATIONS_SEARCH_CANDIDATE_LIMIT
+      );
+      searchOrClause = resolution.clause;
+      searchTruncated = resolution.truncated;
     }
 
     // Helper to apply filters to a query builder
@@ -749,6 +740,7 @@ export const getOperationsLogsPage = cache(
     return {
       logs: formatted,
       total: totalCount,
+      searchTruncated,
       page,
       pageSize,
       totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),

@@ -14,6 +14,8 @@ export * from './states.ts';
 export * from './conflict.ts';
 export * from './operations-keys.ts';
 export * from './operations-dates.ts';
+export * from './operations-roster.ts';
+export * from './operations-export.ts';
 export * from './client-keys.ts';
 export * from './search.ts';
 export * from './shift.ts';

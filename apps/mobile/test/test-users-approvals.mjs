@@ -31,7 +31,7 @@ function assert(condition, message) {
 }
 
 try {
-  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users.tsx');
+  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users', 'index.tsx');
   const approvalsScreenPath = path.join(__dirname, 'app', '(app)', 'approvals.tsx');
   const usersDataHookPath = path.join(__dirname, 'lib', 'hooks', 'useUsersData.ts');
 
@@ -61,7 +61,7 @@ try {
 
   const kpiGridIndex = usersContent.indexOf('<KPIGrid');
   const bannerIndex = usersContent.indexOf('Pending Approvals in Central Queue');
-  const filtersPanelIndex = usersContent.indexOf('<UserFiltersPanel');
+  const filtersPanelIndex = usersContent.indexOf('<FilterSidebar');
 
   assert(
     kpiGridIndex !== -1 &&
@@ -69,16 +69,17 @@ try {
     filtersPanelIndex !== -1 &&
     kpiGridIndex < bannerIndex &&
     bannerIndex < filtersPanelIndex,
-    'users.tsx: Visual hierarchy cleanly places KPIGrid -> Centralized Approvals Banner -> UserFiltersPanel'
+    'users.tsx: Visual hierarchy cleanly places KPIGrid -> Centralized Approvals Banner -> FilterSidebar'
   );
 
   console.log('\n--- 3. Central Approvals Data Hook & Queue Integration ---');
-  assert(
-    usersDataContent.includes('useCentralApprovalCounts') &&
-    usersDataContent.includes("rpc('approval_counts')") &&
-    usersDataContent.includes(".from('approval_requests')"),
-    'useUsersData.ts: Integrates useCentralApprovalCounts with central approval_counts RPC and approval_requests'
-  );
+console.log('\n--- 3. Central Approvals Data Hook & Queue Integration ---');
+assert(
+  usersDataContent.includes('useCentralApprovalCounts') &&
+  usersDataContent.includes("rpc('approval_counts')") &&
+  !usersDataContent.includes(".from('approval_requests')"),
+  'useUsersData.ts: approval counts come from approval_counts RPC only (no exact-count fallback)'
+);
 
   console.log('\n--- 4. Mobile Centralized Approvals Screen Contract ---');
   assert(

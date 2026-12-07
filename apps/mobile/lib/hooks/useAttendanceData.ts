@@ -102,6 +102,16 @@ export function useAttendanceData({
 
   const allRows = attendanceResult.rows;
 
+  const availableStates = useMemo(() => {
+    const unique = new Set<string>();
+    for (const r of allRows) {
+      if (r.state && r.state.trim()) {
+        unique.add(r.state.trim());
+      }
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [allRows]);
+
   // 2. Filter & Sort Attendance Rows
   const filteredRows = useMemo(() => {
     let result = [...allRows];
@@ -119,17 +129,31 @@ export function useAttendanceData({
     }
 
     if (statusFilter !== 'all') {
-      result = result.filter((r) => r.status === statusFilter);
+      const normalizedStatus = statusFilter.toLowerCase();
+      if (normalizedStatus === 'present') {
+        result = result.filter((r) => r.status === 'PRESENT');
+      } else if (normalizedStatus === 'absent') {
+        result = result.filter((r) => r.status === 'ABSENT');
+      } else if (normalizedStatus === 'half_day') {
+        result = result.filter((r) => r.status === 'HALF_DAY');
+      } else if (normalizedStatus === 'has_absences') {
+        result = result.filter((r) => (r.absent_days || 0) > 0);
+      } else if (normalizedStatus === 'perfect') {
+        result = result.filter((r) => (r.absent_days || 0) === 0 && (r.present_days || 0) > 0);
+      } else {
+        result = result.filter((r) => r.status === statusFilter);
+      }
     }
 
     if (overtimeFilter === 'with_ot') {
       result = result.filter((r) => (r.overtime_minutes || 0) > 0);
-    } else if (overtimeFilter === 'no_ot') {
+    } else if (overtimeFilter === 'no_ot' || overtimeFilter === 'without_ot') {
       result = result.filter((r) => (r.overtime_minutes || 0) === 0);
     }
 
     if (stateFilter !== 'all') {
-      result = result.filter((r) => r.state === stateFilter);
+      const normalizedState = stateFilter.trim().toLowerCase();
+      result = result.filter((r) => (r.state || '').trim().toLowerCase() === normalizedState);
     }
 
     result.sort((a, b) => {
@@ -139,15 +163,19 @@ export function useAttendanceData({
         case 'name_desc':
           return b.full_name.localeCompare(a.full_name);
         case 'highest_present':
-          return (b.present_days || 0) - (a.present_days || 0);
+        case 'present_desc':
+          return (b.present_days || 0) - (a.present_days || 0) || a.full_name.localeCompare(b.full_name);
         case 'highest_absent':
-          return (b.absent_days || 0) - (a.absent_days || 0);
+        case 'absent_desc':
+          return (b.absent_days || 0) - (a.absent_days || 0) || a.full_name.localeCompare(b.full_name);
         case 'highest_ot':
-          return (b.overtime_minutes || 0) - (a.overtime_minutes || 0);
+        case 'ot_desc':
+          return (b.overtime_minutes || 0) - (a.overtime_minutes || 0) || a.full_name.localeCompare(b.full_name);
         case 'highest_hours':
-          return (b.worked_minutes || 0) - (a.worked_minutes || 0);
+        case 'worked_desc':
+          return (b.worked_minutes || 0) - (a.worked_minutes || 0) || a.full_name.localeCompare(b.full_name);
         default:
-          return 0;
+          return a.full_name.localeCompare(b.full_name);
       }
     });
 
@@ -184,6 +212,7 @@ export function useAttendanceData({
   return {
     allRows,
     rows: filteredRows,
+    availableStates,
     totalCount: filteredRows.length,
     scheduledDays: attendanceResult.scheduledDays,
     kpis,

@@ -163,11 +163,14 @@ Before ANY database change, inspect:
   - Unauthorized access (should be denied)
   - Edge cases (null values, boundary dates, duplicate submissions)
   - Concurrent operations (race conditions)
-- Run `pnpm verify:seed` after schema changes.
+- **Zero Test User/Fixture Flooding**: Reuse canonical seeded accounts (`EMP-0001`..`EMP-0338`) whenever isolation allows. When tests or benchmarks must create ephemeral users, clients, sites, shift codes, machines, assignments, logs, or rollups, provision only the strict minimum needed under a deterministic marker/prefix and include a self-healing pre-sweep for interrupted prior runs.
+- **Mandatory Post-Test & Post-Verification Cleanup (`try ... finally`)**: Every script or manual verification that creates test users or fixtures MUST delete them immediately in a `finally` block (including failed runs), clearing FK blockers (`approval_decisions`, `approval_events`, `approval_outbox`, `approval_requests`, `push_tickets`, `push_devices`, `notifications`, `user_notification_preferences`, `user_documents` + Storage objects, `machine_log_reviews`, `machine_hour_logs`, `machine_day_rollups`, `operator_machine_assignments`, `client_shift_codes`, `client_sites`, `audit_logs`, `public.users`) before calling `auth.admin.deleteUser(uid)` **and asserting `{ error }` is null**. Verify zero test users/fixtures remain after completion.
+- Run `pnpm verify:seed` after schema changes or Dev DB test sweeps.
 
 ### 10. Database-Specific Prohibitions
 
 - **NEVER** execute write operations, DDL, migrations, or data mutations against Production without explicit user instruction. (Read-only inspection, log queries, and SELECT queries on Production are permitted anytime).
+- **NEVER** flood the Development DB with test/benchmark users, clients, machines, shifts, or logs, or leave ephemeral test users (`auth.users` / `public.users`) or fixtures behind after test/verification completion, or swallow errors on `auth.admin.deleteUser()`.
 - **NEVER** disable RLS, even temporarily, without a migration to re-enable it.
 - **NEVER** use `TRUNCATE` or `DROP TABLE` without explicit user approval.
 - **NEVER** store passwords or secrets in database columns.

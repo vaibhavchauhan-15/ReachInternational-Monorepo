@@ -11,72 +11,38 @@ import { Text } from '../../ui/Text';
 import { useTheme } from '../../ui/ThemeProvider';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import { CheckCircle2, Clock, AlertTriangle, ArrowRight, Info } from '../../ui/icon';
+import { toneColors, type Tone } from '../../../lib/theming/tone';
+import { toHref } from '../../../lib/routing/dashboardRoutes';
+
+export type StatusCardStatus = 'success' | 'pending' | 'warning' | 'info' | 'default';
 
 export interface StatusCardProps {
   title: string;
-  status?: 'success' | 'pending' | 'warning' | 'info' | 'default';
+  status?: StatusCardStatus;
   label?: string;
   description?: string;
-  icon?: React.ComponentType<{ size?: number; color?: string; style?: any }>;
+  icon?: React.ComponentType<{ size?: number; color?: string; style?: object }>;
   href?: string;
   style?: StyleProp<ViewStyle>;
   monoValue?: boolean;
   children?: React.ReactNode;
 }
 
-const statusConfig = {
-  default: {
-    iconBgLight: 'rgba(100, 116, 139, 0.12)',
-    iconBgDark: 'rgba(148, 163, 184, 0.16)',
-    iconColorLight: '#64748b',
-    iconColorDark: '#94a3b8',
-    labelColorLight: '#171717',
-    labelColorDark: '#fafafa',
-    icon: Clock,
-  },
-  info: {
-    iconBgLight: 'rgba(14, 165, 233, 0.16)',
-    iconBgDark: 'rgba(56, 189, 248, 0.20)',
-    iconColorLight: '#0284c7',
-    iconColorDark: '#38bdf8',
-    labelColorLight: '#0284c7',
-    labelColorDark: '#38bdf8',
-    icon: Info,
-  },
-  success: {
-    iconBgLight: 'rgba(16, 185, 129, 0.16)',
-    iconBgDark: 'rgba(52, 211, 153, 0.20)',
-    iconColorLight: '#10b981',
-    iconColorDark: '#34d399',
-    labelColorLight: '#059669',
-    labelColorDark: '#34d399',
-    icon: CheckCircle2,
-  },
-  pending: {
-    iconBgLight: 'rgba(245, 158, 11, 0.16)',
-    iconBgDark: 'rgba(251, 191, 36, 0.20)',
-    iconColorLight: '#d97706',
-    iconColorDark: '#fbbf24',
-    labelColorLight: '#b45309',
-    labelColorDark: '#fbbf24',
-    icon: Clock,
-  },
-  warning: {
-    iconBgLight: 'rgba(244, 63, 94, 0.16)',
-    iconBgDark: 'rgba(251, 113, 133, 0.20)',
-    iconColorLight: '#e11d48',
-    iconColorDark: '#fb7185',
-    labelColorLight: '#e11d48',
-    labelColorDark: '#fb7185',
-    icon: AlertTriangle,
-  },
-};
+const statusIcons = {
+  default: Clock,
+  info: Info,
+  success: CheckCircle2,
+  pending: Clock,
+  warning: AlertTriangle,
+} as const;
 
-const resolveRoute = (href?: string): string | null => {
-  if (!href) return null;
-  const cleanRoute = href.replace(/^\/\(app\)/, '');
-  if (cleanRoute.startsWith('/audit')) return '/dashboard';
-  return cleanRoute;
+/** Status tone per status value; label text uses the deep tone, chrome the base tone. */
+const statusTones: Record<StatusCardStatus, Tone> = {
+  default: 'neutral',
+  info: 'info',
+  success: 'success',
+  pending: 'warning',
+  warning: 'danger',
 };
 
 export const StatusCard: React.FC<StatusCardProps> = ({
@@ -90,16 +56,14 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   monoValue = false,
   children,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { theme } = useTheme();
   const router = useRouter();
-  const config = statusConfig[status] || statusConfig.default;
-  const Icon = customIcon || config.icon;
-  const targetRoute = resolveRoute(href);
+  const tone = toneColors(statusTones[status] ?? 'neutral', theme.colors);
+  const Icon = customIcon || statusIcons[status] || statusIcons.default;
+  const targetRoute = href ? toHref(href) : null;
 
   const handlePress = () => {
-    if (targetRoute) {
-      router.push(targetRoute as any);
-    }
+    if (targetRoute) router.push(targetRoute);
   };
 
   return (
@@ -107,57 +71,34 @@ export const StatusCard: React.FC<StatusCardProps> = ({
       onPress={targetRoute ? handlePress : undefined}
       className="p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex-col justify-between"
       style={[styles.card, style]}
+      accessibilityRole={targetRoute ? 'button' : undefined}
     >
       <View style={styles.topRow}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[
-            styles.eyebrow,
-            { color: isDark ? '#94a3b8' : '#64748b' },
-          ]}
-        >
+        <Text variant="micro" weight="semibold" style={[styles.eyebrow, { color: theme.colors.mute }]}>
           {title}
         </Text>
-        {targetRoute ? (
-          <ArrowRight size={14} color={isDark ? '#94a3b8' : '#64748b'} />
-        ) : null}
+        {targetRoute ? <ArrowRight size={14} color={theme.colors.mute} /> : null}
       </View>
 
       {label ? (
         <View style={styles.contentRow}>
-          <View
-            style={[
-              styles.iconCircle,
-              {
-                backgroundColor: isDark ? config.iconBgDark : config.iconBgLight,
-              },
-            ]}
-          >
-            <Icon
-              size={18}
-              color={isDark ? config.iconColorDark : config.iconColorLight}
-            />
+          <View style={[styles.iconCircle, { backgroundColor: tone.bg }]}>
+            <Icon size={18} color={tone.fg} />
           </View>
 
           <View style={styles.textContainer}>
             <Text
               variant={monoValue ? 'mono' : 'subheading'}
               weight="semibold"
-              style={[
-                styles.label,
-                { color: isDark ? config.labelColorDark : config.labelColorLight },
-              ]}
+              style={[styles.label, { color: status === 'default' ? theme.colors.ink : tone.fg }]}
+              numberOfLines={1}
             >
               {label}
             </Text>
             {description ? (
               <Text
                 variant="caption"
-                style={[
-                  styles.description,
-                  { color: isDark ? '#94a3b8' : '#64748b' },
-                ]}
+                style={[styles.description, { color: theme.colors.mute }]}
                 numberOfLines={2}
               >
                 {description}
@@ -231,7 +172,6 @@ const styles = StyleSheet.create({
     marginTop: spacingNumeric.sm,
     paddingTop: spacingNumeric.xs + 2,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(148, 163, 184, 0.2)',
   },
   childrenOnly: {
     paddingTop: spacingNumeric.xs,

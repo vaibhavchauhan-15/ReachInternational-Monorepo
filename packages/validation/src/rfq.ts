@@ -40,9 +40,9 @@ export const quoteLineKindEnum = z.enum([
 export const rfqItemSchema = z
   .object({
     requirement_type: rfqRequirementEnum,
-    equipment_id: z.string().guid().optional().nullable().or(z.literal("")),
-    category_id: z.string().guid().optional().nullable().or(z.literal("")),
-    brand_id: z.string().guid().optional().nullable().or(z.literal("")),
+    equipment_id: z.guid().optional().nullable().or(z.literal("")),
+    category_id: z.guid().optional().nullable().or(z.literal("")),
+    brand_id: z.guid().optional().nullable().or(z.literal("")),
     custom_description: z.string().trim().max(500).optional().nullable().or(z.literal("")),
     quantity: z.coerce
       .number()
@@ -101,7 +101,7 @@ export const rfqItemSchema = z
 export type RfqItemInput = z.infer<typeof rfqItemSchema>;
 
 export const rfqAttachmentInputSchema = z.object({
-  id: z.string().guid().optional(),
+  id: z.guid().optional(),
   storage_path: z.string().min(1, "Storage path required"),
   original_name: z.string().min(1, "Original name required"),
   mime_type: z.string().min(1, "MIME type required"),
@@ -111,8 +111,8 @@ export const rfqAttachmentInputSchema = z.object({
 export type RfqAttachmentInput = z.infer<typeof rfqAttachmentInputSchema>;
 
 export const rfqSubmissionSchema = z.object({
-  id: z.string().guid().optional(),
-  idempotency_key: z.string().guid().optional(),
+  id: z.guid().optional(),
+  idempotency_key: z.guid().optional(),
   source: rfqSourceEnum.default("website"),
 
   // Company details
@@ -212,7 +212,7 @@ export type RfqSubmissionInput = z.infer<typeof rfqSubmissionSchema>;
 
 // Admin mutating action schemas
 export const rfqStatusUpdateSchema = z.object({
-  id: z.string().guid("Invalid RFQ reference"),
+  id: z.guid("Invalid RFQ reference"),
   to_status: rfqStatusEnum,
   expected_version: z.number().int().min(1),
   lost_reason: z
@@ -234,26 +234,26 @@ export const rfqStatusUpdateSchema = z.object({
 export type RfqStatusUpdateInput = z.infer<typeof rfqStatusUpdateSchema>;
 
 export const rfqAssignSchema = z.object({
-  id: z.string().guid("Invalid RFQ reference"),
-  assigned_to: z.string().guid().optional().nullable(),
+  id: z.guid("Invalid RFQ reference"),
+  assigned_to: z.guid().optional().nullable(),
   expected_version: z.number().int().min(1),
 });
 export type RfqAssignInput = z.infer<typeof rfqAssignSchema>;
 
 export const rfqNoteSchema = z.object({
-  id: z.string().guid("Invalid RFQ reference"),
+  id: z.guid("Invalid RFQ reference"),
   text: z.string().trim().min(1, "Note cannot be empty").max(2000),
 });
 export type RfqNoteInput = z.infer<typeof rfqNoteSchema>;
 
 export const rfqFollowUpSchema = z.object({
-  id: z.string().guid("Invalid RFQ reference"),
+  id: z.guid("Invalid RFQ reference"),
   follow_up_at: z.string().datetime().nullable(),
 });
 export type RfqFollowUpInput = z.infer<typeof rfqFollowUpSchema>;
 
 export const rfqContactLogSchema = z.object({
-  id: z.string().guid("Invalid RFQ reference"),
+  id: z.guid("Invalid RFQ reference"),
   channel: z.enum(["phone", "whatsapp", "email", "meeting", "other"]),
   summary: z.string().trim().min(1, "Summary is required").max(2000),
 });

@@ -1,13 +1,16 @@
 import React from "react";
 import type { StyleProp, TextStyle } from "react-native";
 import { getSearchMatchSegments } from "@reachinternational/utils";
-import type { TypeVariant } from "@reachinternational/design-tokens";
 import { Text } from "./Text";
+
+type TextVariant = React.ComponentProps<typeof Text>["variant"];
+
+const EMPTY_SEGMENTS: ReadonlyArray<{ text: string; isMatch: boolean }> = [];
 
 export interface HighlightTextProps {
   text: string | null | undefined;
   query: string | undefined;
-  variant?: TypeVariant;
+  variant?: TextVariant;
   weight?: 'normal' | 'medium' | 'semibold' | 'bold' | string;
   style?: StyleProp<TextStyle>;
   matchStyle?: StyleProp<TextStyle>;
@@ -27,7 +30,17 @@ export function HighlightText({
   matchStyle,
   numberOfLines,
 }: HighlightTextProps) {
-  const segments = getSearchMatchSegments(text, query);
+  // Fast path: no query (or nothing to match) means no segment allocation per row render.
+  const hasQuery = Boolean(query && query.trim());
+  const segments = hasQuery ? getSearchMatchSegments(text, query) : EMPTY_SEGMENTS;
+
+  if (!hasQuery) {
+    return (
+      <Text variant={variant} weight={weight} style={style as any} numberOfLines={numberOfLines}>
+        {text ?? ""}
+      </Text>
+    );
+  }
 
   if (segments.length === 0) {
     return (

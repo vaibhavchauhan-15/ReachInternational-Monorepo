@@ -11,6 +11,47 @@ It provides complete cross-platform parity between the Next.js Web App (`apps/we
 
 > **⚠️ REMOVED (2026-09-16)**: The Operations Log Detail Modal (`OperationsLogDetailModal.tsx`) has been completely removed per user feedback. Log rows in `OperationsLogsTable.tsx` and `OperationsLogsMobileList.tsx` are fully non-clickable; the row eye (view) icon was replaced with a destructive delete (trash) icon wired through `deleteOperatorHourLogAction` with a `ConfirmationDialog` guard. The delete control is RBAC-gated per row via an optional `canDeleteLog?: (log: MachineHourLog) => boolean` prop (supplied by `OperationsLogsTab.tsx` from `userRole`/`user`; mirrors the server action: supervisor+ may delete any log, operators only their own within 24h). Historical references to the detail modal below are retained for archival context only.
 
+---
+
+## 0.15. Interactive 6-Metric Today Shift Monitor KPI Strip & Web/Native Summary Parity (`apps/web`, `apps/mobile`, `packages/utils`, `supabase`, 2026-12-04)
+
+> **Scope**: Upgrade `TodayShiftMonitorKPIStrip` on both Web and Native Mobile from 4 static cards (`total`, `entered`, `pending`, `unassigned`) into interactive, memoized, WCAG 2.2 AA status-filter controls covering the canonical 6 metrics (`Total Shift`, `Entered`, `Pending`, `Unassigned`, `Breakdown`, `Maintenance`) with identical labels, toggle logic, date+client summary scoping, and token colors across both platforms.
+
+- **Database (`supabase/migrations/271_shift_monitor_summary_breakdown_maintenance.sql` + rollback)**: Extended existing `public.get_today_shift_monitor_page` and `public._get_today_shift_monitor_summary_impl` in place (zero new RPCs) to include `breakdown` (`machine_health_status = 'breakdown'`) and `maintenance` (`machine_health_status = 'under_maintenance' OR machine_status = 'under_maintenance'`) in `summary` and in `get_today_shift_monitor_page`'s `filtered` CTE (`p_status` filter). Applied to Dev DB (`vlmxciuogczumumrwyot`).
+- **Shared Contract (`packages/utils/src/operations-roster.ts`)**: Added `TODAY_SHIFT_KPI_STATUS_VALUES`, `TODAY_SHIFT_KPI_LABELS`, `TODAY_SHIFT_KPI_METRICS`, `EMPTY_TODAY_SHIFT_SUMMARY`, `TodayShiftSummary`, `TodayShiftKPIStatus`, `TodayShiftKPITone`, `resolveNextMonitorStatus`, and `toTodayShiftSummary`. Both Web and Native consume this single shared export for card order, labels, status keys, and toggle behavior (click applies filter, click again clears to `'all'`).
+- **Web (`apps/web/components/operations/TodayShiftMonitorKPIStrip.tsx`, `TodayShiftMonitorTab.tsx`, `MonitorSkeleton.tsx`, `monitor-state.ts`, `monitor-options.ts`, `today-shift-monitor.ts`)**: Real `<button type="button">` cards (`aria-pressed`, native Enter/Space keyboard activation, Geist Mono `tabular-nums`, fixed `h-[84px]` height matching `TodayShiftMonitorKPISkeleton` & `MonitorSkeleton` for CLS 0), strict Geist/Reach tokens (`#10b981`, `#f5a623`, `#ee0000`, `#3b82f6`, Reach Sky `#0287c7`/`#0ea5e9`, Dark `#171717` cards / `#262626` borders), `React.memo` + `displayName = "TodayShiftMonitorKPIStrip"`, URL `?status=...` updates via `TodayShiftMonitorTab` `handleStatusChange`, `MONITOR_STATUS_VALUES` and `buildMonitorStatusOptions` updated to all 6 statuses, and `unstable_cache` key bumped to `operations-today-shift-monitor-page-v2`.
+- **Native Mobile (`apps/mobile/components/operations/TodayShiftMonitorKPIStrip.tsx`, `MobileTodayShiftMonitorTab.tsx`, `lib/hooks/useOperationsData.ts`)**: `KPIGrid columns={6}` with `Pressable` (`variant="cardSelect"`, `haptic="select"`, `accessibilityRole="button"`, `accessibilityState={{ selected }}`, `minHeight: 84, height: 84` matching `TodayShiftMonitorKPISkeleton`), zero raw typography in `StyleSheet.create`, `React.memo` + `displayName = 'TodayShiftMonitorKPIStrip'`. `MobileTodayShiftMonitorTab` keeps `useTodayShiftMonitor` untouched and computes `summary` via `toTodayShiftSummary(summarizeRoster(filterRoster(rows, { clientId: clientFilter })))` so counts match Web's date + client-scoped RPC summary regardless of active status, shift, search, or sort filters. `RunningLogSummaryCard.tsx` (`/running-logs`) left untouched.
+
+---
+
+## 0.14. Native Operations Surface — Lazy Tabs, Paused Inactive Work & Virtualized Dropdowns (`apps/mobile`, 2026-12-04)
+
+> **Scope**: mobile rendering and data-fetch lifecycle only. No RPC signature, DB object, business rule, UI copy or optimistic/offline behaviour changed. Web is unchanged; the mobile single-flight contract mirrors `apps/web/components/operations/TodayShiftMonitorTab.tsx`.
+
+- **Lazy tab mounting (`app/(app)/operations.tsx`)**: `mountedTabs: ReadonlySet<OpsTab>` seeded with the initial tab; a tab is mounted on first visit and released after `INACTIVE_TAB_UNMOUNT_MS = 5 * 60_000` (timer keyed on `[activeTab, mountedTabs]`, `activeTabRef` prevents releasing the active tab). Entry / History / Today keep their 0 ms `display` toggle and `collapsable={false}`, so switching back to a still-mounted tab stays instant while an abandoned tab no longer pins its rows in the heap.
+- **Paused inactive work**: `useIsFocused() && activeTab === <tab>` is passed as `isActive` to `MobileOperatorEntryCard`, `MobileOperatorHistoryTab` and `MobileTodayShiftMonitorTab`, and as `enabled` to `useOperatorEntryContext` / `useOperatorHistoryCount`. A hidden tab therefore holds zero polls and zero realtime subscriptions; `MobileTodayShiftMonitorTab`'s `useFocusEffect` returns before creating the channel and its cleanup unsubscribes on deactivation.
+- **Single refresh cascade**: `handleDataRefresh` invalidates the 8 `ROSTER_REFRESH_KEYS` groups with `refetchType: 'active'` in one `Promise.all` — inactive surfaces are marked stale, never fetched — and the duplicate imperative `refetch` of the entry-context query was removed (it issued a second roster RPC per pull-to-refresh).
+- **Roster single-flight (`lib/hooks/useOperationsData.ts`)**: module-level `rosterRequestSeq` + `beginRosterRequest()` mirrors the web `requestSeqRef` guard; both roster RPCs forward React Query's `AbortSignal`; the query key is hoisted so a superseded response resolves that key's cached roster (paginated: cached page for the same page number) instead of overwriting the visible roster, and a superseded response with no cache returns its payload rather than `[]` (an empty array would render a false empty state until the next poll).
+- **Virtualized assignment dropdowns (`components/operations/MobileAssignPersonnelModal.tsx`)**: the equipment, supervisor and operator panels are `FlatList`s with `keyExtractor` on `item.id`, typed `ListRenderItem` callbacks, `initialNumToRender={10}`, `maxToRenderPerBatch={10}`, `windowSize={5}`, `updateCellsBatchingPeriod={50}`, `removeClippedSubviews={Platform.OS === 'android'}`, and preserved empty/footer components. `getItemLayout` is derived from a row height measured once via `onLayout` on row 0 (equipment + supervisors; a hardcoded constant would clip under the OS accessibility type scale) and is intentionally omitted for operator rows because `candidateNameRow` uses `flexWrap: 'wrap'`. The dialog body is itself a `FlatList` over a frozen single-element `MODAL_BODY_SPACERS` with the form as `ListHeaderComponent` (`removeClippedSubviews={false}`), which supplies the VirtualizedList context the nested lists need — RN 0.88 only emits its nested-list warning for VirtualizedLists inside a plain `ScrollView`.
+- **Row hot path**: the three row renderers are memoized `useCallback`s over one `useMemo` `dropdownStyles` object (per theme/dark flag), so no style object is allocated per row or keystroke; `machineOperatorCounts` and `fleetOperatorCounts` Maps replace the two per-row `.filter()` scans over the assignment arrays. Show-more pagination (25-step increments with exact remaining counts), row hierarchy, tokens and 44 px targets are unchanged.
+- **Verification**: mobile `tsc --noEmit` exit 0, `node apps/mobile/run-tests.mjs` 376/376, `pnpm lint` exit 0 (0 errors). Runtime metrics (cold open ≤ 2.5 s, 60 fps scroll, no long task > 50 ms, flat heap after 10 tab switches) are **NOT RUN** — recorded with the measurement procedure in `AI/CURRENT_TASK.md`.
+
+---
+
+## 0.13. Shared Pure Operations Roster Utility (`packages/utils/src/operations-roster.ts`, 2026-12-04)
+
+> **Additive shared module**: no Web/Mobile consumer was migrated in this task and no RPC/copy changed. This is the canonical target for the Today Shift Monitor rules currently duplicated across `apps/web/components/operations/TodayShiftMonitorTab.tsx`, `apps/web/components/operations/logs/OperationsLogsTable.tsx`, `apps/web/lib/data/operations/today-shift-monitor.ts`, and `apps/mobile/components/operations/MobileTodayShiftMonitorTab.tsx`.
+
+- **Exports**: nine pure typed functions — `normalizeRoster`, `dedupeRoster`, `filterRoster`, `sortRoster`, `summarizeRoster`, `groupRosterByMachine`, `groupRosterByDate`, `matchesSearch`, `normalizeRosterSearchQuery` — plus `OPERATIONS_STATUS_ORDER` (`pending, entered, unassigned, breakdown, maintenance`), `OPERATIONS_ROSTER_UNKNOWN_DATE`, and the row/filter/summary/machine-group/date-group types.
+- **Reuse**: `dedupeRoster` delegates to `dedupeShiftMonitorRows` (`./shift.ts`); `filterRoster` uses `normalizeOperationsFilter` (`./operations-keys.ts`); date keys use `parseTimeToMinutes` (`./date.ts`). Zero React/Supabase/platform APIs, zero `any`, zero new dependencies.
+- **Status semantics**: `pending`/`entered`/`unassigned` are exclusive row statuses from `machine_hour_logs`; `breakdown`/`maintenance` are machine-health overlays (a row may count in both an entry status and an overlay), matching the existing Web/Mobile KPI strips.
+- **Sort keys**: `date-asc | date-desc | hours-asc | hours-desc | meter-asc | meter-desc`; primary key -> `created_at` DESC -> `id`/`log_id` ASC -> original input index; nulls stay last in both directions; legacy `time_asc`/`time_desc` map to the date keys and unknown keys fall back to `date-desc`.
+- **Search**: trims, lowercases, strips diacritics, and matches machine_id/machine_code, serial, model, site_name/location/client_city, remarks, operator name/phone/employee id, client name/code. The list is documented at the top of the file; `remarks` is an intentional addition beyond the migration 266 predicate.
+- **Filter client selectors**: raw client UUID, `unassigned` (no client id and blank/`Available / Unassigned` name), and `name:<client name>` are all accepted.
+- **Tests**: `packages/utils/src/operations-roster.test.ts` — 42 assertions; utils suite 143/143; `tsc --noEmit` exit 0; `pnpm lint` exit 0 (0 errors).
+
+---
+
 ## 0.12. Server-Authoritative Operations Writes + Single-Pass Monitor RPC (2026-12-02)
 
 **Authorization is database-enforced, not client-asserted.**
@@ -1078,4 +1119,24 @@ Addresses user feedback on `/operations?view=machine` to condense daily shift lo
    - Tapping card header expands shift details with full touch controls (min 44px touch targets).
    - Added "Expand All" / "Collapse All" toggle to top header strip.
 
+---
 
+## 27. Streaming CSV Export, Decomposed A4 Print Architecture & Web/Native Parity (2026-12-04)
+
+### Streaming Export Endpoint (`/api/operations/export`)
+- **Authentication & Authorization**: `GET` / `HEAD` / `OPTIONS` handlers validate SSR cookies or `Bearer` token via Supabase and enforce the canonical export role allowlist (`super_admin`, `admin`, `manager`, `supervisor`, `operator` self-scoped; rejects `hr`, `client`, `sales`, `marketing`, and `anon`).
+- **Single-Query Read Model & Keyset Streaming**: Uses `public.machine_hour_logs_export_view` (`security_invoker = true`, Migration `273`) for 1-query full-text search across log/machine/client/operator fields under caller RLS, streaming `1,000`-row batches ordered by `(log_date, created_at, id)` with per-row CRLF termination and `.abortSignal(request.signal)`.
+- **Explicit Limits & Response Headers**: Emits `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=...`, `Cache-Control: no-store`, `X-Export-Row-Count`, `X-Export-Max-Rows` (`50,000`), and `X-Export-Generated-At`. Exceeding `50,000` rows returns HTTP `422` with count headers/body — zero silent truncation.
+- **Compatibility Action (`getOperationsExportLogsAction`)**: Delegates to `@/lib/operations/export-filters` without 3 pre-queries for bounded `5,000`-row Print/Excel preview. Historical dead branch `else if (userRole === "client")` at `operators.ts#L1256-L1264` preserved untouched and documented.
+
+### Decomposed A4 Print & Native Mobile Parity
+- **Web (`components/operations/print/*`, `lib/pdf/{pdf-print-styles.ts,pdf-utils.ts}`)**: Modular `print-pagination.ts`, `SupervisorPrintHeader`, `SupervisorPrintTable`, `SupervisorPrintControls`, `SupervisorPrintSkeleton`; forced light tokens (`color-scheme: light !important`) in `@media print`; repeated header, filter summary, and `Page X of Y` on every page; 3-column signature block; streaming CSV download with progress + `Cancel Export` + toast feedback.
+- **Mobile (`components/operations/OperationsExportModal.tsx`, `lib/queries/operationsExport.ts`, `app/(app)/running-logs.tsx`)**: Full `fetchParams` wired from `running-logs.tsx`; shared `@reachinternational/utils` copy/filter badges/query serializer; cancelable `createDownloadResumable` + `Sharing.shareAsync`; unified 31-column offline fallback; zero raw typography errors (`check-typography.mjs` = `0`).
+
+
+
+
+
+## Search semantics (2.3)
+
+See [operations-search.md](./operations-search.md) for the canonical Web/Native/export search contract, measured plans, and index rationale.

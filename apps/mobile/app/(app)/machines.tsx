@@ -21,7 +21,16 @@ import {
   ErrorState,
   SlowNetworkBanner,
   ScrollAreaFlatList,
+  FilterToolbar,
+  FilterSidebar,
+  FilterCategoryCard,
+  FilterOptionGroup,
+  type FilterOption,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { usePersistentListState } from '../../lib/hooks/usePersistentListState';
 import { MobileMachineCard } from '../../components/machines/MobileMachineCard';
 import { Pressable } from '../../components/ui/touch/Pressable';
@@ -33,9 +42,6 @@ import {
   MachineCategoryModal,
   MobileMachineListSkeleton,
   MachineKPIStrip,
-  MachineFilterPanel,
-  MachineFilterSidebar,
-  type FilterOption,
 } from '../../components/machines';
 import { MachineModal } from '../../components/machines/MachineModal';
 import { MeterLogModal } from '../../components/work/MeterLogModal';
@@ -180,8 +186,6 @@ export default function MachinesScreen() {
   );
 
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  // Filter drawer + modals mount on first authorised open (never in the initial tree).
-  const [filterDrawerMounted, setFilterDrawerMounted] = useState(false);
 
   const handleSearchSubmit = useCallback(() => {
     setSearch(search, true);
@@ -194,7 +198,6 @@ export default function MachinesScreen() {
   const handleOpenFilterPanel = useCallback(
     (open: boolean | ((prev: boolean) => boolean)) => {
       const next = typeof open === 'function' ? open(filterPanelOpen) : open;
-      if (next) setFilterDrawerMounted(true);
       setFilterPanelOpen(next);
     },
     [filterPanelOpen]
@@ -275,6 +278,7 @@ export default function MachinesScreen() {
   // Selection & Details view
   const [selectedMachine, setSelectedMachine] = useState<any | null>(null);
   const [detailInitialTab, setDetailInitialTab] = useState<'overview' | 'running_hours' | 'audit_trail'>('overview');
+  const chrome = useCollapsibleScrollChrome({ disabled: Boolean(selectedMachine) });
 
   // Action Modals — each one mounts lazily on first authorised use.
   const [machineModalOpen, setMachineModalOpen] = useState(false);
@@ -364,6 +368,7 @@ export default function MachinesScreen() {
     const onBackPress = () => {
       // Overlays own the back gesture while open (drawer, modals, sheets, dialogs)
       if (anyOverlayOpen) return false;
+      chrome.reset();
       setSelectedMachine(null);
       setDetailInitialTab('overview');
       return true;
@@ -371,7 +376,7 @@ export default function MachinesScreen() {
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backHandler.remove();
-  }, [selectedMachine, anyOverlayOpen]);
+  }, [selectedMachine, anyOverlayOpen, chrome]);
 
   // Deep Link Parameter resolution with role-scoped lookups
   const handledDeepLinkRef = useRef<string | null>(null);
@@ -688,34 +693,19 @@ export default function MachinesScreen() {
         {/* 4-Card KPI Metric Grid: fleet aggregate counts are never fetched/rendered for operators */}
         {canViewFleet && kpis && <MachineKPIStrip stats={kpis} isLoading={isKPIsLoading} />}
 
-        {/* Modular Filter & Search Panel (FLEET_VIEW capability only) */}
+        {/* Canonical filter toolbar: search + sidebar trigger (FLEET_VIEW capability only) */}
         {canViewFleet && (
-          <MachineFilterPanel
-            search={search}
-            setSearch={setSearch}
-            debouncedSearch={debouncedSearch}
-            handleClearSearch={handleClearSearch}
-            handleSearchSubmit={handleSearchSubmit}
-            isSearching={isSearching}
-            filterPanelOpen={filterPanelOpen}
-            setFilterPanelOpen={handleOpenFilterPanel}
+          <FilterToolbar
+            searchQuery={search}
+            onSearchChange={setSearch}
+            placeholder="Search machine ID, model, serial number..."
             activeFilterCount={activeFilterCount}
-            handleResetAllFilters={handleResetAllFilters}
-            rentalFilter={rentalFilter}
-            setRentalFilter={setRentalFilter}
-            healthFilter={healthFilter}
-            setHealthFilter={setHealthFilter}
-            supervisorFilter={supervisorFilter}
-            setSupervisorFilter={setSupervisorFilter}
-            clientFilter={clientFilter}
-            setClientFilter={setClientFilter}
-            sortBy={sortBy}
-            setSortBy={setSortBy}
-            rentalFilterOptions={RENTAL_FILTER_OPTIONS}
-            healthFilterOptions={HEALTH_FILTER_OPTIONS}
-            supervisorFilterOptions={supervisorFilterOptions}
-            clientFilterOptions={clientFilterOptions}
-            sortOptions={SORT_OPTIONS}
+            onResetFilters={handleResetAllFilters}
+            onSubmitSearch={handleSearchSubmit}
+            isLoading={isSearching}
+            showFilterToggle
+            isFilterOpen={filterPanelOpen}
+            onToggleFilter={() => handleOpenFilterPanel((prev) => !prev)}
           />
         )}
 
@@ -959,6 +949,7 @@ export default function MachinesScreen() {
             machine={selectedMachine}
             initialTab={detailInitialTab}
             onBack={() => {
+              chrome.reset();
               setSelectedMachine(null);
               setDetailInitialTab('overview');
             }}
@@ -973,6 +964,7 @@ export default function MachinesScreen() {
             }}
             onMachineDeleted={(deletedId?: string) => {
               const idToRemove = deletedId || selectedMachine?.id;
+              chrome.reset();
               setSelectedMachine(null);
               setDetailInitialTab('overview');
               if (idToRemove) {
@@ -987,16 +979,19 @@ export default function MachinesScreen() {
         </Animated.View>
       ) : (
         <>
-          {/* Top Standardized Mobile Header */}
-          <MobileHeader
-            title="Machines"
-            showBack={true}
-            backRoute="/dashboard"
-            actions={headerActions}
-          />
+          {/* Top Standardized Mobile Header with scroll-driven hide/reveal */}
+          <CollapsibleTopChrome chrome={chrome}>
+            <MobileHeader
+              title="Machines"
+              showBack={true}
+              backRoute="/dashboard"
+              actions={headerActions}
+            />
+          </CollapsibleTopChrome>
 
           {/* Virtualized FlatList: 10-row progressive chunks with a static header */}
           <ScrollAreaFlatList
+            chrome={chrome}
             data={isLoading && machines.length === 0 ? [] : machines}
             renderItem={renderMachineItem}
             keyExtractor={(item) => item.id}
@@ -1011,11 +1006,12 @@ export default function MachinesScreen() {
             windowSize={5}
             removeClippedSubviews={Platform.OS === 'android'}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, { paddingTop: chrome.topInset + spacingNumeric.sm }]}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
+                progressViewOffset={chrome.topInset}
                 tintColor={theme.colors.link}
               />
             }
@@ -1121,32 +1117,95 @@ export default function MachinesScreen() {
         />
       )}
 
-      {/* Category-Wise Filter Sidebar Drawer (FLEET_VIEW capability, mounted on first open) */}
-      {filterDrawerMounted && canViewFleet && (
-        <MachineFilterSidebar
+      {/* Canonical filter sidebar: one category-per-row right drawer (FLEET_VIEW only) */}
+      {canViewFleet && (
+        <FilterSidebar
           visible={filterPanelOpen}
           onClose={() => setFilterPanelOpen(false)}
+          title="Filters & Sorting"
           activeFilterCount={activeFilterCount}
-          totalFilteredCount={totalCount}
-          totalFleetCount={totalCount}
-          rentalFilter={rentalFilter}
-          setRentalFilter={setRentalFilter}
-          healthFilter={healthFilter}
-          setHealthFilter={setHealthFilter}
-          supervisorFilter={supervisorFilter}
-          setSupervisorFilter={setSupervisorFilter}
-          clientFilter={clientFilter}
-          setClientFilter={setClientFilter}
-          sortBy={sortBy}
-          setSortBy={setSortBy}
-          rentalFilterOptions={RENTAL_FILTER_OPTIONS}
-          healthFilterOptions={HEALTH_FILTER_OPTIONS}
-          supervisorFilterOptions={supervisorFilterOptions}
-          clientFilterOptions={clientFilterOptions}
-          sortOptions={SORT_OPTIONS}
-          isLoadingOptions={isLoadingOptions}
-          onResetAllFilters={handleResetAllFilters}
-        />
+          onResetAll={handleResetAllFilters}
+          onApply={() => setFilterPanelOpen(false)}
+          applyText={`Show ${totalCount} ${totalCount === 1 ? 'Machine' : 'Machines'}`}
+          testID="machines-filter-sidebar"
+        >
+          <FilterCategoryCard
+            title="Rental Status"
+            isFiltered={rentalFilter !== 'all'}
+            testID="category-rental-status"
+          >
+            <FilterOptionGroup
+              label="Rental Status"
+              mode="chips"
+              value={rentalFilter}
+              options={RENTAL_FILTER_OPTIONS}
+              onChange={(val) => setRentalFilter(val as RentalFilterType)}
+            />
+          </FilterCategoryCard>
+
+          <FilterCategoryCard
+            title="Health Status"
+            isFiltered={healthFilter !== 'all'}
+            testID="category-health-status"
+          >
+            <FilterOptionGroup
+              label="Health Status"
+              mode="chips"
+              value={healthFilter}
+              options={HEALTH_FILTER_OPTIONS}
+              onChange={(val) => setHealthFilter(val as HealthFilterType)}
+            />
+          </FilterCategoryCard>
+
+          <FilterCategoryCard
+            title="Client Allocation"
+            isFiltered={clientFilter !== 'all'}
+            testID="category-client-allocation"
+          >
+            <FilterOptionGroup
+              label="Client"
+              mode="accordion"
+              searchable
+              searchPlaceholder="Search client..."
+              value={clientFilter}
+              options={clientFilterOptions}
+              onChange={setClientFilter}
+              disabled={isLoadingOptions}
+            />
+          </FilterCategoryCard>
+
+          <FilterCategoryCard
+            title="Site Supervisor"
+            isFiltered={supervisorFilter !== 'all'}
+            testID="category-site-supervisor"
+          >
+            <FilterOptionGroup
+              label="Supervisor"
+              mode="accordion"
+              searchable
+              searchPlaceholder="Search supervisor..."
+              value={supervisorFilter}
+              options={supervisorFilterOptions}
+              onChange={setSupervisorFilter}
+              disabled={isLoadingOptions}
+            />
+          </FilterCategoryCard>
+
+          <FilterCategoryCard
+            title="Sort By"
+            isFiltered={sortBy !== 'machine_id_asc'}
+            last
+            testID="category-sort-by"
+          >
+            <FilterOptionGroup
+              label="Sort Order"
+              mode="list"
+              value={sortBy}
+              options={SORT_OPTIONS}
+              onChange={(val) => setSortBy(val as SortOptionType)}
+            />
+          </FilterCategoryCard>
+        </FilterSidebar>
       )}
     </View>
   );

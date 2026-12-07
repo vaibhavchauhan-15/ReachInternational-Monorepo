@@ -24,6 +24,8 @@ const ROLES: UserRole[] = [
   "supervisor",
   "hr",
   "operator",
+  "sales",
+  "marketing",
 ];
 
 test("every allowed page is reachable, bar stays within 5 slots", () => {
@@ -120,6 +122,16 @@ test("route classification helpers classify accurately", () => {
   assert.equal(isRouteAllowedForRole("/admin/sales/rfq", "hr"), false);
   assert.equal(isRouteAllowedForRole("/admin/sales/rfq", "manager"), false);
   assert.equal(isRouteAllowedForRole("/admin/sales/rfq", "supervisor"), false);
+
+  // Marketing Equipment catalog permissions
+  assert.equal(isProtectedRoute("/marketing"), true);
+  assert.equal(isProtectedRoute("/marketing/equipment"), true);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "super_admin"), true);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "admin"), true);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "manager"), true);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "marketing"), true);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "operator"), false);
+  assert.equal(isRouteAllowedForRole("/marketing/equipment", "sales"), false);
 });
 
 test("getDrawerItems returns correct overflow items and no /more exists in any role", () => {

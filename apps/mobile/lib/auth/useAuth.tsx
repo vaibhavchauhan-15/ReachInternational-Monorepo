@@ -60,6 +60,9 @@ const AuthContext = createContext<AuthContextType>({
 
 const PROFILE_CACHE_PREFIX = '@reach_cached_profile_v1_';
 
+/** How long a synced profile stays authoritative before a background re-read. */
+const PROFILE_SYNC_TTL_MS = 1000 * 60 * 5;
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -72,6 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncPromiseRef = useRef<Promise<any> | null>(null);
   const syncingUserIdRef = useRef<string | null>(null);
   const lastSyncTimestampRef = useRef<number>(0);
+  const lastSyncUserIdRef = useRef<string | null>(null);
   const isSigningInRef = useRef<boolean>(false);
 
   /**
@@ -130,15 +134,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const userId = currentSession.user.id;
     const now = Date.now();
 
-    // Deduplicate concurrent sync calls within 3 seconds unless forced
-    if (
-      !forceFresh &&
-      syncingUserIdRef.current === userId &&
-      syncPromiseRef.current &&
-      now - lastSyncTimestampRef.current < 3000
-    ) {
-      return syncPromiseRef.current;
-    }
+ // In-flight dedupe: reuse the pending promise for the same user.
+ if (!forceFresh && syncingUserIdRef.current === userId && syncPromiseRef.current) {
+ return syncPromiseRef.current;
+ }
+
+ // TTL gate: a profile synced less than 5 minutes ago is authoritative enough for a token
+ // refresh or a foreground resume. TOKEN_REFRESHED fires on every token rotation, which
+ // previously re-read the users table each time.
+ if (
+ !forceFresh &&
+ lastSyncUserIdRef.current === userId &&
+ now - lastSyncTimestampRef.current < PROFILE_SYNC_TTL_MS
+ ) {
+ return { role: role ?? undefined, skipped: true };
+ }
 
     // Load UI hint for perceived responsiveness while authoritative check runs
     loadCachedProfileHint(userId);
@@ -272,9 +282,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(newSession);
       setUser(newSession.user);
 
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        syncUserProfile(newSession);
-      }
+ // INITIAL_SESSION is intentionally absent: the getSession() bootstrap above already synced.
+ // TOKEN_REFRESHED still syncs but is TTL-gated inside syncUserProfile, so an hourly token
+ // rotation no longer costs a users-table read.
+ if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+ syncUserProfile(newSession, true);
+ } else if (event === 'TOKEN_REFRESHED') {
+ syncUserProfile(newSession);
+ }
     });
 
     return () => {

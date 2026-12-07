@@ -14,6 +14,7 @@ import type { OperatorHourLog } from "@/components/dashboard/OperatorDashboard";
 export interface OperatorHistoryCardProps {
   log: OperatorHourLog;
   onEditLog?: (log: OperatorHourLog) => void;
+  isAdmin?: boolean;
   className?: string;
 }
 
@@ -30,7 +31,7 @@ export function isLogWithin7Days(logDate?: string | null): boolean {
 }
 
 export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
-  function OperatorHistoryCard({ log, onEditLog, className = "" }) {
+  function OperatorHistoryCard({ log, onEditLog, isAdmin = false, className = "" }) {
     const startM = Number(log.start_meter) || 0;
     const endM = Number(log.end_meter) || startM;
     const rt = log.running_hours ?? Math.max(0, Math.round((endM - startM) * 10) / 10);
@@ -73,7 +74,7 @@ export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
       ? formatExactTimestamp(log.created_at, false)
       : formatDate(log.log_date);
 
-    const canEdit = isLogWithin7Days(log.log_date);
+    const canEdit = Boolean(onEditLog) && (Boolean(isAdmin) || isLogWithin7Days(log.log_date));
 
     return (
       <div

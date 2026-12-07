@@ -305,8 +305,15 @@ check("AssignOperatorToMachineDialog: candidate pool enforces supervisor RBAC (s
   assert.match(filterContent, /export const getSupervisorScopedOperators/);
   assert.match(filterContent, /export async function getActiveOperatorsForUser/);
 
+  // Perf refactor: operators are NO LONGER fetched eagerly on the operations page.
+  // The assign dialog lazy-loads the supervised candidate pool on first open instead,
+  // which keeps the initial RSC payload small and off the roster-critical path.
   const pageContent = fs.readFileSync(path.join(webRoot, "app/(app)/operations/page.tsx"), "utf8");
-  assert.match(pageContent, /getActiveOperatorsForUser\(user\.id,\s*user\.role\)/);
+  assert.doesNotMatch(pageContent, /getActiveOperatorsForUser\(/);
+  assert.match(pageContent, /<MonitorSection/);
+
+  const modalsContent = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorModals.tsx"), "utf8");
+  assert.match(modalsContent, /<AssignOperatorModal/);
 });
 
 // 27. Preserve User-Selected Machine Without Automatic Default Reset
@@ -388,20 +395,22 @@ check("AssignOperatorToMachineDialog: resolves client shift codes and timings dy
 });
 
 // 33. TodayShiftMonitorTab: Fine-Grained Optimistic UI Update Without Full Page Reload
-check("TodayShiftMonitorTab: fine-grained optimistic update handles assignment, unassignment, multi-shifts, and eliminates router.refresh", () => {
+check("TodayShiftMonitorTab: fine-grained optimistic update handles assignment, unassignment and multi-shifts without a client roster refetch", () => {
   const monitorContent = fs.readFileSync(path.join(webRoot, "components/operations/TodayShiftMonitorTab.tsx"), "utf8");
-  assert.match(monitorContent, /newOps\.length === 0/);
-  assert.match(monitorContent, /operator_name:\s*"Unassigned"/);
-  assert.match(monitorContent, /status:\s*"unassigned"/);
-  assert.match(monitorContent, /updatedMachineRows/);
-  assert.match(monitorContent, /dedupeShiftMonitorRows/);
-  // Soft, cache-tier background sync after the roster save settles. The refresh entry point
-  // was renamed to `refreshRoster(bypassCache)` during the operations performance refactor;
-  // `refreshRoster(false)` is the exact equivalent of the former `fetchData(date, undefined, false)`.
-  assert.match(monitorContent, /refreshRoster\(false\)/);
-  assert.match(monitorContent, /const refreshRoster = useCallback\(/);
-  // Ensure the roster save path never triggers a full router.refresh()
-  assert.doesNotMatch(monitorContent, /router\.refresh\(\)/);
+  const optimisticContent = fs.readFileSync(path.join(webRoot, "lib/operations/monitor-optimistic.ts"), "utf8");
+  // Optimistic merge is a pure, shared helper (unit-testable, no duplicate logic per surface).
+  assert.match(monitorContent, /applyMonitorAssignPatch\(/);
+  assert.match(monitorContent, /applyMonitorEntryPatch\(/);
+  assert.match(monitorContent, /lastOptimisticEditRef\.current = Date\.now\(\)/);
+  assert.match(optimisticContent, /operator_name: operator\.full_name/);
+  assert.match(optimisticContent, /status:\s*"unassigned"/);
+  assert.match(optimisticContent, /status:\s*"pending"/);
+  assert.match(optimisticContent, /dedupeShiftMonitorRows/);
+  // Revalidation is server-owned: `router.refresh()` re-reads the RSC payload (no bypassCache,
+  // no direct Supabase roster call from the client).
+  assert.match(monitorContent, /router\.refresh\(\)/);
+  assert.doesNotMatch(monitorContent, /bypassCache/);
+  assert.doesNotMatch(monitorContent, /getTodayShiftLogMonitor|from\("operator_machine_assignments"\)/);
 });
 
 // 34. AssignSupervisorToMachineDialog: Supervisor Candidate Pool & Removal

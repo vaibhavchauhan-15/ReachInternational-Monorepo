@@ -58,7 +58,7 @@ export const PageSizeSelect = memo(function PageSizeSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className="h-8 sm:h-7 px-2 sm:px-2.5 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-xs text-[var(--color-ink)] font-mono font-medium flex items-center justify-between gap-1.5 transition-all cursor-pointer select-none active:scale-[0.98] shadow-2xs focus:outline-none focus:border-[var(--color-ink)]"
+        className="h-8 sm:h-7 px-2 sm:px-2.5 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-xs text-[var(--color-ink)] font-mono font-medium flex items-center justify-between gap-1.5 motion-press cursor-pointer select-none shadow-2xs focus:outline-none focus:border-[var(--color-ink)]"
       >
         <span>{value}</span>
         <ChevronDown
@@ -96,7 +96,7 @@ export const PageSizeSelect = memo(function PageSizeSelect({
                       onChange(opt);
                       setOpen(false);
                     }}
-                    className={`w-full min-h-[30px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-left transition-all cursor-pointer active:scale-[0.98] ${
+                    className={`w-full min-h-[30px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-left motion-press cursor-pointer ${
                       isSelected
                         ? "bg-[var(--color-ink)] text-[var(--color-canvas)] font-bold shadow-xs"
                         : "text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]"

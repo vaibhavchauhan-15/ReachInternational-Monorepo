@@ -41,6 +41,7 @@ import { haptics } from '../../lib/haptics';
 export interface MobileOperatorHistoryCardProps {
   log: HourLogRecord;
   onEditLog?: (log: HourLogRecord) => void;
+  isAdmin?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -72,12 +73,13 @@ export function areHistoryCardPropsEqual(
     prev.log.is_breakdown === next.log.is_breakdown &&
     prev.log.breakdown_duration === next.log.breakdown_duration &&
     prev.log.remarks === next.log.remarks &&
-    prev.onEditLog === next.onEditLog
+    prev.onEditLog === next.onEditLog &&
+    prev.isAdmin === next.isAdmin
   );
 }
 
 export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps> = React.memo(
-  function MobileOperatorHistoryCard({ log, onEditLog, style, testID }) {
+  function MobileOperatorHistoryCard({ log, onEditLog, isAdmin = false, style, testID }) {
     const { theme, isDark } = useTheme();
 
     const startM = Number(log.start_meter) || 0;
@@ -116,7 +118,7 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
     const breakdownText =
       breakdownInfo?.displayText || log.breakdown_duration || 'Breakdown';
     const breakdownNote = (log.remarks || '').trim();
-    const canEdit = isLogWithin7Days(log.log_date);
+    const canEdit = Boolean(onEditLog) && (Boolean(isAdmin) || isLogWithin7Days(log.log_date));
 
     return (
       <View
@@ -152,6 +154,7 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
                 variant="iconButton"
                 hitSlopToMin48
                 onPress={() => {
+                  haptics.tap();
                   onEditLog?.(log);
                 }}
                 style={styles.headerActionBtn}

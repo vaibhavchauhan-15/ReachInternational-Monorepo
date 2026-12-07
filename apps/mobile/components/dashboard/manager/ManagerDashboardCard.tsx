@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
-import { Text } from '../../ui/Text';
 import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { ManagerDashboardDTO } from '@reachinternational/types';
 import {
+  ActionGrid,
+  SectionEyebrow,
   KPIGrid,
   KPICard,
   PrimaryAction,
@@ -28,10 +28,7 @@ export interface ManagerDashboardCardProps {
 export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
   data,
 }) => {
-  const { theme, isDark } = useTheme();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
 
   const totalFleet = data?.machineUtilization?.total ?? 0;
   const rentedFleet = data?.machineUtilization?.rented ?? 0;
@@ -61,13 +58,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
 
       {/* Fleet Utilization KPIs */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Fleet Utilization Breakdown
-        </Text>
+        <SectionEyebrow>Fleet Utilization Breakdown</SectionEyebrow>
         <KPIGrid columns={5}>
           <KPICard
             label="Total Fleet"
@@ -109,13 +100,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
 
       {/* Today's Operational Running Hours */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Today's Production & Running Meter
-        </Text>
+        <SectionEyebrow>Today's Production &amp; Running Meter</SectionEyebrow>
         <KPIGrid columns={2}>
           <KPICard
             label="Logs Submitted Today"
@@ -136,39 +121,24 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
 
       {/* Primary Management Actions */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Operations Management
-        </Text>
-        <View
-          style={[
-            styles.actionList,
-            isTabletOrDesktop && styles.actionGrid,
-          ]}
-        >
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Daily Operations Review"
-              description="Examine shift logs, running hours, and site location records"
-              href="/operations"
-              icon={FileSpreadsheet}
-              variant="primary"
-            />
-          </View>
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Machinery Fleet Roster"
-              description="Reassign equipment, update rental status, and track maintenance"
-              href="/machines"
-              icon={Wrench}
-              variant="secondary"
-            />
-          </View>
-        </View>
-      </View>
+        <SectionEyebrow>Operations Management</SectionEyebrow>
+        <ActionGrid columns={2}>
+          <PrimaryAction
+            title="Daily Operations Review"
+            description="Examine shift logs, running hours, and site location records"
+            href="/operations"
+            icon={FileSpreadsheet}
+            variant="primary"
+          />
+          <PrimaryAction
+            title="Machinery Fleet Roster"
+            description="Reassign equipment, update rental status, and track maintenance"
+            href="/machines"
+            icon={Wrench}
+            variant="secondary"
+          />
+      </ActionGrid>
+ </View>
     </View>
   );
 };
@@ -179,25 +149,5 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacingNumeric.xs,
-  },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: spacingNumeric.sm,
-  },
-  actionList: {
-    gap: spacingNumeric.sm,
-  },
-  actionGrid: {
-    flexDirection: 'row',
-    gap: spacingNumeric.sm,
-    width: '100%',
-  },
-  actionGridItem: {
-    flex: 1,
-    minWidth: 0,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
   },
 });

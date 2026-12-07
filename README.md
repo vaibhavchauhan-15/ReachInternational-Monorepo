@@ -529,7 +529,8 @@ Import through package barrels (`index.ts`); deep internal imports are prohibite
 
 | Concern | Canonical location |
 | :--- | :--- |
-| Theme | `components/ui/ThemeProvider.tsx` (pass-through) + `lib/theming/store.ts` (`useSyncExternalStore`) |
+| Theme | `components/ui/ThemeProvider.tsx` (zero-Context shim) + `lib/theming/store.ts` (`useSyncExternalStore`, same-polarity & reduced-motion bypass) |
+| Theme switch motion | `lib/theming/reveal.ts` (reveal store) + `components/ui/ThemeRevealLayer.tsx` (Material 3 circular ripple via `useLayoutEffect` + `scheduleOnRN`) + `lib/theming/motion.tsx` (UI-thread color glide short-circuited via `getLastCommitInstant()`) |
 | Dynamic type scale | `lib/typography/TypeScaleProvider.tsx` |
 | Motion tokens & reduced motion | `lib/motion/{tokens,springs,useMotion,navigation}.ts` |
 | Press feedback | `components/ui/touch/Pressable.tsx`, `components/ui/touch/feedback.ts`, `components/ui/Touchable.tsx` |

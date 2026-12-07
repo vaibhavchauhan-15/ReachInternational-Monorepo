@@ -146,8 +146,8 @@ assert(
   'Preserves backward compatibility for callers using rounded-full'
 );
 assert(
-  buttonSrc.includes('rippleRadius={isPill ? RADIUS_PILL'),
-  'Sets full-circle ripple radius for pill buttons'
+  !buttonSrc.includes('rippleRadius') && !buttonSrc.includes('android_ripple'),
+  'Removes broken circular rippleRadius / android_ripple from Button'
 );
 
 // -----------------------------------------------------------------------------
@@ -165,7 +165,7 @@ assert(
 );
 assert(
   buttonSrc.includes('disabled={isDisabled}') && buttonSrc.includes('loading={isLoading}'),
-  'Forwards disabled and loading flags to Pressable to suppress haptics, ripples, and scale'
+  'Forwards disabled and loading flags to Pressable to suppress haptics, opacity, and scale'
 );
 assert(
   buttonSrc.includes('accessibilityState={{ disabled: isDisabled, busy: isLoading }}'),

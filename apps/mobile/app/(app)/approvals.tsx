@@ -7,7 +7,6 @@ import {
   Platform,
   ActivityIndicator,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -22,11 +21,20 @@ import type {
   AttachedDocumentSummary,
 } from "@reachinternational/types";
 import { Text } from "../../components/ui/Text";
-import { SearchInput } from "../../components/ui/SearchInput";
+import {
+  FilterToolbar,
+  FilterSidebar,
+  FilterCategoryCard,
+  FilterOptionGroup,
+} from "../../components/ui";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { MobileHeader } from "../../components/ui/MobileHeader";
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from "../../components/navigation";
 import { PermissionDeniedView } from "../../components/ui/PermissionDeniedView";
 import {
   AppRefreshControl,
@@ -62,7 +70,7 @@ import { useNetworkStatus } from "../../lib/offline/useNetworkStatus";
 import { useReducedMotion } from "../../lib/preferences/useReducedMotion";
 import { haptics } from "../../lib/haptics";
 import { DUR } from "../../lib/motion";
-import { Clock, CheckCheck, X, RotateCcw, WifiOff } from "lucide-react-native";
+import { Clock, CheckCheck, WifiOff } from "lucide-react-native";
 
 const BASE_TYPE_OPTIONS: Array<{ id: string; label: string }> = [
   { id: "all", label: "All Request Types" },
@@ -105,6 +113,7 @@ export default function ApprovalsScreen() {
   const { role: currentUserRole, isLoading: isAuthLoading } = useAuth();
   const { isOffline } = useNetworkStatus();
   const reduceMotion = useReducedMotion();
+  const chrome = useCollapsibleScrollChrome();
 
   const normalizedRole = (currentUserRole || "").toLowerCase();
   const canAccessApprovals = ["super_admin", "admin"].includes(normalizedRole);
@@ -115,6 +124,8 @@ export default function ApprovalsScreen() {
   const [status, setStatus] = useState<ApprovalStatus | "all">("pending");
   const [typeKey, setTypeKey] = useState<string | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState("");
+  // Filter drawer visibility (mounted lazily by FilterSidebar).
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
   // Modal & Selection State
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
@@ -284,11 +295,12 @@ export default function ApprovalsScreen() {
 
   // Reset all filters
   const handleResetFilters = useCallback(() => {
+    chrome.reset();
     setStatus("pending");
     setTypeKey(undefined);
     setSearchQuery("");
     listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
-  }, [reduceMotion]);
+  }, [reduceMotion, chrome]);
 
   // ── Pull-to-refresh + "N new" pill (explicit, user-initiated sync) ───────
   const handleRefresh = useCallback(async () => {
@@ -693,10 +705,7 @@ export default function ApprovalsScreen() {
 
   if (!isAuthLoading && currentUserRole && !canAccessApprovals) {
     return (
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: colors.canvas }]}
-        edges={["top"]}
-      >
+      <View style={[styles.container, { backgroundColor: colors.canvas }]}>
         <MobileHeader
           title="Approvals & Verifications"
           showBack={true}
@@ -707,233 +716,76 @@ export default function ApprovalsScreen() {
           currentRole={currentUserRole}
           requiredRoles={["super_admin", "admin"]}
         />
-      </SafeAreaView>
+      </View>
     );
   }
 
-  return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.canvas }]}
-      edges={["top"]}
-    >
-      {/* ── Top Clean Header (Matching Web: Clean Title & Approve All Action) ── */}
-      <View
-        style={[
-          styles.header,
-          { backgroundColor: colors.canvasElevated, borderColor: colors.hairline },
-        ]}
+  const filterAndBannerSection = (
+    <>
+      {/* ── Canonical filter toolbar: search + Filters trigger ── */}
+      <FilterToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        placeholder="Search by name, emp id, email, phone, role..."
+        activeFilterCount={activeFilterCount}
+        onResetFilters={handleResetFilters}
+        showFilterToggle
+        isFilterOpen={filterPanelOpen}
+        onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
+      />
+
+      {/* ── Canonical filter sidebar: one category-per-row right drawer ── */}
+      <FilterSidebar
+        visible={filterPanelOpen}
+        onClose={() => setFilterPanelOpen(false)}
+        title="Filters & Sorting"
+        activeFilterCount={activeFilterCount}
+        onResetAll={handleResetFilters}
+        onApply={() => setFilterPanelOpen(false)}
+        applyText={`Show ${filteredItems.length} Request${filteredItems.length === 1 ? "" : "s"}`}
+        testID="approvals-filter-sidebar"
       >
-        <Text variant="title">Approvals &amp; Verifications</Text>
-        {canApproveAll ? (
-          <Pressable
-            variant="buttonPrimary"
-            accessibilityRole="button"
-            accessibilityLabel="Approve All Pending Requests"
-            accessibilityState={{ disabled: isApprovingAll || isOffline }}
-            disabled={isApprovingAll || isOffline}
-            pressScale={0.98}
-            onPress={() => {
-              setApproveAllModalVisible(true);
-            }}
-            style={[styles.approveAllBtn, { backgroundColor: colors.success }]}
-          >
-            {isApprovingAll ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <CheckCheck size={16} color={colors.onPrimary} />
-            )}
-            <Text variant="caption" weight="medium" style={{ color: colors.onPrimary }}>
-              Approve All {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ""}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* ── Filter Toolbar with Segmented Status Tabs & Horizontal Type Filter ── */}
-      <View
-        style={[
-          styles.filterSection,
-          { backgroundColor: colors.canvasElevated, borderColor: colors.hairline },
-        ]}
-      >
-        {/* Status Segmented Tabs */}
-        <View style={styles.segmentedContainer}>
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.segmentedScroll}
-          >
-            {statusOptions.map((opt) => {
-              const isSelected = status === opt.id;
-              return (
-                <Pressable
-                  key={opt.id}
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    setStatus(opt.id as ApprovalStatus | "all");
-                  }}
-                  style={[
-                    styles.segmentedTab,
-                    {
-                      backgroundColor: isSelected
-                        ? colors.ink
-                        : colors.canvas,
-                      borderColor: isSelected
-                        ? colors.ink
-                        : colors.hairline,
-                    },
-                  ]}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  {opt.dotColor && !isSelected ? (
-                    <View style={[styles.statusDot, { backgroundColor: opt.dotColor }]} />
-                  ) : null}
-                  <Text
-                    variant="caption"
-                    weight={isSelected ? "semibold" : "medium"}
-                    style={{
-                      color: isSelected ? colors.canvasElevated : colors.ink,
-                    }}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Type Filter Pill Strip */}
-        <View style={styles.typeFilterContainer}>
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.typeFilterScroll}
-          >
-            {typeOptions.map((opt) => {
-              const isSelected = (typeKey || "all") === opt.id;
-              return (
-                <Pressable
-                  key={opt.id}
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    setTypeKey(opt.id === "all" ? undefined : opt.id);
-                  }}
-                  style={[
-                    styles.typeChip,
-                    {
-                      backgroundColor: isSelected
-                        ? colors.linkSoft
-                        : colors.canvas,
-                      borderColor: isSelected
-                        ? colors.primary
-                        : colors.hairline,
-                    },
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    variant="micro"
-                    weight={isSelected ? "semibold" : "medium"}
-                    style={{
-                      color: isSelected ? colors.primary : colors.mute,
-                    }}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Search Input (Matching Web Search Across All Fields) */}
-        <View style={styles.searchContainer}>
-          <SearchInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search by name, emp id, email, phone, role..."
+        <FilterCategoryCard
+          title="Status"
+          isFiltered={status !== "pending"}
+          testID="category-status"
+        >
+          <FilterOptionGroup
+            label="Status"
+            mode="chips"
+            value={status}
+            options={statusOptions}
+            onChange={(val) => setStatus(val as ApprovalStatus | "all")}
           />
+        </FilterCategoryCard>
+
+        <FilterCategoryCard
+          title="Request Type"
+          isFiltered={Boolean(typeKey && typeKey !== "all")}
+          last
+          testID="category-type"
+        >
+          <FilterOptionGroup
+            label="Request Type"
+            mode={typeOptions.length > 7 ? "accordion" : "chips"}
+            searchable={typeOptions.length > 7}
+            searchPlaceholder="Search request type..."
+            value={typeKey ?? "all"}
+            options={typeOptions}
+            onChange={(val) => setTypeKey(val === "all" ? undefined : val)}
+          />
+        </FilterCategoryCard>
+      </FilterSidebar>
+
+      {/* Offline guardrail — decisions require the authoritative server */}
+      {isOffline ? (
+        <View style={[styles.offlineNote, { borderTopColor: colors.hairline }]}>
+          <WifiOff size={13} color={colors.warningDeep} />
+          <Text variant="micro" style={{ color: colors.warningDeep, marginLeft: 6 }}>
+            Offline — approval decisions are disabled until the server is reachable.
+          </Text>
         </View>
-
-        {/* Offline guardrail — decisions require the authoritative server */}
-        {isOffline ? (
-          <View style={[styles.offlineNote, { borderTopColor: colors.hairline }]}>
-            <WifiOff size={13} color={colors.warningDeep} />
-            <Text variant="micro" style={{ color: colors.warningDeep, marginLeft: 6 }}>
-              Offline — approval decisions are disabled until the server is reachable.
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Active Filter Chips Strip */}
-        {activeFilterCount > 0 ? (
-          <View style={[styles.activeFiltersStrip, { borderTopColor: colors.hairline }]}>
-            <Text variant="micro" style={{ color: colors.mute }}>
-              ACTIVE ({activeFilterCount}):
-            </Text>
-            {searchQuery.trim() !== "" ? (
-              <Pressable
-                variant="chip"
-                onPress={() => setSearchQuery("")}
-                style={[
-                  styles.activeFilterPill,
-                  { backgroundColor: colors.canvas, borderColor: colors.hairline },
-                ]}
-              >
-                <Text variant="micro" numberOfLines={1}>
-                  &ldquo;{searchQuery}&rdquo;
-                </Text>
-                <X size={12} color={colors.mute} style={styles.pillIcon} />
-              </Pressable>
-            ) : null}
-            {status !== "pending" ? (
-              <Pressable
-                variant="chip"
-                onPress={() => setStatus("pending")}
-                style={[
-                  styles.activeFilterPill,
-                  { backgroundColor: colors.canvas, borderColor: colors.hairline },
-                ]}
-              >
-                <Text variant="micro">
-                  Status:{" "}
-                  {statusOptions.find((option) => option.id === status)?.label}
-                </Text>
-                <X size={12} color={colors.mute} style={styles.pillIcon} />
-              </Pressable>
-            ) : null}
-            {typeKey !== undefined && typeKey !== "all" ? (
-              <Pressable
-                variant="chip"
-                onPress={() => setTypeKey(undefined)}
-                style={[
-                  styles.activeFilterPill,
-                  { backgroundColor: colors.canvas, borderColor: colors.hairline },
-                ]}
-              >
-                <Text variant="micro">
-                  Type: {BASE_TYPE_OPTIONS.find((t) => t.id === typeKey)?.label}
-                </Text>
-                <X size={12} color={colors.mute} style={styles.pillIcon} />
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              variant="buttonGhost"
-              haptic={false}
-              onPress={handleResetFilters}
-              style={styles.resetFiltersBtn}
-            >
-              <RotateCcw size={12} color={colors.primary} />
-              <Text variant="micro" style={{ color: colors.primary, marginLeft: 4 }}>
-                Reset all
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+      ) : null}
 
       {/* ── Results Count Banner ── */}
       <View style={styles.resultsBanner}>
@@ -953,23 +805,67 @@ export default function ApprovalsScreen() {
           </View>
         ) : null}
       </View>
+    </>
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.canvas }]}>
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Approvals & Verifications"
+          showBack={true}
+          backRoute="/dashboard"
+          showMoreMenu={false}
+          rightAction={
+            canApproveAll ? (
+              <Pressable
+                variant="buttonPrimary"
+                accessibilityRole="button"
+                accessibilityLabel="Approve All Pending Requests"
+                accessibilityState={{ disabled: isApprovingAll || isOffline }}
+                disabled={isApprovingAll || isOffline}
+                hitSlopToMin48
+                pressScale={0.98}
+                onPress={() => {
+                  setApproveAllModalVisible(true);
+                }}
+                style={[styles.approveAllBtn, { backgroundColor: colors.success }]}
+              >
+                {isApprovingAll ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <CheckCheck size={14} color={colors.onPrimary} />
+                )}
+                <Text variant="micro" weight="semibold" style={{ color: colors.onPrimary }}>
+                  Approve All {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ""}
+                </Text>
+              </Pressable>
+            ) : undefined
+          }
+        />
+      </CollapsibleTopChrome>
 
       {/* ── Main Approvals List ── */}
       {isError && items.length === 0 ? (
-        <ErrorState
-          title="Failed to Load Approvals"
-          message={error?.message || "Could not retrieve approval queue."}
-          onRetry={() => {
-            void refetch();
-          }}
-        />
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          {filterAndBannerSection}
+          <ErrorState
+            title="Failed to Load Approvals"
+            message={error?.message || "Could not retrieve approval queue."}
+            onRetry={() => {
+              void refetch();
+            }}
+          />
+        </View>
       ) : (
         <View style={styles.listContainer}>
           <FlatList
+            {...chrome.scrollProps}
             ref={listRef}
             data={filteredItems}
             keyExtractor={keyExtractor}
             renderItem={renderApprovalItem}
+            ListHeaderComponent={filterAndBannerSection}
             initialNumToRender={6}
             maxToRenderPerBatch={6}
             updateCellsBatchingPeriod={50}
@@ -979,7 +875,10 @@ export default function ApprovalsScreen() {
             onEndReachedThreshold={0.4}
             viewabilityConfig={viewabilityConfigRef.current}
             onViewableItemsChanged={onViewableItemsChangedRef.current}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingTop: chrome.topInset },
+            ]}
             keyboardShouldPersistTaps="handled"
             refreshControl={
               <AppRefreshControl
@@ -987,6 +886,7 @@ export default function ApprovalsScreen() {
                 onRefresh={() => {
                   void handleRefresh();
                 }}
+                progressViewOffset={chrome.topInset}
               />
             }
             ListEmptyComponent={renderListEmpty}
@@ -999,7 +899,7 @@ export default function ApprovalsScreen() {
               entering={FadeInDown.duration(DUR.sm).reduceMotion(ReduceMotion.System)}
               exiting={FadeOut.duration(DUR.xs).reduceMotion(ReduceMotion.System)}
               layout={LinearTransition.duration(DUR.sm).reduceMotion(ReduceMotion.System)}
-              style={styles.newPillWrapper}
+              style={[styles.newPillWrapper, { top: chrome.topInset + 6 }]}
               pointerEvents="box-none"
             >
               <Pressable
@@ -1081,7 +981,7 @@ export default function ApprovalsScreen() {
         }
         isSubmitting={isApprovingAll}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -1089,24 +989,19 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
   approveAllBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 12,
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 10,
   },
   filterSection: {
     borderBottomWidth: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 8,
     paddingTop: 12,
     paddingBottom: 10,
   },
@@ -1208,7 +1103,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 28,
+    paddingBottom: 110,
     flexGrow: 1,
   },
   rowWrapper: {

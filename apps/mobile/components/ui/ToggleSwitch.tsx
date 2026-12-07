@@ -333,6 +333,8 @@ const styles = StyleSheet.create({
         cursor: 'pointer',
         userSelect: 'none',
         outlineStyle: 'none',
+        WebkitTapHighlightColor: 'transparent',
+        touchAction: 'manipulation',
       } as any,
       default: {},
     }),

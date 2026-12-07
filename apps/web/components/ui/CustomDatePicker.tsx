@@ -540,7 +540,7 @@ export function CustomDatePicker({
           type="button"
           disabled={disabled}
           onClick={handleOpenToggle}
-          className={`w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border bg-[var(--color-canvas)] text-xs sm:text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[40px] sm:min-h-[44px] touch-manipulation transition-all ${
+          className={`w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border bg-[var(--color-canvas)] text-xs sm:text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[40px] sm:min-h-[44px] ${
             isCalendarOpen
               ? "border-sky-500 ring-2 ring-sky-500/20 bg-[var(--color-canvas-elevated)]"
               : "border-[var(--color-hairline)] hover:border-sky-500/50"
@@ -726,7 +726,7 @@ export function CustomDatePicker({
                             day: "numeric",
                             month: "short",
                           })}`}
-                          className={`relative h-9 sm:h-9.5 w-full rounded-xl text-xs flex flex-col items-center justify-center transition-all ${
+                          className={`relative h-9 sm:h-9.5 w-full rounded-xl text-xs flex flex-col items-center justify-center ${!isCellDisabled ? "motion-press-tight" : "transition-colors"} ${
                             isSelected
                               ? "bg-sky-600 text-white font-extrabold shadow-md ring-2 ring-sky-500/30 scale-105 z-10"
                               : isCellDisabled

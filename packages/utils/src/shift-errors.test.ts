@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOperationalErrorMessage } from "./shift.ts";
+import { parseOperationalErrorMessage, checkCandidateMachineShiftOverlap } from "./shift.ts";
 
 const context = {
   logDate: "2026-11-27",
@@ -171,4 +171,259 @@ test("maps unknown shift overlap wording to a clean equipment conflict", () => {
   const parsed = parseOperationalErrorMessage(new Error("Shift overlaps with an existing booking on this equipment."), context);
   assert.equal(parsed.title, "Shift Already Entered");
   assert.match(parsed.message, /choose a different time/i);
+});
+
+test("maps admin-only and machine shift overlap errors cleanly", () => {
+  const forbidden = parseOperationalErrorMessage(
+    { code: "42501", message: "FORBIDDEN_ADMIN_ONLY: Only administrators can modify shift entries." },
+    context
+  );
+  assert.equal(forbidden.code, "FORBIDDEN_ADMIN_ONLY");
+  assert.equal(forbidden.title, "Admin Access Required");
+
+  const machineOverlap = parseOperationalErrorMessage(
+    { code: "23514", message: "MACHINE_SHIFT_OVERLAP: Machine M-101 already has an overlapping shift from 08:00 AM to 04:00 PM." },
+    context
+  );
+  assert.equal(machineOverlap.title, "Shift Overlap Detected");
+  assert.equal(machineOverlap.code, "SHIFT_OVERLAP");
+});
+
+test("checkCandidateMachineShiftOverlap detects variable time overlap, fixed slot conflict, operator overlap, and allows non-overlapping", () => {
+  const existingOnMachine = [
+    {
+      id: "log-1",
+      machine_id: "m-2",
+      machine_code: "M-002",
+      log_date: "2026-12-06",
+      start_time: "08:00:00",
+      end_time: "14:00:00",
+      shift_code: "A",
+    },
+  ];
+  const existingOnOperator = [
+    {
+      id: "log-op",
+      machine_id: "m-3",
+      machine_code: "M-003",
+      log_date: "2026-12-06",
+      start_time: "19:00:00",
+      end_time: "22:00:00",
+      shift_code: null,
+    },
+  ];
+
+  // 1. Overlapping interval on target machine -> time_overlap
+  const overlapRes = checkCandidateMachineShiftOverlap({
+    machineLogs: existingOnMachine,
+    operatorLogs: existingOnOperator,
+    targetMachineId: "m-2",
+    targetMachineCode: "M-002",
+    startDate: "2026-12-06",
+    startTime: "12:00 PM",
+    endTime: "06:00 PM",
+    isVariableShift: true,
+  });
+  assert.equal(overlapRes.hasOverlap, true);
+  assert.equal(overlapRes.reason, "time_overlap");
+
+  // 2. Fixed shift slot duplicate on target machine (even at different hour strings) -> slot_conflict or time_overlap
+  const slotRes = checkCandidateMachineShiftOverlap({
+    machineLogs: existingOnMachine,
+    operatorLogs: [],
+    targetMachineId: "m-2",
+    targetMachineCode: "M-002",
+    startDate: "2026-12-06",
+    startTime: "03:00 PM",
+    endTime: "05:00 PM",
+    shiftCode: "A",
+    isVariableShift: false,
+  });
+  assert.equal(slotRes.hasOverlap, true);
+  assert.equal(slotRes.reason, "slot_conflict");
+
+  // 3. Operator concurrent overlap across machines -> operator_overlap
+  const opRes = checkCandidateMachineShiftOverlap({
+    machineLogs: [],
+    operatorLogs: existingOnOperator,
+    targetMachineId: "m-2",
+    targetMachineCode: "M-002",
+    startDate: "2026-12-06",
+    startTime: "08:00 PM",
+    endTime: "11:00 PM",
+    isVariableShift: true,
+  });
+  assert.equal(opRes.hasOverlap, true);
+  assert.equal(opRes.reason, "operator_overlap");
+
+  // 4. Editing the same log excludes excludeLogId cleanly
+  const selfRes = checkCandidateMachineShiftOverlap({
+    machineLogs: existingOnMachine,
+    operatorLogs: existingOnOperator,
+    targetMachineId: "m-2",
+    targetMachineCode: "M-002",
+    excludeLogId: "log-1",
+    startDate: "2026-12-06",
+    startTime: "08:00 AM",
+    endTime: "02:00 PM",
+    shiftCode: "A",
+    isVariableShift: false,
+  });
+  assert.equal(selfRes.hasOverlap, false);
+
+  // 5. Boundary-adjacent shift [14:00, 18:00) does NOT overlap [08:00, 14:00)
+  const adjacentRes = checkCandidateMachineShiftOverlap({
+    machineLogs: existingOnMachine,
+    operatorLogs: existingOnOperator,
+    targetMachineId: "m-2",
+    targetMachineCode: "M-002",
+    startDate: "2026-12-06",
+    startTime: "02:00 PM",
+    endTime: "06:00 PM",
+    isVariableShift: true,
+  });
+  assert.equal(adjacentRes.hasOverlap, false);
+});
+
+test("maps no-fixed-shift-assigned 23514 error to specific No Shift Assigned instead of generic Shift Entry Rejected", () => {
+  const parsed = parseOperationalErrorMessage(
+    {
+      code: "23514",
+      details: "FORBIDDEN_FIXED_SHIFT_OVERRIDE",
+      message: "Not authorized: No fixed shift is assigned to you for this equipment on 2026-11-27.",
+    },
+    context
+  );
+  assert.equal(parsed.title, "No Shift Assigned");
+  assert.equal(parsed.code, "SHIFT_NOT_ASSIGNED");
+  assert.match(parsed.message, /27-11-2026/);
+  assert.match(parsed.message, /supervisor/i);
+  assert.doesNotMatch(parsed.message, /conflicts with the machine shift rules/i);
+});
+
+test("maps detail-only FORBIDDEN_FIXED_SHIFT_OVERRIDE and scope details even when message differs", () => {
+  const shiftLocked = parseOperationalErrorMessage(
+    {
+      code: "23514",
+      details: "FORBIDDEN_FIXED_SHIFT_OVERRIDE",
+      message: "Not authorized: Fixed-shift restriction triggered.",
+    },
+    context
+  );
+  assert.equal(shiftLocked.title, "Shift Locked");
+  assert.equal(shiftLocked.code, "FORBIDDEN_FIXED_SHIFT_OVERRIDE");
+  assert.match(shiftLocked.message, /Shift A, B/);
+
+  const varMachineScope = parseOperationalErrorMessage(
+    {
+      code: "42501",
+      details: "FORBIDDEN_VARIABLE_MACHINE_SCOPE",
+      message: "Not authorized.",
+    },
+    context
+  );
+  assert.equal(varMachineScope.title, "Equipment Out of Scope");
+  assert.equal(varMachineScope.code, "OUT_OF_SCOPE");
+
+  const supScope = parseOperationalErrorMessage(
+    {
+      code: "42501",
+      details: "FORBIDDEN_SUPERVISOR_SCOPE",
+      message: "Not authorized.",
+    },
+    context
+  );
+  assert.equal(supScope.title, "Supervisor Scope");
+  assert.equal(supScope.code, "SUPERVISOR_SCOPE");
+});
+
+test("maps all PostgreSQL check, unique, and foreign-key constraints on machine_hour_logs to short specific errors", () => {
+  const endMeterChk = parseOperationalErrorMessage(
+    { code: "23514", message: 'new row for relation "machine_hour_logs" violates check constraint "chk_end_meter_gte_start"' },
+    context
+  );
+  assert.equal(endMeterChk.title, "Meter Reading Error");
+  assert.equal(endMeterChk.code, "METER_REGRESSION");
+
+  const dtOrderChk = parseOperationalErrorMessage(
+    { code: "23514", message: 'new row for relation "machine_hour_logs" violates check constraint "machine_hour_logs_datetime_order"' },
+    context
+  );
+  assert.equal(dtOrderChk.title, "Invalid Shift Time");
+  assert.equal(dtOrderChk.code, "INVALID_SHIFT_TIME");
+
+  const maintBoundsChk = parseOperationalErrorMessage(
+    { code: "23514", message: 'new row for relation "machine_hour_logs" violates check constraint "chk_mhl_maintenance_bounds"' },
+    context
+  );
+  assert.equal(maintBoundsChk.title, "Invalid Breakdown Time");
+  assert.equal(maintBoundsChk.code, "INVALID_BREAKDOWN");
+
+  const standbyReasonChk = parseOperationalErrorMessage(
+    { code: "23514", message: 'new row violates check constraint "machine_hour_logs_standby_reason_check"' },
+    context
+  );
+  assert.equal(standbyReasonChk.title, "Standby Reason Required");
+
+  const standbyDup = parseOperationalErrorMessage(
+    { code: "23505", message: 'duplicate key value violates unique constraint "uq_machine_hour_logs_machine_date_standby"' },
+    context
+  );
+  assert.equal(standbyDup.title, "Standby Already Entered");
+
+  const assignmentDup = parseOperationalErrorMessage(
+    { code: "23505", message: 'duplicate key value violates unique constraint "idx_mhl_assignment_log_date_unique"' },
+    context
+  );
+  assert.equal(assignmentDup.title, "Shift Already Entered");
+  assert.equal(assignmentDup.code, "SHIFT_DUPLICATE");
+
+  const superseded = parseOperationalErrorMessage(
+    { code: "23514", details: "LOG_ALREADY_REPLACED", message: "This shift log entry has already been superseded." },
+    context
+  );
+  assert.equal(superseded.title, "Log Already Replaced");
+  assert.equal(superseded.code, "REPLACEMENT_CONFLICT");
+
+  const logNotFound = parseOperationalErrorMessage(
+    { code: "P0002", details: "LOG_NOT_FOUND", message: "Shift log entry not found." },
+    context
+  );
+  assert.equal(logNotFound.title, "Log Not Found");
+  assert.equal(logNotFound.code, "LOG_NOT_FOUND");
+});
+
+test("maps Zod validation, session expiry, and mechanical mismatch errors to short clear messages", () => {
+  const missingStart = parseOperationalErrorMessage(new Error("Starting hour meter reading is required"), context);
+  assert.equal(missingStart.title, "Start Meter Required");
+
+  const missingEnd = parseOperationalErrorMessage(new Error("Ending hour meter reading is required"), context);
+  assert.equal(missingEnd.title, "End Meter Required");
+
+  const identicalTimes = parseOperationalErrorMessage(new Error("Start time and end time cannot be identical."), context);
+  assert.equal(identicalTimes.title, "Invalid Shift Time");
+  assert.equal(identicalTimes.message, "Shift start and end time cannot be the same.");
+
+  const bkdIdentical = parseOperationalErrorMessage(new Error("Breakdown start time and end time cannot be identical."), context);
+  assert.equal(bkdIdentical.title, "Invalid Breakdown Time");
+
+  const mechanical = parseOperationalErrorMessage(
+    { code: "23514", message: "Mechanical mismatch: Recorded running meter (9 h), breakdown (60 m), and standby (0 m) exceed shift duration (480 m) by more than 30 minutes." },
+    context
+  );
+  assert.equal(mechanical.title, "Hours Exceed Shift Time");
+  assert.equal(mechanical.code, "MECHANICAL_MISMATCH");
+
+  const expiredJwt = parseOperationalErrorMessage({ code: "PGRST301", message: "JWT expired" }, context);
+  assert.equal(expiredJwt.title, "Session Expired");
+  assert.equal(expiredJwt.code, "SESSION_EXPIRED");
+});
+
+test("preserves clean human-readable 23514 business rule message instead of masking with vague generic text", () => {
+  const customRule = parseOperationalErrorMessage(
+    { code: "23514", message: "Select a site location before logging hours." },
+    context
+  );
+  assert.equal(customRule.title, "Check Shift Details");
+  assert.equal(customRule.message, "Select a site location before logging hours.");
 });

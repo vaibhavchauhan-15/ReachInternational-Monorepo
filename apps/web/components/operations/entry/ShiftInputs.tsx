@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Clock, CheckCircle2, AlertTriangle, Coffee, PauseCircle } from "lucide-react";
+import { Clock, CheckCircle2, AlertTriangle, PauseCircle, Lock } from "lucide-react";
 import { CustomDatePicker, CustomTimePicker } from "@/components/ui";
 import type { ClientShiftCode } from "@reachinternational/types";
 import { formatTo12Hour, isShiftCodeEqual } from "@reachinternational/utils";
@@ -129,12 +129,15 @@ interface ShiftInputsProps {
     running_hours: number;
   }>;
   isVariableShift?: boolean;
+  isShiftLocked?: boolean;
+  allowedShiftCodes?: string[];
   isStandby?: boolean;
   onToggleStandby?: (val: boolean) => void;
   standbyReason?: string;
   onStandbyReasonChange?: (val: string) => void;
   mechanicalWarning?: string | null;
   regularHoursToday?: number;
+  allowAnyPast?: boolean;
 }
 
 export function ShiftInputs({
@@ -154,12 +157,15 @@ export function ShiftInputs({
   todayLoggedShiftCodes = [],
   todayLogs = [],
   isVariableShift = false,
+  isShiftLocked = false,
+  allowedShiftCodes,
   isStandby = false,
   onToggleStandby,
   standbyReason = DEFAULT_STANDBY_REASON,
   onStandbyReasonChange,
   mechanicalWarning,
   regularHoursToday,
+  allowAnyPast = false,
 }: ShiftInputsProps) {
   const effectiveShiftCodes = isVariableShift
     ? []
@@ -173,6 +179,14 @@ export function ShiftInputs({
 
   const handlePickShift = (sc: ClientShiftCode) => {
     if (isVariableShift) return;
+    if (
+      isShiftLocked &&
+      allowedShiftCodes &&
+      allowedShiftCodes.length > 0 &&
+      !allowedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code))
+    ) {
+      return;
+    }
     if (onSelectShiftCode) {
       onSelectShiftCode(sc.code);
     }
@@ -261,17 +275,6 @@ export function ShiftInputs({
         </div>
 
         <div className="flex items-center gap-2">
-          {onToggleStandby && !isStandby && (
-            <button
-              type="button"
-              onClick={() => onToggleStandby(true)}
-              className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:text-amber-800 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg border border-amber-500/30 transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <PauseCircle size={13} />
-              <span>Machine Idle Today (Standby)</span>
-            </button>
-          )}
-
           {isStandby && onToggleStandby && (
             <button
               type="button"
@@ -346,23 +349,24 @@ export function ShiftInputs({
           </div>
         </div>
       ) : isVariableShift ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-start">
-            {/* Date Picker (Column 1 on desktop) */}
-            <div className="sm:col-span-1 min-w-0">
-              <CustomDatePicker
-                label="Select Date"
-                value={logDate}
-                onChange={onLogDateChange}
-                maxDaysOld={7}
-                allowFutureDays={0}
-                required
-                showWindowBadge={false}
-              />
-            </div>
+        <div className="space-y-3.5">
+          {/* Row 1: Select Date */}
+          <div className="min-w-0">
+            <CustomDatePicker
+              label="Select Date"
+              value={logDate}
+              onChange={onLogDateChange}
+              maxDaysOld={allowAnyPast ? undefined : 7}
+              allowAnyPast={allowAnyPast}
+              allowFutureDays={0}
+              required
+              showWindowBadge={false}
+            />
+          </div>
 
-            {/* Shift Start Time */}
-            <div className="sm:col-span-1 min-w-0">
+          {/* Row 2: Shift Start & End Timings */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-start">
+            <div className="min-w-0">
               <CustomTimePicker
                 label="Shift Start Time"
                 value={startTime}
@@ -371,8 +375,7 @@ export function ShiftInputs({
               />
             </div>
 
-            {/* Shift End Time */}
-            <div className="sm:col-span-1 min-w-0">
+            <div className="min-w-0">
               <CustomTimePicker
                 label="Shift End Time"
                 value={endTime}
@@ -391,27 +394,33 @@ export function ShiftInputs({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-start">
-            {/* Date Picker (Column 1 on desktop) */}
-            <div className="sm:col-span-1 min-w-0">
-              <CustomDatePicker
-                label="Select Date"
-                value={logDate}
-                onChange={onLogDateChange}
-                maxDaysOld={7}
-                allowFutureDays={0}
-                required
-                showWindowBadge={false}
-              />
-            </div>
+        <div className="space-y-3.5">
+          {/* Row 1: Select Date */}
+          <div className="min-w-0">
+            <CustomDatePicker
+              label="Select Date"
+              value={logDate}
+              onChange={onLogDateChange}
+              maxDaysOld={allowAnyPast ? undefined : 7}
+              allowAnyPast={allowAnyPast}
+              allowFutureDays={0}
+              required
+              showWindowBadge={false}
+            />
+          </div>
 
-            {/* Dynamic Shift Selector Slot (Columns 2-3 on desktop) */}
-            <div className="sm:col-span-2 min-w-0">
-              <div className="flex flex-col">
+          {/* Row 2: Dynamic Shift Selector Slot */}
+          <div className="min-w-0">
+            <div className="flex flex-col">
                 <label className="block text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] mb-1 flex items-center gap-1.5 min-w-0">
-                  <Clock size={15} className="h-[15px] w-[15px] text-sky-600 dark:text-sky-400 shrink-0" />
-                  <span className="truncate">Select Shift Slot</span>
+                  {isShiftLocked ? (
+                    <Lock size={15} className="h-[15px] w-[15px] text-sky-600 dark:text-sky-400 shrink-0" />
+                  ) : (
+                    <Clock size={15} className="h-[15px] w-[15px] text-sky-600 dark:text-sky-400 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isShiftLocked ? "Assigned Shift Slot" : "Select Shift Slot"}
+                  </span>
                   <span className="text-rose-500 font-semibold ml-0.5 shrink-0 select-none leading-none">*</span>
                 </label>
                 {effectiveShiftCodes.length > 0 ? (
@@ -421,11 +430,21 @@ export function ShiftInputs({
                     onSelect={handlePickShift}
                     todayLoggedShiftCodes={todayLoggedShiftCodes}
                     todayLogs={todayLogs}
+                    allowedCodes={allowedShiftCodes}
+                    isLocked={isShiftLocked}
                   />
                 ) : (
                   <div className="rounded-lg border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-3 py-2.5 text-xs text-muted-foreground">
                     No fixed shifts have been created for this client yet. Create shifts in Client &rarr; Shifts.
                   </div>
+                )}
+                {isShiftLocked && allowedShiftCodes && allowedShiftCodes.length > 0 && (
+                  <p className="mt-1.5 text-[11px] font-medium text-[var(--color-mute)] flex items-center gap-1.5">
+                    <Lock size={12} className="h-3 w-3 shrink-0" />
+                    <span>
+                      Locked to supervisor-assigned shift ({allowedShiftCodes.join(", ")}). Switch shifts only via your supervisor.
+                    </span>
+                  </p>
                 )}
                 {!isVariableShift && isCurrentShiftLogged && (
                   <div className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg flex items-start gap-2 animate-in fade-in duration-150">
@@ -435,13 +454,12 @@ export function ShiftInputs({
                     </div>
                   </div>
                 )}
-                {isCurrentShiftUnassigned && (
+                {!isShiftLocked && isCurrentShiftUnassigned && (
                   <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md flex items-center gap-1.5">
                     <span>⚠️</span>
                     <span>Assigned to Shift {assignedShiftCodes.join(", ")} · Logging Shift {selectedShiftCode} (client scope).</span>
                   </p>
                 )}
-              </div>
             </div>
           </div>
         </div>

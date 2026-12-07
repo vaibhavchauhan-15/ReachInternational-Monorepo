@@ -240,9 +240,10 @@ export const getAuditLogsFiltered = cache(
 
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    // Fetch tab counts, main filtered data, and 24h document view logs concurrently
+    // Fetch tab counts via SQL aggregate RPC (1 query instead of loading every row),
+    // main paginated data, and 24h document view logs concurrently
     const [countRes, queryRes, volumeRes] = await Promise.all([
-      supabase.from("audit_logs").select("action, category"),
+      supabase.rpc("get_audit_tab_counts"),
       query
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
@@ -255,62 +256,88 @@ export const getAuditLogsFiltered = cache(
         .order("created_at", { ascending: false }),
     ]);
 
-    // Aggregate counts for all tabs
-    let machineCount = 0;
-    let assignmentCount = 0;
-    let rentalCount = 0;
-    let employeeCount = 0;
-    let authCount = 0;
-    let documentCount = 0;
-    let othersCount = 0;
-
-    for (const row of countRes.data || []) {
-      const act = (row.action || "").toLowerCase();
-      const cat = (row.category || "").toLowerCase();
-
-      if (
-        act.startsWith("document.") ||
-        act === "aadhaar.reveal" ||
-        act === "bank_account.reveal" ||
-        cat === "document" ||
-        cat === "documents"
-      ) {
-        documentCount++;
-      } else if (
-        act === "machine.assigned_to_client" ||
-        act === "machine.removed_from_client" ||
-        act.startsWith("rental.") ||
-        act.startsWith("client.") ||
-        cat === "rental" ||
-        cat === "client"
-      ) {
-        rentalCount++;
-      } else if (act.startsWith("machine.") || cat === "machine") {
-        machineCount++;
-      } else if (act.startsWith("assignment.") || act.startsWith("operator.") || cat === "assignment") {
-        assignmentCount++;
-      } else if (
-        ((act.startsWith("employee.") || act.startsWith("user.")) && act !== "user.signup") ||
-        cat === "employee"
-      ) {
-        employeeCount++;
-      } else if (act.startsWith("auth.") || act === "user.signup" || cat === "auth") {
-        authCount++;
-      } else {
-        othersCount++;
-      }
-    }
-
-    const tabCounts: AuditTabCounts = {
-      all: (countRes.data || []).length,
-      machine: machineCount,
-      assignments: assignmentCount,
-      rentals: rentalCount,
-      employees: employeeCount,
-      auth: authCount,
-      documents: documentCount,
-      others: othersCount,
+    let tabCounts: AuditTabCounts = {
+      all: 0,
+      machine: 0,
+      assignments: 0,
+      rentals: 0,
+      employees: 0,
+      auth: 0,
+      documents: 0,
+      others: 0,
     };
+
+    if (!countRes.error && countRes.data) {
+      const counts = countRes.data as Partial<Record<keyof AuditTabCounts, number | string>>;
+      tabCounts = {
+        all: Number(counts.all ?? 0),
+        machine: Number(counts.machine ?? 0),
+        assignments: Number(counts.assignments ?? 0),
+        rentals: Number(counts.rentals ?? 0),
+        employees: Number(counts.employees ?? 0),
+        auth: Number(counts.auth ?? 0),
+        documents: Number(counts.documents ?? 0),
+        others: Number(counts.others ?? 0),
+      };
+    } else {
+      // Compatibility fallback if get_audit_tab_counts RPC is not yet present on target DB
+      const { data: legacyRows } = await supabase.from("audit_logs").select("action, category");
+      let machineCount = 0;
+      let assignmentCount = 0;
+      let rentalCount = 0;
+      let employeeCount = 0;
+      let authCount = 0;
+      let documentCount = 0;
+      let othersCount = 0;
+
+      for (const row of legacyRows || []) {
+        const act = (row.action || "").toLowerCase();
+        const cat = (row.category || "").toLowerCase();
+
+        if (
+          act.startsWith("document.") ||
+          act === "aadhaar.reveal" ||
+          act === "bank_account.reveal" ||
+          cat === "document" ||
+          cat === "documents"
+        ) {
+          documentCount++;
+        } else if (
+          act === "machine.assigned_to_client" ||
+          act === "machine.removed_from_client" ||
+          act.startsWith("rental.") ||
+          act.startsWith("client.") ||
+          cat === "rental" ||
+          cat === "client"
+        ) {
+          rentalCount++;
+        } else if (act.startsWith("machine.") || cat === "machine") {
+          machineCount++;
+        } else if (act.startsWith("assignment.") || act.startsWith("operator.") || cat === "assignment") {
+          assignmentCount++;
+        } else if (
+          ((act.startsWith("employee.") || act.startsWith("user.")) && act !== "user.signup") ||
+          cat === "employee"
+        ) {
+          employeeCount++;
+        } else if (act.startsWith("auth.") || act === "user.signup" || cat === "auth") {
+          authCount++;
+        } else {
+          othersCount++;
+        }
+      }
+
+      tabCounts = {
+        all: (legacyRows || []).length,
+        machine: machineCount,
+        assignments: assignmentCount,
+        rentals: rentalCount,
+        employees: employeeCount,
+        auth: authCount,
+        documents: documentCount,
+        others: othersCount,
+      };
+    }
 
     // Calculate document view volume alerts (>20 views in 24h by a single viewer)
     interface ViewerVolumeEntry {

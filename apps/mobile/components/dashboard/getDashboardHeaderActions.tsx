@@ -11,6 +11,10 @@ import {
   Users,
   Building2,
   Settings,
+  FileText,
+  Plus,
+  Globe,
+  Mail,
 } from '../ui/icon';
 
 export interface DashboardHeaderActionsOptions {
@@ -18,8 +22,6 @@ export interface DashboardHeaderActionsOptions {
   refreshing: boolean;
   onRefresh: () => void;
   router: Router;
-  isDark: boolean;
-  setMode: (mode: 'light' | 'dark' | 'system') => void;
   inkColor: string;
 }
 
@@ -28,8 +30,6 @@ export function getDashboardHeaderActions({
   refreshing,
   onRefresh,
   router,
-  isDark,
-  setMode,
   inkColor,
 }: DashboardHeaderActionsOptions): HeaderActionItem[] {
   const actions: HeaderActionItem[] = [
@@ -196,6 +196,52 @@ export function getDashboardHeaderActions({
           label: 'Payroll Overview',
           icon: <Clock size={15} color={inkColor} />,
           onPress: () => router.push('/payroll'),
+        }
+      );
+      break;
+
+    case 'sales':
+      actions.push(
+        {
+          id: 'sales-rfq',
+          label: 'Quote Requests',
+          icon: <FileText size={15} color={inkColor} />,
+          onPress: () => router.push('/admin/sales/rfq' as any),
+        },
+        {
+          id: 'sales-new-rfq',
+          label: 'New Manual RFQ',
+          icon: <Plus size={15} color={inkColor} />,
+          onPress: () => router.push('/admin/sales/rfq/new' as any),
+        },
+        {
+          id: 'sales-clients',
+          label: 'Clients Directory',
+          icon: <Building2 size={15} color={inkColor} />,
+          onPress: () => router.push('/clients'),
+        }
+      );
+      break;
+
+    case 'marketing':
+      actions.push(
+        {
+          id: 'mkt-equipment',
+          label: 'Equipment Catalog',
+          icon: <Globe size={15} color={inkColor} />,
+          onPress: () => router.push('/marketing/equipment' as any),
+        },
+        {
+          id: 'mkt-enquiries',
+          label: 'Equipment Enquiries',
+          icon: <Mail size={15} color={inkColor} />,
+          onPress: () => router.push('/marketing/equipment/enquiries' as any),
+        },
+        {
+          id: 'mkt-new-equipment',
+          label: 'Add Equipment Model',
+          icon: <Plus size={15} color={inkColor} />,
+          onPress: () => router.push('/marketing/equipment/new' as any),
         }
       );
       break;

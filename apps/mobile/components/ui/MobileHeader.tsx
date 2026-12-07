@@ -1,45 +1,80 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+/**
+ * ReachInternational Mobile — Standardized Lightweight App Header
+ *
+ * Performance & UI/UX optimizations:
+ * - Static Lucide SVG glyphs via getIconDescriptor() (zero per-icon Theme/TypeScale hooks)
+ * - Subscribes only to lightweight `useIsOfflineBannerVisible` store (zero queue array subscriptions)
+ * - In-tree `@rn-primitives/portal` + Reanimated 3-dot action popover (eliminates native <Modal> creation)
+ * - Integrated `OverlayHostProvider` hardware BackHandler & Web Escape dismissal
+ * - Automatic scroll-chrome locking while search input or action popover is active
+ * - Consistent 34x34 circular Geist hairline action buttons with 48dp hitSlop
+ */
+
+import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  StyleSheet,
-  TextInput,
-  Platform,
-  Dimensions,
   ActivityIndicator,
+  Platform,
   ScrollView,
   StatusBar as RNStatusBar,
-  Modal,
+  StyleSheet,
+  TextInput,
+  View,
+  useWindowDimensions,
 } from 'react-native';
-import { haptics } from '../../lib/haptics';
-import { useRouter } from 'expo-router';
-import { useAuth } from '../../lib/auth/useAuth';
-import { useTheme } from './ThemeProvider';
-import { Badge } from './Badge';
-import { Text, useTypeStyle } from './Text';
-import { Touchable } from './Touchable';
-import { Pressable } from './touch/Pressable';
-import {
-  ChevronLeft,
-  Search,
-  MoreVertical,
-  X,
-  RefreshCw,
-  Sun,
-  Moon,
-  ArrowLeft,
-} from './icon';
-import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { useNetworkStatus } from '../../lib/offline/useNetworkStatus';
-import { useOfflineQueue } from '../../lib/offline/useOfflineQueue';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  interpolate,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { LIGHT_THEME, DARK_THEME } from '../../lib/theming/palettes';
+import { Portal } from '@rn-primitives/portal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MobileCommandPalette } from '../navigation/MobileCommandPalette';
+import { useRouter } from 'expo-router';
+import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { haptics } from '../../lib/haptics';
+import { openCommandPalette } from '../../lib/navigation/commandPaletteStore';
+import {
+  lockScrollChrome,
+  unlockScrollChrome,
+  useIsOfflineBannerVisible,
+} from '../../lib/navigation/scrollChromeStore';
+import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { MobileNotificationBell } from '../notifications/MobileNotificationBell';
+import { Text, useTypeStyle } from './Text';
+import { useTheme, useThemeMotion, type ThemeTransitionOrigin } from './ThemeProvider';
+
+const LIGHT_HEADER_CANVAS = LIGHT_THEME.colors.canvas;
+const DARK_HEADER_CANVAS = DARK_THEME.colors.canvas;
+const LIGHT_HEADER_BORDER = LIGHT_THEME.colors.hairline;
+const DARK_HEADER_BORDER = DARK_THEME.colors.hairline;
+import { getIconDescriptor } from './icon';
+import { useOverlayHost } from './overlay/OverlayHost';
+import { Pressable } from './touch/Pressable';
+
+const IS_MAC_WEB =
+  Platform.OS === 'web' &&
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
+const MENU_OPEN_EASING = Easing.bezier(0.16, 1, 0.3, 1);
+
+const ChevronLeftGlyph = getIconDescriptor('chevron-left')!.Static;
+const SearchGlyph = getIconDescriptor('search')!.Static;
+const MoreVerticalGlyph = getIconDescriptor('more-vertical')!.Static;
+const CloseGlyph = getIconDescriptor('x')!.Static;
+const SunGlyph = getIconDescriptor('sun')!.Static;
+const MoonGlyph = getIconDescriptor('moon')!.Static;
+const ArrowLeftGlyph = getIconDescriptor('arrow-left')!.Static;
 
 export interface HeaderActionItem {
   id: string;
   label: string;
   icon?: React.ReactNode;
-  onPress: () => void;
+  onPress: (origin?: ThemeTransitionOrigin) => void;
   destructive?: boolean;
   disabled?: boolean;
   badge?: string | number;
@@ -60,8 +95,6 @@ export interface MobileHeaderProps {
   eyebrow?: string;
   showBack?: boolean;
   backRoute?: string;
-  showRoleBadge?: boolean;
-  showLogo?: boolean;
   showQuickAccess?: boolean;
   showQuickAccessCapsule?: boolean;
   showMoreMenu?: boolean;
@@ -76,18 +109,12 @@ export interface MobileHeaderProps {
   actions?: HeaderActionItem[];
 }
 
-/**
- * MobileHeader — Standardized Mobile App Header across all screens:
- * Layout: [Logo (ReachBrandEmblem)] + [Page Title] + [Quick Access (⌘K)] + [3-Dot Menu for other actions]
- */
-export const MobileHeader: React.FC<MobileHeaderProps> = ({
+export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHeader({
   title,
   subtitle,
   eyebrow,
   showBack = false,
   backRoute,
-  showRoleBadge = false,
-  showLogo = false,
   showQuickAccess = true,
   showQuickAccessCapsule = false,
   showMoreMenu = true,
@@ -98,162 +125,101 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   onSearchPress,
   searchPlaceholder,
   actions,
-}) => {
-  const { role } = useAuth();
+}) {
+  const instanceId = useId();
   const { theme, isDark, setMode } = useTheme();
-  const { isOffline } = useNetworkStatus();
-  const { pendingCount, syncingCount, failedCount, conflictCount, isSyncing } = useOfflineQueue();
+  const themeMotion = useThemeMotion();
+
+  const headerThemeAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    if (!themeMotion) return {};
+    const tp = themeMotion.progressSV.get();
+    return {
+      backgroundColor: interpolateColor(tp, [0, 1], [LIGHT_HEADER_CANVAS, DARK_HEADER_CANVAS]),
+      borderBottomColor: interpolateColor(tp, [0, 1], [LIGHT_HEADER_BORDER, DARK_HEADER_BORDER]),
+    };
+  });
+  const isBannerVisible = useIsOfflineBannerVisible();
   const router = useRouter();
   const searchTypeStyle = useTypeStyle('body');
-
-  const totalQueued = pendingCount + syncingCount + failedCount + conflictCount;
-  const isBannerVisible = isOffline || totalQueued > 0 || isSyncing;
-
-  // Responsive Screen Width Tracking
-  const [screenWidth, setScreenWidth] = useState(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      return window.innerWidth;
-    }
-    return Dimensions.get('window').width;
-  });
-
-  useEffect(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const handleResize = () => setScreenWidth(window.innerWidth);
-      window.addEventListener('resize', handleResize);
-      return () => window.removeEventListener('resize', handleResize);
-    }
-    const sub = Dimensions.addEventListener('change', ({ window }: any) => {
-      setScreenWidth(window.width);
-    });
-    return () => sub.remove();
-  }, []);
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const { registerOverlay, unregisterOverlay } = useOverlayHost();
+  const isReduced = useReducedMotion();
 
   const isWide = screenWidth >= 640;
 
-  // Mac keyboard shortcut detection
-  const [isMac, setIsMac] = useState(false);
-  useEffect(() => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
-      setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
-    }
-  }, []);
-
-  // Search State & Focus Tracking
   const [isMobileSearchExpanded, setIsMobileSearchExpanded] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const searchInputRef = useRef<any>(null);
+  const searchInputRef = useRef<React.ElementRef<typeof TextInput> | null>(null);
 
-  // Quick Access Command Palette State
-  const [isCmdOpen, setIsCmdOpen] = useState(false);
-
-  // Global ⌘K / Ctrl+K keyboard shortcut listener on web
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsCmdOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // 3-Dot Actions Menu State & Positioning
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuTriggerRef = useRef<any>(null);
+  const menuTriggerRef = useRef<React.ElementRef<typeof View> | null>(null);
   const [menuCoords, setMenuCoords] = useState<{ top: number; right: number }>({
-    top: 50,
+    top: 56,
     right: 16,
   });
 
-  let insets = { top: 0, bottom: 0, left: 0, right: 0 };
-  try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    insets = useSafeAreaInsets();
-  } catch {
-    // Graceful fallback
-  }
+  const menuAnimProgress = useSharedValue(0);
 
-  const handleBackPress =
-    onPressBack ||
-    (() => {
-      haptics.select();
-      if (typeof router.canGoBack === 'function' && router.canGoBack()) {
-        router.back();
-      } else if (backRoute) {
-        router.replace(backRoute as any);
-      } else {
-        router.replace('/dashboard');
-      }
-    });
+  // Keep scroll chrome locked visible while action popover or search is active
+  const shouldLockChrome = menuOpen || isMobileSearchExpanded || isSearchFocused;
+  useEffect(() => {
+    const lockKey = `header:${instanceId}`;
+    if (shouldLockChrome) {
+      lockScrollChrome(lockKey);
+    } else {
+      unlockScrollChrome(lockKey);
+    }
+    return () => unlockScrollChrome(lockKey);
+  }, [shouldLockChrome, instanceId]);
 
-  const androidStatusBar = Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 24) : 0;
-  const safeTop = Math.max(insets.top, androidStatusBar, Platform.OS === 'ios' ? 44 : 0);
-
-  const topPadding =
-    Platform.OS === 'web'
-      ? spacingNumeric.xs
-      : isBannerVisible
-      ? 6
-      : safeTop + 5;
-
-  const closeActionMenu = () => {
+  const closeActionMenu = useCallback(() => {
     setMenuOpen(false);
-  };
+  }, []);
 
-  const handleActionPress = (action: HeaderActionItem) => {
-    if (action.disabled) return;
-    haptics.select();
-    setMenuOpen(false);
-    setTimeout(() => {
-      action.onPress();
-    }, 60);
-  };
-
-  // Measure and Open 3-Dot Menu
-  const openActionMenu = () => {
-    haptics.select();
+  // Register anchored action menu with Android hardware BackHandler while open
+  useEffect(() => {
+    const overlayId = `header-menu:${instanceId}`;
     if (menuOpen) {
-      setMenuOpen(false);
+      registerOverlay({ id: overlayId, onDismiss: closeActionMenu });
+    } else {
+      unregisterOverlay(overlayId);
+    }
+    return () => unregisterOverlay(overlayId);
+  }, [menuOpen, instanceId, registerOverlay, unregisterOverlay, closeActionMenu]);
+
+  // Animate anchored 3-dot popover on mount
+  useEffect(() => {
+    if (!menuOpen) {
+      menuAnimProgress.set(0);
       return;
     }
-
-    const windowWidth =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerWidth
-        : Dimensions.get('window').width;
-
-    if (
-      Platform.OS === 'web' &&
-      menuTriggerRef.current &&
-      typeof (menuTriggerRef.current as any).getBoundingClientRect === 'function'
-    ) {
-      const rect = (menuTriggerRef.current as any).getBoundingClientRect();
-      if (rect && typeof rect.bottom === 'number' && rect.bottom > 0) {
-        setMenuCoords({
-          top: Math.max(44, Math.round(rect.bottom + 6)),
-          right: Math.max(12, Math.round(windowWidth - rect.right)),
-        });
-        setMenuOpen(true);
-        return;
-      }
-    }
-
-    if (menuTriggerRef.current && typeof menuTriggerRef.current.measureInWindow === 'function') {
-      menuTriggerRef.current.measureInWindow((x: any, y: any, width: any, height: any) => {
-        setMenuCoords({
-          top: Math.max(44, Math.round(y + height + 6)),
-          right: Math.max(12, Math.round(windowWidth - (x + width))),
-        });
-        setMenuOpen(true);
-      });
+    if (isReduced) {
+      menuAnimProgress.set(1);
     } else {
-      setMenuCoords({ top: 56, right: 16 });
-      setMenuOpen(true);
+      menuAnimProgress.set(0);
+      menuAnimProgress.set(
+        withTiming(1, {
+          duration: 135,
+          easing: MENU_OPEN_EASING,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
     }
-  };
+  }, [menuOpen, isReduced, menuAnimProgress]);
+
+  const popoverAnimStyle = useAnimatedStyle(() => {
+    'worklet';
+    const p = menuAnimProgress.get();
+    return {
+      opacity: p,
+      transform: [
+        { translateY: interpolate(p, [0, 1], [-6, 0]) },
+        { scale: interpolate(p, [0, 1], [0.96, 1]) },
+      ],
+    };
+  });
 
   // Close 3-Dot Menu on Escape or Scroll on Web
   useEffect(() => {
@@ -270,41 +236,137 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
     };
   }, [menuOpen]);
 
-  // Handle Quick Access Trigger Press
-  const handleQuickAccessPress = () => {
+  const handleBackPress = useCallback(() => {
+    if (onPressBack) {
+      onPressBack();
+      return;
+    }
+    haptics.select();
+    if (typeof router.canGoBack === 'function' && router.canGoBack()) {
+      router.back();
+    } else if (backRoute) {
+      router.replace(backRoute as any);
+    } else {
+      router.replace('/dashboard');
+    }
+  }, [onPressBack, router, backRoute]);
+
+  const androidStatusBar = Platform.OS === 'android' ? RNStatusBar.currentHeight ?? 24 : 0;
+  const safeTop = Math.max(insets.top, androidStatusBar, Platform.OS === 'ios' ? 44 : 0);
+
+  const topPadding =
+    Platform.OS === 'web'
+      ? spacingNumeric.xs
+      : isBannerVisible
+      ? 6
+      : safeTop + 5;
+
+  const handleActionPress = useCallback((action: HeaderActionItem, event?: unknown) => {
+    if (action.disabled) return;
+    haptics.select();
+
+    let origin: ThemeTransitionOrigin | undefined;
+    const evt = event as {
+      nativeEvent?: { pageX?: number; pageY?: number };
+      clientX?: number;
+      clientY?: number;
+    } | null | undefined;
+    const pageX = evt?.nativeEvent?.pageX;
+    const pageY = evt?.nativeEvent?.pageY;
+
+    if (typeof pageX === 'number' && typeof pageY === 'number' && (pageX > 0 || pageY > 0)) {
+      origin = { x: pageX, y: pageY };
+    } else if (typeof evt?.clientX === 'number' && typeof evt?.clientY === 'number' && (evt.clientX > 0 || evt.clientY > 0)) {
+      origin = { x: evt.clientX, y: evt.clientY };
+    } else {
+      origin = {
+        x: Math.max(0, screenWidth - menuCoords.right - 20),
+        y: menuCoords.top + 20,
+      };
+    }
+
+    setMenuOpen(false);
+    requestAnimationFrame(() => {
+      action.onPress(origin);
+    });
+  }, [menuCoords.right, menuCoords.top, screenWidth]);
+
+  const openActionMenu = useCallback(() => {
+    haptics.select();
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+
+    const windowWidth = screenWidth;
+    const trigger = menuTriggerRef.current as any;
+
+    if (
+      Platform.OS === 'web' &&
+      trigger &&
+      typeof trigger.getBoundingClientRect === 'function'
+    ) {
+      const rect = trigger.getBoundingClientRect();
+      if (rect && typeof rect.bottom === 'number' && rect.bottom > 0) {
+        setMenuCoords({
+          top: Math.max(44, Math.round(rect.bottom + 6)),
+          right: Math.max(12, Math.round(windowWidth - rect.right)),
+        });
+        setMenuOpen(true);
+        return;
+      }
+    }
+
+    if (trigger && typeof trigger.measureInWindow === 'function') {
+      trigger.measureInWindow((x: number, y: number, width: number, height: number) => {
+        setMenuCoords({
+          top: Math.max(44, Math.round(y + height + 6)),
+          right: Math.max(12, Math.round(windowWidth - (x + width))),
+        });
+        setMenuOpen(true);
+      });
+    } else {
+      setMenuCoords({ top: topPadding + 46, right: 16 });
+      setMenuOpen(true);
+    }
+  }, [menuOpen, screenWidth, topPadding]);
+
+  const handleQuickAccessPress = useCallback(() => {
     if (onQuickAccessPress) {
       onQuickAccessPress();
       return;
     }
-    setIsCmdOpen(true);
-  };
+    openCommandPalette();
+  }, [onQuickAccessPress]);
 
-  // Default actions list if none provided
   const menuActions = useMemo<HeaderActionItem[]>(() => {
     if (actions && actions.length > 0) return actions;
     return [
       {
         id: 'theme-toggle',
         label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-        icon: isDark ? <Sun size={15} color={theme.colors.ink} /> : <Moon size={15} color={theme.colors.ink} />,
-        onPress: () => setMode(isDark ? 'light' : 'dark'),
+        icon: isDark ? (
+          <SunGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+        ) : (
+          <MoonGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+        ),
+        onPress: (origin) => setMode(isDark ? 'light' : 'dark', origin),
       },
       {
         id: 'command-palette',
         label: 'Global Quick Access Palette',
-        icon: <Search size={15} color={theme.colors.ink} />,
-        onPress: () => handleQuickAccessPress(),
+        icon: <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />,
+        onPress: handleQuickAccessPress,
       },
     ];
-  }, [actions, isDark, theme.colors.ink, setMode]);
+  }, [actions, isDark, theme.colors.ink, setMode, handleQuickAccessPress]);
 
-  // Handle Search Trigger Click (when clicked on compact or fallback trigger)
-  const handleSearchTriggerClick = () => {
+  const handleSearchTriggerClick = useCallback(() => {
     if (search) {
       setIsMobileSearchExpanded(true);
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         searchInputRef.current?.focus();
-      }, 100);
+      });
       return;
     }
     if (onSearchPress) {
@@ -312,13 +374,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
       return;
     }
     handleQuickAccessPress();
-  };
+  }, [search, onSearchPress, handleQuickAccessPress]);
 
-  const activePlaceholder =
-    search?.placeholder || searchPlaceholder || 'Search...';
+  const activePlaceholder = search?.placeholder || searchPlaceholder || 'Search...';
+  const showExpandedSearch = !isWide && isMobileSearchExpanded && Boolean(search);
 
   return (
-    <View
+    <Animated.View
       style={[
         styles.headerContainer,
         {
@@ -326,10 +388,10 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           borderBottomColor: theme.colors.hairline,
           paddingTop: topPadding,
         },
+        headerThemeAnimatedStyle,
       ]}
     >
-      {/* If Mobile Search is expanded full-width on small screens */}
-      {!isWide && isMobileSearchExpanded && search ? (
+      {showExpandedSearch && search ? (
         <View style={styles.expandedSearchRow}>
           <Pressable
             variant="plain"
@@ -348,7 +410,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             ]}
             accessibilityLabel="Close Search"
           >
-            <ArrowLeft size={16} color={theme.colors.ink} />
+            <ArrowLeftGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
           </Pressable>
 
           <View
@@ -357,17 +419,25 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               styles.expandedSearchCapsule,
               {
                 backgroundColor: theme.colors.canvasElevated,
-                borderColor: isSearchFocused ? theme.colors.ink : theme.colors.hairline,
+                borderColor: isSearchFocused ? theme.colors.primary : theme.colors.hairline,
               },
               Platform.OS === 'web' && isSearchFocused
-                ? ({ boxShadow: `0 0 0 1px ${theme.colors.ink}` } as any)
+                ? ({ boxShadow: `0 0 0 1px ${theme.colors.primary}` } as any)
                 : undefined,
             ]}
           >
             {search.isSearching ? (
-              <ActivityIndicator size="small" color={theme.colors.link} style={{ width: 14, height: 14 }} />
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.link}
+                style={styles.searchLoader}
+              />
             ) : (
-              <Search size={13} color={isSearchFocused ? theme.colors.ink : theme.colors.mute} />
+              <SearchGlyph
+                size={14}
+                color={isSearchFocused ? theme.colors.primary : theme.colors.mute}
+                strokeWidth={2}
+              />
             )}
 
             <TextInput
@@ -397,35 +467,34 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                 hitSlopToMin48={true}
                 accessibilityLabel="Clear Search"
               >
-                <X size={12} color={theme.colors.mute} />
+                <CloseGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
               </Pressable>
             )}
           </View>
 
-          {/* 3-Dot Menu Button during expanded search */}
-          <View ref={menuTriggerRef} collapsable={false}>
-            <Pressable
-              variant="plain"
-              haptic={false}
-              onPress={openActionMenu}
-              hitSlopToMin48={true}
-              style={[
-                styles.iconBtn,
-                {
-                  backgroundColor: menuOpen ? theme.colors.hairline : theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-              accessibilityLabel="Other Actions"
-            >
-              <MoreVertical size={16} color={theme.colors.ink} />
-            </Pressable>
-          </View>
+          {showMoreMenu !== false && (
+            <View ref={menuTriggerRef} collapsable={false}>
+              <Pressable
+                variant="plain"
+                haptic={false}
+                onPress={openActionMenu}
+                hitSlopToMin48={true}
+                style={[
+                  styles.iconBtn,
+                  {
+                    backgroundColor: menuOpen ? theme.colors.hairline : theme.colors.canvasElevated,
+                    borderColor: theme.colors.hairline,
+                  },
+                ]}
+                accessibilityLabel="Other Actions"
+              >
+                <MoreVerticalGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
+              </Pressable>
+            </View>
+          )}
         </View>
       ) : (
-        /* Standard Header Row: [Back Button] + [Clean Page Title] + [Search] + [3-Dot Menu] */
         <View style={styles.contentRow}>
-          {/* Left: Back Button + Clean Page Title */}
           <View style={styles.leftSection}>
             {showBack && (
               <Pressable
@@ -442,7 +511,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                 ]}
                 accessibilityLabel="Go Back"
               >
-                <ChevronLeft size={16} color={theme.colors.ink} />
+                <ChevronLeftGlyph size={17} color={theme.colors.ink} strokeWidth={2.1} />
               </Pressable>
             )}
 
@@ -459,6 +528,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               {Boolean(title) && (
                 <Text
                   variant="heading"
+                  weight="semibold"
                   style={{ color: theme.colors.ink }}
                   numberOfLines={1}
                 >
@@ -467,7 +537,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               )}
               {subtitle ? (
                 <Text
-                  variant="micro"
+                  variant="caption"
                   style={[styles.subtitleText, { color: theme.colors.mute }]}
                   numberOfLines={1}
                 >
@@ -477,36 +547,35 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             </View>
           </View>
 
-          {/* Center / Right: Search & Actions */}
           <View style={styles.rightSection}>
-            {/* Role Badge (optional) */}
-            {showRoleBadge && (
-              <Badge status="active" customLabel={(role || 'Operator').replace('_', ' ')} />
-            )}
-
-            {/* Custom Right Action (backward compatibility) */}
             {rightAction}
 
-            {/* QUICK ACCESS SEARCH TRIGGER / SEARCH COMPONENT */}
             {search ? (
               isWide ? (
-                /* Wide Viewport: Always visible Search Capsule in Header */
                 <View
                   style={[
                     styles.searchCapsule,
                     {
                       backgroundColor: theme.colors.canvasElevated,
-                      borderColor: isSearchFocused ? theme.colors.ink : theme.colors.hairline,
+                      borderColor: isSearchFocused ? theme.colors.primary : theme.colors.hairline,
                     },
                     Platform.OS === 'web' && isSearchFocused
-                      ? ({ boxShadow: `0 0 0 1px ${theme.colors.ink}` } as any)
+                      ? ({ boxShadow: `0 0 0 1px ${theme.colors.primary}` } as any)
                       : undefined,
                   ]}
                 >
                   {search.isSearching ? (
-                    <ActivityIndicator size="small" color={theme.colors.link} style={{ width: 14, height: 14 }} />
+                    <ActivityIndicator
+                      size="small"
+                      color={theme.colors.link}
+                      style={styles.searchLoader}
+                    />
                   ) : (
-                    <Search size={14} color={isSearchFocused ? theme.colors.ink : theme.colors.mute} />
+                    <SearchGlyph
+                      size={14}
+                      color={isSearchFocused ? theme.colors.primary : theme.colors.mute}
+                      strokeWidth={2}
+                    />
                   )}
 
                   <TextInput
@@ -535,12 +604,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                       hitSlopToMin48={true}
                       accessibilityLabel="Clear Search"
                     >
-                      <X size={12} color={theme.colors.mute} />
+                      <CloseGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
                     </Pressable>
                   )}
                 </View>
               ) : (
-                /* Compact Phone Viewport: Sleek Search Icon Button */
                 <Pressable
                   variant="plain"
                   haptic={false}
@@ -555,14 +623,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                   ]}
                   accessibilityLabel="Search"
                 >
-                  <Search size={15} color={theme.colors.ink} />
+                  <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
                 </Pressable>
               )
             ) : showQuickAccess ? (
               isWide && showQuickAccessCapsule ? (
-                /* Wide Viewport (Desktop / Tablet): Pill Capsule with Quick Access label & ⌘K / Ctrl K pill */
-                <Touchable
-                  preset="card"
+                <Pressable
+                  variant="card"
                   onPress={handleQuickAccessPress}
                   hitSlopToMin48={true}
                   style={[
@@ -574,7 +641,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                   ]}
                   accessibilityLabel="Quick Access (⌘K)"
                 >
-                  <Search size={13} color={theme.colors.mute} />
+                  <SearchGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
                   <Text variant="label" style={{ color: theme.colors.mute }}>
                     Quick Access
                   </Text>
@@ -588,12 +655,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                     ]}
                   >
                     <Text variant="micro" style={{ color: theme.colors.mute }}>
-                      {isMac ? '⌘K' : 'Ctrl K'}
+                      {IS_MAC_WEB ? '⌘K' : 'Ctrl K'}
                     </Text>
                   </View>
-                </Touchable>
+                </Pressable>
               ) : (
-                /* Compact Phone Viewport / Dedicated Sleek 32×32 Quick Access Icon Button */
                 <Pressable
                   variant="plain"
                   haptic={false}
@@ -608,17 +674,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                   ]}
                   accessibilityLabel="Quick Access"
                 >
-                  <Search size={15} color={theme.colors.ink} />
+                  <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
                 </Pressable>
               )
             ) : null}
 
-            {/* IN-APP NOTIFICATIONS BELL */}
-            {title !== 'Notifications' && (
-              <MobileNotificationBell />
-            )}
+            {title !== 'Notifications' && <MobileNotificationBell />}
 
-            {/* 3-DOT MENU BUTTON FOR OTHER ACTIONS */}
             {showMoreMenu !== false && (
               <View ref={menuTriggerRef} collapsable={false}>
                 <Pressable
@@ -635,7 +697,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                   ]}
                   accessibilityLabel="Other Actions"
                 >
-                  <MoreVertical size={16} color={theme.colors.ink} />
+                  <MoreVerticalGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
                 </Pressable>
               </View>
             )}
@@ -643,114 +705,93 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
         </View>
       )}
 
-      {/* ANCHORED 3-DOT ACTION MENU (PORTALED VIA MODAL) */}
-      <Modal
-        visible={menuOpen}
-        transparent={true}
-        animationType="fade"
-        statusBarTranslucent
-        hardwareAccelerated
-        onRequestClose={closeActionMenu}
-      >
-        {/* Fullscreen dismiss backdrop */}
-        <Pressable
-          variant="plain"
-          onPress={closeActionMenu}
-          style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel="Close action menu"
-        >
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: 'rgba(0, 0, 0, 0.12)' },
-            ]}
-          />
-        </Pressable>
+      {/* ANCHORED 3-DOT ACTION MENU (LAZY PORTALED OVERLAY — ZERO NATIVE MODAL LAG) */}
+      {menuOpen ? (
+        <Portal name={`mobile-header-menu-${instanceId}`}>
+          <View style={styles.portalOverlayRoot} pointerEvents="box-none">
+            <Pressable
+              variant="plain"
+              haptic={false}
+              hitSlopToMin48={false}
+              onPress={closeActionMenu}
+              style={StyleSheet.absoluteFill}
+              accessibilityRole="button"
+              accessibilityLabel="Close action menu"
+            >
+              <View style={styles.menuBackdrop} />
+            </Pressable>
 
-        {/* Anchored Popover Box beneath 3-dot trigger (Unified across all screen widths) */}
-        <View
-          style={[
-            styles.popoverMenu,
-            {
-              top: menuCoords.top,
-              right: Math.max(8, menuCoords.right),
-              maxWidth: Math.min(290, screenWidth - 24),
-              minWidth: Math.min(220, screenWidth - 24),
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <View style={styles.menuHeader}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
-              ACTIONS
-            </Text>
-          </View>
-
-          <ScrollView
-            style={styles.menuScrollView}
-            bounces={false}
-          >
-            {menuActions.map((action, idx) => (
-              <Touchable
-                key={action.id || idx}
-                preset="row"
-                disabled={action.disabled}
-                onPress={() => handleActionPress(action)}
-                style={[
-                  styles.menuItem,
-                  idx < menuActions.length - 1 && {
-                    borderBottomWidth: 1,
-                    borderBottomColor: theme.colors.hairline,
-                  },
-                  action.disabled && { opacity: 0.4 },
-                ]}
-              >
-                {action.icon && (
-                  <View style={styles.menuItemIcon}>
-                    {action.icon}
-                  </View>
-                )}
-
-                <Text
-                  variant="label"
-                  style={{
-                    color: action.destructive ? '#ef4444' : theme.colors.ink,
-                    flex: 1,
-                  }}
-                  numberOfLines={1}
-                >
-                  {action.label}
+            <Animated.View
+              style={[
+                styles.popoverMenu,
+                {
+                  top: menuCoords.top,
+                  right: Math.max(8, menuCoords.right),
+                  maxWidth: Math.min(290, screenWidth - 24),
+                  minWidth: Math.min(220, screenWidth - 24),
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+                popoverAnimStyle,
+              ]}
+            >
+              <View style={styles.menuHeader}>
+                <Text variant="micro" weight="medium" style={{ color: theme.colors.mute }}>
+                  ACTIONS
                 </Text>
+              </View>
 
-                {action.badge !== undefined && (
-                  <View style={[styles.menuItemBadge, { backgroundColor: theme.colors.hairline }]}>
-                    <Text variant="caption" style={{ color: theme.colors.body }}>
-                      {action.badge}
+              <ScrollView style={styles.menuScrollView} bounces={false}>
+                {menuActions.map((action, idx) => (
+                  <Pressable
+                    key={action.id || idx}
+                    variant="listRow"
+                    haptic={false}
+                    disabled={action.disabled}
+                    onPress={(e) => handleActionPress(action, e)}
+                    style={[
+                      styles.menuItem,
+                      idx < menuActions.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.colors.hairlineSoft,
+                      },
+                    ]}
+                  >
+                    {action.icon && <View style={styles.menuItemIcon}>{action.icon}</View>}
+
+                    <Text
+                      variant="label"
+                      style={[
+                        styles.menuItemLabel,
+                        { color: action.destructive ? theme.colors.error : theme.colors.ink },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {action.label}
                     </Text>
-                  </View>
-                )}
-              </Touchable>
-            ))}
-          </ScrollView>
-        </View>
-      </Modal>
 
-      {/* Integrated Global Command Palette (when search is clicked without direct query) */}
-      <MobileCommandPalette
-        isOpen={isCmdOpen}
-        onClose={() => setIsCmdOpen(false)}
-        userRole={role || 'operator'}
-      />
-    </View>
+                    {action.badge !== undefined && (
+                      <View style={[styles.menuItemBadge, { backgroundColor: theme.colors.hairline }]}>
+                        <Text variant="micro" style={{ color: theme.colors.body }}>
+                          {action.badge}
+                        </Text>
+                      </View>
+                    )}
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </Animated.View>
+          </View>
+        </Portal>
+      ) : null}
+    </Animated.View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   headerContainer: {
     paddingHorizontal: spacingNumeric.md,
-    paddingBottom: 6,
+    paddingBottom: 7,
     borderBottomWidth: 1,
     position: 'relative',
     zIndex: 40,
@@ -759,25 +800,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 38,
-    gap: 8,
+    minHeight: 42,
+    gap: 10,
   },
   expandedSearchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 38,
+    minHeight: 42,
     gap: 8,
   },
   leftSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     flex: 1,
     minWidth: 0,
   },
   backBtn: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
     alignItems: 'center',
@@ -790,23 +831,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   subtitleText: {
-    marginTop: 0,
-    opacity: 0.72,
+    marginTop: 1,
   },
   eyebrowText: {
     textTransform: 'uppercase',
-    marginBottom: 0,
+    marginBottom: 1,
   },
   rightSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     flexShrink: 0,
   },
   searchCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 32,
+    height: 34,
     width: 200,
     maxWidth: 280,
     borderRadius: radiusNumeric.full,
@@ -817,6 +857,10 @@ const styles = StyleSheet.create({
   expandedSearchCapsule: {
     flex: 1,
     maxWidth: undefined,
+  },
+  searchLoader: {
+    width: 14,
+    height: 14,
   },
   searchInput: {
     flex: 1,
@@ -832,8 +876,8 @@ const styles = StyleSheet.create({
     }),
   },
   iconBtn: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
     alignItems: 'center',
@@ -843,7 +887,7 @@ const styles = StyleSheet.create({
   quickAccessCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 32,
+    height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
     paddingHorizontal: 10,
@@ -855,25 +899,39 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
   },
+  portalOverlayRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 120,
+  },
+  menuBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.10)',
+  },
   popoverMenu: {
     position: 'absolute',
-    minWidth: 230,
-    maxWidth: 290,
-    borderRadius: radiusNumeric.lg,
+    borderRadius: radiusNumeric.md,
     borderWidth: 1,
     paddingVertical: 4,
     overflow: 'hidden',
-    zIndex: 100,
+    zIndex: 130,
     ...Platform.select({
       web: {
-        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.22)',
+        boxShadow: '0 6px 20px -2px rgba(0, 0, 0, 0.12)',
       },
       default: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.22,
-        shadowRadius: 16,
-        elevation: 20,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 12,
+        elevation: 12,
       },
     }),
   },
@@ -897,6 +955,9 @@ const styles = StyleSheet.create({
     width: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  menuItemLabel: {
+    flex: 1,
   },
   menuItemBadge: {
     paddingHorizontal: 6,

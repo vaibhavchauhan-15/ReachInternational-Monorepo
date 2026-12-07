@@ -12,6 +12,7 @@
 
 import { useMemo, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_CLIENT_SHIFT_PRESET_ID, getClientShiftPresetById } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
@@ -39,6 +40,8 @@ export interface ClientDetailRecord {
   billing_state?: string | null;
   billing_pincode?: string | null;
   maintenance_allowance_minutes?: number | null;
+  shift_type?: 'fixed' | 'variable';
+  machine_type?: 'fixed' | 'variable';
   status: 'active' | 'inactive';
   deleted_at?: string | null;
   created_at: string;
@@ -194,6 +197,9 @@ export interface CandidateOperatorItem {
   email: string | null;
   employee_id?: string | null;
   status: string;
+  assigned_client_id?: string | null;
+  assigned_client_name?: string | null;
+  assigned_machines?: string[];
 }
 
 export type ClientDetailTabKey =
@@ -271,7 +277,32 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     queryFn: async () => {
       if (!clientId) return null;
 
-      const [clientRes, fleetRes, sitesRes, assignmentsRes, logsRes] = await Promise.all([
+      // Single-roundtrip consolidated overview RPC (client profile + counts + operating model)
+      const { data: overviewData, error: overviewErr } = await supabase.rpc('get_client_detail_overview', {
+        p_client_id: clientId,
+      });
+
+      if (!overviewErr && overviewData && (overviewData as any).client) {
+        const raw = (overviewData as any).client;
+        const counts = (overviewData as any).counts || {};
+        const client: ClientDetailRecord = {
+          ...raw,
+          shift_type: raw.shift_type === 'variable' ? 'variable' : 'fixed',
+          machine_type: raw.machine_type === 'variable' ? 'variable' : 'fixed',
+          address: raw.street || '',
+          email: null,
+        };
+        const kpis: ClientDetailKPIs = {
+          fleetCount: Number(counts.machine_count ?? 0),
+          sitesCount: Number(counts.site_count ?? 0),
+          activeAssignmentsCount: Number(counts.active_assignment_count ?? 0),
+          runningLogsCount: Number(counts.log_count ?? 0),
+          totalRunningHours: Number(counts.total_running_hours ?? 0),
+        };
+        return { client, kpis };
+      }
+
+      const [clientRes, fleetRes, sitesRes, assignmentsRes, logStatsRes] = await Promise.all([
         supabase
           .from('clients')
           .select(`
@@ -295,6 +326,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
             billing_state,
             billing_pincode,
             maintenance_allowance_minutes,
+            shift_type,
+            machine_type,
             status,
             deleted_at,
             created_at,
@@ -315,10 +348,7 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
           .select('id, machines!inner(client_id)', { count: 'exact', head: true })
           .eq('machines.client_id', clientId)
           .eq('is_active', true),
-        supabase
-          .from('machine_hour_logs')
-          .select('running_hours')
-          .eq('client_id', clientId),
+        supabase.rpc('get_client_detail_kpi_stats', { p_client_id: clientId }),
       ]);
 
       if (clientRes.error || !clientRes.data) {
@@ -328,17 +358,34 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       const raw = clientRes.data as any;
       const client: ClientDetailRecord = {
         ...raw,
+        shift_type: raw.shift_type === 'variable' ? 'variable' : 'fixed',
+        machine_type: raw.machine_type === 'variable' ? 'variable' : 'fixed',
         address: raw.street || '',
         email: null,
       };
-      const logs = logsRes.data || [];
-      const totalHours = logs.reduce((acc, l: any) => acc + Number(l.running_hours || 0), 0);
+
+      let runningLogsCount = 0;
+      let totalHours = 0;
+
+      if (!logStatsRes.error && logStatsRes.data) {
+        runningLogsCount = Number((logStatsRes.data as any).log_count ?? 0);
+        totalHours = Number((logStatsRes.data as any).total_running_hours ?? 0);
+      } else {
+        // Fallback when RPC isn't yet available in target DB environment
+        const { data: logsData } = await supabase
+          .from('machine_hour_logs')
+          .select('running_hours')
+          .eq('client_id', clientId);
+        const logs = logsData || [];
+        runningLogsCount = logs.length;
+        totalHours = logs.reduce((acc, l: any) => acc + Number(l.running_hours || 0), 0);
+      }
 
       const kpis: ClientDetailKPIs = {
         fleetCount: fleetRes.count || 0,
         sitesCount: sitesRes.count || 0,
         activeAssignmentsCount: assignmentsRes.count || 0,
-        runningLogsCount: logs.length,
+        runningLogsCount,
         totalRunningHours: Math.round(totalHours * 10) / 10,
       };
 
@@ -797,10 +844,16 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
 
   // 10. Mutation: Update Client
   const updateClientMutation = useMutation({
-    mutationFn: async (payload: Partial<ClientDetailRecord>) => {
+    mutationFn: async (payload: Partial<ClientDetailRecord> & { shift_preset?: string }) => {
       if (!clientId) throw new Error('No client selected');
-      const { email: _e, address: _a, ...safePayload } = payload as any;
+      const { email: _e, address: _a, shift_preset: shiftPresetId, ...safePayload } = payload as any;
       const streetVal = safePayload.street || _a;
+      const { data: existingClient } = await supabase
+        .from('clients')
+        .select('shift_type')
+        .eq('id', clientId)
+        .maybeSingle();
+      const prevShiftType = existingClient?.shift_type === 'variable' ? 'variable' : 'fixed';
 
       const { data, error } = await supabase
         .from('clients')
@@ -815,8 +868,58 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
 
       if (error) throw error;
       const raw = data as any;
+      if (safePayload.shift_type === 'variable') {
+        await supabase.rpc('normalize_client_to_variable_shifts', {
+          p_client_id: clientId,
+        });
+        await supabase
+          .from('client_operator_assignments')
+          .update({
+            shift_code: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('client_id', clientId)
+          .eq('is_active', true);
+      } else if (
+        safePayload.shift_type === 'fixed' &&
+        (prevShiftType === 'variable' || (shiftPresetId && shiftPresetId !== 'none'))
+      ) {
+        const { count: activeShiftCount } = await supabase
+          .from('client_shift_codes')
+          .select('id', { count: 'exact', head: true })
+          .eq('client_id', clientId)
+          .eq('is_active', true);
+
+        if ((activeShiftCount ?? 0) === 0) {
+          const resolvedPresetId =
+            shiftPresetId && shiftPresetId !== 'none'
+              ? shiftPresetId
+              : DEFAULT_CLIENT_SHIFT_PRESET_ID;
+          const preset = getClientShiftPresetById(resolvedPresetId);
+          if (preset && preset.shifts.length > 0) {
+            const shiftRecords = preset.shifts.map((s) => ({
+              client_id: clientId,
+              code: s.code,
+              name: s.name,
+              start_time: s.startTime,
+              end_time: s.endTime,
+              scheduled_minutes: s.scheduledMinutes,
+              normal_minutes: s.normalMinutes,
+              crosses_midnight: s.crossesMidnight,
+              display_order: s.displayOrder,
+              is_active: true,
+              updated_at: new Date().toISOString(),
+            }));
+            await supabase
+              .from('client_shift_codes')
+              .upsert(shiftRecords, { onConflict: 'client_id,code' });
+          }
+        }
+      }
       return {
         ...raw,
+        shift_type: raw.shift_type === 'variable' ? 'variable' : 'fixed',
+        machine_type: raw.machine_type === 'variable' ? 'variable' : 'fixed',
         address: raw.street || '',
         email: null,
       } as ClientDetailRecord;
@@ -828,6 +931,42 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       );
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+    },
+  });
+
+  // 10b. Mutation: Set Client Operating Model (shift_type & machine_type)
+  const setOperatingModelMutation = useMutation({
+    mutationFn: async (payload: { shiftType?: 'fixed' | 'variable'; machineType?: 'fixed' | 'variable' }) => {
+      if (!clientId) throw new Error('No client selected');
+      const { data, error } = await supabase.rpc('set_client_operating_model', {
+        p_client_id: clientId,
+        p_shift_type: payload.shiftType ?? null,
+        p_machine_type: payload.machineType ?? null,
+      });
+      if (error) throw error;
+      return data as { shift_type?: 'fixed' | 'variable'; machine_type?: 'fixed' | 'variable' };
+    },
+    onSuccess: (res) => {
+      queryClient.setQueryData(['clientDetail', clientId, 'summary'], (old: any) =>
+        old
+          ? {
+              ...old,
+              client: {
+                ...old.client,
+                ...(res?.shift_type ? { shift_type: res.shift_type } : {}),
+                ...(res?.machine_type ? { machine_type: res.machine_type } : {}),
+              },
+            }
+          : old
+      );
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
     },
   });
 
@@ -983,6 +1122,7 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       shiftStartTime?: string | null;
       shiftEndTime?: string | null;
       notes?: string | null;
+      unassignOtherClients?: boolean;
     }) => {
       if (!clientId) throw new Error('No client selected');
       const { data, error } = await supabase.rpc('assign_client_operator_atomic', {
@@ -992,11 +1132,22 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
         p_shift_start_time: payload.shiftStartTime || null,
         p_shift_end_time: payload.shiftEndTime || null,
         p_notes: payload.notes || null,
+        p_unassign_other_clients: Boolean(payload.unassignOtherClients),
       });
 
       if (error) throw error;
       if (data && !data.success) {
-        throw new Error(data.error || 'Failed to assign operator to client.');
+        const err = new Error(data.error || 'Failed to assign operator to client.') as Error & {
+          code?: string;
+          existingClientId?: string;
+          existingClientName?: string;
+          conflictingMachines?: any[];
+        };
+        err.code = data.code;
+        err.existingClientId = data.existing_client_id;
+        err.existingClientName = data.existing_client_name;
+        err.conflictingMachines = data.conflicting_machines;
+        throw err;
       }
       return data;
     },
@@ -1040,9 +1191,13 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
-      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
-      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
     },
   });
 
@@ -1077,9 +1232,13 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId, 'clientOperators'] });
-      queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
-      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators', clientId] });
+      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
     },
   });
 
@@ -1145,6 +1304,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     // Mutations
     updateClient: updateClientMutation.mutateAsync,
     isUpdatingClient: updateClientMutation.isPending,
+    setOperatingModel: setOperatingModelMutation.mutateAsync,
+    isUpdatingOperatingModel: setOperatingModelMutation.isPending,
     addSite: addSiteMutation.mutateAsync,
     isAddingSite: addSiteMutation.isPending,
     assignSupervisor: assignSupervisorMutation.mutateAsync,
@@ -1195,14 +1356,16 @@ export function useEligibleClientSupervisors(clientId?: string) {
 
 /**
  * Hook to fetch active operators eligible for client-level assignment.
- * Strict one-client-at-a-time rule: operators already rostered to any client
- * are excluded, so a transfer always requires an explicit unassign first.
+ * Annotates operators currently assigned on any other client (via client roster or machine roster)
+ * so the UI can show a confirmation warning and unassign them cleanly on confirmation.
  */
 export function useEligibleClientOperators(clientId?: string) {
   return useQuery<CandidateOperatorItem[]>({
     queryKey: ['eligibleClientOperators', clientId || 'all'],
     staleTime: 30 * 1000,
     queryFn: async () => {
+      const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
       const { data: operators, error } = await supabase
         .from('users')
         .select('id, full_name, phone, email, employee_id, status')
@@ -1214,13 +1377,67 @@ export function useEligibleClientOperators(clientId?: string) {
         return [];
       }
 
-      const { data: assigned } = await supabase
-        .from('client_operator_assignments')
-        .select('operator_id')
-        .eq('is_active', true);
+      const [{ data: activeCoa }, { data: activeOma }] = await Promise.all([
+        supabase
+          .from('client_operator_assignments')
+          .select('operator_id, client_id, client:clients!client_operator_assignments_client_id_fkey(company_name)')
+          .eq('is_active', true),
+        supabase
+          .from('operator_machine_assignments')
+          .select('operator_id, machine:machines!inner(id, machine_id, client_id, client:clients(company_name))')
+          .eq('is_active', true)
+          .not('machine.client_id', 'is', null)
+          .or(`valid_to.is.null,valid_to.gte.${todayIst}`),
+      ]);
 
-      const assignedIds = new Set((assigned || []).map((a: any) => a.operator_id));
-      return ((operators || []) as CandidateOperatorItem[]).filter((operator) => !assignedIds.has(operator.id));
+      const activeOnTargetClientCoa = new Set<string>();
+      const assignedByOperator = new Map<
+        string,
+        { clientId: string; clientName: string | null; machines: Set<string> }
+      >();
+
+      for (const row of activeOma || []) {
+        const m = Array.isArray((row as any).machine) ? (row as any).machine[0] : (row as any).machine;
+        if (!m?.client_id) continue;
+        const cl = Array.isArray(m.client) ? m.client[0] : m.client;
+        const prev = assignedByOperator.get((row as any).operator_id);
+        if (!prev) {
+          assignedByOperator.set((row as any).operator_id, {
+            clientId: m.client_id,
+            clientName: cl?.company_name || null,
+            machines: new Set(m.machine_id ? [m.machine_id] : []),
+          });
+        } else if (prev.clientId === m.client_id && m.machine_id) {
+          prev.machines.add(m.machine_id);
+        }
+      }
+
+      for (const row of activeCoa || []) {
+        if (clientId && (row as any).client_id === clientId) {
+          activeOnTargetClientCoa.add((row as any).operator_id);
+        }
+        const cl = Array.isArray((row as any).client) ? (row as any).client[0] : (row as any).client;
+        if (!assignedByOperator.has((row as any).operator_id)) {
+          assignedByOperator.set((row as any).operator_id, {
+            clientId: (row as any).client_id,
+            clientName: cl?.company_name || null,
+            machines: new Set(),
+          });
+        }
+      }
+
+      return ((operators || []) as CandidateOperatorItem[])
+        .filter((operator) => !activeOnTargetClientCoa.has(operator.id))
+        .map((operator) => {
+          const assigned = assignedByOperator.get(operator.id);
+          const isSameTargetClient = Boolean(clientId && assigned?.clientId === clientId);
+          return {
+            ...operator,
+            assigned_client_id: isSameTargetClient ? null : (assigned?.clientId || null),
+            assigned_client_name: isSameTargetClient ? null : (assigned?.clientName || null),
+            assigned_machines: isSameTargetClient || !assigned ? [] : Array.from(assigned.machines),
+          };
+        });
     },
   });
 }

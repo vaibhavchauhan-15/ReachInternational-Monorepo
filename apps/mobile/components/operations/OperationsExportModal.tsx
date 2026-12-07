@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Platform,
 } from 'react-native';
 import { Text } from '../ui/Text';
@@ -13,7 +12,7 @@ import { AppModal } from '../ui/AppModal';
 import { showToast } from '../ui';
 import { haptics } from '@/lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { Printer, FileSpreadsheet, X, Loader2 } from '../ui/icon';
+import { Printer, FileSpreadsheet, X } from '../ui/icon';
 
 /**
  * Export-only native modules (expo-print / expo-sharing / expo-file-system) are resolved
@@ -43,6 +42,19 @@ import {
   formatTo12Hour,
   parseBreakdownString,
   getISTDateString,
+  buildOperationsExportFilterBadges,
+  buildOperationsExportQueryString,
+  formatOperationsExportCountLabel,
+  formatOperationsExportFilterSummaryText,
+  formatOperationsExportPreviewNotice,
+  formatOperationsExportProgressLabel,
+  formatOperationsExportSuccessToast,
+  formatOperationsExportTooManyRowsMessage,
+  isAbortError,
+  OPERATIONS_EXPORT_COPY,
+  serializeOperationsExportCsvHeader,
+  serializeOperationsExportCsvRows,
+  type OperationsExportRow,
 } from '@reachinternational/utils';
 import { notifyLogsPdfExported, notifyLogsCsvExported } from '../../lib/notifications';
 import {
@@ -56,14 +68,23 @@ import {
   fetchOperationsExportLogs,
   type MobileExportLogsParams,
 } from '../../lib/queries/operationsExport';
-import { downloadFileOnWeb, sanitizeExportFilename } from '../../lib/utils/fileExport';
+import {
+  downloadFileOnWeb,
+  sanitizeExportFilename,
+} from '../../lib/utils/fileExport';
+import { getAppUrl } from '../../lib/env';
+import { supabase } from '../../lib/supabase';
+import {
+  OPERATIONS_EXPORT_MAX_ROWS,
+  OPERATIONS_EXPORT_ROW_COUNT_HEADER,
+} from '@reachinternational/validation';
 
 export interface OperationsExportModalProps {
   visible: boolean;
   onClose: () => void;
   logs?: HourLogRecord[];
   fetchParams?: MobileExportLogsParams;
-  viewMode: 'machine' | 'client' | 'operator';
+  viewMode: 'all' | 'machine' | 'client' | 'operator';
   selectedEntityName: string;
   selectedMonthLabel: string;
   selectedLocationLabel?: string;
@@ -167,7 +188,13 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   const { theme } = useTheme();
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
+  const [streamProgressRows, setStreamProgressRows] = useState(0);
+  // Exact matching row count for the active filter selection. The preview is
+  // bounded, but truncation is always surfaced — never silent.
+  const [matchingCount, setMatchingCount] = useState<number | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const downloadResumableRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
+  const csvCancelledRef = useRef(false);
 
   // Dynamic logs state (if fetchParams provided, fetches complete unpaginated dataset)
   const [fetchedLogs, setFetchedLogs] = useState<HourLogRecord[]>(initialLogs);
@@ -185,17 +212,30 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   });
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      csvCancelledRef.current = true;
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+      void downloadResumableRef.current?.cancelAsync().catch(() => {});
+      downloadResumableRef.current = null;
+      setIsExportingCsv(false);
+      setStreamProgressRows(0);
+      return;
+    }
 
     if (fetchParams) {
       let isCancelled = false;
       setIsLoadingLogs(true);
+      setMatchingCount(null);
 
       fetchOperationsExportLogs(fetchParams)
         .then((res) => {
           if (!isCancelled) {
             if (res.success && res.logs) {
               setFetchedLogs(res.logs);
+              setMatchingCount(
+                typeof res.totalCount === 'number' ? res.totalCount : res.logs.length
+              );
               setFetchedMetrics({
                 totalRunningHours: res.summary.totalRunningHours,
                 totalOtHours: res.summary.totalOtHours,
@@ -204,6 +244,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
               });
             } else {
               setFetchedLogs(initialLogs);
+              setMatchingCount(initialLogs.length);
             }
           }
         })
@@ -211,6 +252,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           console.error('[OperationsExportModal] Fetch export logs error:', err);
           if (!isCancelled) {
             setFetchedLogs(initialLogs);
+            setMatchingCount(initialLogs.length);
           }
         })
         .finally(() => {
@@ -224,11 +266,68 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       };
     } else {
       setFetchedLogs(initialLogs);
+      setMatchingCount(initialLogs.length);
       setIsLoadingLogs(false);
     }
   }, [visible, fetchParams, initialLogs]);
 
   const activeLogs = fetchedLogs;
+  const countsExceedMaximum =
+    matchingCount !== null && matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
+  const previewTruncated =
+    matchingCount !== null && activeLogs.length < matchingCount;
+
+  const filterBadges = useMemo(
+    () =>
+      buildOperationsExportFilterBadges({
+        viewMode,
+        entityName: selectedEntityName,
+        clientName: viewMode === 'client' ? selectedEntityName : fetchParams?.clientName,
+        site: selectedLocationLabel || fetchParams?.site,
+        machineName: selectedMachineLabel,
+        month: fetchParams?.month || 'all',
+        monthLabel: selectedMonthLabel,
+        customStartDate: fetchParams?.customStartDate,
+        customEndDate: fetchParams?.customEndDate,
+        condition: fetchParams?.condition,
+        search: fetchParams?.search,
+        sort: fetchParams?.sort,
+      }),
+    [
+      viewMode,
+      selectedEntityName,
+      fetchParams,
+      selectedLocationLabel,
+      selectedMachineLabel,
+      selectedMonthLabel,
+    ]
+  );
+
+  const filterSummaryText = useMemo(
+    () =>
+      formatOperationsExportFilterSummaryText({
+        viewMode,
+        entityName: selectedEntityName,
+        clientName: viewMode === 'client' ? selectedEntityName : fetchParams?.clientName,
+        site: selectedLocationLabel || fetchParams?.site,
+        machineName: selectedMachineLabel,
+        month: fetchParams?.month || 'all',
+        monthLabel: selectedMonthLabel,
+        customStartDate: fetchParams?.customStartDate,
+        customEndDate: fetchParams?.customEndDate,
+        condition: fetchParams?.condition,
+        search: fetchParams?.search,
+        sort: fetchParams?.sort,
+      }),
+    [
+      viewMode,
+      selectedEntityName,
+      fetchParams,
+      selectedLocationLabel,
+      selectedMachineLabel,
+      selectedMonthLabel,
+    ]
+  );
 
   // Aggregate Metrics
   const activeMetrics = useMemo(() => {
@@ -520,7 +619,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
 
     return buildPdfHtmlWrapper({
       title: reportTitle,
-      bodyContent: `${headerHtml}\n${kpiStripHtml}\n${tableHtml}\n${signaturesHtml}`,
+      bodyContent: `${headerHtml}
+      <div style="margin:6px 0;padding:4px 8px;background:#f3f4f6;border:1px solid #d4d4d4;border-radius:4px;font-size:8.5px;color:#171717;">
+        <strong>Active Filters:</strong> ${filterSummaryText}
+      </div>
+      ${kpiStripHtml}\n${tableHtml}\n${signaturesHtml}`,
     });
   };
 
@@ -574,12 +677,195 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     }
   };
 
+  const handleCancelCsv = useCallback(() => {
+    csvCancelledRef.current = true;
+    haptics.warning();
+    streamAbortRef.current?.abort();
+    void downloadResumableRef.current?.cancelAsync().catch(() => {});
+  }, []);
+
+  // Server-streamed CSV export used by both platforms so web and native clients
+  // always emit the identical row set for the identical filters.
+  const exportCsvViaApi = async (): Promise<'done' | 'cancelled' | 'fallback'> => {
+    if (!fetchParams) return 'fallback';
+    const appUrl = getAppUrl();
+    if (!appUrl) return 'fallback';
+
+    const queryStr = buildOperationsExportQueryString(fetchParams);
+    const url = `${appUrl}/api/operations/export?${queryStr}`;
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    const authHeaders: Record<string, string> = token
+      ? { Authorization: `Bearer ${token}` }
+      : {};
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    // Preflight: exact count + loud failure instead of a silently truncated file.
+    const head = await fetch(url, {
+      method: 'HEAD',
+      headers: { ...authHeaders, 'Cache-Control': 'no-store' },
+      signal: controller.signal,
+    });
+
+    if (!head.ok) {
+      const errRes = await fetch(url, {
+        headers: authHeaders,
+        signal: controller.signal,
+      });
+      const body = await errRes.json().catch(() => null);
+      throw new Error(body?.error || `Export failed (HTTP ${head.status}).`);
+    }
+
+    const headerCount = Number(
+      head.headers.get(OPERATIONS_EXPORT_ROW_COUNT_HEADER)
+    );
+    if (Number.isFinite(headerCount)) {
+      setMatchingCount(headerCount);
+    }
+
+    const filename = getExportFilename('csv');
+
+    if (Platform.OS === 'web') {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { ...authHeaders, 'Cache-Control': 'no-store' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || `Export failed (HTTP ${res.status}).`);
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) {
+        const text = await res.text();
+        if (!downloadFileOnWeb(text, filename, 'text/csv;charset=utf-8;')) {
+          throw new Error('Unable to initiate the CSV download in this browser.');
+        }
+        return 'done';
+      }
+
+      let newlineTotal = 0;
+      const chunks: BlobPart[] = [];
+      for (;;) {
+        if (csvCancelledRef.current || controller.signal.aborted) {
+          return 'cancelled';
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(new Uint8Array(value));
+          for (let i = 0; i < value.length; i++) {
+            if (value[i] === 10) newlineTotal++;
+          }
+          setStreamProgressRows(Math.max(0, newlineTotal - 1));
+        }
+      }
+
+      if (csvCancelledRef.current || controller.signal.aborted) {
+        return 'cancelled';
+      }
+
+      const blob = new Blob(chunks, { type: 'text/csv;charset=utf-8;' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => {
+        try {
+          link.parentNode?.removeChild(link);
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // ignore cleanup
+        }
+      }, 1500);
+      return 'done';
+    }
+
+    // Native iOS / Android: cancelable resumable download with live progress + Share sheet.
+    const { Sharing, FileSystem } = loadExportNativeModules();
+    const targetUri = `${FileSystem.cacheDirectory}${filename}`;
+    const resumable = FileSystem.createDownloadResumable(
+      url,
+      targetUri,
+      { headers: authHeaders },
+      (dp) => {
+        if (csvCancelledRef.current) return;
+        const expectedBytes = dp.totalBytesExpectedToWrite;
+        const totalHint = Number.isFinite(headerCount) ? headerCount : matchingCount;
+        if (expectedBytes > 0 && totalHint && totalHint > 0) {
+          const ratio = Math.min(1, dp.totalBytesWritten / expectedBytes);
+          setStreamProgressRows(Math.round(ratio * totalHint));
+        } else if (dp.totalBytesWritten > 0) {
+          // Estimate ~180 bytes per row when Content-Length is omitted for chunked streaming
+          setStreamProgressRows(Math.max(1, Math.round(dp.totalBytesWritten / 180)));
+        }
+      }
+    );
+    downloadResumableRef.current = resumable;
+
+    const result = await resumable.downloadAsync();
+    downloadResumableRef.current = null;
+
+    if (csvCancelledRef.current || !result) {
+      await FileSystem.deleteAsync(targetUri, { idempotent: true }).catch(() => {});
+      return 'cancelled';
+    }
+
+    if (result.status !== 200) {
+      await FileSystem.deleteAsync(targetUri, { idempotent: true }).catch(() => {});
+      throw new Error(`Export failed (HTTP ${result.status}).`);
+    }
+
+    const canShare = await Sharing.isAvailableAsync();
+    if (canShare) {
+      await Sharing.shareAsync(result.uri, {
+        mimeType: 'text/csv',
+        dialogTitle: filename,
+        UTI: 'public.comma-separated-values-text',
+      });
+    } else {
+      showToast('success', 'CSV Saved', `Spreadsheet saved to:\n${result.uri}`);
+    }
+    return 'done';
+  };
+
   // Handler 2: Export CSV Spreadsheet (Web & Native Resilient)
   const handleExportCsv = async () => {
+    csvCancelledRef.current = false;
+    setStreamProgressRows(0);
+
     try {
       setIsExportingCsv(true);
       haptics.select();
 
+      const apiOutcome = await exportCsvViaApi();
+      if (apiOutcome === 'cancelled' || csvCancelledRef.current) {
+        showToast(
+          'warning',
+          OPERATIONS_EXPORT_COPY.cancelSuccessTitle,
+          OPERATIONS_EXPORT_COPY.cancelSuccessDescription
+        );
+        return;
+      }
+
+      if (apiOutcome === 'done') {
+        const finalCount = matchingCount ?? activeLogs.length;
+        const toastMsg = formatOperationsExportSuccessToast(finalCount);
+        notifyLogsCsvExported(finalCount);
+        showToast('success', toastMsg.title, toastMsg.description);
+        await haptics.confirm();
+        onClose();
+        return;
+      }
+
+      // Offline fallback ONLY: emit the identical 31-column RFC 4180 CSV schema.
       const sortedLogsForCsv = [...activeLogs].sort((a, b) => {
         const dateA = a.log_date ? new Date(a.log_date).getTime() : 0;
         const dateB = b.log_date ? new Date(b.log_date).getTime() : 0;
@@ -587,63 +873,72 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         return getShiftOrderWeight(a) - getShiftOrderWeight(b);
       });
 
-      const headers = [
-        'Shift Date',
-        'Machine Code',
-        'Machine Model',
-        'Serial Number',
-        'Client',
-        'Site Location',
-        'Shift',
-        'Operator Name',
-        'Start Meter',
-        'End Meter',
-        'Running Hours',
-        'Start Time',
-        'End Time',
-        'Overtime (h)',
-        'Breakdown',
-        'Breakdown Duration',
-        'Remarks',
-        'Logged At',
-      ];
-
-      const rows = sortedLogsForCsv.map((log) => [
-        `"${formatDate(log.log_date)}"`,
-        `"${log.machine_code || log.machine?.machine_id || ''}"`,
-        `"${log.machine?.model || ''}"`,
-        `"${log.machine?.serial_number || ''}"`,
-        `"${log.client?.company_name || (viewMode === 'client' ? selectedEntityName : '') || 'Base Yard'}"`,
-        `"${log.location || log.client?.city || selectedLocationLabel || ''}"`,
-        `"${log.shift_code || log.shift || ''}"`,
-        `"${log.operator?.full_name || (log as any).operator_name || (viewMode === 'operator' ? selectedEntityName : 'Unassigned')}"`,
-        Number(log.start_meter || 0).toFixed(1),
-        Number(log.end_meter || 0).toFixed(1),
-        Number(log.running_hours || 0).toFixed(1),
-        `"${formatTo12Hour(log.start_time) || ''}"`,
-        `"${formatTo12Hour(log.end_time) || ''}"`,
-        log.overtime_hours ? String(log.overtime_hours) : '0',
-        log.is_breakdown ? 'YES' : 'NO',
-        `"${(log as any).breakdown_duration || ((log as any).breakdown_minutes ? `${(log as any).breakdown_minutes}m` : '')}"`,
-        `"${(log.remarks || '').replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, '').replace(/"/g, '""').trim()}"`,
-        `"${log.created_at ? formatDate(log.created_at) : ''}"`,
-      ].join(','));
+      const exportRows: OperationsExportRow[] = sortedLogsForCsv.map((log) => ({
+        id: log.id,
+        log_date: log.log_date,
+        machine_code: log.machine_code || log.machine?.machine_id || '',
+        machine_model: log.machine?.model || '',
+        serial_number: log.machine?.serial_number || '',
+        client_name:
+          log.client?.company_name ||
+          (viewMode === 'client' ? selectedEntityName : '') ||
+          null,
+        client_code: (log.client as any)?.code || null,
+        operator_name:
+          log.operator?.full_name ||
+          (log as any).operator_name ||
+          (viewMode === 'operator' ? selectedEntityName : null),
+        operator_phone: (log.operator as any)?.phone || null,
+        supervisor_name: (log as any).supervisor?.full_name || supervisorName || null,
+        shift: log.shift || null,
+        shift_code: log.shift_code || null,
+        start_meter: log.start_meter ?? null,
+        end_meter: log.end_meter ?? null,
+        running_hours: log.running_hours ?? null,
+        overtime_hours: log.overtime_hours ?? null,
+        normal_working_hours: log.normal_working_hours ?? null,
+        start_time: log.start_time || null,
+        end_time: log.end_time || null,
+        location: log.location || log.client?.city || selectedLocationLabel || null,
+        site: log.location || selectedLocationLabel || null,
+        machine_condition: (log as any).machine_condition || null,
+        is_breakdown: Boolean(log.is_breakdown),
+        breakdown_start_time: (log as any).breakdown_start_time || null,
+        breakdown_end_time: (log as any).breakdown_end_time || null,
+        breakdown_duration: (log as any).breakdown_duration || null,
+        breakdown_hours: (log as any).breakdown_hours ?? null,
+        breakdown_minutes: (log as any).breakdown_minutes ?? null,
+        maintenance_minutes: (log as any).maintenance_minutes ?? null,
+        remarks: log.remarks || null,
+        idempotency_key: (log as any).idempotency_key || null,
+        created_at: log.created_at || null,
+      }));
 
       const filename = getExportFilename('csv');
-      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+      const csvContent =
+        serializeOperationsExportCsvHeader() +
+        serializeOperationsExportCsvRows(exportRows);
 
       if (Platform.OS === 'web') {
-        const downloaded = downloadFileOnWeb(csvContent, filename, 'text/csv;charset=utf-8;');
+        const downloaded = downloadFileOnWeb(
+          csvContent,
+          filename,
+          'text/csv;charset=utf-8;'
+        );
         if (!downloaded) {
-          showToast('error', 'Export Failed', 'Unable to initiate file download in browser.');
+          showToast(
+            'error',
+            OPERATIONS_EXPORT_COPY.exportErrorTitle,
+            'Unable to initiate file download in browser.'
+          );
         } else {
-          notifyLogsCsvExported(activeLogs.length);
-          showToast('success', 'Export Complete', `Successfully exported ${activeLogs.length} logs to CSV.`);
+          const toastMsg = formatOperationsExportSuccessToast(exportRows.length);
+          notifyLogsCsvExported(exportRows.length);
+          showToast('success', toastMsg.title, toastMsg.description);
           await haptics.confirm();
           onClose();
         }
       } else {
-        // Native iOS / Android file share
         const { Sharing, FileSystem } = loadExportNativeModules();
         const targetUri = `${FileSystem.cacheDirectory}${filename}`;
         await FileSystem.writeAsStringAsync(targetUri, csvContent, {
@@ -658,17 +953,33 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
             UTI: 'public.comma-separated-values-text',
           });
         } else {
-          showToast('success', 'CSV Created', `Spreadsheet saved to:\n${targetUri}`);
+          showToast('success', 'CSV Saved', `Spreadsheet saved to:\n${targetUri}`);
         }
-        notifyLogsCsvExported(activeLogs.length);
+        const toastMsg = formatOperationsExportSuccessToast(exportRows.length);
+        notifyLogsCsvExported(exportRows.length);
+        showToast('success', toastMsg.title, toastMsg.description);
         await haptics.confirm();
         onClose();
       }
     } catch (err: any) {
-      await haptics.reject();
-      console.error('[OperationsExportModal] CSV export error:', err);
-      showToast('error', 'Export Error', err?.message || 'Failed to generate spreadsheet file.');
+      if (csvCancelledRef.current || isAbortError(err)) {
+        showToast(
+          'warning',
+          OPERATIONS_EXPORT_COPY.cancelSuccessTitle,
+          OPERATIONS_EXPORT_COPY.cancelSuccessDescription
+        );
+      } else {
+        await haptics.reject();
+        console.error('[OperationsExportModal] CSV export error:', err);
+        showToast(
+          'error',
+          OPERATIONS_EXPORT_COPY.exportErrorTitle,
+          err?.message || 'Failed to generate spreadsheet file.'
+        );
+      }
     } finally {
+      streamAbortRef.current = null;
+      downloadResumableRef.current = null;
       setIsExportingCsv(false);
     }
   };
@@ -687,7 +998,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         {/* Header */}
         <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
           <Text variant="heading" style={{ color: theme.colors.ink }}>
-            Export Logs
+            {OPERATIONS_EXPORT_COPY.modalTitle}
           </Text>
           <Touchable
             preset="icon"
@@ -699,17 +1010,104 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           </Touchable>
         </View>
 
-        {/* Loading Indicator when fetching unpaginated full dataset */}
+        {/* Active Filters Summary + Pre-Export Count */}
+        <View
+          style={[
+            styles.filtersBox,
+            {
+              backgroundColor: theme.colors.canvas,
+              borderColor: theme.colors.hairline,
+            },
+          ]}
+        >
+          <View style={styles.filtersTopRow}>
+            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+              {OPERATIONS_EXPORT_COPY.activeFiltersTitle}
+            </Text>
+            <Text
+              variant="mono"
+              weight="semibold"
+              style={{
+                color: countsExceedMaximum ? theme.colors.error : theme.colors.ink,
+              }}
+            >
+              {formatOperationsExportCountLabel(matchingCount)}
+            </Text>
+          </View>
+          <View style={styles.filterPillsRow}>
+            {filterBadges.map((badge) => (
+              <View
+                key={badge.key}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: theme.colors.canvasElevated,
+                    borderColor: theme.colors.hairline,
+                  },
+                ]}
+              >
+                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                  {badge.label}:{' '}
+                </Text>
+                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+                  {badge.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* Loading Indicator or Actions */}
         {isLoadingLogs ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="small" color={theme.colors.link} />
             <Text variant="caption" style={[styles.loadingText, { color: theme.colors.mute }]}>
-              Preparing complete operational export data...
+              {OPERATIONS_EXPORT_COPY.preparingCountLabel}
             </Text>
           </View>
         ) : (
-          /* Action Buttons */
           <View style={styles.actionsWrap}>
+            {/* Streaming Progress + Cancel Control */}
+            {isExportingCsv && (
+              <View
+                style={[
+                  styles.progressBox,
+                  {
+                    backgroundColor: theme.colors.canvas,
+                    borderColor: theme.colors.primary,
+                  },
+                ]}
+              >
+                <View style={styles.progressHeader}>
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: theme.colors.ink, flex: 1 }}
+                  >
+                    {formatOperationsExportProgressLabel(streamProgressRows, matchingCount)}
+                  </Text>
+                </View>
+                <Touchable
+                  preset="button"
+                  onPress={handleCancelCsv}
+                  style={[
+                    styles.cancelBtn,
+                    {
+                      borderColor: theme.colors.error,
+                      backgroundColor: theme.colors.canvasElevated,
+                    },
+                  ]}
+                  accessibilityLabel={OPERATIONS_EXPORT_COPY.cancelExportLabel}
+                >
+                  <X size={14} color={theme.colors.error} style={{ marginRight: 6 }} />
+                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.error }}>
+                    {OPERATIONS_EXPORT_COPY.cancelExportLabel}
+                  </Text>
+                </Touchable>
+              </View>
+            )}
+
             {/* 1. PDF Document Export */}
             <Touchable
               preset="button"
@@ -731,7 +1129,9 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                 <>
                   <Printer size={16} color={theme.colors.onPrimary} style={{ marginRight: 8 }} />
                   <Text variant="label" style={{ color: theme.colors.onPrimary }}>
-                    {Platform.OS === 'web' ? 'Save as PDF Document' : 'Share / Save PDF Document'}
+                    {Platform.OS === 'web'
+                      ? OPERATIONS_EXPORT_COPY.printLabel
+                      : OPERATIONS_EXPORT_COPY.sharePdfLabel}
                   </Text>
                 </>
               )}
@@ -741,28 +1141,64 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
             <Touchable
               preset="button"
               onPress={handleExportCsv}
-              disabled={isExportingPdf || isExportingCsv || activeLogs.length === 0}
+              disabled={
+                isExportingPdf ||
+                isExportingCsv ||
+                activeLogs.length === 0 ||
+                countsExceedMaximum
+              }
               style={[
                 styles.actionBtnSecondary,
                 {
                   backgroundColor: theme.colors.canvas,
                   borderColor: theme.colors.hairline,
-                  opacity: activeLogs.length === 0 ? 0.5 : 1,
+                  opacity: activeLogs.length === 0 || countsExceedMaximum ? 0.5 : 1,
                 },
               ]}
               accessibilityLabel="Export CSV File"
             >
               {isExportingCsv ? (
-                <ActivityIndicator size="small" color={theme.colors.ink} />
+                <View style={styles.csvBtnInner}>
+                  <ActivityIndicator size="small" color={theme.colors.ink} />
+                  <Text variant="label" style={{ color: theme.colors.ink }}>
+                    {OPERATIONS_EXPORT_COPY.exportingCsvLabel}
+                  </Text>
+                </View>
               ) : (
                 <>
-                  <FileSpreadsheet size={16} color="#10b981" style={{ marginRight: 8 }} />
+                  <FileSpreadsheet size={16} color={theme.colors.success} style={{ marginRight: 8 }} />
                   <Text variant="label" style={{ color: theme.colors.ink }}>
-                    Export CSV (.csv)
+                    {OPERATIONS_EXPORT_COPY.exportCsvLabel}
                   </Text>
                 </>
               )}
             </Touchable>
+
+            {previewTruncated && !countsExceedMaximum && matchingCount !== null && (
+              <Text
+                variant="caption"
+                style={[styles.countNote, { color: theme.colors.mute }]}
+              >
+                {formatOperationsExportPreviewNotice(
+                  activeLogs.length,
+                  matchingCount,
+                  OPERATIONS_EXPORT_MAX_ROWS
+                )}
+              </Text>
+            )}
+            {countsExceedMaximum && matchingCount !== null && (
+              <Text
+                variant="caption"
+                weight="semibold"
+                style={[styles.countNote, { color: theme.colors.error }]}
+                accessibilityRole="alert"
+              >
+                {formatOperationsExportTooManyRowsMessage(
+                  matchingCount,
+                  OPERATIONS_EXPORT_MAX_ROWS
+                )}
+              </Text>
+            )}
           </View>
         )}
       </View>
@@ -773,7 +1209,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
 const styles = StyleSheet.create({
   card: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 440,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
     padding: spacingNumeric.lg,
@@ -791,11 +1227,37 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  filtersBox: {
+    marginTop: spacingNumeric.md,
+    padding: spacingNumeric.sm,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  filtersTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  filterPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  filterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radiusNumeric.sm,
+    borderWidth: 1,
   },
   loadingBox: {
     paddingVertical: spacingNumeric.xl,
@@ -806,15 +1268,39 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 4,
   },
+  countNote: {
+    marginTop: spacingNumeric.xs,
+    textAlign: 'center',
+  },
   actionsWrap: {
     gap: 10,
     marginTop: spacingNumeric.md,
+  },
+  progressBox: {
+    padding: spacingNumeric.sm,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cancelBtn: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 46,
+    minHeight: 46,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
   },
@@ -822,8 +1308,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 46,
+    minHeight: 46,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
+  },
+  csvBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
 });

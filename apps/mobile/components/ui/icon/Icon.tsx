@@ -4,10 +4,10 @@
  * UI-thread Reanimated 4 transforms, Material 3 spring tokens, and zero direct Lucide imports in screens.
  */
 
-import React, { memo } from 'react';
-import { type StyleProp, type ViewStyle, type ColorValue } from 'react-native';
+import React, { memo, useCallback } from 'react';
+import { View, type StyleProp, type ViewStyle, type ColorValue } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useTheme } from '../ThemeProvider';
+import { useThemeSelector } from '../ThemeProvider';
 import { useTypeScale } from '../../../lib/typography/TypeScaleProvider';
 import {
   getIconDescriptor,
@@ -97,7 +97,12 @@ export const Icon = memo(function Icon({
   spinning = false,
   anim,
 }: IconProps) {
-  const { theme } = useTheme();
+  const resolveToneColor = useCallback(
+    (t: { colors: Parameters<typeof resolveIconColor>[2] & { ink: string } }) =>
+      String(resolveIconColor(tone, undefined, t.colors) ?? t.colors.ink ?? '#171717'),
+    [tone]
+  );
+  const themedColor = useThemeSelector(resolveToneColor, !color);
   const { scale } = useTypeScale();
 
   const targetIdentifier = name || icon || as;
@@ -105,7 +110,7 @@ export const Icon = memo(function Icon({
 
   const effectiveSizeToken = size ?? level ?? variant;
   const computedSize = resolveIconSize(effectiveSizeToken, scale);
-  const resolvedColor: string = String(resolveIconColor(tone, color, theme?.colors) ?? theme?.colors?.ink ?? '#171717');
+  const resolvedColor: string = String(color ?? themedColor ?? '#171717');
 
   // Resolve legacy animation flags
   const effectiveLoading = loading || spinning || anim === 'spin';
@@ -121,19 +126,109 @@ export const Icon = memo(function Icon({
 
   const behavior: IconBehaviorKey = descriptor?.defaultBehavior ?? 'static';
 
-  const { animatedStyle, reduceMotion } = useIconBehavior({
-    behavior,
-    state,
-    loading: effectiveLoading,
-    pulseKey,
-    animate: effectiveAnimate,
-    degrees: resolvedDegrees,
-    slideDistance,
-  });
-
   if (!descriptor) {
     return null;
   }
+
+  const isMenuMorph = (descriptor.name === 'menu' || descriptor.name === 'x') && state !== undefined;
+  const isEyeMorph = (descriptor.name === 'eye' || descriptor.name === 'eye-off') && state !== undefined;
+  const isCheckDraw =
+    (descriptor.name === 'check' || descriptor.name === 'check-circle' || descriptor.name === 'check-circle2' || descriptor.name === 'check-square') &&
+    (effectiveAnimate === 'mount' || state === 'checked' || state === true);
+
+  const needsRotateToggle = state !== undefined && (behavior === 'rotateToggle' || behavior === 'static');
+  const needsSpin = effectiveLoading || effectiveAnimate === 'spin';
+  const needsRing = (behavior === 'ring' || effectiveAnimate === 'ring') && (pulseKey !== undefined || effectiveAnimate === 'ring');
+  const needsAnimatedPath =
+    isMenuMorph ||
+    isEyeMorph ||
+    isCheckDraw ||
+    (effectiveAnimate !== 'none' && (needsRotateToggle || needsSpin || needsRing));
+
+  // Static fast path: 0 SharedValues, 0 useEffects, 0 Reanimated worklets, 0 Animated.View
+  if (!needsAnimatedPath) {
+    const Glyph = descriptor.Static;
+    return (
+      <View
+        style={style}
+        accessibilityElementsHidden={accessibilityElementsHidden ?? !accessibilityLabel}
+        importantForAccessibility={importantForAccessibility ?? (!accessibilityLabel ? 'no' : 'auto')}
+        accessibilityLabel={accessibilityLabel}
+      >
+        <Glyph
+          size={computedSize}
+          color={resolvedColor}
+          strokeWidth={strokeWidth}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <AnimatedIconBody
+      descriptor={descriptor}
+      behavior={behavior}
+      state={state}
+      loading={effectiveLoading}
+      pulseKey={pulseKey}
+      animate={effectiveAnimate}
+      degrees={resolvedDegrees}
+      slideDistance={slideDistance}
+      computedSize={computedSize}
+      resolvedColor={resolvedColor}
+      strokeWidth={strokeWidth}
+      style={style}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityElementsHidden={accessibilityElementsHidden}
+      importantForAccessibility={importantForAccessibility}
+    />
+  );
+});
+
+interface AnimatedIconBodyProps {
+  descriptor: NonNullable<ReturnType<typeof getIconDescriptor>>;
+  behavior: IconBehaviorKey;
+  state?: IconProps['state'];
+  loading: boolean;
+  pulseKey?: IconProps['pulseKey'];
+  animate: 'press' | 'mount' | 'none' | 'spin' | 'ring' | 'pulse' | 'auto';
+  degrees: number;
+  slideDistance?: number;
+  computedSize: number;
+  resolvedColor: string;
+  strokeWidth: number;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+  accessibilityElementsHidden?: boolean;
+  importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
+}
+
+const AnimatedIconBody = memo(function AnimatedIconBody({
+  descriptor,
+  behavior,
+  state,
+  loading,
+  pulseKey,
+  animate,
+  degrees,
+  slideDistance,
+  computedSize,
+  resolvedColor,
+  strokeWidth,
+  style,
+  accessibilityLabel,
+  accessibilityElementsHidden,
+  importantForAccessibility,
+}: AnimatedIconBodyProps) {
+  const { animatedStyle, reduceMotion } = useIconBehavior({
+    behavior,
+    state,
+    loading,
+    pulseKey,
+    animate,
+    degrees,
+    slideDistance,
+  });
 
   // Check for specialized morph pairs:
   // 1. Menu ↔ Close morph
@@ -187,7 +282,7 @@ export const Icon = memo(function Icon({
   // 3. Check / CheckCircle drawStroke on mount or checked state
   if (
     (descriptor.name === 'check' || descriptor.name === 'check-circle' || descriptor.name === 'check-circle2' || descriptor.name === 'check-square') &&
-    (effectiveAnimate === 'mount' || state === 'checked' || state === true)
+    (animate === 'mount' || state === 'checked' || state === true)
   ) {
     const checkVariant = descriptor.name.includes('circle')
       ? 'circle-check'

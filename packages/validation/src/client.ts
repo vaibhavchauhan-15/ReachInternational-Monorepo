@@ -20,6 +20,7 @@ export const CreateClientSchema = z.object({
   billingState: z.string().trim().max(100, "Billing state cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingPincode: z.string().trim().max(20, "Billing pincode cannot exceed 20 characters").optional().nullable().or(z.literal("")),
   shiftType: z.enum(["fixed", "variable"]).default("fixed"),
+  machineType: z.enum(["fixed", "variable"]).default("fixed"),
   status: z.enum(["active", "inactive"]).default("active"),
   /**
    * Monthly maintenance allowance in integer minutes per machine (per calendar month).
@@ -67,7 +68,7 @@ export const CreateClientSchema = z.object({
 export type CreateClientInput = z.infer<typeof CreateClientSchema>;
 
 export const UpdateClientSchema = z.object({
-  id: z.string().guid("Invalid client ID"),
+  id: z.guid("Invalid client ID"),
   companyName: z.string().trim().min(2, "Company name must be at least 2 characters").max(100, "Company name cannot exceed 100 characters"),
   contactPerson: z.string().trim().min(1, "Contact person is required").max(100, "Contact person cannot exceed 100 characters"),
   phone: z.string().trim().min(1, "Phone number is required").max(20, "Phone number cannot exceed 20 characters"),
@@ -86,6 +87,7 @@ export const UpdateClientSchema = z.object({
   billingState: z.string().trim().max(100, "Billing state cannot exceed 100 characters").optional().nullable().or(z.literal("")),
   billingPincode: z.string().trim().max(20, "Billing pincode cannot exceed 20 characters").optional().nullable().or(z.literal("")),
   shiftType: z.enum(["fixed", "variable"]).default("fixed"),
+  machineType: z.enum(["fixed", "variable"]).default("fixed"),
   status: z.enum(["active", "inactive"]).default("active"),
   /** Monthly maintenance allowance in integer minutes per machine (per calendar month). 0 = no allowance. */
   maintenanceAllowanceMinutes: z.number().int("Must be a whole number").min(0, "Cannot be negative").max(44640, "Cannot exceed 31 days (44640 minutes)").optional().default(0),
@@ -130,8 +132,8 @@ export const UpdateClientSchema = z.object({
 export type UpdateClientInput = z.infer<typeof UpdateClientSchema>;
 
 export const UpsertClientShiftCodeSchema = z.object({
-  id: z.string().guid().optional(),
-  clientId: z.string().guid("Valid client ID is required"),
+  id: z.guid().optional(),
+  clientId: z.guid("Valid client ID is required"),
   code: z.string().trim().min(1, "Shift code is required").max(10, "Code max 10 chars").toUpperCase(),
   name: z.string().trim().max(100).optional().nullable(),
   startTime: z.string().trim().min(1, "Start time is required"),
@@ -152,22 +154,22 @@ export const UpsertClientShiftCodeSchema = z.object({
 export type UpsertClientShiftCodeInput = z.infer<typeof UpsertClientShiftCodeSchema>;
 
 export const AssignClientSupervisorSchema = z.object({
-  clientId: z.string().guid("Invalid client ID"),
-  supervisorId: z.string().guid("Invalid supervisor ID"),
+  clientId: z.guid("Invalid client ID"),
+  supervisorId: z.guid("Invalid supervisor ID"),
 });
 
 export type AssignClientSupervisorInput = z.infer<typeof AssignClientSupervisorSchema>;
 
 export const RemoveClientSupervisorSchema = z.object({
-  clientId: z.string().guid("Invalid client ID"),
-  supervisorId: z.string().guid("Invalid supervisor ID"),
+  clientId: z.guid("Invalid client ID"),
+  supervisorId: z.guid("Invalid supervisor ID"),
 });
 
 export type RemoveClientSupervisorInput = z.infer<typeof RemoveClientSupervisorSchema>;
 
 export const AssignClientOperatorSchema = z.object({
-  clientId: z.string().guid("Invalid client ID"),
-  operatorId: z.string().guid("Invalid operator ID"),
+  clientId: z.guid("Invalid client ID"),
+  operatorId: z.guid("Invalid operator ID"),
   shiftCode: z.string().trim().max(10).optional().nullable(),
   shiftStartTime: z.string().trim().optional().nullable(),
   shiftEndTime: z.string().trim().optional().nullable(),
@@ -177,8 +179,8 @@ export const AssignClientOperatorSchema = z.object({
 export type AssignClientOperatorInput = z.infer<typeof AssignClientOperatorSchema>;
 
 export const RemoveClientOperatorSchema = z.object({
-  assignmentId: z.string().guid("Invalid assignment ID"),
-  clientId: z.string().guid("Invalid client ID"),
+  assignmentId: z.guid("Invalid assignment ID"),
+  clientId: z.guid("Invalid client ID"),
 });
 
 export type RemoveClientOperatorInput = z.infer<typeof RemoveClientOperatorSchema>;

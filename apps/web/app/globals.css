@@ -245,10 +245,128 @@
   --hero-floating-border: #e3e7ed;
 }
 
-/* Mobile bottom nav height (56px bar + safe-area for notched devices) */
+/* Mobile bottom nav height (56px bar + safe-area for notched devices) & collapsible top chrome */
 @media (max-width: 767px) {
   :root {
+    --mobile-chrome-h: 48px;
     --bottom-nav-h: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Synchronized Mobile Collapsible Scroll Chrome (GPU transform + opacity only) */
+  [data-mobile-chrome-header="true"],
+  [data-mobile-chrome-nav="true"] {
+    will-change: transform, opacity;
+  }
+
+  html[data-mobile-chrome="collapsed"] [data-mobile-chrome-header="true"] {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  html[data-mobile-chrome="collapsed"] [data-mobile-chrome-nav="true"] {
+    transform: translate3d(0, 100%, 0);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  html[data-mobile-chrome="collapsed"] {
+    --mobile-chrome-h: 0px;
+    --bottom-nav-h: 0px;
+  }
+
+  /* GPU-Composited Mobile Route Entrance Keyframes (< 768px only) */
+  @keyframes mobileRouteEnterForward {
+    from {
+      opacity: 0.02;
+      transform: translate3d(20px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes mobileRouteEnterBack {
+    from {
+      opacity: 0.02;
+      transform: translate3d(-20px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes mobileRouteEnterTabLeft {
+    from {
+      opacity: 0.08;
+      transform: translate3d(12px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes mobileRouteEnterTabRight {
+    from {
+      opacity: 0.08;
+      transform: translate3d(-12px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes mobileRouteEnterFade {
+    from {
+      opacity: 0.06;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes mobileNavProgressSweep {
+    0% {
+      transform: translate3d(-65%, 0, 0) scaleX(0.35);
+      opacity: 0.85;
+    }
+    55% {
+      transform: translate3d(15%, 0, 0) scaleX(0.65);
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(110%, 0, 0) scaleX(0.35);
+      opacity: 0.85;
+    }
+  }
+
+  .mobile-route-enter-forward {
+    animation: mobileRouteEnterForward 195ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .mobile-route-enter-back {
+    animation: mobileRouteEnterBack 195ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .mobile-route-enter-tab-left {
+    animation: mobileRouteEnterTabLeft 155ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .mobile-route-enter-tab-right {
+    animation: mobileRouteEnterTabRight 155ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .mobile-route-enter-fade {
+    animation: mobileRouteEnterFade 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .mobile-nav-progress-bar {
+    animation: mobileNavProgressSweep 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform, opacity;
   }
 }
 
@@ -329,7 +447,9 @@ html[data-nav-hidden] {
   --bottom-nav-h: 0px;
 }
 html[data-nav-hidden] nav[aria-label="Primary"] {
-  display: none;
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ============================================
@@ -636,12 +756,33 @@ html {
   }
 }
 
-/* Temporary transition lock during theme switching to guarantee 0ms atomic theme updates across all components (excluding theme toggle switch controls) */
+/* Temporary transition lock during theme switching to guarantee crisp single-frame
+   color snap across components without aborting keyframe animations.
+
+   NOTE: the `.theme-vt` duplicates that used to live here were removed — they matched
+   the exact same nodes as the `.theme-changing` selectors, so every extra row doubled
+   the style recalc (element + both pseudo-elements) over the whole document with zero
+   behavioural difference. The universal lock is intentional and only lives for one
+   frame (removed on View Transition `ready`). */
 html.theme-changing *:not([data-theme-toggle]):not([data-theme-toggle] *),
 html.theme-changing *:not([data-theme-toggle]):not([data-theme-toggle] *)::before,
 html.theme-changing *:not([data-theme-toggle]):not([data-theme-toggle] *)::after {
   transition: none !important;
-  animation: none !important;
+}
+
+/* Circular View Transition reveal on root — WAAPI animates clip-path on ::view-transition-new(root) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2147483646;
 }
 
 body {
@@ -746,9 +887,12 @@ body {
   gap: 8px;
   border: none;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   box-shadow: var(--shadow-whisper);
-  transition: all var(--motion-fast) var(--ease-smooth);
-  will-change: transform, opacity;
+  transition: transform 130ms var(--ease-out-cubic),
+              opacity 130ms var(--ease-out-cubic),
+              background-color var(--motion-fast) var(--ease-out-cubic);
 }
 
 .btn-primary:hover {
@@ -759,8 +903,10 @@ body {
   background: #0284c7; /* sky-600 */
 }
 
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
   transform: scale(0.98);
+  opacity: 0.9;
+  transition-duration: 85ms;
 }
 
 .btn-primary:disabled {
@@ -783,10 +929,12 @@ body {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color var(--motion-fast) var(--ease-smooth),
-              border-color var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, background-color;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast) var(--ease-out-cubic),
+              border-color var(--motion-fast) var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic),
+              opacity 130ms var(--ease-out-cubic);
 }
 
 .btn-secondary:hover {
@@ -798,8 +946,10 @@ body {
   border-color: #3a3e42;
 }
 
-.btn-secondary:active {
+.btn-secondary:active:not(:disabled) {
   transform: scale(0.98);
+  opacity: 0.88;
+  transition-duration: 85ms;
 }
 
 /* Buttons — App/Nav Chrome */
@@ -818,9 +968,12 @@ body {
   gap: 6px;
   border: none;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   box-shadow: var(--shadow-whisper);
-  transition: all var(--motion-fast) var(--ease-smooth);
-  will-change: transform, opacity;
+  transition: transform 130ms var(--ease-out-cubic),
+              opacity 130ms var(--ease-out-cubic),
+              background-color var(--motion-fast) var(--ease-out-cubic);
 }
 
 .btn-primary-sm:hover {
@@ -831,8 +984,10 @@ body {
   background: #0284c7; /* sky-600 */
 }
 
-.btn-primary-sm:active {
+.btn-primary-sm:active:not(:disabled) {
   transform: scale(0.98);
+  opacity: 0.9;
+  transition-duration: 85ms;
 }
 
 .btn-primary-sm:disabled {
@@ -855,17 +1010,21 @@ body {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, background-color;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast) var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic),
+              opacity 130ms var(--ease-out-cubic);
 }
 
 .btn-ghost-sm:hover {
   background: var(--color-hairline-soft);
 }
 
-.btn-ghost-sm:active {
-  transform: scale(0.96);
+.btn-ghost-sm:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.85;
+  transition-duration: 85ms;
 }
 
 /* Success Button Variants */
@@ -884,17 +1043,20 @@ body {
   gap: 8px;
   border: none;
   cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, opacity;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 130ms var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic);
 }
 
 .btn-success:hover {
   opacity: 0.9;
 }
 
-.btn-success:active {
-  transform: scale(0.97);
+.btn-success:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.86;
+  transition-duration: 85ms;
 }
 
 .btn-success:disabled {
@@ -917,17 +1079,20 @@ body {
   gap: 6px;
   border: none;
   cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, opacity;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 130ms var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic);
 }
 
 .btn-success-sm:hover {
   opacity: 0.9;
 }
 
-.btn-success-sm:active {
-  transform: scale(0.96);
+.btn-success-sm:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.86;
+  transition-duration: 85ms;
 }
 
 .btn-success-sm:disabled {
@@ -951,17 +1116,20 @@ body {
   gap: 8px;
   border: none;
   cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, opacity;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 130ms var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic);
 }
 
 .btn-danger:hover {
   opacity: 0.9;
 }
 
-.btn-danger:active {
-  transform: scale(0.97);
+.btn-danger:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.86;
+  transition-duration: 85ms;
 }
 
 .btn-danger:disabled {
@@ -984,17 +1152,20 @@ body {
   gap: 6px;
   border: none;
   cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-smooth),
-              transform var(--motion-instant) var(--ease-smooth);
-  will-change: transform, opacity;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 130ms var(--ease-out-cubic),
+              transform 130ms var(--ease-out-cubic);
 }
 
 .btn-danger-sm:hover {
   opacity: 0.9;
 }
 
-.btn-danger-sm:active {
-  transform: scale(0.96);
+.btn-danger-sm:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.86;
+  transition-duration: 85ms;
 }
 
 .btn-danger-sm:disabled {
@@ -1095,75 +1266,86 @@ body {
 /* Card Hover Lift */
 .card-hover,
 .card-hover-system {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: transform var(--motion-fast) var(--ease-out-cubic),
+              opacity 130ms var(--ease-out-cubic),
               box-shadow var(--motion-fast) var(--ease-out-cubic),
               border-color var(--motion-fast) var(--ease-out-cubic);
-  will-change: transform, box-shadow;
 }
 
-.card-hover:hover,
-.card-hover-system:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-floating);
-  border-color: var(--color-mute);
+@media (hover: hover) and (pointer: fine) {
+  .card-hover:hover,
+  .card-hover-system:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-floating);
+    border-color: var(--color-mute);
+  }
 }
 
 /* ==========================================================================
    PRESS FEEDBACK PRIMITIVES (single source for Button / IconButton / interactive
    Card / tab + dropdown triggers).
 
-   Contract: press compression is 90–120 ms and compositor-only (transform +
-   opacity). Colours keep their normal 150 ms transition so hover states stay
-   identical to before — only `transition-all` (which also animated layout
-   properties such as width/height) was removed.
+   Contract: compositor-only (transform + opacity) press response with Geist
+   ease-out cubic curve (85ms in / 130ms out), touch-action: manipulation, and
+   zero layout-thrashing transition-all or circular ripple artifacts.
    ========================================================================== */
 .motion-press {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition-property: transform, opacity, background-color, border-color, color, box-shadow;
-  transition-duration: 150ms;
+  transition-duration: 130ms;
   transition-timing-function: var(--ease-out-cubic);
 }
 
 .motion-press:active:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(0.98);
-  transition-duration: 110ms;
+  opacity: 0.88;
+  transition-duration: 85ms;
 }
 
-/* Tighter compression for icon-only hit areas. */
+/* Tighter, icon-safe compression for compact icon/stepper controls (scale 1.0, opacity only on icons or gentle 0.96). */
+.motion-press-tight {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 120ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
 .motion-press-tight:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: scale(0.97);
-  transition-duration: 100ms;
+  transform: scale(0.96);
+  opacity: 0.82;
+  transition-duration: 75ms;
 }
 
-/* Interactive cards keep their hover lift but compress on press instead of
-   translating, so click feedback reads as "pressed in", not "moved up". */
+/* Interactive cards keep desktop hover lift without squishing text; crisp subtle press on touch/click. */
 .card-hover-system:active:not([aria-disabled="true"]) {
-  transform: scale(0.98);
-  transition-duration: 110ms;
+  transform: scale(0.985);
+  opacity: 0.92;
+  transition-duration: 85ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .motion-press:active,
   .motion-press-tight:active,
-  .card-hover-system:active {
+  .card-hover-system:active,
+  .btn-primary:active,
+  .btn-secondary:active,
+  .btn-primary-sm:active,
+  .btn-ghost-sm:active,
+  .btn-success:active,
+  .btn-success-sm:active,
+  .btn-danger:active,
+  .btn-danger-sm:active {
     transform: none !important;
   }
 }
 
 /* ==========================================================================
-   TACTILE ACTIVE / PRESSED STATES (Click Compression & Physical Feedback)
+   TACTILE ACTIVE / PRESSED STATES (Directional Nudges Only — No Double-Shrink)
    ========================================================================== */
-:is(
-  button:not(:disabled),
-  a:not([aria-disabled="true"]),
-  [role="button"]:not([aria-disabled="true"]),
-  [role="tab"]:not([aria-disabled="true"]),
-  .interactive-parent,
-  .group
-):active:not(:disabled) :is(.interactive-icon, [data-interactive-icon]) {
-  transform: scale(0.94) !important;
-  transition-duration: 80ms !important;
-}
-
 :is(
   button:not(:disabled),
   a:not([aria-disabled="true"]),
@@ -1171,8 +1353,8 @@ body {
   .interactive-parent,
   .group
 ):active:not(:disabled) :is(.icon-arrow, .icon-arrow-right, [data-interactive-icon="arrow"], [data-interactive-icon="arrow-right"]) {
-  transform: translateX(4px) scale(0.96) !important;
-  transition-duration: 80ms !important;
+  transform: translateX(3px) !important;
+  transition-duration: 85ms !important;
 }
 
 :is(
@@ -1182,8 +1364,8 @@ body {
   .interactive-parent,
   .group
 ):active:not(:disabled) :is(.icon-rotate, [data-interactive-icon="rotate"]) {
-  transform: rotate(60deg) scale(0.94) !important;
-  transition-duration: 80ms !important;
+  transform: rotate(45deg) !important;
+  transition-duration: 85ms !important;
 }
 
 :is(
@@ -1193,8 +1375,8 @@ body {
   .interactive-parent,
   .group
 ):active:not(:disabled) :is(.icon-refresh, [data-interactive-icon="refresh"]) {
-  transform: rotate(270deg) scale(0.94) !important;
-  transition-duration: 80ms !important;
+  transform: rotate(180deg) !important;
+  transition-duration: 120ms !important;
 }
 
 /* Strict Disabled Guard — Prevents animation on disabled controls */

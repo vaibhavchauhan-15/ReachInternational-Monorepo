@@ -14,6 +14,10 @@ import Animated, { LinearTransition, Easing } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../lib/auth/useAuth';
 import { MobileHeader } from '../../components/ui/MobileHeader';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { Text } from '../../components/ui/Text';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { Touchable } from '../../components/ui/Touchable';
@@ -187,6 +191,7 @@ export default function NotificationsScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const reduceMotion = useReducedMotion();
+  const chrome = useCollapsibleScrollChrome({ estimatedExtraHeight: 48 });
   const [filter, setFilter] = useState<'all' | 'unread'>('unread');
 
   // Sibling reflow after a delete: layout animation matching the collapse token.
@@ -270,29 +275,31 @@ export default function NotificationsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      {/* Header with Back button */}
-      <MobileHeader
-        title="Notifications"
-        showBack={true}
-        showMoreMenu={false}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        {/* Header with Back button */}
+        <MobileHeader
+          title="Notifications"
+          showBack={true}
+          showMoreMenu={false}
+        />
 
-      {/* Filter Segmented Strip & Mark All Read Action */}
-      <View
-        style={[
-          styles.filterStrip,
-          {
-            backgroundColor: theme.colors.canvas,
-            borderBottomColor: theme.colors.hairline,
-          },
-        ]}
-      >
-        <View style={styles.pillContainer}>
-          <Pressable
-            variant="chip"
-            onPress={() => {
-              setFilter('unread');
-            }}
+        {/* Filter Segmented Strip & Mark All Read Action */}
+        <View
+          style={[
+            styles.filterStrip,
+            {
+              backgroundColor: theme.colors.canvas,
+              borderBottomColor: theme.colors.hairline,
+            },
+          ]}
+        >
+          <View style={styles.pillContainer}>
+            <Pressable
+              variant="chip"
+              onPress={() => {
+                chrome.reset();
+                setFilter('unread');
+              }}
             hitSlopToMin48={true}
             style={[
               styles.filterPill,
@@ -334,6 +341,7 @@ export default function NotificationsScreen() {
           <Pressable
             variant="chip"
             onPress={() => {
+              chrome.reset();
               setFilter('all');
             }}
             hitSlopToMin48={true}
@@ -394,11 +402,12 @@ export default function NotificationsScreen() {
             Mark all read
           </Text>
         </Pressable>
-      </View>
+        </View>
+      </CollapsibleTopChrome>
 
       {/* Main Content List */}
       {isLoading ? (
-        <View style={styles.skeletonContainer}>
+        <View style={[styles.skeletonContainer, { paddingTop: chrome.topInset + 12 }]}>
           {Array.from({ length: 5 }).map((_, i) => (
             <View
               key={i}
@@ -416,16 +425,18 @@ export default function NotificationsScreen() {
           ))}
         </View>
       ) : isError ? (
-        <ErrorState
-          error={error}
-          title="Failed to Load Notifications"
-          message={error?.message || 'Unable to connect to the notifications service.'}
-          onRetry={() => {
-            void refetch();
-          }}
-        />
+        <View style={[styles.emptyContainer, { paddingTop: chrome.topInset + 40 }]}>
+          <ErrorState
+            error={error}
+            title="Failed to Load Notifications"
+            message={error?.message || 'Unable to connect to the notifications service.'}
+            onRetry={() => {
+              void refetch();
+            }}
+          />
+        </View>
       ) : items.length === 0 ? (
-        <View style={styles.emptyContainer}>
+        <View style={[styles.emptyContainer, { paddingTop: chrome.topInset + 60 }]}>
           <EmptyState
             variant="empty"
             title={filter === 'unread' ? 'All caught up' : 'No notifications'}
@@ -438,6 +449,7 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <Animated.FlatList
+          {...chrome.scrollProps}
           data={items}
           keyExtractor={(item) => item.id}
           itemLayoutAnimation={collapseTransition}
@@ -458,6 +470,7 @@ export default function NotificationsScreen() {
               onRefresh={() => {
                 void refetch();
               }}
+              progressViewOffset={chrome.topInset}
               tintColor={theme.colors.link}
             />
           }
@@ -493,7 +506,10 @@ export default function NotificationsScreen() {
               </View>
             ) : undefined
           }
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingTop: chrome.topInset, paddingBottom: 96 },
+          ]}
         />
       )}
     </View>

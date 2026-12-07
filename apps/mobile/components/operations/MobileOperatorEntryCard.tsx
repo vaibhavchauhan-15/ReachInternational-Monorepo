@@ -61,6 +61,7 @@ import {
   estimateShiftHoursAndOvertime,
   parseOperationalErrorMessage,
   isShiftCodeEqual,
+  resolveOperatorEntryConstraints,
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
   type ShiftMatchTarget,
@@ -141,6 +142,8 @@ export const DEFAULT_CLIENT_SHIFTS: ClientShiftCode[] = [
 ];
 
 export interface MobileOperatorEntryCardProps {
+  /** False while the Shift Entry surface is inactive: pauses the lazy fleet/client reads. */
+  isActive?: boolean;
   entryContext: OperatorEntryContext | null | undefined;
   isLoading?: boolean;
   isError?: boolean;
@@ -154,6 +157,7 @@ export interface MobileOperatorEntryCardProps {
 
 export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = React.memo(
   function MobileOperatorEntryCard({
+    isActive = true,
     entryContext,
     isLoading = false,
     isError = false,
@@ -198,7 +202,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     effectiveOperatorId,
     logDate,
     selectedMachineId,
-    shouldFetchDateContext
+    isActive && shouldFetchDateContext
   );
   const currentContext = dateContext !== undefined ? dateContext : entryContext;
 
@@ -227,26 +231,37 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         setSelectedClientId(dateContext.client.id);
       }
       const effShifts = (dateContext.shift_codes && dateContext.shift_codes.length > 0) ? dateContext.shift_codes : availableShifts;
+      const nextConstraints = resolveOperatorEntryConstraints({
+        clientShiftType: dateContext.client_shift_type ?? (dateContext.client as any)?.shift_type,
+        clientMachineType: dateContext.client_machine_type ?? (dateContext.client as any)?.machine_type,
+        assignedMachineCount: dateContext.assigned_machines?.length ?? (dateContext.assigned_machine?.id ? 1 : 0),
+        siteMachineCount: dateContext.site_machines?.length ?? 0,
+        assignedShiftCodes: dateContext.assigned_shift_codes || (dateContext.assigned_shift_code ? [dateContext.assigned_shift_code] : []),
+        isAssistedOverride: ['super_admin', 'admin', 'manager', 'supervisor'].includes(user?.role || ''),
+      });
       const resolved = resolveDefaultOperatorShift(dateContext, effShifts);
       const logged = dateContext.today_logged_shift_codes || [];
+      const allowedPool = nextConstraints.isShiftLocked && nextConstraints.allowedShiftCodes.length > 0
+        ? effShifts.filter((s) => nextConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code)))
+        : effShifts;
       const isAssignedLogged = resolved ? logged.some((lc: string) => isShiftCodeEqual(lc, resolved.code)) : false;
-      let targetCode = resolved?.code || dateContext.assigned_shift_code || 'S1';
+      let targetCode = resolved?.code || dateContext.assigned_shift_code || allowedPool[0]?.code || 'S1';
       if (isAssignedLogged) {
-        const unlogged = effShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+        const unlogged = allowedPool.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
         if (unlogged) targetCode = unlogged.code;
       }
       setSelectedShiftCode(targetCode);
     }
-  }, [dateContext, selectedMachineId, selectedClientId]);
+  }, [dateContext, selectedMachineId, selectedClientId, user?.role]);
 
   const isSupervisorOrAdmin = ['super_admin', 'admin', 'manager', 'supervisor'].includes(user?.role || '');
 
   // Lazy loading queries: ONLY supervisors/admins ever load fleet-wide machines/clients;
   // operators remain strictly scoped to rented machines within their assigned client.
   const shouldFetchMachines =
-    isSupervisorOrAdmin && (!currentContext?.machine?.id || hasOpenedMachineSelect);
+    isActive && isSupervisorOrAdmin && (!currentContext?.machine?.id || hasOpenedMachineSelect);
   const shouldFetchClients =
-    isSupervisorOrAdmin && (!currentContext?.client?.id || hasOpenedClientSelect);
+    isActive && isSupervisorOrAdmin && (!currentContext?.client?.id || hasOpenedClientSelect);
   const { data: lazyMachines, isLoading: isLoadingMachines } = useOperationsMachinesLazy(shouldFetchMachines);
   const { data: lazyClients, isLoading: isLoadingClients } = useOperationsClientsLazy(shouldFetchClients);
 
@@ -276,6 +291,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           company_name: (sm as any).client_name,
           site: (sm as any).site_name || (sm as any).site_city || '',
           shift_type: (sm as any).client_shift_type || 'fixed',
+          machine_type: (sm as any).client_machine_type || 'fixed',
         };
       }
     }
@@ -289,12 +305,40 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     currentContext?.client?.id ||
     '';
 
-  // Variable shift detection from client context
-  const isVariableShift = Boolean(
-    (activeClient as any)?.shift_type === 'variable' ||
-    (currentContext?.client as any)?.shift_type === 'variable' ||
-    (currentContext as any)?.client_shift_type === 'variable'
+  // Assigned machine IDs & 2x2 Operating Model Constraints (Machine Allocation × Shift Timing)
+  const allowedMachineIds = useMemo<string[]>(() => {
+    const ids = [
+      ...(currentContext?.assigned_machines || []).map((am) => am.id),
+      ...(currentContext?.assigned_machine?.id ? [currentContext.assigned_machine.id] : []),
+    ].filter(Boolean);
+    return Array.from(new Set(ids));
+  }, [currentContext?.assigned_machines, currentContext?.assigned_machine?.id]);
+
+  const entryConstraints = useMemo(
+    () =>
+      resolveOperatorEntryConstraints({
+        clientShiftType: (activeClient as any)?.shift_type ?? currentContext?.client_shift_type ?? (currentContext?.client as any)?.shift_type,
+        clientMachineType: (activeClient as any)?.machine_type ?? currentContext?.client_machine_type ?? (currentContext?.client as any)?.machine_type,
+        assignedMachineCount: allowedMachineIds.length,
+        siteMachineCount: currentContext?.site_machines?.length ?? 0,
+        assignedShiftCodes: currentContext?.assigned_shift_codes || (currentContext?.assigned_shift_code ? [currentContext.assigned_shift_code] : []),
+        isAssistedOverride: isSupervisorOrAdmin,
+      }),
+    [
+      activeClient,
+      currentContext?.client_shift_type,
+      currentContext?.client_machine_type,
+      currentContext?.client,
+      currentContext?.site_machines?.length,
+      currentContext?.assigned_shift_codes,
+      currentContext?.assigned_shift_code,
+      allowedMachineIds.length,
+      isSupervisorOrAdmin,
+    ]
   );
+
+  // Variable shift detection from client operating model
+  const isVariableShift = entryConstraints.shiftType === 'variable';
 
   // Fetch client shift times ONLY if not already supplied by currentContext for this client
   const hasContextShiftCodes = Boolean(
@@ -305,7 +349,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   );
   const { data: clientShiftsData } = useOperationsClientShifts(
     effectiveClientId,
-    !isVariableShift && !hasContextShiftCodes
+    isActive && !isVariableShift && !hasContextShiftCodes
   );
 
   // Available shifts for this rented client (Fixed clients read created shifts; Variable clients have NO shift slots)
@@ -392,10 +436,16 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       if (resolvedInitialShift) {
         const logged = currentContext.today_logged_shift_codes || [];
+        const allowedPool =
+          entryConstraints.isShiftLocked && entryConstraints.allowedShiftCodes.length > 0
+            ? availableShifts.filter((s) =>
+                entryConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code))
+              )
+            : availableShifts;
         const isAssignedLogged = logged.some((lc: string) => isShiftCodeEqual(lc, resolvedInitialShift.code));
         let targetShift = resolvedInitialShift;
         if (isAssignedLogged) {
-          const unlogged = availableShifts.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
+          const unlogged = allowedPool.find((s) => !logged.some((lc: string) => isShiftCodeEqual(lc, s.code)));
           if (unlogged) targetShift = unlogged;
         }
         setSelectedShiftCode(targetShift.code);
@@ -435,6 +485,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           }) || availableShifts[0];
         } else {
           match = availableShifts[0];
+        }
+      } else if (entryConstraints.isShiftLocked && entryConstraints.allowedShiftCodes.length > 0) {
+        const isAllowedMatch = entryConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, match!.code));
+        if (!isAllowedMatch) {
+          match =
+            availableShifts.find((s) =>
+              entryConstraints.allowedShiftCodes.some((ac) => isShiftCodeEqual(ac, s.code))
+            ) || match;
         }
       }
 
@@ -506,13 +564,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       };
     };
 
-    // 1. Strictly scope to worksite RENTED machinery within operator's assigned client scope
+    // 1. Scope strictly by client operating model (Fixed Machine: assigned only; Variable Machine: any client rented unit)
     if (currentContext?.site_machines && currentContext.site_machines.length > 0) {
       currentContext.site_machines.forEach((sm) => {
+        const isDirectAssigned =
+          (currentContext.assigned_machine?.id && sm.id === currentContext.assigned_machine.id) ||
+          allowedMachineIds.includes(sm.id);
         const isAllowedMachine =
           isSupervisorOrAdmin ||
-          (sm.status === 'rented' && Boolean(sm.client_id)) ||
-          Boolean(currentContext.assigned_machine?.id && sm.id === currentContext.assigned_machine.id);
+          (entryConstraints.machineType === 'fixed' && allowedMachineIds.length > 0
+            ? isDirectAssigned
+            : (sm.status === 'rented' && Boolean(sm.client_id)) || isDirectAssigned);
         if (isAllowedMachine && !seenIds.has(sm.id)) {
           seenIds.add(sm.id);
           list.push(formatMachineOption(sm));
@@ -542,7 +604,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     }
 
     return list;
-  }, [currentContext?.site_machines, currentContext?.assigned_machine, currentContext?.machine, isSupervisorOrAdmin, lazyMachines]);
+  }, [currentContext?.site_machines, currentContext?.assigned_machine, currentContext?.machine, isSupervisorOrAdmin, lazyMachines, entryConstraints.machineType, allowedMachineIds]);
 
   const clientSelectOptions = useMemo<SelectOption[]>(() => {
     const list: SelectOption[] = [];
@@ -858,7 +920,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
     if (!effectiveMachine?.id) {
       haptics.reject();
-      const err = { title: 'No Machine Selected', message: 'Please select an operated machine from your worksite.' };
+      const err = { title: 'Select a Machine', message: 'Select a machine before submitting.' };
       postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
       toast('error', err.title, err.message);
       return;
@@ -866,7 +928,38 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
     if (!isVariableShift && (!selectedShiftCode || !selectedShiftCode.trim())) {
       haptics.reject();
-      const err = { title: 'Shift Required', message: 'Please select an operational shift.' };
+      const err = { title: 'Select a Shift', message: 'Select a shift slot before submitting.' };
+      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+      toast('error', err.title, err.message);
+      return;
+    }
+
+    if (
+      !isVariableShift &&
+      entryConstraints.isShiftLocked &&
+      entryConstraints.allowedShiftCodes.length > 0 &&
+      !entryConstraints.allowedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode))
+    ) {
+      haptics.reject();
+      const err = {
+        title: 'Shift Locked',
+        message: `You can only log your assigned shift (Shift ${entryConstraints.allowedShiftCodes.join(', ')}).`,
+      };
+      postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
+      toast('error', err.title, err.message);
+      return;
+    }
+
+    if (
+      entryConstraints.isMachineLocked &&
+      allowedMachineIds.length > 0 &&
+      !allowedMachineIds.includes(effectiveMachine.id)
+    ) {
+      haptics.reject();
+      const err = {
+        title: 'Machine Locked',
+        message: 'You can only log shifts on your assigned machine.',
+      };
       postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
       toast('error', err.title, err.message);
       return;
@@ -879,7 +972,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         haptics.reject();
         const err = {
           title: 'Shift Conflict',
-          message: `Shift ${selectedShiftCode} has already been recorded for ${effectiveMachine.machine_id || 'this machine'} on ${formatDate(logDate)}. Duplicate shift entries on the same machine are not permitted.`,
+          message: `Shift ${selectedShiftCode} is already logged on ${effectiveMachine.machine_id || 'this machine'} for ${formatDate(logDate)}.`,
         };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
@@ -891,8 +984,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (startNum !== endNum) {
         haptics.reject();
         const err = {
-          title: 'Invalid Standby Reading',
-          message: 'For standby entries, starting and ending meters must be identical.',
+          title: 'Invalid Standby Meter',
+          message: 'Start and end meters must match on standby.',
         };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
@@ -900,7 +993,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       }
       if (!standbyReason) {
         haptics.reject();
-        const err = { title: 'Reason Required', message: 'Please select a reason for machine standby.' };
+        const err = { title: 'Standby Reason Required', message: 'Select why the machine was idle.' };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
         return;
@@ -909,8 +1002,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (!endMeter.trim() || isNaN(endNum) || endNum < startNum) {
         haptics.reject();
         const err = {
-          title: 'Invalid Meter Reading',
-          message: `End meter must be ≥ start meter (${startNum.toFixed(1)}).`,
+          title: 'Meter Reading Error',
+          message: `End meter cannot be lower than start meter (${startNum.toFixed(1)}).`,
         };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
@@ -919,7 +1012,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       if (runningHours > 24) {
         haptics.reject();
-        const err = { title: 'Operating Limit Exceeded', message: 'Running hours cannot exceed 24h per shift.' };
+        const err = { title: 'Too Many Hours', message: 'A single shift cannot exceed 24 hours.' };
         postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
         toast('error', err.title, err.message);
         return;
@@ -928,7 +1021,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (isBreakdown) {
         if (!breakdownStartTime || !breakdownEndTime) {
           haptics.reject();
-          const err = { title: 'Breakdown Incomplete', message: 'Enter breakdown start and end times.' };
+          const err = { title: 'Breakdown Time Required', message: 'Enter both breakdown start and end times.' };
           postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
           toast('error', err.title, err.message);
           return;
@@ -937,8 +1030,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         if (breakdownStats && breakdownStats.durationDecimalHours > maxAllowed) {
           haptics.reject();
           const err = {
-            title: 'Invalid Breakdown Time',
-            message: `Breakdown (${breakdownStats.durationDecimalHours}h) cannot exceed shift (${maxAllowed}h).`,
+            title: 'Breakdown Too Long',
+            message: `Breakdown (${breakdownStats.durationDecimalHours}h) exceeds shift (${maxAllowed}h).`,
           };
           postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
           toast('error', err.title, err.message);
@@ -974,7 +1067,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (!isStandby && shiftTiming?.endDateTime && shiftTiming.endDateTime.getTime() > nowWithGrace) {
         const formattedEndTime = formatTo12Hour(endTime) || endTime;
         const errTitle = 'Shift In Progress';
-        const errMessage = `Shift has not ended yet. You can submit logs after ${formattedEndTime}.`;
+        const errMessage = `Shift ends at ${formattedEndTime}. Submit after it finishes.`;
         haptics.reject();
         postNotification({
           category: 'log_entry',
@@ -983,6 +1076,29 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           severity: 'error',
         });
         toast('error', errTitle, errMessage);
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!isStandby && shiftTiming && !shiftTiming.isValid) {
+        const parsedTiming = parseOperationalErrorMessage(
+          new Error(shiftTiming.errorMessage || 'End time must be after start time.'),
+          {
+            logDate,
+            startTime,
+            endTime,
+            machineCode: effectiveMachine.machine_id,
+          }
+        );
+        haptics.reject();
+        postNotification({
+          category: 'log_entry',
+          title: parsedTiming.title,
+          body: parsedTiming.message,
+          severity: 'error',
+        });
+        toast('error', parsedTiming.title, parsedTiming.message);
         submittingRef.current = false;
         setIsSubmitting(false);
         return;
@@ -1120,8 +1236,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           startTime,
           endTime,
           shiftCode: effectiveShift,
+          machineCode: effectiveMachine.machine_id,
           startMeter: startNum,
           endMeter: endNum,
+          assignedShifts: assignedShiftCodes,
         });
         postNotification({ category: 'log_entry', title: parsedValidation.title, body: parsedValidation.message, severity: 'error' });
         toast('error', parsedValidation.title, parsedValidation.message);
@@ -1192,61 +1310,25 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           }
         } else if (rpcErr) {
           const rpcMsg = (rpcErr.message || '').toLowerCase();
-          if (
-            rpcErr.code === '23505' ||
-            rpcMsg.includes('duplicate') ||
-            rpcMsg.includes('already has a log') ||
-            rpcMsg.includes('already been logged') ||
-            rpcMsg.includes('another machine') ||
-            rpcMsg.includes('uq_machine_hour_logs') ||
-            rpcMsg.includes('cannot be less than start meter') ||
-            rpcMsg.includes('cannot exceed 24 hours') ||
-            rpcMsg.includes('shift end timestamp') ||
-            rpcMsg.includes('overlap') ||
-            rpcMsg.includes('cannot log before shift end') ||
-            rpcMsg.includes('breakdown duration') ||
-            rpcMsg.includes('maintenance or') ||
-            rpcMsg.includes('inactive') ||
-            rpcMsg.includes('unauthorized operator') ||
-            rpcMsg.includes('client id does not match') ||
-            rpcMsg.includes('previous 7 days') ||
-            rpcMsg.includes('assigned to shift') ||
-            rpcMsg.includes('unassigned shift') ||
-            rpcMsg.includes('please select your assigned shift') ||
-            rpcErr.code === '23514' ||
-            rpcErr.code === '42501' ||
-            rpcErr.code === '23503'
-          ) {
+          const isMissingRpc =
+            rpcErr.code === '42883' ||
+            rpcErr.code === 'PGRST202' ||
+            rpcErr.code === 'PGRST203' ||
+            rpcMsg.includes('could not find the function') ||
+            rpcMsg.includes('schema cache');
+          if (!isMissingRpc) {
             throw rpcErr;
           }
         }
       } catch (rpcCatchErr: any) {
         const catchMsg = (rpcCatchErr?.message || '').toLowerCase();
-        if (
-          rpcCatchErr.code === '23505' ||
-          catchMsg.includes('duplicate') ||
-          catchMsg.includes('already has a log') ||
-          catchMsg.includes('already been logged') ||
-          catchMsg.includes('another machine') ||
-          catchMsg.includes('uq_machine_hour_logs') ||
-          catchMsg.includes('cannot be less than start meter') ||
-          catchMsg.includes('cannot exceed 24 hours') ||
-          catchMsg.includes('shift end timestamp') ||
-          catchMsg.includes('overlap') ||
-          catchMsg.includes('cannot log before shift end') ||
-          catchMsg.includes('breakdown duration') ||
-          catchMsg.includes('maintenance or') ||
-          catchMsg.includes('inactive') ||
-          catchMsg.includes('unauthorized operator') ||
-          catchMsg.includes('client id does not match') ||
-          catchMsg.includes('previous 7 days') ||
-          catchMsg.includes('assigned to shift') ||
-          catchMsg.includes('unassigned shift') ||
-          catchMsg.includes('please select your assigned shift') ||
-          rpcCatchErr.code === '23514' ||
-          rpcCatchErr.code === '42501' ||
-          rpcCatchErr.code === '23503'
-        ) {
+        const isMissingRpc =
+          rpcCatchErr?.code === '42883' ||
+          rpcCatchErr?.code === 'PGRST202' ||
+          rpcCatchErr?.code === 'PGRST203' ||
+          catchMsg.includes('could not find the function') ||
+          catchMsg.includes('schema cache');
+        if (!isMissingRpc) {
           throw rpcCatchErr;
         }
       }
@@ -1394,6 +1476,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         shiftCode: isVariableShift
           ? undefined
           : (selectedShiftCode || 'S1').replace(/^shift\s*/i, '').trim().toUpperCase(),
+        machineCode: effectiveMachine?.machine_id,
         startMeter: startNum,
         endMeter: endNum,
         assignedShifts: assignedShiftCodes,
@@ -1538,9 +1621,22 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         ]}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-          <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute, marginBottom: 0 }]}>
-            SELECT MACHINE
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute, marginBottom: 0 }]}>
+              {entryConstraints.isMachineLocked ? 'ASSIGNED MACHINE' : 'SELECT MACHINE'}
+            </Text>
+            {entryConstraints.isMachineLocked ? (
+              <Badge
+                variant="neutral"
+                size="sm"
+                shape="pill"
+                icon={<Lock size={10} color={theme.colors.mute} />}
+                label="Fixed M/C"
+              />
+            ) : entryConstraints.machineType === 'variable' ? (
+              <Badge variant="info" size="sm" shape="pill" label="Client Fleet" />
+            ) : null}
+          </View>
           {Boolean(activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name) && (
             <View
               style={{
@@ -1553,7 +1649,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 borderWidth: 1,
                 borderColor: theme.colors.hairline,
                 backgroundColor: theme.colors.canvasElevated,
-                maxWidth: '65%',
+                maxWidth: '58%',
               }}
             >
               <Building2 size={12} color={isDark ? '#4ade80' : '#16a34a'} />
@@ -1569,12 +1665,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           )}
         </View>
 
-        {/* Machine Dropdown Selection Scoped to Worksite Machinery */}
+        {/* Machine Dropdown Selection Scoped by Client Operating Model */}
         <SearchableSelect
           required
+          disabled={entryConstraints.isMachineLocked}
           options={machineSelectOptions}
           value={selectedMachineId || activeMachine?.id || ''}
-          onChange={(val) => handleSelectMachine(val)}
+          onChange={(val) => {
+            if (!entryConstraints.isMachineLocked) {
+              handleSelectMachine(val);
+            }
+          }}
           onDropdownOpen={() => setHasOpenedMachineSelect(true)}
           placeholder={isLoadingMachines ? 'Loading machinery...' : 'Select machine...'}
           leftIcon={<Truck size={16} color={isDark ? '#38bdf8' : '#0284c7'} />}
@@ -1583,6 +1684,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           compactText={true}
           searchPlaceholder="Search machine ID, model, serial..."
         />
+        {entryConstraints.isMachineLocked && entryConstraints.ruleDescription ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
+            <Lock size={11} color={theme.colors.mute} />
+            <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+              {entryConstraints.ruleDescription}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* 2. HMR SECTION (Screenshot 1) */}
@@ -1973,9 +2082,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           /* Normal Fixed Shift Selection */
           <View style={{ marginTop: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-              <Clock size={15} color="#0284c7" />
+              {entryConstraints.isShiftLocked ? (
+                <Lock size={14} color="#0284c7" />
+              ) : (
+                <Clock size={15} color="#0284c7" />
+              )}
               <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
-                Select Shift Slot <Text style={{ color: '#ef4444' }}>*</Text>
+                {entryConstraints.isShiftLocked ? 'Assigned Shift Slot' : 'Select Shift Slot'} <Text style={{ color: '#ef4444' }}>*</Text>
               </Text>
             </View>
 
@@ -1984,6 +2097,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 shiftCodes={availableShifts as unknown as ShiftCardItem[]}
                 selectedCode={selectedShiftCode}
                 onSelect={handleSelectShift}
+                todayLoggedShiftCodes={currentContext?.today_logged_shift_codes || []}
+                allowedCodes={entryConstraints.allowedShiftCodes}
+                isLocked={entryConstraints.isShiftLocked}
               />
             ) : (
               <View style={[styles.unassignedWarningBanner, { backgroundColor: isDark ? '#171717' : '#f8fafc', borderColor: theme.colors.hairline }]}>
@@ -2022,8 +2138,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               </View>
             )}
 
-            {/* Optional notice if another shift was assigned */}
-            {isCurrentShiftUnassigned && (
+            {entryConstraints.isShiftLocked && entryConstraints.allowedShiftCodes.length > 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                <Lock size={12} color={theme.colors.mute} />
+                <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+                  Locked to supervisor-assigned shift ({entryConstraints.allowedShiftCodes.join(', ')}).
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Optional notice if another shift was assigned (non-locked overrides only) */}
+            {!entryConstraints.isShiftLocked && isCurrentShiftUnassigned && (
               <View
                 style={[
                   styles.unassignedWarningBanner,

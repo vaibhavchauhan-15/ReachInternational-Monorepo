@@ -22,9 +22,13 @@ import {
   ConfirmDialog,
   type HeaderActionItem,
 } from '../ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../navigation';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { formatDate, getUserInitials } from '@reachinternational/utils';
+import { formatDate, getUserInitials, DEFAULT_CLIENT_SHIFT_PRESET_ID } from '@reachinternational/utils';
 import { haptics } from '../../lib/haptics';
 import {
   Wrench,
@@ -119,6 +123,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const { toast } = useToast();
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth >= 768;
+  const chrome = useCollapsibleScrollChrome();
 
   // Active Tab State
   const [activeTab, setActiveTab] = useState<ClientDetailTabKey>(initialTab);
@@ -146,6 +151,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const [formBillingPincode, setFormBillingPincode] = useState('');
   const [formAllowanceHours, setFormAllowanceHours] = useState('0');
   const [formAllowanceMinutes, setFormAllowanceMinutes] = useState('0');
+  const [formShiftType, setFormShiftType] = useState<'fixed' | 'variable'>('fixed');
+  const [formMachineType, setFormMachineType] = useState<'fixed' | 'variable'>('fixed');
   const [formPresetId, setFormPresetId] = useState('none');
 
   // Add Site Modal state
@@ -251,7 +258,9 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     const allowanceMin = client.maintenance_allowance_minutes || 0;
     setFormAllowanceHours(String(Math.floor(allowanceMin / 60)));
     setFormAllowanceMinutes(String(allowanceMin % 60));
-    setFormPresetId(allowanceMin > 0 ? 'custom' : 'none');
+    setFormShiftType(client.shift_type === 'variable' ? 'variable' : 'fixed');
+    setFormMachineType(client.machine_type === 'variable' ? 'variable' : 'fixed');
+    setFormPresetId(client.shift_type === 'variable' ? DEFAULT_CLIENT_SHIFT_PRESET_ID : 'none');
     setEditModalVisible(true);
   }, [client]);
 
@@ -282,10 +291,17 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         billing_state: formIsBillingDiff ? formBillingState.trim() : null,
         billing_pincode: formIsBillingDiff ? formBillingPincode.trim() : null,
         maintenance_allowance_minutes: totalMinutes,
+        shift_type: formShiftType,
+        machine_type: formMachineType,
+        ...(client.shift_type === 'variable' && formShiftType === 'fixed'
+          ? { shift_preset: formPresetId || DEFAULT_CLIENT_SHIFT_PRESET_ID }
+          : {}),
       });
       setEditModalVisible(false);
+      haptics.confirm();
       toast('success', 'Client Updated', 'Client account updated successfully.');
     } catch (err: any) {
+      haptics.reject();
       toast('error', 'Update Failed', err.message || 'Unable to update client record.');
     }
   }, [
@@ -308,6 +324,9 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     formBillingPincode,
     formAllowanceHours,
     formAllowanceMinutes,
+    formShiftType,
+    formMachineType,
+    formPresetId,
     updateClient,
     toast,
   ]);
@@ -447,13 +466,18 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   if (isLoading && !client) {
     return (
       <View style={[styles.screenContainer, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader
-          title="Client Profile"
-          showBack={true}
-          onPressBack={onBack}
-          actions={headerActions}
-        />
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            title="Client Profile"
+            showBack={true}
+            onPressBack={onBack}
+            actions={headerActions}
+          />
+        </CollapsibleTopChrome>
+        <ScrollView
+          {...chrome.scrollProps}
+          contentContainerStyle={[styles.scrollContent, { paddingTop: chrome.topInset }]}
+        >
           <View style={[styles.responsiveShell, { maxWidth: isTablet ? 896 : '100%' }]}>
             <ClientDetailSkeleton />
           </View>
@@ -488,20 +512,24 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   return (
     <View style={[styles.screenContainer, { backgroundColor: theme.colors.canvas }]}>
       {/* 1. Universal Mobile Header */}
-      <MobileHeader
-        title={client.company_name}
-        showBack={true}
-        onPressBack={onBack}
-        actions={headerActions}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title={client.company_name}
+          showBack={true}
+          onPressBack={onBack}
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        {...chrome.scrollProps}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: chrome.topInset }]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <AppRefreshControl
             refreshing={isFetching}
             onRefresh={refetchAll}
+            progressViewOffset={chrome.topInset}
           />
         }
       >
@@ -582,6 +610,15 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                   </Text>
                 </View>
               )}
+              <Badge
+                status={client.machine_type === 'variable' ? 'active' : 'inactive'}
+                customLabel={client.machine_type === 'variable' ? 'VARIABLE MACHINE' : 'FIXED MACHINE'}
+              />
+
+              <Badge
+                status={client.shift_type === 'variable' ? 'pending' : 'active'}
+                customLabel={client.shift_type === 'variable' ? 'VARIABLE SHIFT' : 'FIXED SHIFT'}
+              />
             </View>
 
             {/* Company Name */}
@@ -1615,6 +1652,10 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           setAllowanceHours={setFormAllowanceHours}
           allowanceMinutes={formAllowanceMinutes}
           setAllowanceMinutes={setFormAllowanceMinutes}
+          shiftType={formShiftType}
+          setShiftType={setFormShiftType}
+          machineType={formMachineType}
+          setMachineType={setFormMachineType}
           selectedPresetId={formPresetId}
           setSelectedPresetId={setFormPresetId}
           onSave={handleSaveClient}
@@ -1662,6 +1703,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           visible={assignClientOperatorModalVisible}
           clientId={client.id}
           clientName={client.company_name}
+          clientShiftType={client.shift_type === 'variable' ? 'variable' : 'fixed'}
+          clientMachineType={client.machine_type === 'variable' ? 'variable' : 'fixed'}
           onClose={() => setAssignClientOperatorModalVisible(false)}
           onSuccess={() => {
             refetchAll();

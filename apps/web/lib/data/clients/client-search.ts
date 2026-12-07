@@ -11,6 +11,8 @@ export interface SearchClientsOptions {
   limit?: number;
   status?: "all" | "active" | "inactive";
   city?: string;
+  shiftType?: "all" | "fixed" | "variable";
+  machineType?: "all" | "fixed" | "variable";
 }
 
 /**
@@ -51,6 +53,18 @@ function getCachedSearchClients(query: string, options?: SearchClientsOptions) {
         dbQuery = dbQuery.eq("city", options.city);
       }
 
+      if (options?.shiftType === "variable") {
+        dbQuery = dbQuery.eq("shift_type", "variable");
+      } else if (options?.shiftType === "fixed") {
+        dbQuery = dbQuery.or("shift_type.eq.fixed,shift_type.is.null");
+      }
+
+      if (options?.machineType === "variable") {
+        dbQuery = dbQuery.eq("machine_type", "variable");
+      } else if (options?.machineType === "fixed") {
+        dbQuery = dbQuery.or("machine_type.eq.fixed,machine_type.is.null");
+      }
+
       dbQuery = dbQuery.order("company_name", { ascending: true }).limit(limit);
 
       const { data, error } = await dbQuery;
@@ -73,6 +87,8 @@ function getCachedSearchClients(query: string, options?: SearchClientsOptions) {
           client_name: client.company_name,
           machine_count: 0,
           open_complaints: 0,
+          shift_type: client.shift_type === "variable" ? "variable" : "fixed",
+          machine_type: client.machine_type === "variable" ? "variable" : "fixed",
           status: client.status ?? "active",
         };
       });

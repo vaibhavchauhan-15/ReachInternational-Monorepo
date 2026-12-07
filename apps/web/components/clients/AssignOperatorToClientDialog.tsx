@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Clock, Loader2, UserCheck } from "lucide-react";
 import { AssignmentDialog } from "@/components/assignments/AssignmentDialog";
 import { AssignmentActions } from "@/components/assignments/AssignmentActions";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { UserSelect, type UserSelectItem } from "@/components/ui/UserSelect";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
@@ -22,23 +23,18 @@ export interface AssignOperatorToClientDialogProps {
   clientId: string;
   clientName: string;
   clientShiftType?: "fixed" | "variable" | null;
+  clientMachineType?: "fixed" | "variable" | null;
   onSuccess: (newAssignment: ClientOperatorItem) => void;
   onError?: (errorMessage: string) => void;
 }
 
-/**
- * AssignOperatorToClientDialog — client-level operator assignment.
- *
- * One operator can hold only one active client assignment at a time.
- * A client-assigned operator can log shifts for every rented machine of
- * that client; machine-level assignments keep working in parallel.
- */
 export function AssignOperatorToClientDialog({
   isOpen,
   onClose,
   clientId,
   clientName,
   clientShiftType = "fixed",
+  clientMachineType = "fixed",
   onSuccess,
   onError,
 }: AssignOperatorToClientDialogProps) {
@@ -57,6 +53,12 @@ export function AssignOperatorToClientDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingReassignConfirm, setPendingReassignConfirm] = useState<{
+    operatorId: string;
+    operatorName: string;
+    existingClientName: string;
+    machineCodes: string[];
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen || !clientId) return;
@@ -75,10 +77,12 @@ export function AssignOperatorToClientDialog({
         }
       }
 
+      let resolvedShifts: ClientShiftCode[] = [];
       try {
         const res = await getClientShiftCodesAction(clientId);
         if (!mounted) return;
-        setShiftCodes(res.success ? ((res.data || []) as ClientShiftCode[]) : []);
+        resolvedShifts = res.success ? ((res.data || []) as ClientShiftCode[]) : [];
+        setShiftCodes(resolvedShifts);
       } catch {
         if (mounted) setShiftCodes([]);
       }
@@ -86,9 +90,16 @@ export function AssignOperatorToClientDialog({
       if (!mounted) return;
       setSubmitError(null);
       setSelectedOperatorId("");
-      setSelectedShiftCode("");
-      setShiftStartTime("");
-      setShiftEndTime("");
+      if (clientShiftType !== "variable" && resolvedShifts.length > 0) {
+        const firstShift = resolvedShifts[0];
+        setSelectedShiftCode(firstShift.code);
+        setShiftStartTime(firstShift.start_time || "");
+        setShiftEndTime(firstShift.end_time || "");
+      } else {
+        setSelectedShiftCode("");
+        setShiftStartTime("");
+        setShiftEndTime("");
+      }
       setNotes("");
       setLoadedFor(clientId);
     };
@@ -105,6 +116,11 @@ export function AssignOperatorToClientDialog({
       const empId = c.employee_id
         ? formatEmployeeId(c.employee_id)
         : `EMP-${String(index + 1).padStart(3, "0")}`;
+      const hasOtherClient = Boolean(c.assigned_client_id && c.assigned_client_id !== clientId);
+      const machineSuffix =
+        c.assigned_machines && c.assigned_machines.length > 0
+          ? ` (${c.assigned_machines.join(", ")})`
+          : "";
       return {
         id: c.id,
         full_name: c.full_name || "Operator",
@@ -115,20 +131,32 @@ export function AssignOperatorToClientDialog({
         email: c.email || null,
         role: "operator",
         status: "active",
-        badge: "Eligible",
-        badgeVariant: "success",
+        badge: hasOtherClient ? `On ${c.assigned_client_name || "Other Client"}` : "Eligible",
+        badgeVariant: hasOtherClient ? "warning" : "success",
+        subtitle: hasOtherClient
+          ? `Currently assigned to ${c.assigned_client_name || "another client"}${machineSuffix} — reassigning unassigns older client`
+          : "Available (Unassigned)",
       };
     });
-  }, [candidates]);
+  }, [candidates, clientId]);
+
+  const selectedCandidate = useMemo(
+    () => candidates.find((c) => c.id === selectedOperatorId) || null,
+    [candidates, selectedOperatorId]
+  );
+
+  const selectedHasOtherClient = Boolean(
+    selectedCandidate?.assigned_client_id && selectedCandidate.assigned_client_id !== clientId
+  );
 
   const shiftOptions = useMemo(() => {
-    return [
-      { value: "", label: "All client shifts (default)" },
-      ...shiftCodes.map((shift) => ({
-        value: shift.code,
-        label: `${shift.code} • ${shift.start_time?.slice(0, 5)} – ${shift.end_time?.slice(0, 5)}`,
-      })),
-    ];
+    if (shiftCodes.length === 0) {
+      return [{ value: "S1", label: "S1 • Default Fixed Shift (06:00 – 14:00)" }];
+    }
+    return shiftCodes.map((shift) => ({
+      value: shift.code,
+      label: `${shift.code} • ${shift.start_time?.slice(0, 5)} – ${shift.end_time?.slice(0, 5)}`,
+    }));
   }, [shiftCodes]);
 
   const handleShiftChange = useCallback(
@@ -145,64 +173,99 @@ export function AssignOperatorToClientDialog({
   const isButtonDisabled =
     !selectedOperatorId || isSubmitting || candidates.length === 0 || isLoadingCandidates;
 
+  const executeSubmit = useCallback(
+    async (unassignOtherClients = false) => {
+      if (!selectedOperatorId || isSubmitting) return;
+
+      const candidate = candidates.find((c) => c.id === selectedOperatorId);
+      if (!candidate) return;
+
+      setIsSubmitting(true);
+      setSubmitError(null);
+
+      try {
+        const res = await assignClientOperatorAction({
+          clientId,
+          operatorId: selectedOperatorId,
+          shiftCode: selectedShiftCode || null,
+          shiftStartTime: shiftStartTime || null,
+          shiftEndTime: shiftEndTime || null,
+          notes: notes.trim() || null,
+          unassignOtherClients,
+        });
+
+        if (res.error) {
+          if (res.code === "OPERATOR_OTHER_CLIENT_ASSIGNED" && !unassignOtherClients) {
+            setPendingReassignConfirm({
+              operatorId: selectedOperatorId,
+              operatorName: candidate.full_name || "Operator",
+              existingClientName: res.existingClientName || candidate.assigned_client_name || "another client",
+              machineCodes: (res.conflictingMachines || []).map((m) => m.machine_code || "").filter(Boolean),
+            });
+            return;
+          }
+          setSubmitError(res.error);
+          onError?.(res.error);
+          toast("error", "Failed to assign operator", res.error);
+          return;
+        }
+
+        if (res.data) {
+          setPendingReassignConfirm(null);
+          toast(
+            "success",
+            "Operator assigned",
+            clientMachineType === "variable"
+              ? `${candidate.full_name} can now log shifts across operational rented machines of ${clientName}.`
+              : `${candidate.full_name} assigned to ${clientName}. Assign specific machine(s) for Fixed Machine logging.`
+          );
+          onSuccess(res.data);
+          onClose();
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Failed to assign operator to client.";
+        setSubmitError(msg);
+        onError?.(msg);
+        toast("error", "Assignment failed", msg);
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      selectedOperatorId,
+      isSubmitting,
+      candidates,
+      clientId,
+      clientName,
+      selectedShiftCode,
+      shiftStartTime,
+      shiftEndTime,
+      notes,
+      onSuccess,
+      onError,
+      onClose,
+      toast,
+      clientMachineType,
+    ]
+  );
+
   const handleSubmit = useCallback(async () => {
     if (!selectedOperatorId || isSubmitting) return;
-
     const candidate = candidates.find((c) => c.id === selectedOperatorId);
     if (!candidate) return;
 
-    setIsSubmitting(true);
-    setSubmitError(null);
-
-    try {
-      const res = await assignClientOperatorAction({
-        clientId,
-        operatorId: selectedOperatorId,
-        shiftCode: selectedShiftCode || null,
-        shiftStartTime: shiftStartTime || null,
-        shiftEndTime: shiftEndTime || null,
-        notes: notes.trim() || null,
+    if (candidate.assigned_client_id && candidate.assigned_client_id !== clientId) {
+      setPendingReassignConfirm({
+        operatorId: candidate.id,
+        operatorName: candidate.full_name || "Operator",
+        existingClientName: candidate.assigned_client_name || "another client",
+        machineCodes: candidate.assigned_machines || [],
       });
-
-      if (res.error) {
-        setSubmitError(res.error);
-        onError?.(res.error);
-        toast("error", "Failed to assign operator", res.error);
-        return;
-      }
-
-      if (res.data) {
-        toast(
-          "success",
-          "Operator assigned",
-          `${candidate.full_name} can now enter shifts for every rented machine of ${clientName}.`
-        );
-        onSuccess(res.data);
-        onClose();
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to assign operator to client.";
-      setSubmitError(msg);
-      onError?.(msg);
-      toast("error", "Assignment failed", msg);
-    } finally {
-      setIsSubmitting(false);
+      return;
     }
-  }, [
-    selectedOperatorId,
-    isSubmitting,
-    candidates,
-    clientId,
-    clientName,
-    selectedShiftCode,
-    shiftStartTime,
-    shiftEndTime,
-    notes,
-    onSuccess,
-    onError,
-    onClose,
-    toast,
-  ]);
+
+    await executeSubmit(false);
+  }, [selectedOperatorId, isSubmitting, candidates, clientId, executeSubmit]);
 
   const isVariable = clientShiftType === "variable";
 
@@ -238,9 +301,9 @@ export function AssignOperatorToClientDialog({
         <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 p-3 text-[11px] text-sky-800 dark:text-sky-200 leading-relaxed">
           <p className="font-semibold mb-1">One client at a time</p>
           <p>
-            An operator can be assigned to only one client. Once assigned here, they can
-            enter shifts for any rented machine of {clientName}. Machine-level operator
-            assignments continue to work in parallel during this transition.
+            {clientMachineType === "variable"
+              ? `An operator can be assigned to only one client. Because ${clientName} uses Variable Machine mode, once assigned here they can log shifts for any operational rented machine of ${clientName}.`
+              : `An operator can be assigned to only one client. Because ${clientName} uses Fixed Machine mode, operators can only log on machines explicitly assigned to them.`}
           </p>
         </div>
 
@@ -280,6 +343,16 @@ export function AssignOperatorToClientDialog({
                 disabled={isSubmitting}
                 required
               />
+              {selectedHasOtherClient && selectedCandidate && (
+                <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                  <strong>Existing Client Assignment:</strong> {selectedCandidate.full_name} is currently assigned to{" "}
+                  <strong>{selectedCandidate.assigned_client_name || "another client"}</strong>
+                  {selectedCandidate.assigned_machines?.length
+                    ? ` (${selectedCandidate.assigned_machines.join(", ")})`
+                    : ""}
+                  . Assigning here will unassign their older client assignment cleanly.
+                </div>
+              )}
             </div>
 
             {isVariable ? (
@@ -292,7 +365,7 @@ export function AssignOperatorToClientDialog({
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1.5">
                     <Clock className="h-3.5 w-3.5 text-[var(--color-mute)]" />
-                    <span>Default Shift</span>
+                    <span>Assigned Fixed Shift</span>
                   </label>
                   <Select
                     value={selectedShiftCode}
@@ -301,12 +374,13 @@ export function AssignOperatorToClientDialog({
                       handleShiftChange(next);
                     }}
                     options={shiftOptions}
-                    placeholder={isLoadingShifts ? "Loading shift codes..." : "Select default shift..."}
+                    placeholder={isLoadingShifts ? "Loading shift codes..." : "Select fixed shift..."}
                     disabled={isLoadingShifts || isSubmitting}
                   />
                   <p className="text-[11px] text-[var(--color-mute)]">
-                    The operator can still log any other shift of this client. Pick a shift only to
-                    preselect their usual schedule.
+                    {clientMachineType === "variable"
+                      ? "Operators on Variable Machine + Fixed Shift can switch rented equipment while keeping this assigned shift locked."
+                      : "Operators on Fixed Shift clients are locked to their supervisor-assigned shift when submitting logs."}
                   </p>
                 </div>
 
@@ -353,6 +427,31 @@ export function AssignOperatorToClientDialog({
           </div>
         )}
       </div>
+
+      <ConfirmationDialog
+        isOpen={Boolean(pendingReassignConfirm)}
+        onClose={() => {
+          if (!isSubmitting) setPendingReassignConfirm(null);
+        }}
+        onConfirm={async () => {
+          setPendingReassignConfirm(null);
+          await executeSubmit(true);
+        }}
+        title="Reassign Operator From Current Client?"
+        description={
+          pendingReassignConfirm
+            ? `${pendingReassignConfirm.operatorName} is currently assigned to ${pendingReassignConfirm.existingClientName}${
+                pendingReassignConfirm.machineCodes.length > 0
+                  ? ` (${pendingReassignConfirm.machineCodes.join(", ")})`
+                  : ""
+              }. Each operator can only be assigned to one client at a time. Proceed to unassign them from ${pendingReassignConfirm.existingClientName} (preserving all history) and assign to ${clientName}?`
+            : ""
+        }
+        confirmLabel="Proceed & Unassign"
+        cancelLabel="Cancel"
+        variant="warning"
+        loading={isSubmitting}
+      />
     </AssignmentDialog>
   );
 }

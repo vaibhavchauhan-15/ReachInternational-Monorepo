@@ -341,6 +341,9 @@ Test new SQL migrations (`supabase/migrations/`):
 
 Tests MUST use synthetic, deterministic test data fixtures. Embedding real customer phone numbers, personal emails, or production credentials in test files is **STRICTLY FORBIDDEN**.
 
+- **No Test Flooding in Dev DB**: Do NOT flood the Development DB (`vlmxciuogczumumrwyot`) with repeated or orphaned test users, clients, machines, shifts, assignments, or benchmark logs. Prefer reusing canonical seeded Dev users (`EMP-0001`..`EMP-0338`) whenever read-only or non-destructive checks permit.
+- **Deterministic Marker Prefix**: Whenever ephemeral test users or fixtures must be created for isolation, tag them with a unique deterministic marker/prefix (and never accumulate retries across failed runs).
+
 ---
 
 ## 39. Mocking Strategy
@@ -360,7 +363,9 @@ Verify critical enterprise journeys:
 ## 41. Test Determinism & Flakiness Prevention
 
 1. **No Arbitrary Sleeps**: Using `sleep(5000)` in test scripts is FORBIDDEN. Use explicit element waits or network assertions.
-2. **Isolated Test Execution**: Tests MUST clean up temporary test records to prevent test pollution.
+2. **Isolated Test Execution & Mandatory Post-Test Cleanup**:
+   - **Never Flood Dev DB**: Reuse canonical seeded accounts whenever tests are non-destructive; keep ephemeral test users, clients, machines, and logs to the strict minimum per run under a unique deterministic marker/prefix, with a self-healing sweep for interrupted runs.
+   - **Mandatory `try ... finally` Removal**: Every test or manual verification that creates test users (`auth.users` / `public.users`), clients, sites, shift codes, machines, assignments, logs, rollups, notifications, devices, documents, approvals, or audit rows MUST remove them inside `try { ... } finally { ... }` immediately after test and verification completion (clearing FK blockers such as `approval_requests`, `approval_decisions`, `approval_events`, `user_documents`, `push_devices`, `notifications`, and `audit_logs` before `auth.admin.deleteUser(uid)`), check that `deleteUser` returned no error, and confirm zero leaked test fixtures remain.
 
 ---
 
@@ -446,6 +451,7 @@ AI agents MUST NEVER introduce any of the following testing anti-patterns:
 * ❌ **Production Secrets in Tests**: Hardcoding real API keys or production database credentials in test files.
 * ❌ **Single-Viewport Testing**: Testing UI solely on desktop screens while breaking mobile touch card reflow.
 * ❌ **Ignoring Console Errors**: Declaring UI work complete with unresolved critical JavaScript errors.
+* ❌ **Flooding or Leaving Test Users/Fixtures Behind**: Creating repeated test users, clients, machines, shifts, or benchmark logs without `try ... finally` cleanup or ignoring errors from `auth.admin.deleteUser()`.
 
 ---
 

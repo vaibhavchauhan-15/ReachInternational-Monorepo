@@ -2,7 +2,7 @@ import '../lib/suppressWarnings';
 import '../global.css';
 import { Text } from '../components/ui/Text';
 import { PortalHost } from '@rn-primitives/portal';
-import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
+import Animated, { configureReanimatedLogger, interpolateColor, ReanimatedLogLevel, useAnimatedStyle } from 'react-native-reanimated';
 
 // Disable Reanimated strict mode warning triggered by NativeWind v4 (react-native-css-interop)
 // which writes to shared values during component render when processing CSS animations/transitions.
@@ -21,7 +21,7 @@ import { View, StyleSheet, Platform, AppState, type AppStateStatus, useWindowDim
 import { Stack, usePathname, ThemeProvider as NavThemeProvider } from 'expo-router';
 import { useNavigationMotion } from '../lib/motion';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, focusManager, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import {
   asyncStoragePersister,
@@ -31,8 +31,9 @@ import {
 } from '../lib/optimistic/persist';
 import { AuthProvider, useAuth } from '../lib/auth/useAuth';
 import { supabase } from '../lib/supabase';
-import { ThemeProvider, useTheme } from '../components/ui/ThemeProvider';
-import { NAV_THEME, useIsDark, useThemeColor } from '../lib/theming';
+import { ThemeProvider, useTheme, useThemeMotion } from '../components/ui/ThemeProvider';
+import { ThemeRevealLayer } from '../components/ui/ThemeRevealLayer';
+import { DARK_THEME, LIGHT_THEME, NAV_THEME, useIsDark, useThemeColor } from '../lib/theming';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Updates from 'expo-updates';
 import { useFonts } from 'expo-font';
@@ -254,6 +255,12 @@ const queryClient = new QueryClient({
 
 syncCoordinator.setQueryClient(queryClient);
 
+// React Native has no window focus events, so AppState is the focus signal for TanStack Query.
+// This single bridge serves the whole app instead of a per-screen listener.
+AppState.addEventListener('change', (state: AppStateStatus) => {
+  focusManager.setFocused(state === 'active');
+});
+
 // Initialize foreground notification display handler on native platforms
 if (Platform.OS !== 'web') {
   setupForegroundNotificationHandler();
@@ -263,26 +270,31 @@ function MobileOperatorAlertsListener() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  // Freshness resilience: Invalidate operational and notification caches without mutating inbox state
+  // Freshness resilience: invalidate operational and notification caches without mutating inbox state.
+  // Debounced by 500 ms: one mutation can emit several realtime events, and without the debounce
+  // each event started its own refetch burst across every operational query.
+  const syncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncOperationalCaches = React.useCallback(() => {
-    if (!user?.id) return;
-    try {
-      queryClient.invalidateQueries({
-        queryKey: ['operator', 'entry-context', user.id],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['operations', 'logs'],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['today-shift-monitor'],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['notifications'],
-      });
-    } catch (err) {
-      console.warn('[OperationalCaches] Invalidation notice:', err);
-    }
+  if (!user?.id) return;
+  if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+  syncTimerRef.current = setTimeout(() => {
+  syncTimerRef.current = null;
+  try {
+  queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context', user.id] });
+  queryClient.invalidateQueries({ queryKey: ['operations', 'logs'] });
+  queryClient.invalidateQueries({ queryKey: ['today-shift-monitor'] });
+  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  // Role dashboards are derived from every collection above, so they follow the same signal.
+  queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  } catch (err) {
+  console.warn('[OperationalCaches] Invalidation notice:', err);
+  }
+  }, 500);
   }, [user?.id, queryClient]);
+
+  React.useEffect(() => () => {
+  if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+  }, []);
 
   React.useEffect(() => {
     if (!user?.id) return;
@@ -320,11 +332,7 @@ function MobileOperatorAlertsListener() {
           syncOperationalCaches();
         }
       })
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          syncOperationalCaches();
-        }
-      });
+      .subscribe();
 
     return () => {
       subscription.remove();
@@ -403,11 +411,30 @@ function MobileScreenSyncWatcher() {
   return null;
 }
 
+const ROOT_LIGHT_CANVAS = LIGHT_THEME.colors.canvas;
+const ROOT_DARK_CANVAS = DARK_THEME.colors.canvas;
+
 function ThemedAppContainer() {
   const isDark = useIsDark();
   const canvasColor = useThemeColor('canvas');
   const navTheme = isDark ? NAV_THEME.dark : NAV_THEME.light;
   const motion = useNavigationMotion();
+  const themeMotion = useThemeMotion();
+
+  const rootCanvasAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    const tp = themeMotion ? themeMotion.progressSV.get() : isDark ? 1 : 0;
+    return {
+      backgroundColor: interpolateColor(tp, [0, 1], [ROOT_LIGHT_CANVAS, ROOT_DARK_CANVAS]),
+    };
+  });
+
+  const stackDissolveAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      opacity: themeMotion ? themeMotion.dissolveSV.get() : 1,
+    };
+  });
 
   React.useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -438,38 +465,40 @@ function ThemedAppContainer() {
 
   return (
     <NavThemeProvider value={navTheme}>
-      <View style={[styles.container, { backgroundColor: canvasColor }]}>
+      <Animated.View style={[styles.container, { backgroundColor: canvasColor }, rootCanvasAnimatedStyle]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: canvasColor },
-            ...motion.stackDefault,
-          }}
-        >
-          <Stack.Screen name="index" options={{ animation: motion.stackModalTransparent.animation }} />
-          <Stack.Screen name="(auth)" options={{ animation: motion.stackModalTransparent.animation }} />
-          <Stack.Screen name="(app)" options={{ animation: motion.stackModalTransparent.animation }} />
-          <Stack.Screen
-            name="privacy"
-            options={{
-              ...motion.stackModalSheet,
+        <Animated.View style={[styles.container, stackDissolveAnimatedStyle]}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: canvasColor },
+              ...motion.stackDefault,
             }}
-          />
-          <Stack.Screen
-            name="terms"
-            options={{
-              ...motion.stackModalSheet,
-            }}
-          />
-          <Stack.Screen
-            name="+not-found"
-            options={{
-              title: 'Oops!',
-              animation: motion.stackModalTransparent.animation,
-            }}
-          />
-        </Stack>
+          >
+            <Stack.Screen name="index" options={{ animation: motion.stackModalTransparent.animation }} />
+            <Stack.Screen name="(auth)" options={{ animation: motion.stackModalTransparent.animation }} />
+            <Stack.Screen name="(app)" options={{ animation: motion.stackModalTransparent.animation }} />
+            <Stack.Screen
+              name="privacy"
+              options={{
+                ...motion.stackModalSheet,
+              }}
+            />
+            <Stack.Screen
+              name="terms"
+              options={{
+                ...motion.stackModalSheet,
+              }}
+            />
+            <Stack.Screen
+              name="+not-found"
+              options={{
+                title: 'Oops!',
+                animation: motion.stackModalTransparent.animation,
+              }}
+            />
+          </Stack>
+        </Animated.View>
         <PortalHost />
         <MobileOperatorAlertsListener />
         <MobileOfflineSyncListener />
@@ -477,7 +506,9 @@ function ThemedAppContainer() {
         <MobileAgentation />
         <MobileGoogleAnalytics />
         <MobileWebStyles />
-      </View>
+        {/* Material 3 circular theme reveal — last sibling so one GPU ripple sits above every layer */}
+        <ThemeRevealLayer />
+      </Animated.View>
     </NavThemeProvider>
   );
 }
@@ -631,3 +662,4 @@ const styles = StyleSheet.create({
   },
 });
 
+

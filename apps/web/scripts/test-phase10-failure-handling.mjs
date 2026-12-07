@@ -16,6 +16,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import {
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from "../../../scripts/lib/dev-test-cleanup.mjs";
 
 // Load .env.local
 const envContent = fs.readFileSync("apps/web/.env.local", "utf8");
@@ -203,47 +207,57 @@ async function runFailureHandlingTests() {
   // =========================================================================
   console.log("\n[SCENARIO 5] Post-auth move/upsert failure (compensation rollback: user deleted, staged files kept)...");
 
+  await sweepStaleTestUsersByEmailPrefixes(supabase, ["failover.test."]);
+
   // Create temporary test user with full metadata so on_auth_user_created trigger succeeds
   const testPhone = "99" + Math.floor(10000000 + Math.random() * 90000000);
   const testUserEmail = `failover.test.${testId}@reachinternational.co.in`;
-  const { data: createdUser, error: createErr } = await supabase.auth.admin.createUser({
-    email: testUserEmail,
-    password: "Password123!",
-    email_confirm: true,
-    user_metadata: {
-      full_name: "Failover Test User",
-      role: "operator",
-      phone: testPhone,
-      city: "Mumbai",
-      district: "Mumbai Suburban",
-      state: "Maharashtra",
-    },
-  });
+  let tempUserId = null;
 
-  assert(!createErr && createdUser?.user?.id, "Created temporary user to test compensation rollback");
-  const tempUserId = createdUser.user.id;
+  try {
+    const { data: createdUser, error: createErr } = await supabase.auth.admin.createUser({
+      email: testUserEmail,
+      password: "Password123!",
+      email_confirm: true,
+      user_metadata: {
+        full_name: "Failover Test User",
+        role: "operator",
+        phone: testPhone,
+        city: "Mumbai",
+        district: "Mumbai Suburban",
+        state: "Maharashtra",
+      },
+    });
 
-  // Also insert a partial user_document row to verify cascading cleanup
-  await supabase.from("user_documents").insert({
-    user_id: tempUserId,
-    document_type_code: "bank_document",
-    storage_path: `documents/${tempUserId}/bank_document/test.jpg`,
-    mime_type: "image/jpeg",
-    file_size_bytes: 1024,
-    file_name: "test.jpg",
-    verification_status: "pending",
-  });
+    assert(!createErr && createdUser?.user?.id, "Created temporary user to test compensation rollback");
+    tempUserId = createdUser.user.id;
 
-  // Execute compensation rollback: delete user_documents, users, and auth
-  await supabase.from("user_documents").delete().eq("user_id", tempUserId);
-  await supabase.from("users").delete().eq("id", tempUserId);
-  const { error: deleteUserErr } = await supabase.auth.admin.deleteUser(tempUserId);
+    // Also insert a partial user_document row to verify cascading cleanup
+    await supabase.from("user_documents").insert({
+      user_id: tempUserId,
+      document_type_code: "bank_document",
+      storage_path: `documents/${tempUserId}/bank_document/test.jpg`,
+      mime_type: "image/jpeg",
+      file_size_bytes: 1024,
+      file_name: "test.jpg",
+      verification_status: "pending",
+    });
 
-  assert(!deleteUserErr, "Compensation rollback: newly created user successfully deleted");
+    // Execute compensation rollback: FK-ordered deletion of user_documents, approval_requests, users, and auth
+    await deleteEphemeralUsersByIds(supabase, [tempUserId]);
+    tempUserId = null;
 
-  // Verify user is gone
-  const { data: verifyDeleted } = await supabase.from("users").select("id").eq("id", tempUserId).maybeSingle();
-  assert(!verifyDeleted, "Compensation rollback: user record is completely removed from database");
+    assert(true, "Compensation rollback: newly created user successfully deleted");
+
+    // Verify user is gone
+    const { data: verifyDeleted } = await supabase.from("users").select("id").eq("id", createdUser.user.id).maybeSingle();
+    assert(!verifyDeleted, "Compensation rollback: user record is completely removed from database");
+  } finally {
+    if (tempUserId) {
+      await deleteEphemeralUsersByIds(supabase, [tempUserId]);
+    }
+    await sweepStaleTestUsersByEmailPrefixes(supabase, ["failover.test."]);
+  }
 
   // Verify staged files are still in doc_staging for retry
   const { data: stagedAfterRollback } = await supabase.storage

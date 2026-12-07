@@ -1,105 +1,145 @@
 import "server-only";
 
 import {
+  buildOperationsSearchOrClause,
+  normalizeOperationsSearchTerm,
+} from "@reachinternational/utils";
+
+import {
   getCachedOperationsOperators,
   getCachedOperationsMachines,
   getCachedOperationsClients,
 } from "./operations-filters";
 
-export type OperationsLogViewMode = "machine" | "client" | "operator";
+export type OperationsLogViewMode = "all" | "machine" | "client" | "operator";
+
+export interface OperationsSearchResolution {
+  clause: string | null;
+  truncated: boolean;
+}
+
+const CANDIDATE_LIMIT = 500;
+
+function toIdList(rows: { id?: string | null }[] | null | undefined, limit?: number): string[] {
+  const ids = (rows || []).map((row) => row.id).filter((id): id is string => Boolean(id));
+  if (limit !== undefined && ids.length > limit) return ids.slice(0, limit);
+  return ids;
+}
 
 /**
- * Builds a view-tailored, multi-attribute PostgREST OR clause for searching machine hour logs.
- * 
- * Searches globally across the active view's supported entity fields:
- * - Machine View: Operator name (e.g. "Ashwini"), Client name, Location, Remarks, Shift
- * - Client View: Operator name (e.g. "Ashwini"), Machine code/model/serial, Location, Remarks, Shift
- * - Operator View: Machine code/model/serial, Client name, Location, Remarks, Shift
- * 
- * Uses SWR-cached option lists to map names/codes to UUID foreign keys in < 1ms memory,
- * allowing PostgreSQL to execute index scans across:
- * - idx_machine_hour_logs_operator_date (B-tree)
- * - idx_machine_hour_logs_machine_date (B-tree)
- * - idx_machine_hour_logs_client_date (B-tree)
- * - idx_mhl_location_trgm (GIN trigram)
- * - idx_mhl_remarks_trgm (GIN trigram)
+ * Canonical multi-field log search shared by Web and Native.
+ *
+ * Semantics live in @reachinternational/utils (buildOperationsSearchOrClause):
+ * case-insensitive OR across remarks, location, shift, shift_code and the
+ * resolved operator/machine/client ids, with structural PostgREST characters
+ * and LIKE wildcards neutralised, a 2-character minimum, and no truncation of
+ * the matched entity sets unless an explicit limit is passed.
  */
 export async function resolveOperationsSearchClause(
   rawSearch: string | undefined | null,
-  view: OperationsLogViewMode
+  view: OperationsLogViewMode,
+  options: { limit?: number } = {}
 ): Promise<string | null> {
-  if (!rawSearch) return null;
+  const term = normalizeOperationsSearchTerm(rawSearch);
+  if (!term) return null;
 
-  // Sanitize search string to prevent PostgREST syntax injection/delimiter issues
-  const s = rawSearch.replace(/[,()"\n\r\\]/g, " ").trim();
-  if (!s || s.length === 0) return null;
+  const [operators, machines, clients] = await Promise.all([
+    view === "all" || view === "client" || view === "machine" ? getCachedOperationsOperators() : [],
+    view === "all" || view === "operator" || view === "client" ? getCachedOperationsMachines() : [],
+    view === "all" || view === "operator" || view === "machine" ? getCachedOperationsClients() : [],
+  ]);
 
-  const lower = s.toLowerCase();
-  const orParts: string[] = [];
-
-  // 1. Direct text columns with GIN trigram indexes
-  orParts.push(`location.ilike.%${s}%`);
-  orParts.push(`remarks.ilike.%${s}%`);
-
-  // 2. Shift matching (if search term matches standard shift values)
-  const shiftKeywords = ["day", "night", "general", "morning", "evening", "ot", "overtime"];
-  if (shiftKeywords.some((k) => lower.includes(k) || k.includes(lower))) {
-    orParts.push(`shift.ilike.%${s}%`);
-  }
-
-  // 3. Multi-entity cross-field resolution based on active view
-  if (view === "client" || view === "machine") {
-    // Resolve matching operators
-    const cachedOperators = await getCachedOperationsOperators();
-    const matchingOps = cachedOperators.filter(
+  const lower = term.toLowerCase();
+  const matchingOperatorIds = toIdList(
+    (operators || []).filter(
       (op) =>
         op.full_name?.toLowerCase().includes(lower) ||
         op.name?.toLowerCase().includes(lower) ||
-        (op.phone && op.phone.includes(s))
-    );
-    if (matchingOps.length > 0) {
-      const opIds = matchingOps.map((o) => o.id).filter(Boolean).join(",");
-      if (opIds) {
-        orParts.push(`operator_id.in.(${opIds})`);
-      }
-    }
-  }
-
-  if (view === "operator" || view === "client") {
-    // Resolve matching machines
-    const cachedMachines = await getCachedOperationsMachines();
-    const matchingMachines = cachedMachines.filter(
+        (op.phone ? op.phone.includes(term) : false)
+    ),
+    options.limit
+  );
+  const matchingMachineIds = toIdList(
+    (machines || []).filter(
       (m) =>
         m.machine_id?.toLowerCase().includes(lower) ||
         m.machine_code?.toLowerCase().includes(lower) ||
         m.model?.toLowerCase().includes(lower) ||
         m.serial_number?.toLowerCase().includes(lower) ||
         m.manufacturer?.toLowerCase().includes(lower)
-    );
-    if (matchingMachines.length > 0) {
-      const machIds = matchingMachines.map((m) => m.id).filter(Boolean).join(",");
-      if (machIds) {
-        orParts.push(`machine_id.in.(${machIds})`);
-      }
-    }
-  }
-
-  if (view === "operator" || view === "machine") {
-    // Resolve matching clients
-    const cachedClients = await getCachedOperationsClients();
-    const matchingClients = cachedClients.filter(
+    ),
+    options.limit
+  );
+  const matchingClientIds = toIdList(
+    (clients || []).filter(
       (c) =>
         c.company_name?.toLowerCase().includes(lower) ||
         c.client_name?.toLowerCase().includes(lower) ||
-        (c.code && c.code.toLowerCase().includes(lower))
-    );
-    if (matchingClients.length > 0) {
-      const clientIds = matchingClients.map((c) => c.id).filter(Boolean).join(",");
-      if (clientIds) {
-        orParts.push(`client_id.in.(${clientIds})`);
-      }
-    }
-  }
+        (c.code ? c.code.toLowerCase().includes(lower) : false)
+    ),
+    options.limit
+  );
 
-  return orParts.join(",");
+  return buildOperationsSearchOrClause({
+    term,
+    machineIds: matchingMachineIds,
+    operatorIds: matchingOperatorIds,
+    clientIds: matchingClientIds,
+  });
+}
+
+/**
+ * Same contract, but reports whether any entity set hit the candidate cap so
+ * callers can surface an explicit "showing first N matches" signal.
+ */
+export async function resolveOperationsSearchClauseDetailed(
+  rawSearch: string | undefined | null,
+  view: OperationsLogViewMode,
+  limit = CANDIDATE_LIMIT
+): Promise<OperationsSearchResolution> {
+  const term = normalizeOperationsSearchTerm(rawSearch);
+  if (!term) return { clause: null, truncated: false };
+
+  const [operators, machines, clients] = await Promise.all([
+    view === "all" || view === "client" || view === "machine" ? getCachedOperationsOperators() : [],
+    view === "all" || view === "operator" || view === "client" ? getCachedOperationsMachines() : [],
+    view === "all" || view === "operator" || view === "machine" ? getCachedOperationsClients() : [],
+  ]);
+
+  const lower = term.toLowerCase();
+  const matchedOperators = (operators || []).filter(
+    (op) =>
+      op.full_name?.toLowerCase().includes(lower) ||
+      op.name?.toLowerCase().includes(lower) ||
+      (op.phone ? op.phone.includes(term) : false)
+  );
+  const matchedMachines = (machines || []).filter(
+    (m) =>
+      m.machine_id?.toLowerCase().includes(lower) ||
+      m.machine_code?.toLowerCase().includes(lower) ||
+      m.model?.toLowerCase().includes(lower) ||
+      m.serial_number?.toLowerCase().includes(lower) ||
+      m.manufacturer?.toLowerCase().includes(lower)
+  );
+  const matchedClients = (clients || []).filter(
+    (c) =>
+      c.company_name?.toLowerCase().includes(lower) ||
+      c.client_name?.toLowerCase().includes(lower) ||
+      (c.code ? c.code.toLowerCase().includes(lower) : false)
+  );
+
+  const truncated =
+    matchedOperators.length > limit ||
+    matchedMachines.length > limit ||
+    matchedClients.length > limit;
+
+  return {
+    clause: buildOperationsSearchOrClause({
+      term,
+      operatorIds: toIdList(matchedOperators, limit),
+      machineIds: toIdList(matchedMachines, limit),
+      clientIds: toIdList(matchedClients, limit),
+    }),
+    truncated,
+  };
 }

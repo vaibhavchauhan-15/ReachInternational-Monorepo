@@ -50,8 +50,8 @@ export default function ForgotPasswordScreen() {
     router.replace('/(auth)/login');
   };
 
-  const handleToggleTheme = () => {
-    setMode(isDark ? 'light' : 'dark');
+  const handleToggleTheme = (origin?: Parameters<typeof setMode>[1]) => {
+    setMode(isDark ? 'light' : 'dark', origin);
   };
 
   const handleReset = async () => {

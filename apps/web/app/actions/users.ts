@@ -7,7 +7,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
 import { CACHE_TAGS } from "@/lib/cache";
-import { validateAadhaarNumber, validateLicenseNumber, normalizeMachineCategory } from "@reachinternational/utils";
+import { extractNormalizedPhone10, validateAadhaarNumber, validateLicenseNumber, normalizeMachineCategory } from "@reachinternational/utils";
 import { isSupervisedRole } from "@reachinternational/permissions";
 import type { User, UserRole } from "@/lib/types/database";
 import {
@@ -392,22 +392,18 @@ export async function createUser(formData: FormData): Promise<UserFormState> {
       return { error: "A user account with this email address already exists." };
     }
 
-    // 2. Database check for duplicate phone number
-    const { data: existingPhoneUsers } = await adminSupabase
-      .from("users")
-      .select("id, phone")
-      .not("phone", "is", null);
+    // 2. Indexed O(1) duplicate phone check using phone_normalized unique B-tree index
+    const normalizedPhone = extractNormalizedPhone10(phone) || digitsOnly;
+    const { data: existingPhoneUser } = normalizedPhone
+      ? await adminSupabase
+          .from("users")
+          .select("id")
+          .eq("phone_normalized", normalizedPhone)
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
 
-    const hasDuplicatePhone = existingPhoneUsers?.some((u) => {
-      if (!u.phone) return false;
-      const uDigits = u.phone.replace(/\D/g, "");
-      if (digitsOnly.length >= 10 && uDigits.length >= 10) {
-        return digitsOnly.slice(-10) === uDigits.slice(-10);
-      }
-      return digitsOnly === uDigits;
-    });
-
-    if (hasDuplicatePhone) {
+    if (existingPhoneUser) {
       return { error: "A user account with this mobile number already exists." };
     }
 
@@ -999,23 +995,19 @@ export async function editUser(userId: string, formData: FormData): Promise<User
 
     const adminSupabase = createSupabaseAdminClient();
 
-    // Check duplicate mobile number for other user accounts (id != userId)
-    const { data: existingPhoneUsers } = await adminSupabase
-      .from("users")
-      .select("id, phone")
-      .neq("id", userId)
-      .not("phone", "is", null);
+    // Indexed O(1) duplicate mobile check for other user accounts (id != userId)
+    const normalizedPhone = extractNormalizedPhone10(phone) || digitsOnly;
+    const { data: existingPhoneUser } = normalizedPhone
+      ? await adminSupabase
+          .from("users")
+          .select("id")
+          .neq("id", userId)
+          .eq("phone_normalized", normalizedPhone)
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
 
-    const hasDuplicatePhone = existingPhoneUsers?.some((u) => {
-      if (!u.phone) return false;
-      const uDigits = u.phone.replace(/\D/g, "");
-      if (digitsOnly.length >= 10 && uDigits.length >= 10) {
-        return digitsOnly.slice(-10) === uDigits.slice(-10);
-      }
-      return digitsOnly === uDigits;
-    });
-
-    if (hasDuplicatePhone) {
+    if (existingPhoneUser) {
       return { error: "Another user account with this mobile number already exists." };
     }
 

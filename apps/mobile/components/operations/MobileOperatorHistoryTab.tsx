@@ -24,17 +24,19 @@ import {
 } from 'react-native';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
-import { SearchInput } from '../ui/SearchInput';
 import {
   showToast,
   EmptyState,
   ErrorState,
   SlowNetworkBanner,
+  FilterToolbar,
   FilterSidebar,
   FilterCategoryCard,
-  DropdownFilterSelector,
+  FilterOptionGroup,
   Badge,
   ScrollAreaFlatList,
+  type ActiveFilterChip,
+  type FilterOption,
 } from '../ui';
 import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -83,14 +85,18 @@ import {
   addDaysToDateStr,
   getISTDateString,
 } from '@reachinternational/utils';
+import { isAdminRole } from '@reachinternational/permissions';
 import { Text } from '../ui/Text';
-import { useOperatorHistoryLogs, useOperatorHistoryInfiniteQuery, type HourLogRecord } from '../../lib/hooks/useOperationsData';
+import { useOperatorHistoryInfiniteQuery, type HourLogRecord } from '../../lib/hooks/useOperationsData';
 import { fetchOperationsExportLogs } from '../../lib/queries/operationsExport';
 import { OperationsExportModal } from './OperationsExportModal';
 import { downloadFileOnWeb } from '../../lib/utils/fileExport';
 import { OperationsConflictBanner } from './OperationsConflictBanner';
+import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
 export interface MobileOperatorHistoryTabProps {
+  /** False while the Log History surface is inactive: pausing the infinite query stops polling. */
+  isActive?: boolean;
   user: any;
   assignedMachine?: any;
   onEditLog?: (log: HourLogRecord) => void;
@@ -100,6 +106,7 @@ export interface MobileOperatorHistoryTabProps {
   showAllConflicts?: boolean;
   setShowAllConflicts?: (show: boolean | ((prev: boolean) => boolean)) => void;
   onOpenConflictModal?: (log: HourLogRecord) => void;
+  chrome?: CollapsibleScrollChrome;
 }
 
 export type DateFilterPreset = 'all' | 'today' | 'yesterday' | 'week' | 'month';
@@ -112,83 +119,34 @@ export type SortPreset =
   | 'meter_desc'
   | 'meter_asc';
 
-const DATE_FILTER_OPTIONS: { value: DateFilterPreset; label: string }[] = [
-  { value: 'all', label: 'All Dates' },
-  { value: 'today', label: 'Today' },
-  { value: 'yesterday', label: 'Yesterday' },
-  { value: 'week', label: 'Past 7 Days' },
-  { value: 'month', label: 'This Month' },
+const DATE_FILTER_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Dates' },
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: 'week', label: 'Past 7 Days' },
+  { id: 'month', label: 'This Month' },
 ];
 
-const CONDITION_FILTER_OPTIONS: { value: ConditionFilterPreset; label: string }[] = [
-  { value: 'all', label: 'All Logs' },
-  { value: 'normal', label: 'Normal (No Faults)' },
-  { value: 'breakdown', label: 'Breakdown Logged' },
+const CONDITION_FILTER_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Logs' },
+  { id: 'normal', label: 'Normal (No Faults)', dotColor: '#10b981' },
+  { id: 'breakdown', label: 'Breakdown Logged', dotColor: '#ef4444' },
 ];
 
-const SORT_OPTIONS: { value: SortPreset; label: string }[] = [
-  { value: 'date_desc', label: 'Date: Newest First' },
-  { value: 'date_asc', label: 'Date: Oldest First' },
-  { value: 'hours_desc', label: 'Hours: High to Low' },
-  { value: 'hours_asc', label: 'Hours: Low to High' },
-  { value: 'meter_desc', label: 'End Meter: High to Low' },
-  { value: 'meter_asc', label: 'End Meter: Low to High' },
+const SORT_OPTIONS: FilterOption[] = [
+  { id: 'date_desc', label: 'Date: Newest First' },
+  { id: 'date_asc', label: 'Date: Oldest First' },
+  { id: 'hours_desc', label: 'Hours: High to Low' },
+  { id: 'hours_asc', label: 'Hours: Low to High' },
+  { id: 'meter_desc', label: 'End Meter: High to Low' },
+  { id: 'meter_asc', label: 'End Meter: Low to High' },
 ];
-
-/**
- * Intelligent date search matcher matching web OperatorHistoryTab exactly
- */
-function matchesDateSearch(log: HourLogRecord, query: string): boolean {
-  if (!query.trim()) return true;
-  const q = query.trim().toLowerCase();
-
-  if (!log.log_date) return false;
-
-  const rawDateStr = log.log_date.split('T')[0].trim();
-  const [yearStr, monthStr, dayStr] = rawDateStr.split('-');
-  if (!yearStr || !monthStr || !dayStr) {
-    return rawDateStr.toLowerCase().includes(q);
-  }
-
-  const dayNum = parseInt(dayStr, 10);
-  const monthNum = parseInt(monthStr, 10);
-
-  const MONTH_NAMES = [
-    'january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december'
-  ];
-  const MONTH_SHORT = [
-    'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-    'jul', 'aug', 'sep', 'oct', 'nov', 'dec'
-  ];
-
-  const fullMonth = MONTH_NAMES[monthNum - 1] || '';
-  const shortMonth = MONTH_SHORT[monthNum - 1] || '';
-
-  if (q === 'today') {
-    return rawDateStr === getISTDateString();
-  }
-  if (q === 'yesterday') {
-    return rawDateStr === addDaysToDateStr(getISTDateString(), -1);
-  }
-
-  if (q.includes(dayStr) || q.includes(String(dayNum))) {
-    if (shortMonth && q.includes(shortMonth)) return true;
-    if (fullMonth && q.includes(fullMonth)) return true;
-  }
-  if (shortMonth && q.includes(shortMonth)) return true;
-  if (fullMonth && q.includes(fullMonth)) return true;
-
-  const ddmmyyyy = `${dayStr}-${monthStr}-${yearStr}`;
-  if (ddmmyyyy.toLowerCase().includes(q)) return true;
-
-  return rawDateStr.toLowerCase().includes(q);
-}
 
 
 
 export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> = React.memo(
   function MobileOperatorHistoryTab({
+    isActive = true,
     user,
     assignedMachine,
     onEditLog,
@@ -198,6 +156,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     showAllConflicts,
     setShowAllConflicts,
     onOpenConflictModal,
+    chrome,
   }) {
     const { theme, isDark } = useTheme();
     const [search, setSearch] = useState('');
@@ -235,6 +194,8 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       conditionFilter,
       sortBy,
       pageSize: 12,
+      // Zero network while the tab is inactive; React Query resumes automatically on focus.
+      enabled: isActive,
     });
 
     const [isSlowNetwork, setIsSlowNetwork] = useState(false);
@@ -330,15 +291,14 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     const filteredLogs = combinedLogs;
     const totalCount = (infiniteData?.pages[0]?.totalCount ?? 0) + queuedShiftLogs.length;
 
-    // Calculate active filter count
+    // Calculate active sidebar filter count
     const activeFilterCount = useMemo(() => {
       let count = 0;
-      if (search.trim() !== '') count++;
       if (dateFilter !== 'all') count++;
       if (conditionFilter !== 'all') count++;
       if (sortBy !== 'date_desc') count++;
       return count;
-    }, [search, dateFilter, conditionFilter, sortBy]);
+    }, [dateFilter, conditionFilter, sortBy]);
 
     const handleResetFilters = useCallback(() => {
       setSearch('');
@@ -346,6 +306,36 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       setConditionFilter('all');
       setSortBy('date_desc');
     }, []);
+
+    const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+      const chips: ActiveFilterChip[] = [];
+      if (dateFilter !== 'all') {
+        const opt = DATE_FILTER_OPTIONS.find((o) => o.id === dateFilter);
+        chips.push({
+          id: 'date',
+          label: opt?.label || dateFilter,
+          onClear: () => setDateFilter('all'),
+        });
+      }
+      if (conditionFilter !== 'all') {
+        const opt = CONDITION_FILTER_OPTIONS.find((o) => o.id === conditionFilter);
+        chips.push({
+          id: 'condition',
+          label: opt?.label || conditionFilter,
+          dotColor: opt?.dotColor,
+          onClear: () => setConditionFilter('all'),
+        });
+      }
+      if (sortBy !== 'date_desc') {
+        const opt = SORT_OPTIONS.find((o) => o.id === sortBy);
+        chips.push({
+          id: 'sort',
+          label: `Sort: ${opt?.label || sortBy}`,
+          onClear: () => setSortBy('date_desc'),
+        });
+      }
+      return chips;
+    }, [dateFilter, conditionFilter, sortBy]);
 
     // Summary metrics for export modal and reporting
     const summaryMetrics = useMemo(() => {
@@ -475,6 +465,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           <MobileOperatorHistoryCard
             log={item}
             onEditLog={onEditLog}
+            isAdmin={isAdminRole(user?.role)}
             style={styles.historyCardItem}
           />
           {item.sync_status && item.sync_status !== 'synced' ? (
@@ -618,155 +609,18 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
               </View>
             </View>
 
-            {/* 2. Search & Filter Bar (Screenshot 4) */}
-            <View style={styles.searchFilterRow}>
-              <View style={styles.searchContainer}>
-                <SearchInput
-                  value={search}
-                  onChangeText={setSearch}
-                  onClear={() => setSearch('')}
-                  placeholder="Search date (e.g. 19 Sep, 2026-09-19)..."
-                />
-              </View>
-
-              {/* Filter Dropdown Toggle Button */}
-              <Pressable
-                variant="outline"
-                haptic="select"
-                hitSlopToMin48
-                onPress={() => setIsFilterModalOpen(true)}
-                style={[
-                  styles.filterBtn,
-                  {
-                    backgroundColor:
-                      activeFilterCount > 0
-                        ? isDark ? '#082f49' : '#e0f2fe'
-                        : theme.colors.canvasElevated,
-                    borderColor:
-                      activeFilterCount > 0
-                        ? isDark ? '#38bdf8' : '#0284c7'
-                        : theme.colors.hairline,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Filter shift logs"
-              >
-                <SlidersHorizontal
-                  size={13}
-                  color={activeFilterCount > 0 ? '#0284c7' : theme.colors.mute}
-                />
-                <Text
-                  variant="caption"
-                  weight="semibold"
-                  style={[
-                    styles.filterBtnText,
-                    { color: activeFilterCount > 0 ? '#0284c7' : theme.colors.ink },
-                  ]}
-                >
-                  Filter
-                </Text>
-                {activeFilterCount > 0 && (
-                  <View
-                    style={{
-                      backgroundColor: '#0284c7',
-                      borderRadius: 9,
-                      minWidth: 18,
-                      height: 18,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      paddingHorizontal: 4,
-                    }}
-                  >
-                    <Text variant="micro" weight="bold" style={{ color: '#ffffff' }}>
-                      {activeFilterCount}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-
-              {/* Quick Reset Filters Button */}
-              {(activeFilterCount > 0 || search.length > 0) && (
-                <Pressable
-                  variant="outline"
-                  haptic="tap"
-                  hitSlopToMin48
-                  onPress={() => {
-                    handleResetFilters();
-                    setSearch('');
-                  }}
-                  style={[
-                    styles.quickResetBtn,
-                    {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
-                    },
-                  ]}
-                  accessibilityLabel="Reset all filters"
-                >
-                  <RotateCcw size={13} color={theme.colors.mute} />
-                  <Text variant="caption" style={[styles.quickResetBtnText, { color: theme.colors.mute }]}>
-                    Reset
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-
-            {/* 3. Active Filter Chips Row (Screenshot 4) */}
-            {activeFilterCount > 0 && (
-              <View style={[styles.activeFilterChipsRow, { borderTopColor: theme.colors.hairline }]}>
-                <Text variant="mono" style={[styles.activeFilterLabel, { color: theme.colors.mute }]}>
-                  ACTIVE ({activeFilterCount}):
-                </Text>
-
-                {/* Date Search Chip */}
-                {search.trim() !== '' && (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    label={`Date: "${search}"`}
-                    onRemove={() => setSearch('')}
-                  />
-                )}
-
-                {/* Date Preset Chip */}
-                {dateFilter !== 'all' && (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    label={DATE_FILTER_OPTIONS.find((o) => o.value === dateFilter)?.label || dateFilter}
-                    onRemove={() => setDateFilter('all')}
-                  />
-                )}
-
-                {/* Condition Chip */}
-                {conditionFilter !== 'all' && (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    label={CONDITION_FILTER_OPTIONS.find((o) => o.value === conditionFilter)?.label || conditionFilter}
-                    onRemove={() => setConditionFilter('all')}
-                  />
-                )}
-
-                {/* Sort Chip */}
-                {sortBy !== 'date_desc' && (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    label={`Sort: ${SORT_OPTIONS.find((o) => o.value === sortBy)?.label || sortBy}`}
-                    onRemove={() => setSortBy('date_desc')}
-                  />
-                )}
-
-                {/* Reset All */}
-                <Pressable variant="chip" haptic="tap" hitSlopToMin48 onPress={handleResetFilters} style={styles.resetAllBtn} accessibilityRole="button">
-                  <RotateCcw size={11} color={theme.colors.link} />
-                  <Text variant="caption" style={{ color: theme.colors.link }}>
-                    Reset
-                  </Text>
-                </Pressable>
-              </View>
-            )}
+            {/* 2. Canonical Search & Filter Toolbar */}
+            <FilterToolbar
+              searchQuery={search}
+              onSearchChange={setSearch}
+              placeholder="Search date (e.g. 19 Sep, today, remarks)..."
+              activeFilterCount={activeFilterCount}
+              activeFilters={activeFilterChips}
+              onResetFilters={handleResetFilters}
+              showFilterToggle
+              isFilterOpen={isFilterModalOpen}
+              onToggleFilter={() => setIsFilterModalOpen(true)}
+            />
           </View>
         </View>
       );
@@ -793,9 +647,8 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       isExportingExcel,
       search,
       activeFilterCount,
-      dateFilter,
-      conditionFilter,
-      sortBy,
+      activeFilterChips,
+      isFilterModalOpen,
       handleResetFilters,
     ]);
 
@@ -903,6 +756,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     return (
       <View style={{ flex: 1 }}>
         <ScrollAreaFlatList<HourLogRecord>
+          chrome={chrome}
           data={filteredLogs}
           renderItem={renderLogItem}
           keyExtractor={keyExtractor}
@@ -915,11 +769,15 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           maxToRenderPerBatch={8}
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
-          contentContainerStyle={[styles.container, { paddingBottom: 120 }]}
+          contentContainerStyle={[
+            styles.container,
+            { paddingBottom: 120, paddingTop: chrome ? chrome.topInset : 0 },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh || (() => void refetch())}
+              progressViewOffset={chrome?.topInset}
               tintColor={theme.colors.link}
             />
           }
@@ -927,13 +785,13 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
 
       {/* 5. Reusable Filter Sidebar */}
       <FilterSidebar
-        isOpen={isFilterModalOpen}
+        visible={isFilterModalOpen}
         onClose={() => setIsFilterModalOpen(false)}
         title="Filters & Sorting"
-        badgeCount={activeFilterCount}
-        onReset={handleResetFilters}
+        activeFilterCount={activeFilterCount}
+        onResetAll={handleResetFilters}
         onApply={() => setIsFilterModalOpen(false)}
-        applyLabel={`Show ${totalCount} Record${totalCount === 1 ? '' : 's'}`}
+        applyText={`Show ${totalCount} Record${totalCount === 1 ? '' : 's'}`}
         testID="operator-history-filter-sidebar"
       >
         <FilterCategoryCard
@@ -941,13 +799,12 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           isFiltered={dateFilter !== 'all'}
           testID="category-date-range"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Date Range"
-            selectedId={dateFilter}
-            options={DATE_FILTER_OPTIONS.map((o) => ({ id: o.value, label: o.label }))}
-            onSelect={(id: string) => setDateFilter(id as DateFilterPreset)}
-            placeholder="Select Date Range"
-            minMenuWidth={280}
+            mode="chips"
+            value={dateFilter}
+            options={DATE_FILTER_OPTIONS}
+            onChange={(id) => setDateFilter(id as DateFilterPreset)}
           />
         </FilterCategoryCard>
 
@@ -956,13 +813,12 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           isFiltered={conditionFilter !== 'all'}
           testID="category-status-condition"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Condition"
-            selectedId={conditionFilter}
-            options={CONDITION_FILTER_OPTIONS.map((o) => ({ id: o.value, label: o.label }))}
-            onSelect={(id: string) => setConditionFilter(id as ConditionFilterPreset)}
-            placeholder="Select Condition"
-            minMenuWidth={280}
+            mode="chips"
+            value={conditionFilter}
+            options={CONDITION_FILTER_OPTIONS}
+            onChange={(id) => setConditionFilter(id as ConditionFilterPreset)}
           />
         </FilterCategoryCard>
 
@@ -970,15 +826,15 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           title="Sort By"
           isFiltered={sortBy !== 'date_desc'}
           badgeLabel="Custom"
+          last
           testID="category-sorting-order"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Sort By"
-            selectedId={sortBy}
-            options={SORT_OPTIONS.map((o) => ({ id: o.value, label: o.label }))}
-            onSelect={(id: string) => setSortBy(id as SortPreset)}
-            placeholder="Select Sort"
-            minMenuWidth={280}
+            mode="list"
+            value={sortBy}
+            options={SORT_OPTIONS}
+            onChange={(id) => setSortBy(id as SortPreset)}
           />
         </FilterCategoryCard>
       </FilterSidebar>

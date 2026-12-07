@@ -45,13 +45,44 @@ export function verifyClientSecurityEnvironment(): { secure: boolean; errors: st
  * Deep-link route sanitizer: Prevents arbitrary route injection attacks via deep links.
  */
 export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): string {
-  // Support parameterized client detail routes: /clients/[id] and /(app)/clients/[id]
+  // Support parameterized detail routes: /clients/[id], /audit/[id], /hiring/jobs/[id](/edit),
+  // /admin/sales/rfq/[id], /marketing/equipment/[id] (with optional /(app) group prefix)
+  const normalizedRole = (role || 'operator').toLowerCase();
+  const bareRoute = incomingRoute.replace(/^\/\(app\)/, '').split('?')[0];
   const CLIENT_DETAIL_REGEX = /^(\/(app))?\/clients\/[A-Za-z0-9_-]+$/;
-  if (CLIENT_DETAIL_REGEX.test(incomingRoute)) {
-    const normalizedRole = (role || 'operator').toLowerCase();
-    const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor'].includes(normalizedRole);
+
+  if (CLIENT_DETAIL_REGEX.test(incomingRoute) || /^\/clients\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+    const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor', 'sales'].includes(normalizedRole);
     if (!canAccessClients) {
       console.warn(`[Security] Blocked unauthorized deep-link to client details for role '${role}'. Redirecting to role home.`);
+      return getMobileRoleHomeRoute(role);
+    }
+    return incomingRoute;
+  }
+
+  if (/^\/audit\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+    if (!['super_admin', 'admin', 'manager', 'supervisor', 'hr'].includes(normalizedRole)) {
+      return getMobileRoleHomeRoute(role);
+    }
+    return incomingRoute;
+  }
+
+  if (/^\/hiring\/jobs\/[A-Za-z0-9_-]+(\/edit)?$/.test(bareRoute)) {
+    if (!['super_admin', 'admin', 'hr', 'manager'].includes(normalizedRole)) {
+      return getMobileRoleHomeRoute(role);
+    }
+    return incomingRoute;
+  }
+
+  if (/^\/admin\/sales\/rfq\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+    if (!['super_admin', 'admin', 'sales'].includes(normalizedRole)) {
+      return getMobileRoleHomeRoute(role);
+    }
+    return incomingRoute;
+  }
+
+  if (/^\/marketing\/equipment\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+    if (!['super_admin', 'admin', 'manager', 'marketing'].includes(normalizedRole)) {
       return getMobileRoleHomeRoute(role);
     }
     return incomingRoute;
@@ -70,6 +101,38 @@ export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): s
     '/(app)/clients',
     '/users',
     '/(app)/users',
+    '/approvals',
+    '/(app)/approvals',
+    '/audit',
+    '/(app)/audit',
+    '/hiring',
+    '/(app)/hiring',
+    '/hiring/jobs',
+    '/(app)/hiring/jobs',
+    '/hiring/jobs/new',
+    '/(app)/hiring/jobs/new',
+    '/hiring/applications',
+    '/(app)/hiring/applications',
+    '/rfq',
+    '/(app)/rfq',
+    '/admin/sales/rfq',
+    '/(app)/admin/sales/rfq',
+    '/admin/sales/rfq/clients',
+    '/(app)/admin/sales/rfq/clients',
+    '/admin/sales/rfq/new',
+    '/(app)/admin/sales/rfq/new',
+    '/admin/sales/rfq/settings',
+    '/(app)/admin/sales/rfq/settings',
+    '/marketing',
+    '/(app)/marketing',
+    '/marketing/equipment',
+    '/(app)/marketing/equipment',
+    '/marketing/equipment/enquiries',
+    '/(app)/marketing/equipment/enquiries',
+    '/marketing/equipment/new',
+    '/(app)/marketing/equipment/new',
+    '/marketing/equipment/settings',
+    '/(app)/marketing/equipment/settings',
     '/payroll',
     '/(app)/payroll',
     '/attendance',

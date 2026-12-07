@@ -1,35 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
-
 import {
-  AnimatedArrowLeft,
-  AnimatedSearch,
-  AnimatedMoreVertical,
-  AnimatedPlus,
-  AnimatedEdit,
-  AnimatedCheck,
-  AnimatedUserCheck,
-  AnimatedUserPlus,
-  AnimatedFileSpreadsheet,
-  AnimatedFileText,
-  AnimatedPrinter,
-  AnimatedWrench,
-  AnimatedMail,
-  AnimatedMessageSquare,
-  AnimatedPhone,
-  AnimatedKey,
-  AnimatedPower,
-  AnimatedTrash2,
-} from "@/components/ui/animated-icons";
+  ArrowLeft,
+  Check,
+  Edit,
+  FileSpreadsheet,
+  FileText,
+  Key,
+  Mail,
+  MessageSquare,
+  MoreVertical,
+  Phone,
+  Plus,
+  Power,
+  Printer,
+  Search,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Wrench,
+} from "lucide-react";
 
-import { CommandPalette } from "@/components/ui/CommandPalette";
 import { ScrollCloud } from "@/components/ui/ScrollCloud";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { recordAppNavigation, popPreviousAppRoute } from "@/lib/navigation";
+import { haptics } from "@/lib/haptics";
+import { useIsMobileViewport } from "@/lib/navigation/menuStore";
+import {
+  markMobileNavIntent,
+  useMobileNavState,
+} from "@/lib/navigation/mobileTransitionStore";
+import {
+  lockMobileScrollChrome,
+  showMobileScrollChrome,
+  unlockMobileScrollChrome,
+} from "@/lib/navigation/mobileScrollChromeStore";
 import { usePageActions } from "@/components/layout/PageActionContext";
 import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
+
+const LazyCommandPalette = dynamic(
+  () => import("@/components/ui/CommandPalette").then((m) => m.CommandPalette),
+  { ssr: false }
+);
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Home",
@@ -86,7 +101,6 @@ const HIDE_MORE_MENU_PAGES = new Set([
   "/delete-account",
 ]);
 
-
 function resolveTitle(pathname: string): string {
   if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
   const segments = pathname.split("/").filter(Boolean);
@@ -97,50 +111,126 @@ function resolveTitle(pathname: string): string {
   return "Home";
 }
 
+const MENU_ROW_CLASS =
+  "w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] active:bg-[var(--color-hairline-soft-surface)] transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer";
+
 /**
- * Standard solid mobile top header on every page:
- * Flush edge-to-edge layout: Back arrow + page title + quick search + contextual add + 3-dot More menu.
- * Non-floating, zero-mist, adhering strictly to Geist design tokens.
+ * Standard solid mobile top header (< 768px only):
+ * Edge-to-edge layout: Back arrow + title + quick search + notification bell + 3-dot More menu,
+ * synchronized with GPU-composited ScrollChrome collapse/reveal and route navigation indicator.
  */
-export function MobilePageHeader({ userRole }: { userRole?: string }) {
+export const MobilePageHeader = memo(function MobilePageHeader({
+  userRole,
+}: {
+  userRole?: string;
+}) {
+  const isMobileViewport = useIsMobileViewport();
   const pathname = usePathname();
   const router = useRouter();
+  const { showProgressBar } = useMobileNavState();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const { actions } = usePageActions();
   const title = actions?.pageTitle || resolveTitle(pathname);
   const showBack = !ROOT_PAGES.has(pathname);
-  const normalizedPath = pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+  const normalizedPath =
+    pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
   const showMoreMenu = !HIDE_MORE_MENU_PAGES.has(normalizedPath);
+
   // Machine controls derive from the shared capability matrix, never from hardcoded roles.
-  const canAddMachine = pathname === "/machines" && hasMachineCapability(userRole, MACHINE_CAPABILITIES.CREATE);
-  const canCreateUser = userRole !== "supervisor" && userRole !== "operator" && userRole !== "client";
+  const canAddMachine =
+    pathname === "/machines" &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.CREATE);
+  const canCreateUser =
+    userRole !== "supervisor" && userRole !== "operator" && userRole !== "client";
   const canAddClient = pathname === "/clients" && canCreateUser;
   const isMachineDetail = pathname.startsWith("/machines/") && pathname !== "/machines";
-  const canEditMachineInfo = isMachineDetail && hasMachineCapability(userRole, MACHINE_CAPABILITIES.EDIT_SPECS);
-  const canAssignMachineSupervisor = isMachineDetail && hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
-  const canAssignMachineOperator = isMachineDetail && hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
-  const canAssignMachineClient = isMachineDetail && hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_CLIENT);
-  const canDeleteMachine = isMachineDetail && hasMachineCapability(userRole, MACHINE_CAPABILITIES.DELETE);
-  const isUserDetail = pathname.startsWith("/users/") && pathname.split("/").filter(Boolean).length === 2;
-  const canManageUserDetail = isUserDetail && userRole !== "operator" && userRole !== "client";
-  const isClientDetail = pathname.startsWith("/clients/") && pathname.split("/").filter(Boolean).length === 2;
-  const canManageClientDetail = isClientDetail && userRole !== "operator" && userRole !== "client";
+  const canEditMachineInfo =
+    isMachineDetail &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.EDIT_SPECS);
+  const canAssignMachineSupervisor =
+    isMachineDetail &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
+  const canAssignMachineOperator =
+    isMachineDetail &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
+  const canAssignMachineClient =
+    isMachineDetail &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.ASSIGN_CLIENT);
+  const canDeleteMachine =
+    isMachineDetail &&
+    hasMachineCapability(userRole, MACHINE_CAPABILITIES.DELETE);
+  const isUserDetail =
+    pathname.startsWith("/users/") && pathname.split("/").filter(Boolean).length === 2;
+  const canManageUserDetail =
+    isUserDetail && userRole !== "operator" && userRole !== "client";
+  const isClientDetail =
+    pathname.startsWith("/clients/") && pathname.split("/").filter(Boolean).length === 2;
+  const canManageClientDetail =
+    isClientDetail && userRole !== "operator" && userRole !== "client";
 
   useEffect(() => {
     queueMicrotask(() => {
       setMoreOpen(false);
     });
-    const search = typeof window !== "undefined" ? window.location.search.replace(/^\?/, "") : "";
+    const search =
+      typeof window !== "undefined" ? window.location.search.replace(/^\?/, "") : "";
     recordAppNavigation(pathname, search);
+    showMobileScrollChrome();
   }, [pathname]);
 
-  const handleBack = () => {
-    const prev = popPreviousAppRoute(pathname);
-    router.push(prev);
-  };
+  // Global Ctrl+K / Cmd+K Quick Access shortcut on narrow/mobile web viewports
+  useEffect(() => {
+    if (!isMobileViewport) return;
+    const handleShortcut = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "k"
+      ) {
+        const target = e.target as HTMLElement | null;
+        if (target?.isContentEditable) return;
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [isMobileViewport]);
 
-  const handleAdd = () => {
+  // Lock scroll chrome & wire Escape key while overflow menu or command palette is open
+  useEffect(() => {
+    if (!moreOpen && !cmdOpen) {
+      unlockMobileScrollChrome("mobile-header-popover");
+      return;
+    }
+
+    lockMobileScrollChrome("mobile-header-popover");
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && moreOpen) {
+        e.preventDefault();
+        setMoreOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      unlockMobileScrollChrome("mobile-header-popover");
+    };
+  }, [moreOpen, cmdOpen]);
+
+  const handleBack = useCallback(() => {
+    haptics.tap();
+    const prev = popPreviousAppRoute(pathname);
+    markMobileNavIntent(prev, "back");
+    showMobileScrollChrome();
+    router.push(prev);
+  }, [pathname, router]);
+
+  const handleAdd = useCallback(() => {
     if (actions?.onAdd) {
       actions.onAdd();
       return;
@@ -148,59 +238,73 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
     if (pathname === "/machines") {
       window.dispatchEvent(new CustomEvent("reach:quick-add"));
     }
-  };
+  }, [actions, pathname]);
 
-  const handleAddUser = () => {
+  const handleAddUser = useCallback(() => {
     if (actions?.onAdd) {
       actions.onAdd();
       return;
     }
     window.dispatchEvent(new CustomEvent("reach:quick-add-user"));
+    markMobileNavIntent("/users?action=create", "forward");
     router.push("/users?action=create");
-  };
+  }, [actions, router]);
 
-  const handleAddClient = () => {
+  const handleAddClient = useCallback(() => {
     if (actions?.onAdd) {
       actions.onAdd();
       return;
     }
     window.dispatchEvent(new CustomEvent("reach:quick-add-client"));
     window.dispatchEvent(new CustomEvent("reach:quick-add"));
-  };
+  }, [actions]);
 
-  const handleAssign = () => {
+  const handleAssign = useCallback(() => {
     setMoreOpen(false);
     if (actions?.onQuickAssign) {
       actions.onQuickAssign();
       return;
     }
     window.dispatchEvent(new CustomEvent("reach:quick-assign"));
-  };
+  }, [actions]);
 
-  const handleExport = (format: "excel" | "csv") => {
-    setMoreOpen(false);
-    if (format === "excel") {
-      if (actions?.onExportExcel) {
-        actions.onExportExcel();
-        return;
+  const handleExport = useCallback(
+    (format: "excel" | "csv") => {
+      setMoreOpen(false);
+      if (format === "excel") {
+        if (actions?.onExportExcel) {
+          actions.onExportExcel();
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent("reach:quick-export-excel", { cancelable: true })
+        );
+        window.dispatchEvent(
+          new CustomEvent("reach:quick-export", {
+            cancelable: true,
+            detail: { format: "excel" },
+          })
+        );
+      } else {
+        if (actions?.onExportCSV) {
+          actions.onExportCSV();
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent("reach:quick-export-csv", { cancelable: true })
+        );
+        window.dispatchEvent(
+          new CustomEvent("reach:quick-export", {
+            cancelable: true,
+            detail: { format: "csv" },
+          })
+        );
       }
-      window.dispatchEvent(new CustomEvent("reach:quick-export-excel", { cancelable: true }));
-      window.dispatchEvent(
-        new CustomEvent("reach:quick-export", { cancelable: true, detail: { format: "excel" } })
-      );
-    } else {
-      if (actions?.onExportCSV) {
-        actions.onExportCSV();
-        return;
-      }
-      window.dispatchEvent(new CustomEvent("reach:quick-export-csv", { cancelable: true }));
-      window.dispatchEvent(
-        new CustomEvent("reach:quick-export", { cancelable: true, detail: { format: "csv" } })
-      );
-    }
-  };
+    },
+    [actions]
+  );
 
-  const handlePrint = () => {
+  const handlePrint = useCallback(() => {
     setMoreOpen(false);
     if (actions?.onPrint) {
       actions.onPrint();
@@ -211,92 +315,142 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
     if (!event.defaultPrevented) {
       window.print();
     }
-  };
+  }, [actions]);
 
   return (
     <>
-      {/* Standard Solid Flush Mobile Header with Company Standard ScrollCloud Dissolve (Mobile Only - Hidden on Desktop) */}
-      <div className="sticky top-0 z-40 md:hidden w-full print:hidden">
-        <header className="relative z-10 w-full h-12 bg-[var(--color-canvas)]/90 backdrop-blur-md border-b border-[var(--color-hairline)] shadow-xs flex items-center px-3 gap-1.5 select-none transition-colors">
+      {/* Standard Solid Flush Mobile Header with Synchronized ScrollChrome & ScrollCloud (Mobile Only) */}
+      <div
+        data-mobile-chrome-header="true"
+        className="sticky top-0 z-40 md:hidden w-full print:hidden will-change-transform transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+      >
+        <header className="relative z-10 w-full h-12 bg-[var(--color-canvas)]/95 backdrop-blur-md border-b border-[var(--color-hairline)] flex items-center px-1.5 select-none">
           {showBack ? (
             <button
               type="button"
               aria-label="Go back to previous page"
               title="Go back to previous page"
               onClick={handleBack}
-              className="flex items-center justify-center h-8.5 w-8.5 rounded-lg text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)] active:scale-95 transition-all cursor-pointer shrink-0"
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
             >
-              <AnimatedArrowLeft size={18} />
+              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] transition-colors duration-150 group-hover:bg-[var(--color-hairline-soft-surface)]">
+                <ArrowLeft size={16} strokeWidth={2} aria-hidden />
+              </span>
             </button>
           ) : null}
 
-          <h1 className="flex-1 min-w-0 truncate text-[18px] sm:text-xl font-bold text-[var(--color-ink)] tracking-tight px-1">
+          <h1
+            className={`flex-1 min-w-0 truncate text-[17px] font-bold text-[var(--color-ink)] tracking-tight ${
+              showBack ? "px-1" : "px-2"
+            }`}
+          >
             {title}
           </h1>
 
           <button
             type="button"
             aria-label="Quick Search"
-            onClick={() => setCmdOpen(true)}
-            className="flex items-center justify-center h-8.5 w-8.5 rounded-lg text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)] active:scale-95 transition-all cursor-pointer shrink-0"
+            title="Quick Search"
+            onClick={() => {
+              haptics.tap();
+              setCmdOpen(true);
+            }}
+            className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
           >
-            <AnimatedSearch size={16} />
+            <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150">
+              <Search size={15} strokeWidth={1.9} aria-hidden />
+            </span>
           </button>
 
-          <NotificationBell />
+          {isMobileViewport ? <NotificationBell mobileCompact /> : null}
 
           {showMoreMenu && (
             <button
               type="button"
               aria-label="More options"
-              onClick={() => setMoreOpen((prev) => !prev)}
-              className={`flex items-center justify-center h-8.5 w-8.5 rounded-lg transition-all cursor-pointer shrink-0 ${
-                moreOpen
-                  ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]"
-                  : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)]"
-              } active:scale-95`}
+              title="More options"
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                haptics.tap();
+                setMoreOpen((prev) => !prev);
+              }}
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
             >
-              <AnimatedMoreVertical size={16} />
+              <span
+                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] transition-colors duration-150 ${
+                  moreOpen
+                    ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
+                    : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)]"
+                }`}
+              >
+                <MoreVertical size={15} strokeWidth={1.9} aria-hidden />
+              </span>
             </button>
           )}
+
+          {/* Slim GPU-composited indeterminate progress strip during uncached mobile navigations */}
+          {isMobileViewport && showProgressBar ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-[#0284c7]/15 dark:bg-[#0ea5e9]/20"
+            >
+              <div className="h-full w-1/2 rounded-full bg-[#0284c7] dark:bg-[#0ea5e9] mobile-nav-progress-bar" />
+            </div>
+          ) : null}
         </header>
 
-        {/* Company Standard ScrollCloud Dissolve Effect */}
-        <ScrollCloud height={24} intensity="subtle" />
+        {/* Zero-rerender direct-DOM ScrollCloud Dissolve Effect */}
+        <ScrollCloud height={24} intensity="subtle" mobileOnly />
       </div>
 
       {/* 3-Dot More Menu Backdrop */}
-      {showMoreMenu && moreOpen && (
-        <div className="md:hidden fixed inset-0 z-50" onClick={() => setMoreOpen(false)} aria-hidden />
+      {isMobileViewport && showMoreMenu && moreOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-black/15 transition-opacity duration-150"
+          onClick={() => setMoreOpen(false)}
+          aria-hidden
+        />
       )}
 
-      {/* 3-Dot More Menu Dropdown Card */}
-      {showMoreMenu && moreOpen && (
-        <div className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)]">
+      {/* 3-Dot More Menu Dropdown Card (GPU fade/scale entrance, >=44px rows) */}
+      {isMobileViewport && showMoreMenu && moreOpen && (
+        <div
+          role="menu"
+          data-mobile-more-menu="true"
+          className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)] animate-in fade-in-0 zoom-in-95 duration-150 origin-top-right"
+        >
           {/* Contextual Action */}
-          {(canAddMachine || canAddClient || (pathname === "/users" && canCreateUser) || ((pathname === "/operations" || normalizedPath === "/operations") && userRole !== "operator")) && (
+          {(canAddMachine ||
+            canAddClient ||
+            (pathname === "/users" && canCreateUser) ||
+            ((pathname === "/operations" || normalizedPath === "/operations") &&
+              userRole !== "operator")) && (
             <div className="py-0.5">
-              {(pathname === "/operations" || normalizedPath === "/operations") && userRole !== "operator" && (
-                <button
-                  type="button"
-                  onClick={handleAssign}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
-                >
-                  <AnimatedUserPlus size={16} className="text-sky-500" />
-                  <span>Assign Operator</span>
-                </button>
-              )}
+              {(pathname === "/operations" || normalizedPath === "/operations") &&
+                userRole !== "operator" && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleAssign}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <UserPlus size={16} className="text-sky-500 shrink-0" aria-hidden />
+                    <span>Assign Operator</span>
+                  </button>
+                )}
 
               {canAddMachine && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     handleAdd();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedPlus size={16} className="text-emerald-500" />
+                  <Plus size={16} className="text-emerald-500 shrink-0" aria-hidden />
                   <span>Add Machine</span>
                 </button>
               )}
@@ -304,13 +458,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canAddClient && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     handleAddClient();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedUserPlus size={16} className="text-emerald-500" />
+                  <UserPlus size={16} className="text-emerald-500 shrink-0" aria-hidden />
                   <span>Add Client</span>
                 </button>
               )}
@@ -318,13 +473,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {pathname === "/users" && canCreateUser && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     handleAddUser();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedUserPlus size={16} className="text-emerald-500" />
+                  <UserPlus size={16} className="text-emerald-500 shrink-0" aria-hidden />
                   <span>Add User</span>
                 </button>
               )}
@@ -332,18 +488,23 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
           )}
 
           {/* Machine Detail Dedicated Separate Edit Actions for Mobile Users */}
-          {(canEditMachineInfo || canAssignMachineSupervisor || canAssignMachineOperator || canAssignMachineClient || canDeleteMachine) && (
+          {(canEditMachineInfo ||
+            canAssignMachineSupervisor ||
+            canAssignMachineOperator ||
+            canAssignMachineClient ||
+            canDeleteMachine) && (
             <div className="py-0.5">
               {canEditMachineInfo && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:edit-machine-info"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedWrench size={16} className="text-amber-500 shrink-0" />
+                  <Wrench size={16} className="text-amber-500 shrink-0" aria-hidden />
                   <span>Edit Machine Info</span>
                 </button>
               )}
@@ -351,13 +512,18 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canAssignMachineSupervisor && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:edit-machine-supervisor"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedUserCheck size={16} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                  <UserCheck
+                    size={16}
+                    className="text-teal-600 dark:text-teal-400 shrink-0"
+                    aria-hidden
+                  />
                   <span>Edit Supervisor</span>
                 </button>
               )}
@@ -365,13 +531,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canAssignMachineOperator && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:edit-machine-operator"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedUserPlus size={16} className="text-amber-500 shrink-0" />
+                  <UserPlus size={16} className="text-amber-500 shrink-0" aria-hidden />
                   <span>Edit Operator</span>
                 </button>
               )}
@@ -379,13 +546,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canAssignMachineClient && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:edit-machine-client"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedCheck size={16} className="text-sky-500 shrink-0" />
+                  <Check size={16} className="text-sky-500 shrink-0" aria-hidden />
                   <span>Edit Client Assignment</span>
                 </button>
               )}
@@ -393,13 +561,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canDeleteMachine && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:delete-machine"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
                 >
-                  <AnimatedTrash2 size={16} className="text-red-600 shrink-0" />
+                  <Trash2 size={16} className="text-red-600 shrink-0" aria-hidden />
                   <span>Delete Machine</span>
                 </button>
               )}
@@ -412,13 +581,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageUserDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:user-edit-profile"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedEdit size={16} className="text-sky-500 shrink-0" />
+                  <Edit size={16} className="text-sky-500 shrink-0" aria-hidden />
                   <span>Edit Profile</span>
                 </button>
               )}
@@ -426,63 +596,76 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageUserDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:user-assign-equipment"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedWrench size={16} className="text-amber-500 shrink-0" />
+                  <Wrench size={16} className="text-amber-500 shrink-0" aria-hidden />
                   <span>Assign Equipment</span>
                 </button>
               )}
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   window.dispatchEvent(new CustomEvent("reach:user-email"));
                 }}
-                className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                className={MENU_ROW_CLASS}
               >
-                <AnimatedMail size={16} className="text-sky-500 shrink-0" />
+                <Mail size={16} className="text-sky-500 shrink-0" aria-hidden />
                 <span>Send Email</span>
               </button>
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   window.dispatchEvent(new CustomEvent("reach:user-whatsapp"));
                 }}
-                className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                className={MENU_ROW_CLASS}
               >
-                <AnimatedMessageSquare size={16} className="text-emerald-500 shrink-0" />
+                <MessageSquare
+                  size={16}
+                  className="text-emerald-500 shrink-0"
+                  aria-hidden
+                />
                 <span>Chat on WhatsApp</span>
               </button>
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   window.dispatchEvent(new CustomEvent("reach:user-call"));
                 }}
-                className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                className={MENU_ROW_CLASS}
               >
-                <AnimatedPhone size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <Phone
+                  size={16}
+                  className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                  aria-hidden
+                />
                 <span>Call Phone</span>
               </button>
 
               {canManageUserDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:user-reset-password"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedKey size={16} className="text-amber-500 shrink-0" />
+                  <Key size={16} className="text-amber-500 shrink-0" aria-hidden />
                   <span>Reset Password</span>
                 </button>
               )}
@@ -490,13 +673,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageUserDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:user-toggle-status"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedPower size={16} className="text-amber-600 shrink-0" />
+                  <Power size={16} className="text-amber-600 shrink-0" aria-hidden />
                   <span>Activate / Deactivate</span>
                 </button>
               )}
@@ -504,13 +688,14 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {userRole === "super_admin" && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     window.dispatchEvent(new CustomEvent("reach:user-delete"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
                 >
-                  <AnimatedTrash2 size={16} className="text-red-600 shrink-0" />
+                  <Trash2 size={16} className="text-red-600 shrink-0" aria-hidden />
                   <span>Delete Account</span>
                 </button>
               )}
@@ -523,10 +708,13 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageClientDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     if (actions?.customActions) {
-                      const editAct = actions.customActions.find((a) => a.id === "edit-client");
+                      const editAct = actions.customActions.find(
+                        (a) => a.id === "edit-client"
+                      );
                       if (editAct) {
                         editAct.run();
                         return;
@@ -534,9 +722,9 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
                     }
                     window.dispatchEvent(new CustomEvent("reach:client-edit"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedEdit size={16} className="text-sky-500 shrink-0" />
+                  <Edit size={16} className="text-sky-500 shrink-0" aria-hidden />
                   <span>Edit Profile</span>
                 </button>
               )}
@@ -544,20 +732,29 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageClientDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     if (actions?.customActions) {
-                      const assignAct = actions.customActions.find((a) => a.id === "assign-supervisor");
+                      const assignAct = actions.customActions.find(
+                        (a) => a.id === "assign-supervisor"
+                      );
                       if (assignAct) {
                         assignAct.run();
                         return;
                       }
                     }
-                    window.dispatchEvent(new CustomEvent("reach:client-assign-supervisor"));
+                    window.dispatchEvent(
+                      new CustomEvent("reach:client-assign-supervisor")
+                    );
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedUserPlus size={16} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                  <UserPlus
+                    size={16}
+                    className="text-teal-600 dark:text-teal-400 shrink-0"
+                    aria-hidden
+                  />
                   <span>Assign Supervisor</span>
                 </button>
               )}
@@ -565,10 +762,13 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {canManageClientDetail && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     if (actions?.customActions) {
-                      const toggleAct = actions.customActions.find((a) => a.id === "toggle-status");
+                      const toggleAct = actions.customActions.find(
+                        (a) => a.id === "toggle-status"
+                      );
                       if (toggleAct) {
                         toggleAct.run();
                         return;
@@ -576,9 +776,9 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
                     }
                     window.dispatchEvent(new CustomEvent("reach:client-toggle-status"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+                  className={MENU_ROW_CLASS}
                 >
-                  <AnimatedPower size={16} className="text-amber-600 shrink-0" />
+                  <Power size={16} className="text-amber-600 shrink-0" aria-hidden />
                   <span>Activate / Deactivate</span>
                 </button>
               )}
@@ -586,10 +786,13 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
               {userRole === "super_admin" && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreOpen(false);
                     if (actions?.customActions) {
-                      const delAct = actions.customActions.find((a) => a.id === "delete-client");
+                      const delAct = actions.customActions.find(
+                        (a) => a.id === "delete-client"
+                      );
                       if (delAct) {
                         delAct.run();
                         return;
@@ -597,9 +800,9 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
                     }
                     window.dispatchEvent(new CustomEvent("reach:client-delete"));
                   }}
-                  className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
                 >
-                  <AnimatedTrash2 size={16} className="text-red-600 shrink-0" />
+                  <Trash2 size={16} className="text-red-600 shrink-0" aria-hidden />
                   <span>Delete Client</span>
                 </button>
               )}
@@ -610,19 +813,29 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
           <div className="py-0.5">
             <button
               type="button"
+              role="menuitem"
               onClick={() => handleExport("excel")}
-              className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+              className={MENU_ROW_CLASS}
             >
-              <AnimatedFileSpreadsheet size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <FileSpreadsheet
+                size={16}
+                className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                aria-hidden
+              />
               <span>Export Excel</span>
             </button>
 
             <button
               type="button"
+              role="menuitem"
               onClick={() => handleExport("csv")}
-              className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+              className={MENU_ROW_CLASS}
             >
-              <AnimatedFileText size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+              <FileText
+                size={16}
+                className="text-sky-600 dark:text-sky-400 shrink-0"
+                aria-hidden
+              />
               <span>Export CSV</span>
             </button>
           </div>
@@ -631,19 +844,24 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
           <div className="py-0.5">
             <button
               type="button"
+              role="menuitem"
               onClick={handlePrint}
-              className="w-full flex items-center gap-2.5 px-3.5 h-10 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
+              className={MENU_ROW_CLASS}
             >
-              <AnimatedPrinter size={16} className="text-purple-600 dark:text-purple-400 shrink-0" />
+              <Printer
+                size={16}
+                className="text-purple-600 dark:text-purple-400 shrink-0"
+                aria-hidden
+              />
               <span>Print / PDF Report</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Global Mobile Quick Access Search Modal */}
-      {cmdOpen && (
-        <CommandPalette
+      {/* Lazy Mobile Quick Access Search Modal */}
+      {isMobileViewport && cmdOpen && (
+        <LazyCommandPalette
           isOpen={cmdOpen}
           onClose={() => setCmdOpen(false)}
           userRole={userRole}
@@ -651,5 +869,4 @@ export function MobilePageHeader({ userRole }: { userRole?: string }) {
       )}
     </>
   );
-}
-
+});

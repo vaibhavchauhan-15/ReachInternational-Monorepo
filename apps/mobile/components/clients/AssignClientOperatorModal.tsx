@@ -24,6 +24,7 @@ import {
   Textarea,
   useToast,
   Badge,
+  ConfirmDialog,
 } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -55,6 +56,8 @@ export interface AssignClientOperatorModalProps {
   visible: boolean;
   clientId: string;
   clientName: string;
+  clientShiftType?: 'fixed' | 'variable';
+  clientMachineType?: 'fixed' | 'variable';
   onClose: () => void;
   onSuccess?: (assignedOperator: CandidateOperatorItem) => void;
 }
@@ -63,6 +66,8 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
   visible,
   clientId,
   clientName,
+  clientShiftType = 'fixed',
+  clientMachineType = 'fixed',
   onClose,
   onSuccess,
 }) => {
@@ -74,6 +79,11 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>(ALL_SHIFTS);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingReassignConfirm, setPendingReassignConfirm] = useState<{
+    operatorName: string;
+    existingClientName: string;
+    machineCodes: string[];
+  } | null>(null);
 
   const {
     data: candidates = [],
@@ -93,12 +103,16 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
     if (visible) {
       setSearchQuery('');
       setSelectedOperatorId('');
-      setSelectedShiftCode(ALL_SHIFTS);
+      if (clientShiftType === 'variable') {
+        setSelectedShiftCode(ALL_SHIFTS);
+      } else {
+        setSelectedShiftCode(availableShifts[0]?.code || 'S1');
+      }
       setNotes('');
       setIsSubmitting(false);
       refetchCandidates();
     }
-  }, [visible, refetchCandidates]);
+  }, [visible, clientShiftType, availableShifts, refetchCandidates]);
 
   const filteredCandidates = useMemo(() => {
     if (!searchQuery.trim()) return candidates;
@@ -131,47 +145,76 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
     setSelectedShiftCode(code);
   }, []);
 
+  const executeAssignment = useCallback(
+    async (unassignOtherClients = false) => {
+      if (!selectedOperatorId || !clientId || isSubmitting) return;
+
+      try {
+        setIsSubmitting(true);
+        await assignClientOperator({
+          operatorId: selectedOperatorId,
+          shiftCode: selectedShiftCode === ALL_SHIFTS ? null : selectedShiftCode,
+          notes: notes.trim() ? notes.trim() : null,
+          unassignOtherClients,
+        });
+
+        setPendingReassignConfirm(null);
+        haptics.confirm();
+        toast(
+          'success',
+          'Operator Assigned',
+          clientMachineType === 'variable'
+            ? `${selectedCandidate?.full_name || 'Operator'} can now log shifts across rented equipment of ${clientName}.`
+            : `${selectedCandidate?.full_name || 'Operator'} assigned to ${clientName}. Assign specific equipment for Fixed Machine logging.`
+        );
+
+        if (selectedCandidate && onSuccess) {
+          onSuccess(selectedCandidate);
+        }
+        onClose();
+      } catch (err: any) {
+        if (err?.code === 'OPERATOR_OTHER_CLIENT_ASSIGNED' && !unassignOtherClients) {
+          setPendingReassignConfirm({
+            operatorName: selectedCandidate?.full_name || 'Operator',
+            existingClientName: err.existingClientName || selectedCandidate?.assigned_client_name || 'another client',
+            machineCodes: (err.conflictingMachines || []).map((m: any) => m?.machine_code).filter(Boolean),
+          });
+          return;
+        }
+        haptics.reject();
+        toast('error', 'Assignment Failed', err.message || 'Unable to assign operator to client account.');
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      selectedOperatorId,
+      clientId,
+      isSubmitting,
+      assignClientOperator,
+      selectedShiftCode,
+      notes,
+      selectedCandidate,
+      clientName,
+      onSuccess,
+      onClose,
+      toast,
+      clientMachineType,
+    ]
+  );
+
   const handleConfirmAssignment = useCallback(async () => {
     if (!selectedOperatorId || !clientId || isSubmitting) return;
-
-    try {
-      setIsSubmitting(true);
-      await assignClientOperator({
-        operatorId: selectedOperatorId,
-        shiftCode: selectedShiftCode === ALL_SHIFTS ? null : selectedShiftCode,
-        notes: notes.trim() ? notes.trim() : null,
+    if (selectedCandidate?.assigned_client_id && selectedCandidate.assigned_client_id !== clientId) {
+      setPendingReassignConfirm({
+        operatorName: selectedCandidate.full_name || 'Operator',
+        existingClientName: selectedCandidate.assigned_client_name || 'another client',
+        machineCodes: selectedCandidate.assigned_machines || [],
       });
-
-      haptics.confirm();
-      toast(
-        'success',
-        'Operator Assigned',
-        `${selectedCandidate?.full_name || 'Operator'} can now log shifts on every machine rented by ${clientName}.`
-      );
-
-      if (selectedCandidate && onSuccess) {
-        onSuccess(selectedCandidate);
-      }
-      onClose();
-    } catch (err: any) {
-      haptics.reject();
-      toast('error', 'Assignment Failed', err.message || 'Unable to assign operator to client account.');
-    } finally {
-      setIsSubmitting(false);
+      return;
     }
-  }, [
-    selectedOperatorId,
-    clientId,
-    isSubmitting,
-    assignClientOperator,
-    selectedShiftCode,
-    notes,
-    selectedCandidate,
-    clientName,
-    onSuccess,
-    onClose,
-    toast,
-  ]);
+    await executeAssignment(false);
+  }, [selectedOperatorId, clientId, isSubmitting, selectedCandidate, executeAssignment]);
 
   if (!visible) return null;
 
@@ -229,8 +272,9 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
             </Text>
           </View>
           <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 4 }}>
-            A client-assigned operator can enter shifts for every machine rented to this client.
-            Operators already rostered to another client are excluded until they are unassigned.
+            {clientMachineType === 'variable'
+              ? 'This client uses Variable Machine mode — a client-assigned operator can log shifts on any operational rented machine of this client.'
+              : 'This client uses Fixed Machine mode — operators can only log on machines explicitly assigned to them by a supervisor.'}
           </Text>
         </View>
 
@@ -333,7 +377,22 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
                           style={styles.empBadge}
                         />
                       )}
+                      {Boolean(candidate.assigned_client_id && candidate.assigned_client_id !== clientId) && (
+                        <Badge
+                          variant="warning"
+                          customLabel={`On ${candidate.assigned_client_name || 'Other Client'}`}
+                          style={styles.empBadge}
+                        />
+                      )}
                     </View>
+                    {Boolean(candidate.assigned_client_id && candidate.assigned_client_id !== clientId) && (
+                      <Text variant="caption" style={{ color: '#d97706', marginTop: 2 }} numberOfLines={1}>
+                        Assigned to {candidate.assigned_client_name || 'another client'}
+                        {candidate.assigned_machines && candidate.assigned_machines.length > 0
+                          ? ` (${candidate.assigned_machines.join(', ')})`
+                          : ''}
+                      </Text>
+                    )}
                     {Boolean(candidate.phone) && (
                       <View style={styles.contactRow}>
                         <Phone size={11} color={theme.colors.mute} />
@@ -369,35 +428,71 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
             <Clock size={12} color={theme.colors.mute} />
           </View>
           <View style={styles.shiftChipRow}>
-            <Pressable
-              variant="buttonGhost"
-              hitSlopToMin48
-              disabled={isSubmitting}
-              onPress={() => handleSelectShift(ALL_SHIFTS)}
-              style={[
-                styles.shiftChip,
-                {
-                  borderColor: selectedShiftCode === ALL_SHIFTS ? theme.colors.primary : theme.colors.hairline,
-                  backgroundColor:
-                    selectedShiftCode === ALL_SHIFTS
-                      ? isDark
-                        ? 'rgba(2, 132, 199, 0.16)'
-                        : '#f0f9ff'
-                      : 'transparent',
-                },
-              ]}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: selectedShiftCode === ALL_SHIFTS }}
-              accessibilityLabel="Allow all shifts"
-            >
-              <Text
-                variant="caption"
-                weight="semibold"
-                style={{ color: selectedShiftCode === ALL_SHIFTS ? theme.colors.primary : theme.colors.mute }}
+            {clientShiftType === 'variable' && (
+              <Pressable
+                variant="buttonGhost"
+                hitSlopToMin48
+                disabled={isSubmitting}
+                onPress={() => handleSelectShift(ALL_SHIFTS)}
+                style={[
+                  styles.shiftChip,
+                  {
+                    borderColor: selectedShiftCode === ALL_SHIFTS ? theme.colors.primary : theme.colors.hairline,
+                    backgroundColor:
+                      selectedShiftCode === ALL_SHIFTS
+                        ? isDark
+                          ? 'rgba(2, 132, 199, 0.16)'
+                          : '#f0f9ff'
+                        : 'transparent',
+                  },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: selectedShiftCode === ALL_SHIFTS }}
+                accessibilityLabel="Allow all shifts"
               >
-                All shifts
-              </Text>
-            </Pressable>
+                <Text
+                  variant="caption"
+                  weight="semibold"
+                  style={{ color: selectedShiftCode === ALL_SHIFTS ? theme.colors.primary : theme.colors.mute }}
+                >
+                  All shifts
+                </Text>
+              </Pressable>
+            )}
+            {clientShiftType !== 'variable' && availableShifts.length === 0 && (
+              <Pressable
+                variant="buttonGhost"
+                hitSlopToMin48
+                disabled={isSubmitting}
+                onPress={() => handleSelectShift('S1')}
+                style={[
+                  styles.shiftChip,
+                  {
+                    borderColor: selectedShiftCode === 'S1' ? theme.colors.primary : theme.colors.hairline,
+                    backgroundColor:
+                      selectedShiftCode === 'S1'
+                        ? isDark
+                          ? 'rgba(2, 132, 199, 0.16)'
+                          : '#f0f9ff'
+                        : 'transparent',
+                  },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: selectedShiftCode === 'S1' }}
+                accessibilityLabel="Assign default fixed shift S1"
+              >
+                <Text
+                  variant="caption"
+                  weight="semibold"
+                  style={{ color: selectedShiftCode === 'S1' ? theme.colors.primary : theme.colors.mute }}
+                >
+                  Shift S1
+                </Text>
+                <Text variant="micro" style={{ color: theme.colors.mute, marginLeft: 4 }}>
+                  06:00 AM – 02:00 PM
+                </Text>
+              </Pressable>
+            )}
             {availableShifts.map((shift) => {
               const isSelected = selectedShiftCode === shift.code;
               return (
@@ -437,9 +532,11 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
             })}
           </View>
           <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 6 }}>
-            {selectedShift
-              ? `Shifts default to ${selectedShift.code} (${selectedShift.start_time} – ${selectedShift.end_time}). The operator can still pick another shift when logging.`
-              : 'The operator can choose the shift code for each machine when logging hours.'}
+            {clientShiftType === 'variable'
+              ? 'Variable-shift client: operator will enter custom start and end shift times.'
+              : selectedShift
+              ? `Fixed-shift lock: operator is rostered to ${selectedShift.code} (${selectedShift.start_time} – ${selectedShift.end_time}).`
+              : 'Pick the fixed shift schedule assigned to this operator.'}
           </Text>
         </View>
 
@@ -476,10 +573,16 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
             </View>
             <View style={styles.previewRow}>
               <Text variant="caption" style={{ color: theme.colors.mute }}>
-                Default shift:
+                {clientShiftType === 'variable' ? 'Shift timing:' : 'Assigned shift:'}
               </Text>
               <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                {selectedShift ? `${selectedShift.code} (${selectedShift.start_time} – ${selectedShift.end_time})` : 'All shifts'}
+                {clientShiftType === 'variable'
+                  ? 'Variable custom times'
+                  : selectedShift
+                  ? `${selectedShift.code} (${selectedShift.start_time} – ${selectedShift.end_time})`
+                  : selectedShiftCode === ALL_SHIFTS
+                  ? 'Fixed default'
+                  : selectedShiftCode}
               </Text>
             </View>
             <View style={styles.previewRow}>
@@ -487,7 +590,7 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
                 Machine scope:
               </Text>
               <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                All rented machines
+                {clientMachineType === 'variable' ? 'Any client rented machine' : 'Assigned machine(s) only'}
               </Text>
             </View>
           </View>
@@ -511,6 +614,31 @@ export const AssignClientOperatorModal: React.FC<AssignClientOperatorModalProps>
           style={styles.confirmBtn}
         />
       </View>
+
+      <ConfirmDialog
+        visible={Boolean(pendingReassignConfirm)}
+        onClose={() => {
+          if (!isSubmitting) setPendingReassignConfirm(null);
+        }}
+        onConfirm={async () => {
+          setPendingReassignConfirm(null);
+          await executeAssignment(true);
+        }}
+        title="Reassign Operator From Current Client?"
+        message={
+          pendingReassignConfirm
+            ? `${pendingReassignConfirm.operatorName} is currently assigned to ${pendingReassignConfirm.existingClientName}${
+                pendingReassignConfirm.machineCodes.length > 0
+                  ? ` (${pendingReassignConfirm.machineCodes.join(', ')})`
+                  : ''
+              }. Each operator can only be assigned to one client at a time. Proceed to unassign them from ${pendingReassignConfirm.existingClientName} and assign to ${clientName}?`
+            : ''
+        }
+        confirmText="Proceed & Unassign"
+        cancelText="Cancel"
+        variant="warning"
+        isLoading={isSubmitting}
+      />
     </AppModal>
   );
 };

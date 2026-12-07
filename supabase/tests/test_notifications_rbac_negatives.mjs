@@ -102,6 +102,7 @@ async function run() {
   console.log(`User A: ${userA.full_name} (${userA.id})`);
   console.log(`User B: ${userB.full_name} (${userB.id})\n`);
 
+  try {
   // 1. Anon caller denied on notification_list
   const anonList = await querySql(`
     SET LOCAL ROLE anon;
@@ -319,10 +320,12 @@ async function run() {
     markOwnAgain
   );
 
-  // Cleanup test rows
-  await querySql(`
-    DELETE FROM public.notifications WHERE dedupe_key LIKE 'test_neg:%';
-  `);
+  } finally {
+    // Cleanup test rows even on failure
+    await querySql(`
+      DELETE FROM public.notifications WHERE dedupe_key LIKE 'test_neg:%';
+    `);
+  }
 
   console.log(`\n================================================================`);
   console.log(`  NOTIFICATIONS RBAC NEGATIVE TESTS: ${passed}/${total} PASSED (${Math.round((passed / total) * 100)}%)`);

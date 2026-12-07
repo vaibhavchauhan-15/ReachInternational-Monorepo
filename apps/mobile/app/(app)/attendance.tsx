@@ -24,13 +24,18 @@ import {
   type HeaderActionItem,
   Text,
   AppModal,
-  SearchInput,
   useToast,
   FilterSidebar,
   FilterCategoryCard,
-  DropdownFilterSelector,
+  FilterOptionGroup,
+  FilterToolbar,
+  type ActiveFilterChip,
   type FilterOption,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { usePersistentListState } from '../../lib/hooks/usePersistentListState';
 import {
   AttendanceListSkeleton,
@@ -57,7 +62,6 @@ import {
   ChevronLeft,
   X,
   SlidersHorizontal,
-  RotateCcw,
 } from '../../components/ui/icon';
 import { haptics } from '../../lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -79,7 +83,22 @@ const MANAGEMENT_STATUS_OPTIONS: FilterOption[] = [
   { id: 'absent', label: 'Absent Today', dotColor: '#ef4444' },
   { id: 'half_day', label: 'Half Day Today', dotColor: '#f59e0b' },
   { id: 'has_absences', label: 'Has Past Absences', dotColor: '#f97316' },
-  { id: 'perfect', label: 'Perfect Attendance (0 Absences)', dotColor: '#10b981' },
+  { id: 'perfect', label: 'Perfect (0 Absences)', dotColor: '#10b981' },
+];
+
+const OVERTIME_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Overtime' },
+  { id: 'with_ot', label: 'With Overtime', dotColor: '#0284c7' },
+  { id: 'without_ot', label: 'No Overtime', dotColor: '#737373' },
+];
+
+const ATTENDANCE_SORT_OPTIONS: FilterOption[] = [
+  { id: 'name_asc', label: 'Name (A to Z)' },
+  { id: 'name_desc', label: 'Name (Z to A)' },
+  { id: 'highest_present', label: 'Highest Present Days' },
+  { id: 'highest_absent', label: 'Highest Absent Days' },
+  { id: 'highest_hours', label: 'Highest Worked Hours' },
+  { id: 'highest_ot', label: 'Highest Overtime Hours' },
 ];
 
 export default function AttendanceScreen() {
@@ -93,6 +112,10 @@ export default function AttendanceScreen() {
   const normalizedRole = (role || '').toLowerCase();
   const isAllowed = ALLOWED_ROLES.includes(normalizedRole);
   const isOperator = normalizedRole === 'operator';
+  const chrome = useCollapsibleScrollChrome({
+    estimatedExtraHeight: isAllowed ? 56 : 0,
+    disabled: !isAllowed,
+  });
 
   // Month navigation state (YYYY-MM)
   const now = useMemo(() => new Date(), []);
@@ -117,28 +140,52 @@ export default function AttendanceScreen() {
   >('all');
   const [isFilterSidebarOpen, setIsFilterSidebarOpen] = useState(false);
 
-  // Manager persistent search and filter state
+  // Manager persistent search, filter, and sort state
   const {
     search: debouncedSearchQuery,
     inputValue: searchQuery,
     setSearch: setSearchQuery,
     filters,
     setFilter,
+    resetFilters: resetListFilters,
   } = usePersistentListState<{
     statusFilter: 'all' | 'present' | 'absent' | 'half_day' | 'has_absences' | 'perfect';
+    overtimeFilter: 'all' | 'with_ot' | 'without_ot';
+    stateFilter: string;
+    sortBy: 'name_asc' | 'name_desc' | 'highest_present' | 'highest_absent' | 'highest_hours' | 'highest_ot';
   }>({
     storageKey: 'reach_filters_attendance',
     defaultSearch: '',
     defaultFilters: {
       statusFilter: 'all',
+      overtimeFilter: 'all',
+      stateFilter: 'all',
+      sortBy: 'name_asc',
     },
     debounceMs: 250,
   });
 
   const statusFilter = filters.statusFilter;
+  const overtimeFilter = filters.overtimeFilter;
+  const stateFilter = filters.stateFilter;
+  const sortBy = filters.sortBy;
+
   const setStatusFilter = useCallback(
     (val: 'all' | 'present' | 'absent' | 'half_day' | 'has_absences' | 'perfect') =>
       setFilter('statusFilter', val),
+    [setFilter]
+  );
+  const setOvertimeFilter = useCallback(
+    (val: 'all' | 'with_ot' | 'without_ot') => setFilter('overtimeFilter', val),
+    [setFilter]
+  );
+  const setStateFilter = useCallback(
+    (val: string) => setFilter('stateFilter', val),
+    [setFilter]
+  );
+  const setSortBy = useCallback(
+    (val: 'name_asc' | 'name_desc' | 'highest_present' | 'highest_absent' | 'highest_hours' | 'highest_ot') =>
+      setFilter('sortBy', val),
     [setFilter]
   );
 
@@ -156,8 +203,70 @@ export default function AttendanceScreen() {
     month: monthStr,
     searchQuery: debouncedSearchQuery,
     statusFilter,
+    overtimeFilter,
+    stateFilter,
+    sortBy,
     enabled: isAllowed && !isOperator,
   });
+
+  const stateOptions: FilterOption[] = useMemo(
+    () => [
+      { id: 'all', label: 'All States' },
+      ...managementQuery.availableStates.map((st) => ({ id: st, label: st })),
+    ],
+    [managementQuery.availableStates]
+  );
+
+  const managementActiveFilterCount = useMemo(() => {
+    let count = 0;
+    if (statusFilter !== 'all') count++;
+    if (overtimeFilter !== 'all') count++;
+    if (stateFilter !== 'all') count++;
+    if (sortBy !== 'name_asc') count++;
+    return count;
+  }, [statusFilter, overtimeFilter, stateFilter, sortBy]);
+
+  const handleResetManagementFilters = useCallback(() => {
+    resetListFilters();
+  }, [resetListFilters]);
+
+  const managementActiveChips: ActiveFilterChip[] = useMemo(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (statusFilter !== 'all') {
+      const opt = MANAGEMENT_STATUS_OPTIONS.find((o) => o.id === statusFilter);
+      chips.push({
+        id: 'status',
+        label: opt?.label || statusFilter,
+        dotColor: opt?.dotColor,
+        onClear: () => setStatusFilter('all'),
+      });
+    }
+    if (overtimeFilter !== 'all') {
+      const opt = OVERTIME_OPTIONS.find((o) => o.id === overtimeFilter);
+      chips.push({
+        id: 'overtime',
+        label: opt?.label || overtimeFilter,
+        dotColor: opt?.dotColor,
+        onClear: () => setOvertimeFilter('all'),
+      });
+    }
+    if (stateFilter !== 'all') {
+      chips.push({
+        id: 'state',
+        label: `State: ${stateFilter}`,
+        onClear: () => setStateFilter('all'),
+      });
+    }
+    if (sortBy !== 'name_asc') {
+      const opt = ATTENDANCE_SORT_OPTIONS.find((o) => o.id === sortBy);
+      chips.push({
+        id: 'sort',
+        label: `Sort: ${opt?.label || sortBy}`,
+        onClear: () => setSortBy('name_asc'),
+      });
+    }
+    return chips;
+  }, [statusFilter, overtimeFilter, stateFilter, sortBy, setStatusFilter, setOvertimeFilter, setStateFilter, setSortBy]);
 
   // 3. Manager Modal Detail State & Query
   const [selectedEmployee, setSelectedEmployee] = useState<AttendanceEmployee | null>(null);
@@ -720,83 +829,90 @@ export default function AttendanceScreen() {
   if (!isAllowed) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader
-          title={isOperator ? 'My Attendance' : 'Attendance'}
-          showBack={true}
-          backRoute="/dashboard"
-        />
-        <PermissionDeniedView
-          featureName="Attendance Roster"
-          currentRole={role}
-          requiredRoles={ALLOWED_ROLES}
-        />
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            title={isOperator ? 'My Attendance' : 'Attendance'}
+            showBack={true}
+            backRoute="/dashboard"
+          />
+        </CollapsibleTopChrome>
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          <PermissionDeniedView
+            featureName="Attendance Roster"
+            currentRole={role}
+            requiredRoles={ALLOWED_ROLES}
+          />
+        </View>
       </View>
     );
   }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title={isOperator ? 'My Attendance' : 'Attendance'}
-        showBack={true}
-        backRoute="/dashboard"
-        actions={headerActions}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title={isOperator ? 'My Attendance' : 'Attendance'}
+          showBack={true}
+          backRoute="/dashboard"
+          actions={headerActions}
+        />
 
-      {/* Month Selector Bar — Static-first instant component */}
-      <View style={[styles.monthBarContainer, { backgroundColor: theme.colors.canvas }]}>
-        <View
-          style={[
-            styles.monthBar,
-            {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <Pressable
-            variant="iconButton"
-            hitSlopToMin48
-            style={styles.monthNavBtn}
-            onPress={handlePrevMonth}
-            accessibilityLabel="Previous month"
+        {/* Month Selector Bar — Static-first instant component */}
+        <View style={[styles.monthBarContainer, { backgroundColor: theme.colors.canvas }]}>
+          <View
+            style={[
+              styles.monthBar,
+              {
+                backgroundColor: theme.colors.canvasElevated,
+                borderColor: theme.colors.hairline,
+              },
+            ]}
           >
-            <ChevronLeft size={20} color={theme.colors.ink} />
-          </Pressable>
+            <Pressable
+              variant="iconButton"
+              hitSlopToMin48
+              style={styles.monthNavBtn}
+              onPress={handlePrevMonth}
+              accessibilityLabel="Previous month"
+            >
+              <ChevronLeft size={20} color={theme.colors.ink} />
+            </Pressable>
 
-          <View style={styles.monthLabelContainer}>
-            <Calendar size={16} color={theme.colors.mute} style={{ marginRight: 6 }} />
-            <Text variant="label" style={{ color: theme.colors.ink }}>
-              {monthLabel}
-            </Text>
+            <View style={styles.monthLabelContainer}>
+              <Calendar size={16} color={theme.colors.mute} style={{ marginRight: 6 }} />
+              <Text variant="label" style={{ color: theme.colors.ink }}>
+                {monthLabel}
+              </Text>
+            </View>
+
+            <Pressable
+              variant="iconButton"
+              hitSlopToMin48
+              style={styles.monthNavBtn}
+              onPress={handleNextMonth}
+              accessibilityLabel="Next month"
+            >
+              <ChevronRight size={20} color={theme.colors.ink} />
+            </Pressable>
           </View>
-
-          <Pressable
-            variant="iconButton"
-            hitSlopToMin48
-            style={styles.monthNavBtn}
-            onPress={handleNextMonth}
-            accessibilityLabel="Next month"
-          >
-            <ChevronRight size={20} color={theme.colors.ink} />
-          </Pressable>
         </View>
-      </View>
+      </CollapsibleTopChrome>
 
       {/* Main Content Area */}
       {isOperator ? (
         operatorQuery.isLoading && !operatorQuery.data ? (
           <ScrollView
+            {...chrome.scrollProps}
             style={styles.scroll}
             contentContainerStyle={[
               styles.scrollContent,
-              { paddingBottom: insets.bottom + 84 },
+              { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: insets.bottom + 84 },
             ]}
           >
             <AttendanceDetailSkeleton showMetaCard={false} />
           </ScrollView>
         ) : operatorQuery.isError && !operatorQuery.data ? (
-          <View style={styles.errorContainer}>
+          <View style={[styles.errorContainer, { paddingTop: chrome.topInset }]}>
             <ErrorState
               error={operatorQuery.error as Error}
               onRetry={() => {
@@ -807,6 +923,7 @@ export default function AttendanceScreen() {
           </View>
         ) : (
           <FlatList<AttendanceDay>
+            {...chrome.scrollProps}
             data={visibleDays}
             keyExtractor={(item) => item.date}
             renderItem={renderDayItem}
@@ -821,12 +938,13 @@ export default function AttendanceScreen() {
             removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={[
               styles.flatListContent,
-              { paddingBottom: insets.bottom + 90 },
+              { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: insets.bottom + 90 },
             ]}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
+                progressViewOffset={chrome.topInset}
                 tintColor={theme.colors.ink}
               />
             }
@@ -834,16 +952,17 @@ export default function AttendanceScreen() {
         )
       ) : managementQuery.isLoading && !managementQuery.allRows.length ? (
         <ScrollView
+          {...chrome.scrollProps}
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: insets.bottom + 84 },
+            { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: insets.bottom + 84 },
           ]}
         >
           <AttendanceListSkeleton count={4} showKpi={true} showSearch={true} showFilters={true} />
         </ScrollView>
       ) : managementQuery.isError && !managementQuery.allRows.length ? (
-        <View style={styles.errorContainer}>
+        <View style={[styles.errorContainer, { paddingTop: chrome.topInset }]}>
           <ErrorState
             error={managementQuery.error as Error}
             onRetry={() => {
@@ -854,15 +973,17 @@ export default function AttendanceScreen() {
         </View>
       ) : (
         <ScrollView
+          {...chrome.scrollProps}
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: insets.bottom + 84 },
+            { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: insets.bottom + 84 },
           ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
+              progressViewOffset={chrome.topInset}
               tintColor={theme.colors.ink}
             />
           }
@@ -901,138 +1022,26 @@ export default function AttendanceScreen() {
             </KPIGrid>
           </View>
 
-          {/* Search & Filter Bar */}
-          <View style={styles.searchFilterRow}>
-            <View style={styles.searchContainer}>
-              <SearchInput
-                value={searchQuery}
-                onChangeText={(text) => setSearchQuery(text)}
-                onClear={() => setSearchQuery('', true)}
-                placeholder="Search operator by name, phone, city..."
-                placeholderTextColor={theme.colors.mute}
-                autoCapitalize="none"
-              />
-            </View>
-            <Pressable
-              variant="outline"
-              haptic="select"
-              hitSlopToMin48
-              onPress={() => setIsFilterSidebarOpen(true)}
-              style={[
-                styles.managementFilterBtn,
-                {
-                  backgroundColor:
-                    statusFilter !== 'all' ? '#0284c7' : theme.colors.canvasElevated,
-                  borderColor:
-                    statusFilter !== 'all' ? '#0284c7' : theme.colors.hairline,
-                },
-              ]}
-              accessibilityLabel="Filter attendance roster"
-            >
-              <SlidersHorizontal
-                size={14}
-                color={statusFilter !== 'all' ? '#ffffff' : theme.colors.ink}
-              />
-              <Text
-                variant="label"
-                style={{
-                  color: statusFilter !== 'all' ? '#ffffff' : theme.colors.ink,
-                  marginLeft: 4,
-                }}
-              >
-                Filter
-              </Text>
-              {statusFilter !== 'all' && (
-                <View style={styles.activeFilterCountBadge}>
-                  <Text variant="caption" style={{ color: '#0284c7' }}>
-                    1
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-
-            {/* Quick Reset Attendance Filters Button */}
-            {(statusFilter !== 'all' || searchQuery.length > 0) && (
-              <Pressable
-                variant="outline"
-                haptic="tap"
-                hitSlopToMin48
-                onPress={() => {
-                  setStatusFilter('all');
-                  setSearchQuery('', true);
-                }}
-                style={[
-                  styles.managementResetBtn,
-                  {
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
-                  },
-                ]}
-                accessibilityLabel="Reset attendance filters"
-              >
-                <RotateCcw size={13} color={theme.colors.mute} />
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  Reset
-                </Text>
-              </Pressable>
-            )}
+          {/* Canonical Filter Toolbar & Quick Active Filter Chips */}
+          <View style={styles.toolbarWrap}>
+            <FilterToolbar
+              searchQuery={searchQuery}
+              onSearchChange={(text) => setSearchQuery(text)}
+              placeholder="Search operator by name, phone, city..."
+              showFilterToggle={true}
+              isFilterOpen={isFilterSidebarOpen}
+              onToggleFilter={() => setIsFilterSidebarOpen(true)}
+              activeFilterCount={managementActiveFilterCount}
+              activeFilters={managementActiveChips}
+              onResetFilters={handleResetManagementFilters}
+            />
           </View>
 
-          {/* Status Filter Strip */}
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.filterStrip}
-          >
-            {(['all', 'present', 'absent', 'half_day', 'has_absences', 'perfect'] as const).map(
-              (st) => {
-                const active = statusFilter === st;
-                const labels: Record<string, string> = {
-                  all: `All (${managementQuery.allRows.length})`,
-                  present: `Present (${managementQuery.kpis.presentCount})`,
-                  absent: `Absent (${managementQuery.kpis.absentCount})`,
-                  half_day: `Half Day (${managementQuery.kpis.halfDayCount})`,
-                  has_absences: `Absences (${
-                    managementQuery.allRows.filter((e) => e.absent_days > 0).length
-                  })`,
-                  perfect: `Perfect (${
-                    managementQuery.allRows.filter(
-                      (e) => e.absent_days === 0 && e.present_days > 0
-                    ).length
-                  })`,
-                };
-                return (
-                  <Pressable
-                    key={st}
-                    variant="chip"
-                    haptic="select"
-                    onPress={() => setStatusFilter(st)}
-                    style={[
-                      styles.filterChip,
-                      {
-                        backgroundColor: active
-                          ? isDark
-                            ? '#262626'
-                            : '#171717'
-                          : theme.colors.canvasElevated,
-                        borderColor: active
-                          ? isDark
-                            ? '#525252'
-                            : '#171717'
-                          : theme.colors.hairline,
-                      },
-                    ]}
-                  >
-                    <Text
-                      variant="caption"
-                      style={{ color: active ? '#ffffff' : theme.colors.ink }}
-                    >
-                      {labels[st]}
-                    </Text>
-                  </Pressable>
-                );
-              }
-            )}
-          </ScrollView>
+          <View style={styles.resultsCountRow}>
+            <Text variant="caption" style={{ color: theme.colors.mute }}>
+              Showing <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>{managementQuery.rows.length}</Text> of {managementQuery.allRows.length} operator{managementQuery.allRows.length === 1 ? '' : 's'}
+            </Text>
+          </View>
 
           {managementQuery.rows.length === 0 ? (
             searchQuery.trim().length > 0 ? (
@@ -1043,13 +1052,13 @@ export default function AttendanceScreen() {
                 actionLabel="Clear Search"
                 onAction={() => setSearchQuery('', true)}
               />
-            ) : statusFilter !== 'all' ? (
+            ) : managementActiveFilterCount > 0 ? (
               <EmptyState
                 variant="filtered"
                 title="No Matching Records"
-                description="No operators match the selected attendance filter."
-                actionLabel="Show All Operators"
-                onAction={() => setStatusFilter('all')}
+                description="No operators match the selected attendance filters."
+                actionLabel="Reset All Filters"
+                onAction={handleResetManagementFilters}
               />
             ) : (
               <EmptyState
@@ -1173,19 +1182,19 @@ export default function AttendanceScreen() {
 
       {/* Reusable Filter Sidebar */}
       <FilterSidebar
-        isOpen={isFilterSidebarOpen}
+        visible={isFilterSidebarOpen}
         onClose={() => setIsFilterSidebarOpen(false)}
         title="Filters & Sorting"
-        badgeCount={isOperator ? (operatorStatusFilter !== 'all' ? 1 : 0) : (statusFilter !== 'all' ? 1 : 0)}
-        onReset={() => {
+        activeFilterCount={isOperator ? (operatorStatusFilter !== 'all' ? 1 : 0) : managementActiveFilterCount}
+        onResetAll={() => {
           if (isOperator) {
             setOperatorStatusFilter('all');
           } else {
-            setStatusFilter('all');
+            handleResetManagementFilters();
           }
         }}
         onApply={() => setIsFilterSidebarOpen(false)}
-        applyLabel={
+        applyText={
           isOperator
             ? `Show ${visibleDays.length} Record${visibleDays.length === 1 ? '' : 's'}`
             : `Show ${managementQuery.rows.length} Operator${managementQuery.rows.length === 1 ? '' : 's'}`
@@ -1195,28 +1204,78 @@ export default function AttendanceScreen() {
         <FilterCategoryCard
           title="Attendance Status"
           isFiltered={isOperator ? operatorStatusFilter !== 'all' : statusFilter !== 'all'}
+          last={isOperator}
           testID="category-attendance-status"
         >
           {isOperator ? (
-            <DropdownFilterSelector
-              label="Status"
-              selectedId={operatorStatusFilter}
+            <FilterOptionGroup
+              label="Attendance Status"
+              mode="chips"
+              value={operatorStatusFilter}
               options={OPERATOR_STATUS_OPTIONS}
-              onSelect={(id: string) => setOperatorStatusFilter(id as any)}
-              placeholder="Select Status"
-              minMenuWidth={280}
+              onChange={(id) => setOperatorStatusFilter(id as any)}
             />
           ) : (
-            <DropdownFilterSelector
-              label="Status"
-              selectedId={statusFilter}
+            <FilterOptionGroup
+              label="Attendance Status"
+              mode="chips"
+              value={statusFilter}
               options={MANAGEMENT_STATUS_OPTIONS}
-              onSelect={(id: string) => setStatusFilter(id as any)}
-              placeholder="Select Status"
-              minMenuWidth={280}
+              onChange={(id) => setStatusFilter(id as any)}
             />
           )}
         </FilterCategoryCard>
+
+        {!isOperator && (
+          <>
+            <FilterCategoryCard
+              title="Overtime"
+              isFiltered={overtimeFilter !== 'all'}
+              testID="category-overtime"
+            >
+              <FilterOptionGroup
+                label="Overtime"
+                mode="chips"
+                value={overtimeFilter}
+                options={OVERTIME_OPTIONS}
+                onChange={(id) => setOvertimeFilter(id as any)}
+              />
+            </FilterCategoryCard>
+
+            {stateOptions.length > 1 && (
+              <FilterCategoryCard
+                title="State / Region"
+                isFiltered={stateFilter !== 'all'}
+                testID="category-state"
+              >
+                <FilterOptionGroup
+                  label="State"
+                  mode="accordion"
+                  searchable
+                  searchPlaceholder="Search state..."
+                  value={stateFilter}
+                  options={stateOptions}
+                  onChange={setStateFilter}
+                />
+              </FilterCategoryCard>
+            )}
+
+            <FilterCategoryCard
+              title="Sort By"
+              isFiltered={sortBy !== 'name_asc'}
+              last
+              testID="category-sort-by"
+            >
+              <FilterOptionGroup
+                label="Sort By"
+                mode="list"
+                value={sortBy}
+                options={ATTENDANCE_SORT_OPTIONS}
+                onChange={(id) => setSortBy(id as any)}
+              />
+            </FilterCategoryCard>
+          </>
+        )}
       </FilterSidebar>
     </View>
   );
@@ -1403,41 +1462,11 @@ const styles = StyleSheet.create({
   modalEmpCol: {
     flex: 1,
   },
-  searchFilterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
+  toolbarWrap: {
+    marginBottom: spacingNumeric.sm,
   },
-  searchContainer: {
-    flex: 1,
-    minWidth: 0,
-  },
-  managementFilterBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 44,
-    paddingHorizontal: 12,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  managementResetBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 44,
-    paddingHorizontal: 10,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  activeFilterCountBadge: {
-    marginLeft: 6,
-    backgroundColor: '#ffffff',
-    borderRadius: 8,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+  resultsCountRow: {
+    marginBottom: spacingNumeric.sm,
   },
   fabBadge: {
     position: 'absolute',

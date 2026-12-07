@@ -50,8 +50,8 @@ export default function PreferencesSettingsScreen() {
     router.replace('/settings');
   };
 
-  const handleThemeChange = useCallback((newMode: string) => {
-    setMode(newMode as 'light' | 'dark' | 'system');
+  const handleThemeChange = useCallback((newMode: string, origin?: Parameters<typeof setMode>[1]) => {
+    setMode(newMode as 'light' | 'dark' | 'system', origin);
   }, [setMode]);
 
   const handleToggleHaptics = useCallback((val: boolean) => {
@@ -152,7 +152,7 @@ export default function PreferencesSettingsScreen() {
                 size="md"
                 shape="rounded"
                 style={styles.themeOptionBtn}
-                onPress={() => handleThemeChange(option.id)}
+                onPress={(e) => handleThemeChange(option.id, e)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
                 haptic="select"

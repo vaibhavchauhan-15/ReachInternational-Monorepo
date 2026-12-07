@@ -1,29 +1,21 @@
 "use client";
 
-import React, { useCallback } from "react";
-import {
-  UserCheck,
-  AlertCircle,
-  UserPlus,
-  Wrench,
-  Edit2,
-  Phone,
-} from "lucide-react";
-import { Badge, Button, WhatsAppIcon, useToast } from "@/components/ui";
+import React from "react";
+import { UserCheck, AlertCircle, Wrench } from "lucide-react";
+import { Badge } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import type { User } from "@/lib/types/database";
-import {
-  buildCallUrl,
-  buildWhatsAppUrl,
-  type ShiftReminderContext,
-} from "@reachinternational/utils";
+import { MonitorRowMenu } from "./monitor/MonitorRowMenu";
+import { ShiftBadge } from "./monitor/ShiftBadge";
+import { formatTime } from "@/lib/operations/monitor-format";
 
 export interface TodayShiftMonitorCardProps {
   row: TodayShiftMonitorRow;
   idx: number;
   searchQuery: string;
   canEnterLog: boolean;
+  isAdmin?: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   activeMenuCardKey?: string | null;
@@ -33,104 +25,23 @@ export interface TodayShiftMonitorCardProps {
   operators?: User[];
 }
 
-function formatTime(t: string | null | undefined): string {
-  if (!t) return "—";
-  const str = t.trim();
-  if (str === "—" || str === "-" || str === "") return "—";
-  if (str.includes("AM") || str.includes("PM")) return str;
-  try {
-    const [hStr, mStr] = str.split(":");
-    const h = parseInt(hStr, 10);
-    const m = parseInt(mStr, 10) || 0;
-    if (isNaN(h)) return str;
-    const ampm = h >= 12 ? "PM" : "AM";
-    const h12 = h % 12 || 12;
-    return `${h12}:${String(m).padStart(2, "0")} ${ampm}`;
-  } catch {
-    return str;
-  }
-}
-
 export function TodayShiftMonitorCard({
   row,
   idx,
   searchQuery,
   canEnterLog,
+  isAdmin = false,
   onInitiateAssign,
   onEnterLog,
   selectedDate,
   operators = [],
 }: TodayShiftMonitorCardProps) {
-  const { toast } = useToast();
   const isUnassigned = row.status === "unassigned" || !row.operator_id;
   const isEntered = row.status === "entered";
   const isBreakdown = row.machine_health_status === "breakdown";
   const isMaintenance =
     row.machine_health_status === "under_maintenance" ||
     row.machine_status === "under_maintenance";
-
-  const operatorPhone =
-    row.operator_phone ||
-    operators.find((op) => op.id === row.operator_id)?.phone ||
-    null;
-
-  const reminderCtx: ShiftReminderContext = {
-    operatorName: row.operator_name,
-    operatorPhone: operatorPhone,
-    machineCode: row.machine_code,
-    machineModel: row.machine_model,
-    machineSerialNumber: row.machine_serial_number,
-    clientName: row.client_name,
-    siteName: row.client_city || row.site_name,
-    shiftCode: row.shift_code,
-    shiftName: row.shift_name,
-    shiftStart: row.shift_start,
-    shiftEnd: row.shift_end,
-    logDate: selectedDate || row.log_date,
-    currentMeter: row.current_meter,
-    startMeter: row.start_meter,
-    endMeter: row.end_meter,
-    runningHours: row.running_hours,
-    status: row.status,
-  };
-
-  const handleCallOperator = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!operatorPhone) {
-        toast(
-          "warning",
-          "No Phone Number",
-          `No contact number is registered for ${row.operator_name || "this operator"}.`
-        );
-        return;
-      }
-      const callUrl = buildCallUrl(operatorPhone);
-      if (callUrl) {
-        window.location.href = callUrl;
-      }
-    },
-    [operatorPhone, row.operator_name, toast]
-  );
-
-  const handleWhatsAppOperator = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!operatorPhone) {
-        toast(
-          "warning",
-          "No Phone Number",
-          `No contact number is registered for ${row.operator_name || "this operator"}.`
-        );
-        return;
-      }
-      const waUrl = buildWhatsAppUrl(reminderCtx);
-      if (waUrl) {
-        window.open(waUrl, "_blank", "noopener,noreferrer");
-      }
-    },
-    [operatorPhone, reminderCtx, row.operator_name, toast]
-  );
 
 
   return (
@@ -264,13 +175,12 @@ export function TodayShiftMonitorCard({
         <div className="flex items-baseline gap-2 py-0.5 border-b border-[var(--color-hairline)]/30">
           <span className="w-24 shrink-0 text-muted-foreground font-medium">Shift:</span>
           <div className="flex items-baseline gap-1.5 flex-wrap font-medium">
-            <span className="font-mono font-bold text-[var(--color-ink)]">
-              {row.client_shift_type === "variable" || !row.shift_code
-                ? (row.client_shift_type === "variable" ? "Variable" : "—")
-                : row.shift_code.trim().toUpperCase().startsWith("SHIFT")
-                  ? row.shift_code.trim()
-                  : `Shift ${row.shift_code.trim()}`}
-            </span>
+            <ShiftBadge
+              code={row.shift_code}
+              shiftType={row.client_shift_type}
+              variant="plain"
+              className="font-mono font-bold text-[var(--color-ink)]"
+            />
             {(row.shift_start || row.shift_end) && (
               <span className="text-muted-foreground font-mono text-[11px]">
                 ({formatTime(row.shift_start)} – {formatTime(row.shift_end)})
@@ -336,95 +246,17 @@ export function TodayShiftMonitorCard({
         </div>
       )}
 
-      {/* Action Button Row - Placed at the bottom of the card */}
-      {!isUnassigned ? (
-        <div className="flex items-center gap-2 mt-2 w-full">
-          {/* Call Button */}
-          <button
-            type="button"
-            onClick={handleCallOperator}
-            disabled={!operatorPhone}
-            className={`h-11 min-h-[44px] min-w-[44px] px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              operatorPhone
-                ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
-                : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-muted-foreground/30 cursor-not-allowed opacity-40"
-            }`}
-            title={
-              operatorPhone
-                ? `Call ${row.operator_name || "Operator"}: ${operatorPhone}`
-                : "No phone number available"
-            }
-            aria-label={`Call ${row.operator_name || "Operator"}`}
-          >
-            <Phone size={15} className="shrink-0" />
-            <span className="hidden xs:inline sm:inline">Call</span>
-          </button>
-
-          {/* WhatsApp Button */}
-          <button
-            type="button"
-            onClick={handleWhatsAppOperator}
-            disabled={!operatorPhone}
-            className={`h-11 min-h-[44px] min-w-[44px] px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              operatorPhone
-                ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
-                : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-muted-foreground/30 cursor-not-allowed opacity-40"
-            }`}
-            title={
-              operatorPhone
-                ? `WhatsApp ${row.operator_name || "Operator"}`
-                : "No phone number available"
-            }
-            aria-label={`Send WhatsApp reminder to ${row.operator_name || "Operator"}`}
-          >
-            <WhatsAppIcon size={15} color="currentColor" />
-            <span className="hidden xs:inline sm:inline">WhatsApp</span>
-          </button>
-
-          {/* Enter / Edit Shift Button */}
-          {canEnterLog ? (
-            <Button
-              variant={isEntered ? "outline" : "primary"}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEnterLog(row);
-              }}
-              className={`flex-1 h-11 min-h-[44px] text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                isEntered
-                  ? "border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-500/10"
-                  : "bg-sky-600 hover:bg-sky-500 text-white"
-              }`}
-            >
-              <Edit2 size={14} className="shrink-0" />
-              <span className="truncate">{isEntered ? "Add Shift" : "Enter Shift"}</span>
-            </Button>
-          ) : null}
-        </div>
-      ) : isUnassigned ? (
-        <Button
-          variant={isBreakdown ? "outline" : "primary"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onInitiateAssign(row);
-          }}
-          className={`w-full min-h-[44px] lg:min-h-0 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer mt-1 ${
-            isBreakdown
-              ? "border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10"
-              : isMaintenance
-              ? "bg-amber-600 hover:bg-amber-500 text-white"
-              : "bg-sky-600 hover:bg-sky-500 text-white"
-          }`}
-        >
-          {isBreakdown || isMaintenance ? <Wrench size={15} /> : <UserPlus size={15} />}
-          <span>
-            {isBreakdown
-              ? `Activate & Assign ${row.machine_model || row.machine_code}`
-              : isMaintenance
-              ? `Activate & Assign ${row.machine_model || row.machine_code}`
-              : `Assign Operator to ${row.machine_model || row.machine_code}`}
-          </span>
-        </Button>
-      ) : null}
+      {/* Action Button Row - shared with the desktop table */}
+      <MonitorRowMenu
+        row={row}
+        canEnterLog={canEnterLog}
+        isAdmin={isAdmin}
+        selectedDate={selectedDate}
+        operators={operators}
+        layout="card"
+        onInitiateAssign={onInitiateAssign}
+        onEnterLog={onEnterLog}
+      />
     </div>
   );
 }

@@ -188,7 +188,7 @@ export function MonthSelect({
           type="button"
           onClick={handlePrevMonth}
           disabled={disabled || (currentYear <= minYear && currentMonthIndex === 0)}
-          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs transition-all active:scale-95 cursor-pointer"
+          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer"
           title="Previous Month"
           aria-label="Previous Month"
         >
@@ -203,7 +203,7 @@ export function MonthSelect({
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        className={`inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-lg border text-xs font-semibold select-none shadow-xs transition-all cursor-pointer min-w-0 ${
+        className={`inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-lg border text-xs font-semibold select-none shadow-xs motion-press cursor-pointer min-w-0 ${
           compact ? "h-9 sm:h-8 px-2 sm:px-2.5" : "h-10 sm:h-9 px-2.5 sm:px-3"
         } ${
           isOpen
@@ -229,7 +229,7 @@ export function MonthSelect({
           type="button"
           onClick={handleNextMonth}
           disabled={disabled || (currentYear >= maxYear && currentMonthIndex === 11)}
-          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs transition-all active:scale-95 cursor-pointer"
+          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer"
           title="Next Month"
           aria-label="Next Month"
         >

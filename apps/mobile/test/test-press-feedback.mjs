@@ -61,54 +61,55 @@ for (const variant of EXPECTED_VARIANTS) {
 }
 console.log(`  ✓ All ${EXPECTED_VARIANTS.length} canonical touch variants declared`);
 
-// ─── 2. Material Design 3 & Platform Color Tokens ───
-console.log('\n--- 2. Material Design 3 & Theme-Aware State Layers ---');
+// ─── 2. Unified UI-Thread Opacity & Zero-Ripple Invariants ───
+console.log('\n--- 2. Unified UI-Thread Opacity & Zero-Ripple Invariants ---');
 
 assert.ok(
-  feedbackSource.includes('rgba(255, 255, 255, 0.22)'),
-  'High-contrast white ripple required on primary & danger buttons'
+  !feedbackSource.includes('rippleColor') &&
+    !feedbackSource.includes('getRippleColor') &&
+    !feedbackSource.includes('borderless') &&
+    !feedbackSource.includes('pressedBackgroundColor'),
+  'Circular Android ripple tokens and pressedBackgroundColor overrides MUST be removed from feedback.ts'
 );
 assert.ok(
-  feedbackSource.includes('rgba(23, 23, 23, 0.08)'),
-  'Light mode ink ripple required for standard surfaces'
+  feedbackSource.includes('Object.freeze'),
+  'Feedback configs MUST be frozen at module scope (zero hot-path allocations)'
 );
 assert.ok(
-  feedbackSource.includes('rgba(255, 255, 255, 0.12)'),
-  'Dark mode ink ripple required for elevated surfaces'
+  feedbackSource.includes('activeOpacity') &&
+    feedbackSource.includes('inMs') &&
+    feedbackSource.includes('outMs'),
+  'Feedback configs MUST expose activeOpacity and inMs/outMs timing curves'
 );
-assert.ok(
-  feedbackSource.includes('rgba(2, 132, 199, 0.12)') || feedbackSource.includes('rgba(14, 165, 233, 0.16)'),
-  'Reach sky blue tinted state layer required for navigation tabs'
-);
-console.log('  ✓ Theme-aware state layers and contrast ratios compliant');
+console.log('  ✓ Circular ripple helpers removed; unified UI-thread opacity & timing presets frozen');
 
 // ─── 3. Micro-Scale & Layout Safety Invariants ───
 console.log('\n--- 3. Geometric Integrity & Zero-Layout-Shift Invariants ---');
 
 // Cards, KPI grids, list rows, and icons MUST have scale: 1.0 to prevent text blurriness,
 // layout shifts, and Android elevation clipping.
-const cardSectionMatch = feedbackSource.match(/case 'card':[\s\S]*?case 'cardSelect':/);
+const cardSectionMatch = feedbackSource.match(/card:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(cardSectionMatch, 'Card section found in feedback.ts');
 assert.ok(
   cardSectionMatch[0].includes('scale: 1.0'),
   'Card variant MUST enforce scale: 1.0 (zero layout shift)'
 );
 
-const iconSectionMatch = feedbackSource.match(/case 'icon':[\s\S]*?case 'card':/);
+const iconSectionMatch = feedbackSource.match(/icon:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(iconSectionMatch, 'Icon section found in feedback.ts');
 assert.ok(
   iconSectionMatch[0].includes('scale: 1.0'),
   'Icon/IconButton variant MUST enforce scale: 1.0 (zero glyph distortion)'
 );
 
-const rowSectionMatch = feedbackSource.match(/case 'listRow':[\s\S]*?case 'navTab':/);
+const rowSectionMatch = feedbackSource.match(/listRow:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(rowSectionMatch, 'ListRow section found in feedback.ts');
 assert.ok(
   rowSectionMatch[0].includes('scale: 1.0'),
   'ListRow/DropdownOption variant MUST enforce scale: 1.0 (dense alignment preserved)'
 );
 
-const navSectionMatch = feedbackSource.match(/case 'navTab':[\s\S]*?case 'toggle':/);
+const navSectionMatch = feedbackSource.match(/navTab:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(navSectionMatch, 'NavTab section found in feedback.ts');
 assert.ok(
   navSectionMatch[0].includes('scale: 1.0'),
@@ -133,16 +134,25 @@ assert.ok(
   'Pressable MUST use AnimatedRNPressable for UI-thread animations'
 );
 assert.ok(
-  pressableSource.includes('android_ripple={androidRipple}'),
-  'Pressable MUST bind native android_ripple'
+  pressableSource.includes('android_ripple={undefined}') &&
+    !pressableSource.includes('android_ripple={androidRipple}'),
+  'Pressable MUST explicitly disable Android RippleDrawable (android_ripple={undefined})'
+);
+assert.ok(
+  !pressableSource.includes('rippleRadius') && !pressableSource.includes('resolvePressStyle'),
+  'Pressable MUST NOT pass rippleRadius or run JS-thread resolvePressStyle'
+);
+assert.ok(
+  pressableSource.includes('Easing.bezier') && pressableSource.includes('ReduceMotion.System'),
+  'Pressable MUST use UI-thread Easing.bezier with system ReduceMotion respect'
 );
 assert.ok(
   pressableSource.includes('usePressProgress'),
   'Pressable MUST export usePressProgress context'
 );
 assert.ok(
-  pressableSource.includes('resolvePressStyle'),
-  'Pressable MUST implement platform-specific resolvePressStyle (iOS activeOpacity)'
+  pressableSource.includes("typeof style === 'function' || typeof children === 'function'"),
+  'Pressable MUST skip React setState re-renders unless style/children callback is present'
 );
 assert.ok(
   pressableSource.includes('opacity: 0.38'),
@@ -152,7 +162,7 @@ assert.ok(
   pressableSource.includes('HIT_SLOP_MIN_48'),
   'Pressable MUST enforce minimum 48dp touch targets on small touchables'
 );
-console.log('  ✓ Pressable.tsx implements forwardRef, RenderThread ripple, iOS activeOpacity & hitSlop');
+console.log('  ✓ Pressable.tsx implements forwardRef, zero android_ripple, UI-thread opacity+scale Easing.bezier & hitSlop');
 
 // ─── 5. Component Migration Verification ───
 console.log('\n--- 5. Component Migration Verification ---');

@@ -34,6 +34,13 @@
 import { createClient } from '@supabase/supabase-js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {
+  createEphemeralTestUser,
+  deleteEphemeralClients,
+  deleteEphemeralMachines,
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 const envContent = fs.readFileSync('.env.local', 'utf8');
 const urlMatch = envContent.match(/NEXT_PUBLIC_SUPABASE_URL=([^\r\n]+)/);
@@ -176,12 +183,15 @@ async function run() {
   const cleanupMachines = [];
   const cleanupAssignmentIds = [];
   const cleanupLogIds = [];
+  const cleanupUserIds = [];
 
   console.log('========================================================================');
   console.log('🧪 COMPREHENSIVE E2E SHIFT ENTRY & OPERATOR ASSIGNMENT VERIFICATION (DEV)');
   console.log('========================================================================\n');
 
   try {
+    await sweepStaleTestUsersByEmailPrefixes(supabase, ['qa-e2e-op-']);
+
     // Resolve clean real Dev actors
     const { data: users } = await supabase
       .from('users')
@@ -197,27 +207,36 @@ async function run() {
     const supUnauth = supervisors.find((s) => s.id !== supAuth?.id) || null;
     const ops = users.filter((u) => u.role === 'operator');
 
-    assert(superAdmin && admin && manager && hrUser && supAuth && ops.length >= 4, 'Required Dev users must exist');
+    assert(superAdmin && admin && manager && hrUser && supAuth, 'Required Dev users must exist');
 
-    // Pick operators cleanly:
-    // Priority 1: operators free on ALL dates dayMinus4..tomorrow
-    // Priority 2: operators free on today (zero assignments valid on today)
-    const { data: allRecentOma } = await supabase
-      .from('operator_machine_assignments')
-      .select('operator_id, valid_from, valid_to, is_active')
-      .or(`is_active.eq.true,and(valid_from.lte.${tomorrow},or(valid_to.is.null,valid_to.gte.${dayMinus4}))`);
-    const busyAny = new Set((allRecentOma || []).map((a) => a.operator_id));
-    const busyToday = new Set(
-      (allRecentOma || [])
-        .filter((a) => a.is_active && a.valid_from <= today && (!a.valid_to || a.valid_to >= today))
-        .map((a) => a.operator_id)
-    );
-    const orderedOps = [
-      ...ops.filter((o) => !busyAny.has(o.id)),
-      ...ops.filter((o) => busyAny.has(o.id) && !busyToday.has(o.id)),
-      ...ops.filter((o) => busyToday.has(o.id)),
-    ];
-    const [op1, op2, op3, op4] = orderedOps.slice(0, 4);
+    // Pick ONLY genuinely idle operators (zero OMA dayMinus4..tomorrow AND zero active COA),
+    // and provision ephemeral isolated operators under qa-e2e-op- when Dev lacks 4 idle operators.
+    const [{ data: allRecentOma }, { data: allActiveCoa }] = await Promise.all([
+      supabase
+        .from('operator_machine_assignments')
+        .select('operator_id, valid_from, valid_to, is_active')
+        .or(`is_active.eq.true,and(valid_from.lte.${tomorrow},or(valid_to.is.null,valid_to.gte.${dayMinus4}))`),
+      supabase
+        .from('client_operator_assignments')
+        .select('operator_id')
+        .eq('is_active', true),
+    ]);
+    const busyAny = new Set([
+      ...(allRecentOma || []).map((a) => a.operator_id),
+      ...(allActiveCoa || []).map((a) => a.operator_id),
+    ]);
+    const freeOps = ops.filter((o) => !busyAny.has(o.id)).slice(0, 4);
+    while (freeOps.length < 4) {
+      const n = freeOps.length + 1;
+      const uid = await createEphemeralTestUser(supabase, {
+        emailPrefix: 'qa-e2e-op',
+        fullName: `QA E2E Operator ${n}`,
+        role: 'operator',
+      });
+      cleanupUserIds.push(uid);
+      freeOps.push({ id: uid, full_name: `QA E2E Operator ${n}`, role: 'operator', status: 'active' });
+    }
+    const [op1, op2, op3, op4] = freeOps;
 
     console.log(`Using Actors: Admin=${admin.full_name}, Sup=${supAuth.full_name}, Op1=${op1.full_name}, Op2=${op2.full_name}, Op3=${op3.full_name}, Op4=${op4.full_name}\n`);
 
@@ -245,12 +264,14 @@ async function run() {
       mFixB1.id, mFixZero.id, mVar1.id, mVar2.id, mYardIdle.id
     );
 
-    // Clear test dates for testOps just in case
-    await supabase
-      .from('machine_hour_logs')
-      .delete()
-      .in('operator_id', [op1.id, op2.id, op3.id, op4.id])
-      .in('log_date', [dayMinus4, dayMinus3, dayMinus2, yesterday, today]);
+    // Never mutate real seeded users' historical logs; only ephemeral operators if any exist
+    if (cleanupUserIds.length > 0) {
+      await supabase
+        .from('machine_hour_logs')
+        .delete()
+        .in('operator_id', cleanupUserIds)
+        .in('log_date', [dayMinus4, dayMinus3, dayMinus2, yesterday, today]);
+    }
 
     // Clean any test assignments on our testOps for today/yesterday/tomorrow before assigning
     const trackAssignment = (id) => { if (id) cleanupAssignmentIds.push(id); };
@@ -839,7 +860,22 @@ async function run() {
     console.log('\n--- SUITE 4: Operator Assignment (Fixed-Shift & Variable-Shift + Cross-Model) ---');
     // =========================================================================
 
-    await test('4.1 Fixed client assignment: 3 operators A/B/C succeed; duplicate shift slot fails; 4th operator fails', async () => {
+    await test('4.1 Fixed client assignment: cross-client requires confirm, then 3 operators A/B/C succeed; duplicate slot fails', async () => {
+      // Op1 is currently assigned to fixClientA (mFixA1). Moving Op1 to fixClientB (mFixB1) without confirmation -> OPERATOR_OTHER_CLIENT_ASSIGNED
+      const { data: blockedCross } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+        p_machine_id: mFixB1.id,
+        p_operators: [
+          { operatorId: op1.id, shiftCode: 'B' },
+          { operatorId: op2.id, shiftCode: 'A' },
+          { operatorId: op3.id, shiftCode: 'C' },
+        ],
+        p_caller_id: admin.id,
+        p_assignment_date: today,
+      });
+      assert.equal(blockedCross?.success, false);
+      assert.equal(blockedCross?.code, 'OPERATOR_OTHER_CLIENT_ASSIGNED');
+
+      // Proceed & Unassign Other Clients -> cleanly end-dates mFixA1 (fixClientA) while keeping hour logs intact
       const { data: r1, error: e1 } = await supabase.rpc('save_machine_roster_on_date_atomic', {
         p_machine_id: mFixB1.id,
         p_operators: [
@@ -849,6 +885,7 @@ async function run() {
         ],
         p_caller_id: admin.id,
         p_assignment_date: today,
+        p_unassign_other_clients: true,
       });
       assert(!e1 && r1?.success, e1?.message || r1?.error);
       (r1.operators || []).forEach((o) => trackAssignment(o.assignment_id));
@@ -868,7 +905,20 @@ async function run() {
       assert.equal(dupSlot?.code, 'DUPLICATE_SHIFT_CODE');
     });
 
-    await test('4.2 Variable client assignment: NULL shift_code, multi-operator allowed, duplicate operator rejected', async () => {
+    await test('4.2 Variable client assignment: cross-client blocked without confirm; with unassign gives NULL shift_code & rejects duplicate operator', async () => {
+      // op2 and op3 are currently on fixClientB (mFixB1)
+      const { data: blockedVar } = await supabase.rpc('save_machine_roster_on_date_atomic', {
+        p_machine_id: mVar1.id,
+        p_operators: [
+          { operatorId: op2.id, shiftStartTime: '08:00:00', shiftEndTime: '16:00:00' },
+          { operatorId: op3.id, shiftStartTime: '08:00:00', shiftEndTime: '16:00:00' },
+        ],
+        p_caller_id: admin.id,
+        p_assignment_date: today,
+      });
+      assert.equal(blockedVar?.success, false);
+      assert.equal(blockedVar?.code, 'OPERATOR_OTHER_CLIENT_ASSIGNED');
+
       const { data: vr, error: ve } = await supabase.rpc('save_machine_roster_on_date_atomic', {
         p_machine_id: mVar1.id,
         p_operators: [
@@ -877,6 +927,7 @@ async function run() {
         ],
         p_caller_id: admin.id,
         p_assignment_date: today,
+        p_unassign_other_clients: true,
       });
       assert(!ve && vr?.success, ve?.message || vr?.error);
       (vr.operators || []).forEach((o) => trackAssignment(o.assignment_id));
@@ -897,20 +948,31 @@ async function run() {
       assert.equal(vDup?.code, 'DUPLICATE_OPERATOR');
     });
 
-    await test('4.3 CRITICAL CROSS-MODEL: Assigning operator simultaneously to Fixed Shift A AND Variable Client -> SUCCEEDS in BOTH directions', async () => {
-      // Op1 currently has Shift A (06:00-14:00) on mFixA1 AND Shift B (14:00-22:00) on mFixB1 -> total 2 shifts.
-      // Assign Op1 onto Variable machine mVar2 (uses placeholder 08:00-16:00 which previously overlapped 06:00-14:00!) -> MUST SUCCEED
-      const { data: addVar, error: addVarErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+    await test('4.3 ONE-CLIENT-AT-A-TIME: Fixed <-> Variable client transfer blocks by default and transfers cleanly when confirmed', async () => {
+      // Op1 currently has Shift B on fixClientB (mFixB1). Trying mVar2 (varClient) without confirm -> OPERATOR_OTHER_CLIENT_ASSIGNED
+      const { data: blockedAddVar } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
         p_machine_id: mVar2.id,
         p_operator_id: op1.id,
         p_assigned_by: admin.id,
         p_assignment_date: today,
       });
-      assert(!addVarErr && addVar?.success, `Fixed -> Variable failed: ${addVarErr?.message || addVar?.error}`);
+      assert.equal(blockedAddVar?.success, false);
+      assert.equal(blockedAddVar?.code, 'OPERATOR_OTHER_CLIENT_ASSIGNED');
+
+      // Confirmed transfer from fixClientB -> varClient -> MUST SUCCEED
+      const { data: addVar, error: addVarErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+        p_machine_id: mVar2.id,
+        p_operator_id: op1.id,
+        p_assigned_by: admin.id,
+        p_assignment_date: today,
+        p_unassign_other_clients: true,
+      });
+      assert(!addVarErr && addVar?.success, `Fixed -> Variable transfer failed: ${addVarErr?.message || addVar?.error}`);
       trackAssignment(addVar.assignment_id);
       assert.equal(addVar.shift_code, null);
 
-      // Reverse direction on tomorrow: FIRST assign Op4 to Variable machine mVar1, THEN assign Op4 to Fixed mFixA2 Shift A (06:00-14:00) -> MUST SUCCEED
+      // Reverse direction on tomorrow: FIRST assign Op4 to Variable machine mVar1 (varClient),
+      // verify FixA2 (fixClientA) warns with OPERATOR_OTHER_CLIENT_ASSIGNED, THEN transfer cleanly with p_unassign_other_clients: true
       const { data: rVarTom, error: eVarTom } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
         p_machine_id: mVar1.id,
         p_operator_id: op4.id,
@@ -920,20 +982,43 @@ async function run() {
       assert(!eVarTom && rVarTom?.success, eVarTom?.message || rVarTom?.error);
       trackAssignment(rVarTom.assignment_id);
 
-      const { data: rFixTom, error: eFixTom } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+      const { data: rFixBlocked } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
         p_machine_id: mFixA2.id,
         p_operator_id: op4.id,
         p_shift_code: 'A',
         p_assigned_by: admin.id,
         p_assignment_date: tomorrow,
       });
-      assert(!eFixTom && rFixTom?.success, `Variable -> Fixed failed: ${eFixTom?.message || rFixTom?.error}`);
+      assert.equal(rFixBlocked?.success, false);
+      assert.equal(rFixBlocked?.code, 'OPERATOR_OTHER_CLIENT_ASSIGNED');
+
+      const { data: rFixTom, error: eFixTom } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+        p_machine_id: mFixA2.id,
+        p_operator_id: op4.id,
+        p_shift_code: 'A',
+        p_assigned_by: admin.id,
+        p_assignment_date: tomorrow,
+        p_unassign_other_clients: true,
+      });
+      assert(!eFixTom && rFixTom?.success, `Variable -> Fixed transfer failed: ${eFixTom?.message || rFixTom?.error}`);
       trackAssignment(rFixTom.assignment_id);
       assert.equal(rFixTom.shift_code, 'A');
     });
 
-    await test('4.4 Fixed-client time overlap across two fixed machines -> REJECTED with SHIFT_OVERLAP_CONFLICT', async () => {
-      // Op2 is on mFixB1 Shift A (06:00-14:00) today -> try assigning Op2 to mFixA2 Shift A (06:00-14:00) today
+    await test('4.4 Same-client multi-machine Shift overlap -> REJECTED with SHIFT_OVERLAP_CONFLICT; different shift same client -> ALLOWED', async () => {
+      // Transfer Op2 cleanly to fixClientA (mFixA1 Shift A) first
+      const { data: toFA1, error: eFA1 } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+        p_machine_id: mFixA1.id,
+        p_operator_id: op2.id,
+        p_shift_code: 'A',
+        p_assigned_by: admin.id,
+        p_assignment_date: today,
+        p_unassign_other_clients: true,
+      });
+      assert(!eFA1 && toFA1?.success, eFA1?.message || toFA1?.error);
+      trackAssignment(toFA1.assignment_id);
+
+      // Same client (fixClientA) overlapping Shift A on mFixA2 today -> SHIFT_OVERLAP_CONFLICT
       const { data: ov } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
         p_machine_id: mFixA2.id,
         p_operator_id: op2.id,
@@ -943,6 +1028,17 @@ async function run() {
       });
       assert.equal(ov?.success, false);
       assert.equal(ov?.code, 'SHIFT_OVERLAP_CONFLICT');
+
+      // Same client (fixClientA) NON-overlapping Shift B on mFixA2 today -> ALLOWED (same client multi-machine OK)
+      const { data: sameClientOk, error: sameClientErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+        p_machine_id: mFixA2.id,
+        p_operator_id: op2.id,
+        p_shift_code: 'B',
+        p_assigned_by: admin.id,
+        p_assignment_date: today,
+      });
+      assert(!sameClientErr && sameClientOk?.success, sameClientErr?.message || sameClientOk?.error);
+      trackAssignment(sameClientOk.assignment_id);
     });
 
     await test('4.5 Zero-configured-shift fixed client (mFixZero) fallback S1/S2/S3 + status guards & date window', async () => {
@@ -952,6 +1048,7 @@ async function run() {
         p_shift_code: 'S1',
         p_assigned_by: admin.id,
         p_assignment_date: today,
+        p_unassign_other_clients: true,
       });
       assert(!zErr && zRes?.success, zErr?.message || zRes?.error);
       trackAssignment(zRes.assignment_id);
@@ -981,22 +1078,17 @@ async function run() {
 
   } finally {
     console.log('\n🧹 Cleaning up temporary E2E records from Dev DB...');
+    if (cleanupAssignmentIds.length > 0) {
+      await supabase.from('audit_logs').delete().in('entity_id', cleanupAssignmentIds);
+    }
     if (cleanupLogIds.length > 0) {
       await supabase.from('machine_log_reviews').delete().in('log_id', cleanupLogIds);
       await supabase.from('machine_hour_logs').delete().in('id', cleanupLogIds);
     }
-    if (cleanupAssignmentIds.length > 0) {
-      await supabase.from('operator_machine_assignments').delete().in('id', cleanupAssignmentIds);
-    }
-    if (cleanupMachines.length > 0) {
-      await supabase.from('machine_hour_logs').delete().in('machine_id', cleanupMachines);
-      await supabase.from('operator_machine_assignments').delete().in('machine_id', cleanupMachines);
-      await supabase.from('machines').delete().in('id', cleanupMachines);
-    }
-    if (cleanupClients.length > 0) {
-      await supabase.from('client_shift_codes').delete().in('client_id', cleanupClients);
-      await supabase.from('clients').delete().in('id', cleanupClients);
-    }
+    await deleteEphemeralMachines(supabase, cleanupMachines);
+    await deleteEphemeralClients(supabase, cleanupClients);
+    await deleteEphemeralUsersByIds(supabase, cleanupUserIds);
+    await sweepStaleTestUsersByEmailPrefixes(supabase, ['qa-e2e-op-']);
     console.log('Cleanup complete.');
   }
 

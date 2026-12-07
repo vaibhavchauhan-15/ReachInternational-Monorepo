@@ -17,6 +17,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import {
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -602,33 +606,45 @@ async function liveChecks() {
   }
 
   console.log('\n7. Cleanup...');
+}
+
+async function cleanupAll() {
   if (createdNotificationIds.length) {
+    await admin.from('push_tickets').delete().in('notification_id', createdNotificationIds);
     await admin.from('notifications').delete().in('id', createdNotificationIds);
   }
   if (createdDeviceIds.length) {
     await admin.from('push_devices').delete().in('id', createdDeviceIds);
   }
-  // push_tickets cascade with notifications
-  for (const uid of createdUserIds) {
-    await admin.from('push_devices').delete().eq('user_id', uid);
-    await admin.from('user_notification_preferences').delete().eq('user_id', uid);
-    await admin.from('notifications').delete().eq('user_id', uid);
-    await admin.auth.admin.deleteUser(uid);
-  }
-  note(true, 'All test fixtures cleaned up');
+  await deleteEphemeralUsersByIds(admin, createdUserIds);
+  await sweepStaleTestUsersByEmailPrefixes(admin, ['push-hard-']);
+  note(true, 'All test fixtures & ephemeral test users cleaned up');
 }
 
 // ---------------------------------------------------------------------------
+let runErr = null;
 try {
   console.log('\n================================================================');
   console.log('  PUSH NOTIFICATIONS HARDENING & NEGATIVE SECURITY SUITE        ');
   console.log('================================================================\n');
+  await sweepStaleTestUsersByEmailPrefixes(admin, ['push-hard-']);
   staticChecks();
   await liveChecks();
-  console.log('\n--- ALL PUSH HARDENING NEGATIVE TESTS PASSED ---\n');
-  process.exit(0);
 } catch (err) {
+  runErr = err;
   console.error('\n[PUSH HARDENING TEST FAILED]', err?.message || err);
   console.error(err?.stack || '');
+} finally {
+  try {
+    await cleanupAll();
+  } catch (cleanupErr) {
+    console.error('\n[PUSH HARDENING CLEANUP FAILED]', cleanupErr?.message || cleanupErr);
+    process.exit(1);
+  }
+}
+
+if (runErr) {
   process.exit(1);
 }
+console.log('\n--- ALL PUSH HARDENING NEGATIVE TESTS PASSED ---\n');
+process.exit(0);

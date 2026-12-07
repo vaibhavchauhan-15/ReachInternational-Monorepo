@@ -115,7 +115,7 @@ export async function GET(
               current_supervisor_id,
               operator_ids,
               supervisor_ids,
-              client:clients(id, company_name, shift_type)
+              client:clients(id, company_name, shift_type, machine_type)
             `)
             .not("status", "in", '("decommissioned","scrapped")')
             .order("machine_id", { ascending: true });
@@ -148,6 +148,7 @@ export async function GET(
             current_supervisor_id: m.current_supervisor_id || null,
             client_name: m.client?.company_name || null,
             client_shift_type: m.client?.shift_type === "variable" ? ("variable" as const) : ("fixed" as const),
+            client_machine_type: m.client?.machine_type === "variable" ? ("variable" as const) : ("fixed" as const),
             client: m.client || null,
             operator_ids: Array.isArray(m.operator_ids) ? m.operator_ids : [],
             supervisor_ids: Array.isArray(m.supervisor_ids) ? m.supervisor_ids : [],
@@ -155,7 +156,18 @@ export async function GET(
         })()
       : Promise.resolve(undefined);
 
-    const [machineRes, assignmentsRes, candidateOperators, otherAssignments, assignableMachines] = await Promise.all([
+    const clientAssignmentsPromise = supabase
+      .from("client_operator_assignments")
+      .select(`
+        operator_id,
+        client_id,
+        shift_code,
+        operator:users!client_operator_assignments_operator_id_fkey(id, full_name),
+        client:clients!client_operator_assignments_client_id_fkey(id, company_name)
+      `)
+      .eq("is_active", true);
+
+    const [machineRes, assignmentsRes, candidateOperators, otherAssignments, assignableMachines, clientAssignmentsRes] = await Promise.all([
       supabase
         .from("machines")
         .select(`
@@ -170,7 +182,7 @@ export async function GET(
           supervisor_ids,
           current_operator_id,
           operator_ids,
-          client:clients!machines_client_id_fkey(id, company_name, shift_type)
+          client:clients!machines_client_id_fkey(id, company_name, shift_type, machine_type)
         `)
         .eq("id", id)
         .maybeSingle(),
@@ -201,6 +213,7 @@ export async function GET(
       skipOperators ? Promise.resolve(undefined) : getActiveOperatorsForUser(user.id, user.role),
       getActiveOperatorMachineAssignments(assignmentDate, user.id, user.role),
       machinesPromise,
+      clientAssignmentsPromise,
     ]);
 
     if (machineRes.error) {
@@ -302,6 +315,19 @@ export async function GET(
       };
     });
 
+    const clientAssignments = (clientAssignmentsRes.data || []).map((row: any) => {
+      const op = Array.isArray(row.operator) ? row.operator[0] : row.operator;
+      const cl = Array.isArray(row.client) ? row.client[0] : row.client;
+      return {
+        operatorId: row.operator_id,
+        operatorName: op?.full_name || "Operator",
+        clientId: row.client_id,
+        clientName: cl?.company_name || null,
+        shiftCode: row.shift_code || null,
+        source: "client" as const,
+      };
+    });
+
     return NextResponse.json(
       {
         success: true,
@@ -319,6 +345,7 @@ export async function GET(
         ...(candidateOperators !== undefined ? { operators: candidateOperators } : {}),
         ...(assignableMachines !== undefined ? { machines: assignableMachines } : {}),
         other_assignments: otherAssignments,
+        client_assignments: clientAssignments,
       },
       { status: 200, headers: NO_CACHE_HEADERS }
     );
@@ -390,6 +417,7 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const rawOperators = body.operators || [];
     const activateMachine = Boolean(body.activateMachine);
+    const unassignOtherClients = Boolean(body.unassignOtherClients ?? body.unassign_other_clients);
 
     // Sanitize any placeholder non-time strings and normalize to SQL TIME (HH:MM:SS)
     const sanitizedOperators = (rawOperators || []).map((op: any) => ({
@@ -422,16 +450,26 @@ export async function POST(
         activateMachine,
         supervisorIds: undefined,
         assignmentDate,
+        unassignOtherClients,
       },
       { id: user.id, role: user.role }
     );
 
     if (!res.success || res.error) {
-      const httpStatus = res.code === "FORBIDDEN" ? 403 : 400;
+      const httpStatus =
+        res.code === "FORBIDDEN"
+          ? 403
+          : res.code === "OPERATOR_OTHER_CLIENT_ASSIGNED"
+            ? 409
+            : 400;
       return NextResponse.json(
         {
           error: res.error || "Failed to update operator roster.",
           code: res.code,
+          existingClientId: res.existingClientId,
+          existingClientName: res.existingClientName,
+          conflictingMachines: res.conflictingMachines,
+          conflicts: res.conflicts,
         },
         { status: httpStatus, headers: NO_CACHE_HEADERS }
       );
@@ -439,8 +477,9 @@ export async function POST(
 
     // Revalidate additional route cache tags
     try {
-      revalidateTag(TAGS.machinesMeta, "max");
-      revalidateTag(TAGS.operationsAssignments, "max");
+      revalidateTag(TAGS.machinesMeta, { expire: 0 });
+      revalidateTag(TAGS.operationsAssignments, { expire: 0 });
+      revalidateTag(TAGS.clients, { expire: 0 });
     } catch (tagErr) {
       console.warn("[api/machines/operators] Cache tag revalidation warning:", tagErr);
     }

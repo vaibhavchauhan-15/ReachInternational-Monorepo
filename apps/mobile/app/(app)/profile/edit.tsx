@@ -3,6 +3,10 @@ import { View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../../lib/auth/useAuth';
 import { useTheme, MobileHeader } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { ProfileEditForm } from '../../../components/profile/ProfileEditForm';
 import { ProfileEditSkeleton } from '../../../components/profile/ProfileEditSkeleton';
 import { supabase } from '../../../lib/supabase';
@@ -12,6 +16,7 @@ export default function ProfileEditScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { user, userProfile } = useAuth();
+  const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
 
   const [existingDocuments, setExistingDocuments] = useState<UserDocumentInfo[]>([]);
   const [pendingRequest, setPendingRequest] = useState<any | null>(null);
@@ -56,21 +61,26 @@ export default function ProfileEditScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="Edit Profile"
-        subtitle="Update personal details, banking, and statutory documents"
-        showBack={true}
-        onPressBack={handleBack}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Edit Profile"
+          subtitle="Update personal details, banking, and statutory documents"
+          showBack={true}
+          onPressBack={handleBack}
+        />
+      </CollapsibleTopChrome>
 
       {loading ? (
-        <ProfileEditSkeleton />
+        <View style={{ flex: 1, paddingTop: chrome.topInset }}>
+          <ProfileEditSkeleton />
+        </View>
       ) : (
         <KeyboardAvoidingView
           style={styles.content}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ProfileEditForm
+            chrome={chrome}
             currentUser={userProfile || user}
             existingDocuments={existingDocuments}
             pendingRequest={pendingRequest}

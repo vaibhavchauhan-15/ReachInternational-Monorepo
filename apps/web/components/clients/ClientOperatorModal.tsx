@@ -10,6 +10,7 @@ export interface ClientOperatorModalProps {
   clientId: string;
   clientName: string;
   clientShiftType?: "fixed" | "variable" | null;
+  clientMachineType?: "fixed" | "variable" | null;
   onSuccess: (newAssignment: ClientOperatorItem) => void;
   onError?: (errorMessage: string) => void;
 }

@@ -2,9 +2,10 @@
 
 import crypto from "crypto";
 
-import { revalidateTag, revalidatePath } from "next/cache";
+import { revalidateTag, revalidatePath, updateTag } from "next/cache";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { CACHE_TAGS, TAGS } from "@/lib/cache";
 import { logAudit } from "@/lib/audit";
 import type { User } from "@/lib/types/database";
@@ -19,8 +20,12 @@ import {
   DeleteHourLogSchema,
   ReviewMachineLogSchema,
   SetClientShiftTypeSchema,
+  SetClientOperatingModelSchema,
+  OPERATIONS_EXPORT_BATCH_SIZE,
+  OPERATIONS_EXPORT_PREVIEW_ROWS,
+  OperationsExportQuerySchema,
 } from "@reachinternational/validation";
-import { isManagerOrAbove, isSupervisorOrAbove } from "@reachinternational/permissions";
+import { isAdminRole, isManagerOrAbove, isSupervisorOrAbove } from "@reachinternational/permissions";
 import { isOperatorUnderSupervisor } from "@/lib/data/operations/supervisor-operators";
 import {
   computeShiftTiming,
@@ -34,13 +39,19 @@ import {
   addDaysToDateStr,
   getISTDateString,
   isShiftEndInFuture,
-  resolveOperationsDateRange,
-  resolveSiteMatchCandidates,
   calculateShiftWorkingHours,
   parseOperationalErrorMessage,
+  normalizeOperationsSearchTerm,
+  operationsSearchPattern,
   type OperationalErrorContext,
 } from "@reachinternational/utils";
 import { formatHourLogsData, fetchHourLogsResiliently } from "@/lib/queries/operators";
+import {
+  countOperationsExportRows,
+  fetchOperationsExportBatch,
+  normalizeExportLogRecord,
+  type OperationsExportCursor,
+} from "@/lib/operations/export-filters";
 import {
   getOperationsClientLogsData,
   getOperationsMachineLogsData,
@@ -165,7 +176,7 @@ async function checkShiftOverlapServer(
         if (checkIntervalOverlap(targetStart, targetEnd, exStart, exEnd)) {
           return {
             hasOverlap: true,
-            errorMessage: `Shift time overlap detected: The requested shift (${timing.resolvedRangeFormatted}) overlaps with an existing log (${exRangeFormatted}) on this machine. A new log must start at or after the previous log's end time.`,
+            errorMessage: `This machine already has a shift (${exRangeFormatted}) overlapping ${timing.resolvedRangeFormatted}.`,
           };
         }
       }
@@ -216,7 +227,7 @@ async function checkShiftOverlapServer(
             const machineName = (log.machines as any)?.machine_id || "another machine";
             return {
               hasOverlap: true,
-              errorMessage: `Operator shift overlap detected: The operator is already logged for a shift (${exRangeFormatted}) on equipment ${machineName}. An operator cannot operate multiple machines concurrently.`,
+              errorMessage: `Operator shift overlap: Operator is already logged on ${machineName} (${exRangeFormatted}).`,
             };
           }
         }
@@ -322,7 +333,15 @@ export async function submitOperatorHourLogAction(payload: {
   // Schema Validation (Stage 2: validate)
   const parsed = SubmitHourLogSchema.safeParse(payload);
   if (!parsed.success) {
-    return shiftInputError("Check Shift Details", parsed.error.issues[0]?.message || "Check the shift details and try again.", "VALIDATION_FAILED");
+    const firstIssueMsg = parsed.error.issues[0]?.message || "Check the shift details and try again.";
+    return formatOperatorShiftError(new Error(firstIssueMsg), {
+      logDate: payload.startDate || payload.logDate,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      shiftCode: payload.shiftCode,
+      startMeter: payload.startMeter,
+      endMeter: payload.endMeter,
+    });
   }
 
   // Replay Attack Protection Guard
@@ -412,8 +431,9 @@ export async function submitOperatorHourLogAction(payload: {
   let targetClientId = payload.clientId || null;
   let targetLocation = payload.location?.trim() || null;
   let activeAssignments: Array<{ id: string; shift_code: string | null }> | null = null;
-  let mData: { status: string; health_status: string | null; client_id: string | null; hour_meter: number | null } | null = null;
+  let mData: { machine_id: string | null; status: string; health_status: string | null; client_id: string | null; hour_meter: number | null } | null = null;
   let isVariableClient = false;
+  let isVariableMachine = false;
 
   try {
     let assignmentsQuery = supabase
@@ -431,7 +451,7 @@ export async function submitOperatorHourLogAction(payload: {
     const [machineRes, assignmentsRes] = await Promise.all([
       supabase
         .from("machines")
-        .select("status, health_status, client_id, hour_meter, clients(id, shift_type)")
+        .select("machine_id, status, health_status, client_id, hour_meter, clients(id, shift_type, machine_type)")
         .eq("id", payload.machineId)
         .single(),
       assignmentsQuery,
@@ -468,6 +488,9 @@ export async function submitOperatorHourLogAction(payload: {
       const clientObj = Array.isArray((mData as any).clients) ? (mData as any).clients[0] : (mData as any).clients;
       if (clientObj?.shift_type === "variable") {
         isVariableClient = true;
+      }
+      if (clientObj?.machine_type === "variable") {
+        isVariableMachine = true;
       }
     }
   } catch {
@@ -608,7 +631,10 @@ export async function submitOperatorHourLogAction(payload: {
           ? true
           : Boolean(a.shift_code && a.shift_code.replace(/^shift\s*/i, "").trim().toUpperCase() === normalizedRequestedShift)
       );
-  const resolvedAssignmentId = matchedAssignment?.id || (isVariableClient ? activeAssignments?.[0]?.id : null) || null;
+  const resolvedAssignmentId =
+    matchedAssignment?.id ||
+    (isVariableClient || isVariableMachine ? activeAssignments?.[0]?.id : null) ||
+    null;
 
   // Try atomic PostgreSQL RPC execution first (1 round-trip for log insert + machine update + audit)
   try {
@@ -649,33 +675,15 @@ export async function submitOperatorHourLogAction(payload: {
       rpcSucceeded = true;
       resultData = rpcResult;
     } else if (rpcError) {
-      // Check if this is a genuine user validation error (e.g. meter regression, shift overlap trigger, future shift end, breakdown bounds, unique constraint, or unauthorized operator)
-      if (
-        rpcError.message?.includes("cannot be less than start meter reading") ||
-        rpcError.message?.includes("cannot exceed 24 hours") ||
-        rpcError.message?.includes("Shift end timestamp") ||
-        rpcError.message?.includes("overlap") ||
-        rpcError.message?.includes("Cannot log before shift end") ||
-        rpcError.message?.includes("Breakdown duration") ||
-        rpcError.message?.includes("maintenance or decommissioned") ||
-        rpcError.message?.includes("maintenance or inactive") ||
-        rpcError.message?.includes("Unauthorized operator") ||
-        rpcError.message?.includes("Client ID does not match") ||
-        rpcError.message?.includes("already submitted a log for Shift") ||
-        rpcError.message?.includes("already logged Shift") ||
-        rpcError.message?.includes("cannot operate two machines") ||
-        rpcError.message?.includes("Duplicate entries are not permitted") ||
-        rpcError.message?.includes("already been recorded") ||
-        rpcError.message?.includes("Not authorized to submit shift log") ||
-        rpcError.message?.includes("valid assignment covering this work date") ||
-        rpcError.message?.includes("assigned to Shift") ||
-        rpcError.message?.includes("unassigned shift") ||
-        rpcError.message?.includes("previous 7 days") ||
-        rpcError.code === "23514" ||
-        rpcError.code === "23505" ||
-        rpcError.code === "42501" ||
-        rpcError.code === "23503"
-      ) {
+      const rpcErrMsg = (rpcError.message || "").toLowerCase();
+      const isMissingRpcDefect =
+        rpcError.code === "42883" ||
+        rpcError.code === "PGRST202" ||
+        rpcError.code === "PGRST203" ||
+        rpcErrMsg.includes("could not find the function") ||
+        rpcErrMsg.includes("schema cache");
+
+      if (!isMissingRpcDefect) {
         console.warn("RPC validation error in submit_operator_hour_log_atomic:", rpcError);
         await failIdempotencyKey(currentIdempotencyKey);
         return formatOperatorShiftError(rpcError, {
@@ -683,8 +691,12 @@ export async function submitOperatorHourLogAction(payload: {
           startTime: payload.startTime,
           endTime: payload.endTime,
           shiftCode: payload.shiftCode,
+          machineCode: mData?.machine_id ?? undefined,
           startMeter: startMtr,
           endMeter: endMtr,
+          assignedShifts: (activeAssignments || [])
+            .map((a) => a.shift_code)
+            .filter((c): c is string => Boolean(c)),
         });
       }
 
@@ -717,8 +729,12 @@ export async function submitOperatorHourLogAction(payload: {
             startTime: payload.startTime,
             endTime: payload.endTime,
             shiftCode: payload.shiftCode,
+            machineCode: mData?.machine_id ?? undefined,
             startMeter: startMtr,
             endMeter: endMtr,
+            assignedShifts: (activeAssignments || [])
+              .map((a) => a.shift_code)
+              .filter((c): c is string => Boolean(c)),
           }
         );
       }
@@ -790,8 +806,12 @@ export async function submitOperatorHourLogAction(payload: {
         startTime: payload.startTime,
         endTime: payload.endTime,
         shiftCode: payload.shiftCode,
+        machineCode: mData?.machine_id ?? undefined,
         startMeter: startMtr,
         endMeter: endMtr,
+        assignedShifts: (activeAssignments || [])
+          .map((a) => a.shift_code)
+          .filter((c): c is string => Boolean(c)),
       });
     }
 
@@ -875,6 +895,7 @@ export async function submitOperatorHourLogAction(payload: {
 
 export async function updateOperatorHourLogAction(payload: {
   logId: string;
+  machineId?: string;
   clientId?: string;
   startDate?: string;
   endDate?: string;
@@ -893,14 +914,185 @@ export async function updateOperatorHourLogAction(payload: {
   machineCondition?: "good" | "fair" | "needs_attention" | "breakdown";
   location?: string;
   remarks?: string;
-}): Promise<{ success: boolean; error?: string; data?: any }> {
+}): Promise<{ success: boolean; error?: string; errorTitle?: string; errorCode?: string; data?: any }> {
   const user = await getCurrentUser();
-  if (!user) return { success: false, error: "Unauthorized" };
+  if (!user) {
+    return shiftInputError("Session Expired", "Sign in again to edit this shift.", "UNAUTHORIZED");
+  }
 
-  return {
-    success: false,
-    error: "Shift logs are strictly immutable and cannot be edited by any role.",
-  };
+  if (!isAdminRole(user.role)) {
+    return shiftInputError(
+      "Admin Access Required",
+      "Only admins can edit submitted shift logs.",
+      "FORBIDDEN_ADMIN_ONLY"
+    );
+  }
+
+  if (!payload.logId || !isValidUuid(payload.logId)) {
+    return shiftInputError("Invalid Log ID", "Invalid shift log reference.", "INVALID_INPUT");
+  }
+
+  if (payload.machineId && !isValidUuid(payload.machineId)) {
+    return shiftInputError("Invalid Machine ID", "Select a valid machine.", "INVALID_INPUT");
+  }
+
+  const supabaseAdmin = createSupabaseAdminClient();
+  const { data: existingLog, error: lookupError } = await supabaseAdmin
+    .from("machine_hour_logs")
+    .select(
+      "id, machine_id, operator_id, client_id, log_date, end_date, start_time, end_time, start_meter, end_meter, overtime_hours, is_breakdown, breakdown_start_time, breakdown_end_time, breakdown_duration, breakdown_hours, shift, shift_code, machine_condition, location, remarks, is_standby"
+    )
+    .eq("id", payload.logId)
+    .maybeSingle();
+
+  if (lookupError || !existingLog) {
+    return shiftInputError("Log Not Found", "Shift log entry not found.", "LOG_NOT_FOUND");
+  }
+
+  const targetMachineId = payload.machineId || existingLog.machine_id;
+  const startMtr = payload.startMeter !== undefined ? Number(payload.startMeter) : Number(existingLog.start_meter ?? 0);
+  const endMtr = payload.endMeter !== undefined ? Number(payload.endMeter) : Number(existingLog.end_meter ?? startMtr);
+
+  if (isNaN(startMtr) || isNaN(endMtr) || startMtr < 0 || endMtr < 0) {
+    return shiftInputError("Meter Reading Error", "Hour meter readings cannot be negative.", "INVALID_METER");
+  }
+  if (endMtr < startMtr) {
+    return shiftInputError("Meter Reading Error", `End meter (${endMtr}) cannot be lower than start meter (${startMtr}).`, "METER_REGRESSION");
+  }
+  if (endMtr - startMtr > 24) {
+    return shiftInputError("Too Many Hours", "A single shift cannot exceed 24 hours.", "EXCESS_HOURS");
+  }
+
+  const effectiveStartDate = (payload.startDate || existingLog.log_date || getISTDateString()).split("T")[0];
+  const effectiveStartTime = payload.startTime || formatTo12Hour(existingLog.start_time) || "08:00 AM";
+  const effectiveEndTime = payload.endTime || formatTo12Hour(existingLog.end_time) || "04:00 PM";
+  const safeOt =
+    payload.overtimeHours !== undefined && !isNaN(Number(payload.overtimeHours))
+      ? Math.min(Math.max(0, Number(payload.overtimeHours)), 16.0)
+      : Number(existingLog.overtime_hours ?? 0);
+
+  const computed = computeShiftTiming({
+    startDate: effectiveStartDate,
+    startTime: effectiveStartTime,
+    endDate: payload.endDate,
+    endTime: effectiveEndTime,
+    manualOvertime: safeOt,
+  });
+
+  if (!computed.isValid || !computed.startDateTime || !computed.endDateTime) {
+    return formatOperatorShiftError(new Error(computed.errorMessage || "End time must be after start time."), {
+      logDate: effectiveStartDate,
+      startTime: effectiveStartTime,
+      endTime: effectiveEndTime,
+      shiftCode: payload.shiftCode ?? existingLog.shift_code ?? undefined,
+      startMeter: startMtr,
+      endMeter: endMtr,
+    });
+  }
+
+  if (isShiftEndInFuture(computed.endDateTime, 1)) {
+    return shiftInputError("Shift In Progress", "This shift has not ended yet. Save after the shift ends.", "SHIFT_IN_PROGRESS");
+  }
+
+  const effectiveIsBreakdown = payload.isBreakdown ?? Boolean(existingLog.is_breakdown);
+  let effectiveBreakdownStartTime: string | null = null;
+  let effectiveBreakdownEndTime: string | null = null;
+  let effectiveBreakdownDuration: string | null = null;
+  let effectiveBreakdownHours = 0;
+
+  if (effectiveIsBreakdown) {
+    const rawBkdStart = payload.breakdownStartTime || formatTo12Hour(existingLog.breakdown_start_time) || "";
+    const rawBkdEnd = payload.breakdownEndTime || formatTo12Hour(existingLog.breakdown_end_time) || "";
+    if (!rawBkdStart || !rawBkdEnd) {
+      return shiftInputError("Breakdown Time Required", "Enter both the breakdown start and end times.", "INVALID_BREAKDOWN");
+    }
+    const bkdStats = computeBreakdownDuration(rawBkdStart, rawBkdEnd);
+    if (!bkdStats.isValid) {
+      return shiftInputError("Invalid Breakdown Time", bkdStats.errorMessage || "Check the breakdown start and end times.", "INVALID_BREAKDOWN");
+    }
+    effectiveBreakdownStartTime = formatTo12Hour(rawBkdStart) || rawBkdStart;
+    effectiveBreakdownEndTime = formatTo12Hour(rawBkdEnd) || rawBkdEnd;
+    effectiveBreakdownDuration = payload.breakdownDuration || bkdStats.fullBreakdownString;
+    effectiveBreakdownHours = payload.breakdownHours ?? bkdStats.durationDecimalHours;
+
+    const totalShiftHours = computed.durationHours + (safeOt > 0 ? safeOt : 0);
+    if (effectiveBreakdownHours > totalShiftHours) {
+      return shiftInputError("Breakdown Too Long", "Breakdown time cannot be longer than the shift.", "BREAKDOWN_TOO_LONG");
+    }
+  }
+
+  const finalRemarks = effectiveIsBreakdown ? (payload.remarks?.trim() || null) : null;
+  const supabaseUser = await createSupabaseServerClient();
+
+  const { data: rpcResult, error: rpcError } = await supabaseUser.rpc("admin_edit_shift_hour_log", {
+    p_log_id: payload.logId,
+    p_machine_id: targetMachineId,
+    p_log_date: computed.resolvedStartDate,
+    p_end_date: computed.resolvedEndDate,
+    p_start_datetime: computed.startDateTime.toISOString(),
+    p_end_datetime: computed.endDateTime.toISOString(),
+    p_start_meter: startMtr,
+    p_end_meter: endMtr,
+    p_start_time: effectiveStartTime,
+    p_end_time: effectiveEndTime,
+    p_overtime_hours: computed.overtimeHours,
+    p_normal_working_hours: computed.normalWorkingHours,
+    p_shift_code: payload.shiftCode ?? existingLog.shift_code ?? null,
+    p_shift: payload.shiftCode
+      ? `Shift ${payload.shiftCode.replace(/^shift\s*/i, "")}`
+      : (payload.shift ?? existingLog.shift ?? null),
+    p_is_breakdown: effectiveIsBreakdown,
+    p_breakdown_start_time: effectiveBreakdownStartTime,
+    p_breakdown_end_time: effectiveBreakdownEndTime,
+    p_breakdown_duration: effectiveBreakdownDuration,
+    p_breakdown_hours: effectiveBreakdownHours,
+    p_machine_condition: effectiveIsBreakdown ? "breakdown" : (payload.machineCondition === "breakdown" ? "good" : (payload.machineCondition ?? "good")),
+    p_location: payload.location ?? existingLog.location ?? null,
+    p_remarks: finalRemarks,
+    p_actor_id: user.id,
+  });
+
+  if (rpcError || !(rpcResult as { success?: boolean } | null)?.success) {
+    return formatOperatorShiftError(rpcError || new Error("Failed to update shift log."), {
+      logDate: computed.resolvedStartDate,
+      startTime: effectiveStartTime,
+      endTime: effectiveEndTime,
+      shiftCode: payload.shiftCode ?? existingLog.shift_code ?? undefined,
+      startMeter: startMtr,
+      endMeter: endMtr,
+    });
+  }
+
+  const updated = rpcResult as Record<string, any>;
+
+  revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.operationsLogs, { expire: 0 });
+  revalidateTag(TAGS.operations, { expire: 0 });
+  revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+  if (existingLog.machine_id) revalidateTag(TAGS.machineOperations(existingLog.machine_id), { expire: 0 });
+  if (updated.machine_id && updated.machine_id !== existingLog.machine_id) {
+    revalidateTag(TAGS.machineOperations(updated.machine_id), { expire: 0 });
+  }
+  if (existingLog.client_id) revalidateTag(TAGS.clientOperations(existingLog.client_id), { expire: 0 });
+  if (updated.client_id && updated.client_id !== existingLog.client_id) {
+    revalidateTag(TAGS.clientOperations(updated.client_id), { expire: 0 });
+  }
+  if (existingLog.operator_id) {
+    revalidateTag(TAGS.operatorOperations(existingLog.operator_id), { expire: 0 });
+    revalidateTag(`operator-entry:${existingLog.operator_id}`, { expire: 0 });
+    revalidateTag(TAGS.dashboardOperator(existingLog.operator_id), { expire: 0 });
+  }
+
+  revalidatePath("/operations");
+  revalidatePath("/operations", "page");
+  revalidatePath("/running-logs");
+  revalidatePath("/machines");
+  revalidatePath("/dashboard");
+  revalidatePath("/attendance");
+  revalidatePath("/payroll");
+
+  return { success: true, data: updated };
 }
 
 /**
@@ -1194,7 +1386,7 @@ export async function recordMachineSiteMovementAction(payload: {
 }
 
 interface GetOperationsExportLogsParams {
-  viewMode: "machine" | "client" | "operator";
+  viewMode: "all" | "machine" | "client" | "operator";
   entityId?: string;
   clientId?: string;
   clientName?: string;
@@ -1202,86 +1394,19 @@ interface GetOperationsExportLogsParams {
   operatorId?: string;
   site?: string;
   clientMachineId?: string;
-  month?: string; // "all", "01".."12", "custom"
+  month?: string; // "all", "today", "yesterday", "week", "01".."12", "custom"
   customStartDate?: string;
   customEndDate?: string;
   search?: string;
+  condition?: "all" | "normal" | "breakdown";
   sort?: "date-asc" | "date-desc";
 }
 
-const EXPORT_LOG_FULL_PROJECTION = `
-  id,
-  machine_id,
-  operator_id,
-  supervisor_id,
-  client_id,
-  log_date,
-  end_date,
-  start_datetime,
-  end_datetime,
-  start_meter,
-  end_meter,
-  running_hours,
-  start_time,
-  end_time,
-  overtime_hours,
-  normal_working_hours,
-  is_breakdown,
-  breakdown_start_time,
-  breakdown_end_time,
-  breakdown_duration,
-  breakdown_hours,
-  breakdown_minutes,
-  maintenance_minutes,
-  shift,
-  machine_condition,
-  location,
-  remarks,
-  idempotency_key,
-  conflict_flag,
-  conflict_reason,
-  conflict_status,
-  created_at,
-  machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, hour_meter, status, manufacturer),
-  client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, street, city, district, state, pincode, phone),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone, email)
-`;
-
-const EXPORT_LOG_BASE_PROJECTION = `
-  id,
-  machine_id,
-  operator_id,
-  supervisor_id,
-  client_id,
-  log_date,
-  start_meter,
-  end_meter,
-  running_hours,
-  start_time,
-  end_time,
-  overtime_hours,
-  normal_working_hours,
-  is_breakdown,
-  breakdown_start_time,
-  breakdown_end_time,
-  breakdown_duration,
-  breakdown_hours,
-  breakdown_minutes,
-  maintenance_minutes,
-  shift,
-  machine_condition,
-  location,
-  remarks,
-  created_at,
-  machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, status, manufacturer),
-  client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, street, city, district, state, pincode),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone)
-`;
-
 /**
- * Dedicated, unpaginated operational logs fetcher for PDF and Excel export.
- * Retrieves all matching logs for the selected time period and entity, leveraging
- * composite B-tree indexes for sub-millisecond execution.
+ * Compatibility wrapper for print preview and bounded Excel exports.
+ * Delegates filtering, counting, and single-query batching to
+ * `@/lib/operations/export-filters` without running 3-table pre-queries.
+ * Bulk CSV downloads stream directly from `/api/operations/export`.
  */
 export async function getOperationsExportLogsAction(params: GetOperationsExportLogsParams) {
   try {
@@ -1322,142 +1447,90 @@ export async function getOperationsExportLogsAction(params: GetOperationsExportL
       params.operatorId = undefined;
     }
 
-    const supabase = createSupabaseAdminClient();
+    // RLS-bound client: the manual predicates below are defence in depth, but the
+    // database is the enforcement layer for supervisor/operator scope.
+    const supabase = await createSupabaseServerClient();
 
-    // 1. Resolve entity filter
+    // Resolve legacy clientName lookups only if no UUID was provided in client view.
     let resolvedClientId = params.clientId;
     if (!resolvedClientId && params.viewMode === "client") {
       if (params.entityId && isValidUuid(params.entityId)) {
         resolvedClientId = params.entityId;
       } else if (params.clientName || (params.entityId && params.entityId !== "all")) {
-        const searchName = params.clientName || params.entityId!;
-        const clientRes = await supabase
-          .from("clients")
-          .select("id, company_name")
-          .or(`company_name.ilike.%${searchName}%,code.ilike.%${searchName}%`)
-          .limit(1)
-          .maybeSingle();
-        if (clientRes.data) {
-          resolvedClientId = clientRes.data.id;
-        }
-      }
-    }
-
-    const resolvedMachineId = params.machineId || (params.viewMode === "machine" && params.entityId !== "all" ? params.entityId : undefined);
-    const resolvedOperatorId = params.operatorId || (params.viewMode === "operator" && params.entityId !== "all" ? params.entityId : undefined);
-
-    // 2. Pre-compute search relation lookups if search filter is provided
-    let searchOrClause: string | null = null;
-    if (params.search) {
-      const s = params.search.replace(/[,()"\n\r\\]/g, "").trim();
-      if (s) {
-        const [machRes, opRes, clientRes] = await Promise.all([
-          supabase
-            .from("machines")
-            .select("id")
-            .or(`machine_id.ilike.%${s}%,model.ilike.%${s}%,serial_number.ilike.%${s}%`)
-            .limit(50),
-          supabase.from("users").select("id").ilike("full_name", `%${s}%`).limit(50),
-          supabase.from("clients").select("id").ilike("company_name", `%${s}%`).limit(50),
-        ]);
-
-        const orClauses: string[] = [
-          `remarks.ilike.%${s}%`,
-          `location.ilike.%${s}%`,
-        ];
-        if (machRes.data && machRes.data.length > 0) {
-          orClauses.push(`machine_id.in.(${machRes.data.map((m) => m.id).join(",")})`);
-        }
-        if (opRes.data && opRes.data.length > 0) {
-          orClauses.push(`operator_id.in.(${opRes.data.map((u) => u.id).join(",")})`);
-        }
-        if (clientRes.data && clientRes.data.length > 0) {
-          orClauses.push(`client_id.in.(${clientRes.data.map((c) => c.id).join(",")})`);
-        }
-        searchOrClause = orClauses.join(",");
-      }
-    }
-
-    // 3. Build query with index-aligned filters
-    const applyExportFilters = (q: any) => {
-      let query = q;
-
-      // Entity filter
-      if (params.viewMode === "machine" && resolvedMachineId && resolvedMachineId !== "all") {
-        query = query.eq("machine_id", resolvedMachineId);
-      } else if (params.viewMode === "client" && resolvedClientId && resolvedClientId !== "all") {
-        query = query.eq("client_id", resolvedClientId);
-        if (params.clientMachineId && params.clientMachineId !== "all") {
-          query = query.eq("machine_id", params.clientMachineId);
-        }
-        if (params.site && params.site !== "all") {
-          const siteCandidates = resolveSiteMatchCandidates(params.site);
-          if (siteCandidates.length === 1) {
-            query = query.eq("location", siteCandidates[0]);
-          } else if (siteCandidates.length > 1) {
-            query = query.in("location", siteCandidates);
+        const searchName = normalizeOperationsSearchTerm(params.clientName || params.entityId!);
+        if (searchName) {
+          const pattern = operationsSearchPattern(searchName);
+          const clientRes = await supabase
+            .from("clients")
+            .select("id, company_name")
+            .or(`company_name.ilike.${pattern},code.ilike.${pattern}`)
+            .limit(1)
+            .maybeSingle();
+          if (clientRes.data) {
+            resolvedClientId = clientRes.data.id;
           }
         }
-      } else if (params.viewMode === "operator" && resolvedOperatorId && resolvedOperatorId !== "all") {
-        query = query.eq("operator_id", resolvedOperatorId);
       }
+    }
 
-      // Time filter (Selected Time via canonical IST-safe range resolver)
-      const resolvedRange = resolveOperationsDateRange({
-        month: params.month,
-        startDate: params.customStartDate,
-        endDate: params.customEndDate,
-      });
+    const parsedQuery = OperationsExportQuerySchema.safeParse({
+      viewMode: params.viewMode,
+      entityId: params.entityId,
+      clientId: resolvedClientId,
+      clientName: params.clientName,
+      machineId: params.machineId,
+      operatorId: params.operatorId,
+      site: params.site,
+      clientMachineId: params.clientMachineId,
+      month: params.month || "all",
+      customStartDate: params.customStartDate,
+      customEndDate: params.customEndDate,
+      search: params.search,
+      condition: params.condition || "all",
+      sort: params.sort === "date-desc" ? "date-desc" : "date-asc",
+    });
 
-      if (resolvedRange.startDate) {
-        query = query.gte("log_date", resolvedRange.startDate);
-      }
-      if (resolvedRange.endDate) {
-        if (resolvedRange.endOperator === "lt") {
-          query = query.lt("log_date", resolvedRange.endDate);
-        } else {
-          query = query.lte("log_date", resolvedRange.endDate);
+    if (!parsedQuery.success) {
+      return {
+        success: false,
+        error: parsedQuery.error.issues[0]?.message ?? "Invalid export parameters",
+      };
+    }
+
+    const actor = { userId: user.id, role: userRole || "" };
+    const sortAsc = parsedQuery.data.sort === "date-asc";
+
+    const totalMatchingCount = await countOperationsExportRows(
+      supabase,
+      parsedQuery.data,
+      actor
+    );
+
+    const rawLogs: Record<string, unknown>[] = [];
+    let cursor: OperationsExportCursor | null = null;
+    while (rawLogs.length < OPERATIONS_EXPORT_PREVIEW_ROWS) {
+      const remaining = OPERATIONS_EXPORT_PREVIEW_ROWS - rawLogs.length;
+      const batch = await fetchOperationsExportBatch(
+        supabase,
+        parsedQuery.data,
+        actor,
+        {
+          limit: Math.min(OPERATIONS_EXPORT_BATCH_SIZE, remaining),
+          ascending: sortAsc,
+          cursor,
         }
+      );
+      if (batch.length === 0) break;
+      for (const row of batch) {
+        rawLogs.push(normalizeExportLogRecord(row));
       }
-
-      // Search filter
-      if (searchOrClause) {
-        query = query.or(searchOrClause);
-      }
-
-      return query;
-    };
-
-    const sortAsc = params.sort !== "date-desc"; // Default chronological ASC for exports & reports
-    let rawQuery = supabase
-      .from("machine_hour_logs")
-      .select(EXPORT_LOG_FULL_PROJECTION)
-      .order("log_date", { ascending: sortAsc })
-      .order("created_at", { ascending: sortAsc })
-      .order("id", { ascending: sortAsc })
-      .limit(5000);
-
-    rawQuery = applyExportFilters(rawQuery);
-
-    let rawLogs: any[] = [];
-    const res = await rawQuery;
-
-    if (!res.error && res.data) {
-      rawLogs = res.data;
-    } else {
-      console.warn("[getOperationsExportLogsAction] Primary projection failed, using baseline fallback:", res.error?.message);
-      let fallbackQuery = supabase
-        .from("machine_hour_logs")
-        .select(EXPORT_LOG_BASE_PROJECTION)
-        .order("log_date", { ascending: sortAsc })
-        .order("created_at", { ascending: sortAsc })
-        .order("id", { ascending: sortAsc })
-        .limit(5000);
-      fallbackQuery = applyExportFilters(fallbackQuery);
-      const fallbackRes = await fallbackQuery;
-      if (!fallbackRes.error && fallbackRes.data) {
-        rawLogs = fallbackRes.data;
-      }
+      const last = batch[batch.length - 1];
+      cursor = {
+        logDate: String(last.log_date),
+        createdAt: String(last.created_at),
+        id: String(last.id),
+      };
+      if (batch.length < OPERATIONS_EXPORT_BATCH_SIZE) break;
     }
 
     const formattedLogs = formatHourLogsData(rawLogs);
@@ -1483,7 +1556,10 @@ export async function getOperationsExportLogsAction(params: GetOperationsExportL
     return {
       success: true,
       logs: formattedLogs,
-      totalCount: formattedLogs.length,
+      totalCount: totalMatchingCount,
+      previewCount: formattedLogs.length,
+      truncated: totalMatchingCount > formattedLogs.length,
+      maxPreviewRows: OPERATIONS_EXPORT_PREVIEW_ROWS,
       summary: {
         totalRunningHours: Math.round(totalRunningHours * 10) / 10,
         totalOtHours: Math.round(totalOtHours * 10) / 10,
@@ -1615,14 +1691,13 @@ export async function getOperatorHistoryLogsAction(limit: number = 100): Promise
  * Server action: fetch a single day's shift log monitor roster.
  * RBAC enforced at DB level (supervisor sees own operators / machines / client sites only).
  *
- * All filtering beyond date is intentionally resolved client-side by
- * `TodayShiftMonitorTab` because the whole day's roster is already in memory:
- * search, client, shift and sort therefore cost zero network round-trips.
+ * Reads are served exclusively from the tag-invalidated data layer: there is no
+ * cache-bypass argument, so an action call can never defeat `unstable_cache`.
+ * Filtering is resolved server-side by the paginated RPC (date/filters/page).
  */
 export async function getTodayShiftMonitorAction(
   logDate?: string,
   search?: string,
-  bypassCache: boolean = true,
   clientId?: string,
   shiftCode?: string,
   sort?: string
@@ -1645,8 +1720,7 @@ export async function getTodayShiftMonitorAction(
       search || undefined,
       clientId || undefined,
       shiftCode || undefined,
-      sort || undefined,
-      bypassCache
+      sort || undefined
     );
     return { success: true, data };
   } catch (err) {
@@ -1806,9 +1880,81 @@ export async function reviewMachineLogAction(
   }
 }
 
+export async function setClientOperatingModelAction(
+  clientId: string,
+  model: { shiftType?: "fixed" | "variable"; machineType?: "fixed" | "variable" }
+): Promise<{
+  success: boolean;
+  data?: { client_id?: string; shift_type?: "fixed" | "variable"; machine_type?: "fixed" | "variable" };
+  error?: string;
+}> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: "Authentication required" };
+
+  const isAuthorized = isManagerOrAbove(user.role as any);
+  if (!isAuthorized) {
+    return { success: false, error: "Unauthorized: manager or admin role required" };
+  }
+
+  const parsed = SetClientOperatingModelSchema.safeParse({
+    clientId,
+    ...(model.shiftType ? { shiftType: model.shiftType } : {}),
+    ...(model.machineType ? { machineType: model.machineType } : {}),
+  });
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message || "Invalid operating model input",
+    };
+  }
+
+  const supabase = createSupabaseAdminClient();
+
+  try {
+    const { data, error } = await supabase.rpc("set_client_operating_model", {
+      p_client_id: parsed.data.clientId,
+      p_shift_type: parsed.data.shiftType ?? null,
+      p_machine_type: parsed.data.machineType ?? null,
+    });
+
+    if (error) {
+      console.error("[setClientOperatingModelAction] RPC error:", error);
+      return { success: false, error: error.message || "Failed to update client operating model" };
+    }
+
+    await logAudit({
+      user_id: user.id,
+      action: "client.operating_model_updated",
+      entity_type: "client",
+      entity_id: parsed.data.clientId,
+      details: {
+        shift_type: parsed.data.shiftType,
+        machine_type: parsed.data.machineType,
+      },
+    });
+
+    updateTag(TAGS.clientDetail(parsed.data.clientId));
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(CACHE_TAGS.clients);
+    updateTag(CACHE_TAGS.operations);
+    updateTag(TAGS.operationsFilters);
+    updateTag(TAGS.todayShiftMonitor);
+    updateTag(TAGS.machines);
+    revalidatePath("/clients");
+    revalidatePath(`/clients/${parsed.data.clientId}`);
+    revalidatePath("/operations");
+
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("[setClientOperatingModelAction] Exception:", err);
+    return { success: false, error: err?.message || "Failed to update client operating model" };
+  }
+}
+
 /**
  * Server Action: Set client shift operating model ('fixed' | 'variable')
- * Automatically provisions nominal slots S1..S3 when switched to variable.
+ * Automatically clears shift assignments when switched to variable.
  */
 export async function setClientShiftTypeAction(
   clientId: string,
@@ -1848,9 +1994,15 @@ export async function setClientShiftTypeAction(
       details: { shift_type: parsed.data.shiftType },
     });
 
-    revalidateTag(CACHE_TAGS.clients, "max");
-    revalidateTag(CACHE_TAGS.operations, "max");
+    updateTag(TAGS.clientDetail(parsed.data.clientId));
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(CACHE_TAGS.clients);
+    updateTag(CACHE_TAGS.operations);
+    updateTag(TAGS.operationsFilters);
+    updateTag(TAGS.todayShiftMonitor);
     revalidatePath("/clients");
+    revalidatePath(`/clients/${parsed.data.clientId}`);
     revalidatePath("/operations");
 
     return { success: true, data };

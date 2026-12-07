@@ -2176,6 +2176,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           customStartDate={logsCustomStartDate}
           customEndDate={logsCustomEndDate}
           search={committedSearch}
+          sort={activeSort === "date-desc" ? "date-desc" : "date-asc"}
         />
       )}
 

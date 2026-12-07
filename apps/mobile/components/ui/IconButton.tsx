@@ -1,13 +1,13 @@
 /**
  * ReachInternational Mobile — Icon Button Primitive
  * Backed by React Native Reusables Button (variant="ghost", size="icon").
+ * Uses lightweight UI-thread press opacity with zero circular ripple artifacts.
  */
 
 import React, { memo } from 'react';
-import { Platform, type StyleProp, type ViewStyle } from 'react-native';
+import { type StyleProp, type ViewStyle } from 'react-native';
 import { Button } from './Button';
 import { Icon, type IconName, type IconTone } from './icon';
-import { useTheme } from './ThemeProvider';
 import type { SemanticHapticKind } from '../../lib/haptics';
 
 export interface IconButtonProps {
@@ -28,6 +28,17 @@ export interface IconButtonProps {
   className?: string;
 }
 
+const DEFAULT_ICON_BUTTON_STYLE: ViewStyle = {
+  width: 44,
+  height: 44,
+  minWidth: 44,
+  minHeight: 44,
+  borderRadius: 22,
+  alignItems: 'center',
+  justifyContent: 'center',
+  backgroundColor: 'transparent',
+};
+
 export const IconButton = memo(function IconButton({
   icon,
   name,
@@ -42,8 +53,18 @@ export const IconButton = memo(function IconButton({
   style,
   className,
 }: IconButtonProps) {
-  const { isDark } = useTheme();
   const content = icon ?? (name ? <Icon name={name} size={iconSize} color={color} tone={tone} /> : null);
+
+  const baseStyle = size === 44 ? DEFAULT_ICON_BUTTON_STYLE : {
+    width: size,
+    height: size,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: size / 2,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: 'transparent',
+  };
 
   return (
     <Button
@@ -54,29 +75,11 @@ export const IconButton = memo(function IconButton({
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
       className={className}
-      style={(state) => [
-        {
-          width: size,
-          height: size,
-          minWidth: 44,
-          minHeight: 44,
-          borderRadius: size / 2,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: state.pressed
-            ? isDark
-              ? 'rgba(255, 255, 255, 0.12)'
-              : 'rgba(23, 23, 23, 0.08)'
-            : 'transparent',
-          ...Platform.select({
-            web: {
-              transition: 'background-color 150ms ease, opacity 150ms ease',
-            } as any,
-            default: {},
-          }),
-        },
-        typeof style === 'function' ? (style as any)(state) : style,
-      ]}
+      style={
+        typeof style === 'function'
+          ? (state) => [baseStyle, style(state)]
+          : [baseStyle, style]
+      }
     >
       {content}
     </Button>

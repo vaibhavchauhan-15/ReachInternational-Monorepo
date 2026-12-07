@@ -32,7 +32,7 @@ function assert(condition, message) {
 
 try {
   // Load target source files
-  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users.tsx');
+  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users', 'index.tsx');
   const userDetailModalPath = path.join(__dirname, 'components', 'users', 'UserDetailModal.tsx');
   const assignMachineModalPath = path.join(__dirname, 'components', 'users', 'AssignMachineModal.tsx');
   const assignSupervisorModalPath = path.join(__dirname, 'components', 'users', 'AssignSupervisorModal.tsx');
@@ -228,13 +228,17 @@ try {
     (usersContent.includes('handleDeleteSingleUser(u)') || userActionsPopoverContent.includes('onDelete(user)')),
     'users.tsx: More Actions menu covers Edit, Password, Status, and Delete'
   );
-  // UserTouchCard toolbar buttons (More Actions, Assign Machine, Supervisor)
-  assert(
-    (usersContent.includes('onOpenMoreActions?.(u') || userTouchCardContent.includes('onOpenMoreActions?.(u')) &&
-    (usersContent.includes('onAssignMachine(u)') || userTouchCardContent.includes('onAssignMachine(u)')) &&
-    (usersContent.includes('onAssignSupervisor(u)') || userTouchCardContent.includes('onAssignSupervisor(u)')),
-    'UserTouchCard: Features canonical action toolbar with More Actions, Assign Machine, and Supervisor'
-  );
+// UserTouchCard toolbar: one overflow trigger opens the actions sheet (pill toolbar removed)
+assert(
+  userTouchCardContent.includes('onOpenMoreActions?.(u') &&
+  userTouchCardContent.includes('hitSlopToMin48'),
+  'UserTouchCard: Single 44px overflow trigger opens the actions sheet'
+);
+assert(
+  userActionsPopoverContent.includes('onAssignMachine(user)') &&
+  userActionsPopoverContent.includes('onAssignSupervisor(user)'),
+  'UserActionsPopover: Assign machine & supervisor actions live in the sheet (no capability lost)'
+);
   // UserDetailModal parity
   assert(
     userDetailContent.includes('<DeleteUserConfirmDialog') &&
@@ -272,58 +276,110 @@ try {
   );
 
   console.log('\n--- 7. Targeted Mutation & State Management ---');
-  // Elimination of full list refetches during individual mutations
-  assert(
-    usersContent.includes('refreshSingleUser') &&
-    usersContent.includes('updateSingleUserInState'),
-    'users.tsx: Introduces refreshSingleUser and updateSingleUserInState helpers for targeted user syncing'
-  );
-  // Status toggle error rollback & single user sync
-  assert(
-    usersContent.includes('status: previousStatus, assigned_machines: previousAssignedMachines') &&
-    usersContent.includes('refreshSingleUser(targetUserId)'),
-    'users.tsx: Status toggle implements optimistic update with rollback on failure and background targeted sync'
-  );
-  // Single deletion removes only target user and decrements count
-  assert(
-    usersContent.includes('prev.filter((u) => u.id !== deletedId)') &&
-    usersContent.includes('setTotalUsersCount((prev) => Math.max(0, prev - 1))'),
-    'users.tsx: Single user deletion removes only affected user and decrements total count without reloading list'
-  );
-  // Bulk deletion removes only selected users and updates count
-  assert(
-    usersContent.includes('prev.filter((u) => !toDelete.includes(u.id))') &&
-    usersContent.includes('setTotalUsersCount((prev) => Math.max(0, prev - toDelete.length))'),
-    'users.tsx: Bulk deletion removes only processed users and updates total count without reloading list'
-  );
-  // UserEditModal passes patch and triggers targeted sync
-  assert(
-    userEditContent.includes('onSuccess(updatedFields)') &&
-    usersContent.includes('updateSingleUserInState(userToEdit.id, updatedPatch)') &&
-    usersContent.includes('refreshSingleUser(userToEdit.id)'),
-    'UserEditModal & users.tsx: Passes edit patch directly and refreshes only the edited user'
-  );
-  // AssignSupervisorModal passes patch and triggers targeted sync
-  assert(
-    assignSupervisorContent.includes('onSuccess(patch)') &&
-    usersContent.includes('updateSingleUserInState(assignSupervisorUser.id, patch)') &&
-    usersContent.includes('refreshSingleUser(assignSupervisorUser.id)'),
-    'AssignSupervisorModal & users.tsx: Passes supervisor patch directly and refreshes only the affected user'
-  );
-  // AssignMachineModal triggers targeted sync
-  assert(
-    usersContent.includes('refreshSingleUser(assignMachineUser.id)'),
-    'AssignMachineModal & users.tsx: Refreshes only affected operator machine assignments without list refetch'
-  );
-  // UserDetailModal passes updated user and deleted user
-  assert(
-    userDetailContent.includes('onSuccess({ ...user, role: newRole })') &&
-    userDetailContent.includes('onSuccess({ deleted: true, id: user.id })') &&
-    usersContent.includes('if (updatedUser.deleted)'),
-    'UserDetailModal & users.tsx: Synchronizes single-user updates and deletions without full directory reload'
-  );
+// Optimistic local patching stays; the server fan-out collapsed into ONE invalidation.
+assert(
+  usersContent.includes('updateSingleUserInState'),
+  'users.tsx: keeps updateSingleUserInState for 0ms optimistic row patches'
+);
+assert(
+  usersContent.includes('useInvalidateUsersDirectory()') && usersContent.includes('void invalidateUsersDirectory();'),
+  'users.tsx: mutation fan-out collapsed into a single [\'users\'] invalidation'
+);
+assert(
+  !usersContent.includes('refreshSingleUser') && !usersContent.includes('hydrateUserSlice'),
+  'users.tsx: per-mutation refetch/fan-out helpers removed (no refetch storms)'
+);
+// Status toggle keeps optimistic write + rollback on failure
+assert(
+  usersContent.includes('status: previousStatus, assigned_machines: previousAssignedMachines') &&
+  usersContent.includes('haptics.reject()'),
+  'users.tsx: Status toggle rolls back optimistic state and signals haptics on failure'
+);
+// Single deletion removes only target user and decrements count
+assert(
+  usersContent.includes('setTotalUsersCount((prev) => Math.max(0, prev - 1))'),
+  'users.tsx: Single user deletion decrements the filtered count without reloading the list'
+);
+// Bulk deletion removes only selected users and updates count
+assert(
+  usersContent.includes('prev.filter((u) => !toDelete.includes(u.id))') &&
+  usersContent.includes('setTotalUsersCount((prev) => Math.max(0, prev - toDelete.length))'),
+  'users.tsx: Bulk deletion removes only processed users and updates total count without reloading list'
+);
+// Modal callbacks patch the row locally and invalidate once
+assert(
+  userEditContent.includes('onSuccess(updatedFields)') &&
+  usersContent.includes('updateSingleUserInState(userToEdit.id, updatedPatch)'),
+  'UserEditModal & users.tsx: Passes edit patch directly and patches the row in place'
+);
+assert(
+  assignSupervisorContent.includes('onSuccess(patch)') &&
+  usersContent.includes('updateSingleUserInState(assignSupervisorUser.id, patch)'),
+  'AssignSupervisorModal & users.tsx: Passes supervisor patch directly and patches the row in place'
+);
+assert(
+  usersContent.includes('onSuccess={(updatedAssignments?: any)') &&
+  usersContent.includes('void invalidateUsersDirectory();'),
+  'AssignMachineModal & users.tsx: Applies machine tags locally, then invalidates once'
+);
+assert(
+  userDetailContent.includes('onSuccess({ ...user, role: newRole })') &&
+  userDetailContent.includes('onSuccess({ deleted: true, id: user.id })'),
+  'UserDetailModal keeps its single-record success contract for the detail route'
+);
 
-  console.log(`\n======================================================`);
+// ==========================================================
+// 8. Clean Card UI, Role-Aware Actions Drawer & Fast Read/Write
+// ==========================================================
+console.log('\n--- 8. Clean Card UI, Role-Aware Actions Drawer & Fast Read/Write ---');
+
+const createUserContent = fs
+  .readFileSync(path.join(__dirname, 'components', 'users', 'CreateUserModal.tsx'), 'utf8')
+  .replace(/\r\n/g, '\n');
+const useUsersDirContent = fs
+  .readFileSync(path.join(__dirname, 'lib', 'hooks', 'useUsersDirectory.ts'), 'utf8')
+  .replace(/\r\n/g, '\n');
+
+assert(
+  userTouchCardContent.includes('formatUserLocation(') && !userTouchCardContent.includes('ChevronRight'),
+  'UserTouchCard: Deduplicates city/state via formatUserLocation and omits redundant ChevronRight'
+);
+assert(
+  userActionsPopoverContent.includes('getUserInitials(') &&
+    userActionsPopoverContent.includes('isSupervisedRole(') &&
+    userActionsPopoverContent.includes('idx === section.items.length - 1'),
+  'UserActionsPopover: Renders full initials, gates Assign Supervisor to operators, and sets isLast dynamically'
+);
+assert(
+  assignSupervisorContent.includes("supabase.rpc('assign_user_supervisor_atomic'"),
+  'AssignSupervisorModal: Delegates supervisor sync to single atomic RPC'
+);
+assert(
+  userEditContent.includes("supabase.rpc('get_user_edit_bootstrap'") &&
+    userEditContent.includes("supabase.rpc('update_user_admin_atomic'"),
+  'UserEditModal: Hydrates via get_user_edit_bootstrap and saves atomically via update_user_admin_atomic'
+);
+assert(
+  createUserContent.includes('/api/users') && !createUserContent.includes('supabase.auth.signUp'),
+  'CreateUserModal: Provisions via authenticated POST /api/users instead of client signUp'
+);
+assert(
+  usersContent.includes('testID="category-site-supervisor"') &&
+    usersContent.includes('testID="category-kyc-status"'),
+  'users.tsx: Renders Site Supervisor and KYC Status filters independently'
+);
+assert(
+  useUsersDirContent.includes('p_include_meta:') && useUsersDirContent.includes('const pageSize = 200;'),
+  'useUsersDirectory: Skips meta rescans after bootstrap and uses 200-row batches for export'
+);
+assert(
+  usersContent.includes('<ScrollAreaFlatList') &&
+    usersContent.includes('selectedIdSet.has(') &&
+    usersContent.includes('supervisorFilter, kycFilter'),
+  'users.tsx: Uses ScrollAreaFlatList, O(1) selectedIdSet lookup, and supervisorFilter patch reset'
+);
+
+console.log(`\n======================================================`);
   console.log(`✅ All ${passed}/${passed + failed} /users Workflow Verifications Passed!`);
   console.log(`======================================================\n`);
   process.exit(failed > 0 ? 1 : 0);

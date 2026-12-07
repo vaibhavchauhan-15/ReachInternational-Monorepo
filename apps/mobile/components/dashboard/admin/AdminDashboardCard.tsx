@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
-import { Text } from '../../ui/Text';
 import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { AdminDashboardDTO } from '@reachinternational/types';
 import {
+  ActionGrid,
+  SectionEyebrow,
   KPIGrid,
   KPICard,
   PrimaryAction,
@@ -25,10 +25,7 @@ export interface AdminDashboardCardProps {
 }
 
 export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) => {
-  const { theme, isDark } = useTheme();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
 
   const totalMachines = data?.totalMachines ?? 0;
   const activeUsers = data?.activeUsers ?? 0;
@@ -56,13 +53,7 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) 
 
       {/* Core Fleet & Organization KPIs */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Fleet & Personnel Summary
-        </Text>
+        <SectionEyebrow>Fleet &amp; Personnel Summary</SectionEyebrow>
         <KPIGrid columns={5}>
           <KPICard
             label="Total Machines"
@@ -104,38 +95,23 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) 
 
       {/* Quick Action Navigation */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Quick Management
-        </Text>
-        <View
-          style={[
-            styles.actionList,
-            isTabletOrDesktop && styles.actionGrid,
-          ]}
-        >
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Operations Hub & Running Logs"
-              description="Review daily operator submissions, meter readings, and client worksites"
-              href="/operations"
-              icon={FileSpreadsheet}
-              variant="primary"
-            />
-          </View>
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Machinery Fleet & Maintenance"
-              description="Configure machine assignments, track hours, and update equipment status"
-              href="/machines"
-              icon={Wrench}
-              variant="secondary"
-            />
-          </View>
-        </View>
+        <SectionEyebrow>Quick Management</SectionEyebrow>
+        <ActionGrid columns={2}>
+          <PrimaryAction
+            title="Operations Hub & Running Logs"
+            description="Review daily operator submissions, meter readings, and client worksites"
+            href="/operations"
+            icon={FileSpreadsheet}
+            variant="primary"
+          />
+          <PrimaryAction
+            title="Machinery Fleet & Maintenance"
+            description="Configure machine assignments, track hours, and update equipment status"
+            href="/machines"
+            icon={Wrench}
+            variant="secondary"
+          />
+        </ActionGrid>
       </View>
     </View>
   );
@@ -147,25 +123,5 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacingNumeric.xs,
-  },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: spacingNumeric.sm,
-  },
-  actionList: {
-    gap: spacingNumeric.sm,
-  },
-  actionGrid: {
-    flexDirection: 'row',
-    gap: spacingNumeric.sm,
-    width: '100%',
-  },
-  actionGridItem: {
-    flex: 1,
-    minWidth: 0,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
   },
 });

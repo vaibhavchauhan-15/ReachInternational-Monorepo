@@ -5,6 +5,7 @@ import {
   classifyError,
   sanitizeUserErrorMessage,
   isAbortError,
+ isNetworkError,
 } from "./errors.ts";
 
 test("classifyError: identifies network errors correctly", () => {
@@ -141,6 +142,40 @@ test("isAbortError: detects signal.aborted = true even if error is generic", () 
 test("isAbortError: detects DOMException AbortError", () => {
   const domAbort = new DOMException("The user aborted a request.", "AbortError");
   assert.equal(isAbortError(domAbort), true);
+});
+
+test("isNetworkError: detects Android Hermes UnknownHostException (DNS failure)", () => {
+ const dnsFailure = new Error(
+ 'fetch failed: java.net.UnknownHostException: Unable to resolve host "vlmxciuogczumumrwyot.supabase.co": No address associated with hostname'
+ );
+ assert.equal(isNetworkError(dnsFailure), true);
+});
+
+test("isNetworkError: detects web and iOS transport failures", () => {
+ assert.equal(isNetworkError(new TypeError("Network request failed")), true);
+ assert.equal(isNetworkError(new Error("TypeError: Failed to fetch")), true);
+ assert.equal(isNetworkError(new Error("The Internet connection appears to be offline.")), true);
+ assert.equal(isNetworkError({ code: "ENOTFOUND", message: "lookup failed" }), true);
+});
+
+test("isNetworkError: returns false for database, permission, validation, and abort errors", () => {
+ assert.equal(isNetworkError({ code: "42501", message: "row-level security policy violation" }), false);
+ assert.equal(isNetworkError({ code: "23505", message: "duplicate key value violates unique constraint" }), false);
+ assert.equal(isNetworkError(new DOMException("The user aborted a request.", "AbortError")), false);
+ assert.equal(isNetworkError(null), false);
+ assert.equal(isNetworkError(undefined), false);
+});
+
+test("classifyError: classifies Android DNS/UnknownHost failures as network without leaking the host", () => {
+ const res = classifyError(
+ new Error(
+ 'fetch failed: java.net.UnknownHostException: Unable to resolve host "vlmxciuogczumumrwyot.supabase.co": No address associated with hostname'
+ )
+ );
+ assert.equal(res.classification, "network");
+ assert.equal(res.statusCode, 503);
+ assert.ok(!res.message.includes("supabase.co"));
+ assert.ok(!res.message.includes("UnknownHost"));
 });
 
 test("isAbortError: returns false for actual database or network errors", () => {

@@ -41,6 +41,10 @@ export interface AssignmentActionResult<T = unknown> {
   error?: string;
   code?: string;
   fieldErrors?: Record<string, string>;
+  existingClientId?: string;
+  existingClientName?: string;
+  conflictingMachines?: any[];
+  conflicts?: any[];
 }
 
 const DATE_WINDOW_ERROR = "Assignment date must be between 7 days ago and tomorrow (IST).";
@@ -74,6 +78,7 @@ export async function createAssignmentAction(payload: {
   notes?: string | null;
   /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Defaults to today. */
   assignmentDate?: string | null;
+  unassignOtherClients?: boolean;
 }): Promise<AssignmentActionResult<OperatorMachineAssignment>> {
   try {
     const caller = await requireRole(
@@ -132,10 +137,18 @@ export async function createAssignmentAction(payload: {
         p_notes: parsed.data.notes || null,
         p_shift_code: parsed.data.shiftCode || null,
         p_assignment_date: target.date,
+        p_unassign_other_clients: Boolean(payload.unassignOtherClients),
       }
     );
 
     if (rpcError) {
+      if (rpcError.message?.includes("OPERATOR_OTHER_CLIENT_ASSIGNED") || rpcError.code === "P0003") {
+        return {
+          success: false,
+          code: "OPERATOR_OTHER_CLIENT_ASSIGNED",
+          error: rpcError.message || "Operator is currently assigned to another client.",
+        };
+      }
       if (rpcError.message?.includes("MAX_OPERATORS_REACHED") || rpcError.code === "P0001") {
         return {
           success: false,
@@ -168,16 +181,21 @@ export async function createAssignmentAction(payload: {
         success: false,
         code: rpcResult.code,
         error: rpcResult.error || "Failed to create assignment.",
+        existingClientId: rpcResult.existing_client_id || undefined,
+        existingClientName: rpcResult.existing_client_name || undefined,
+        conflictingMachines: rpcResult.conflicting_machines || undefined,
+        conflicts: rpcResult.conflicts || undefined,
       };
     }
 
     // 2. Revalidate Cache Tags
-    revalidateTag(TAGS.operationsAssignments, "max");
-    revalidateTag(TAGS.operations, "max");
-    revalidateTag(TAGS.todayShiftMonitor, "max");
-    revalidateTag(TAGS.machines, "max");
-    revalidateTag(TAGS.machinesMeta, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
+    revalidateTag(TAGS.operationsAssignments, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.machinesMeta, { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidateTag(TAGS.machineDetail(parsed.data.machineId), "max");
     revalidateTag(TAGS.operationAssignmentDetail(parsed.data.machineId), "max");
 
@@ -958,12 +976,17 @@ export async function updateOperatorMachineAssignmentsAction(
     }>;
     /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Defaults to today. */
     assignmentDate?: string | null;
+    unassignOtherClients?: boolean;
   }
 ): Promise<{
   success: boolean;
   error?: string;
   code?: string;
   assignment_date?: string;
+  existingClientId?: string;
+  existingClientName?: string;
+  conflictingMachines?: any[];
+  conflicts?: any[];
 }> {
   if (!isValidUuid(operatorId)) {
     return { success: false, error: "Invalid operator ID format." };
@@ -1168,11 +1191,15 @@ export async function updateOperatorMachineAssignmentsAction(
         p_notes: item.notes || null,
         p_shift_code: item.shiftCode || null,
         p_assignment_date: targetDate,
+        p_unassign_other_clients: Boolean(payload.unassignOtherClients),
       });
 
       if (rpcErr) {
+        const isClientConflict =
+          rpcErr.code === "P0003" || rpcErr.message?.includes("OPERATOR_OTHER_CLIENT_ASSIGNED");
         return {
           success: false,
+          code: isClientConflict ? "OPERATOR_OTHER_CLIENT_ASSIGNED" : rpcErr.code,
           error: rpcErr.message || "Failed to assign machine to operator.",
         };
       }
@@ -1180,7 +1207,12 @@ export async function updateOperatorMachineAssignmentsAction(
       if (rpcRes && !(rpcRes as any).success) {
         return {
           success: false,
+          code: (rpcRes as any).code,
           error: (rpcRes as any).error || "Failed to assign machine.",
+          existingClientId: (rpcRes as any).existing_client_id || undefined,
+          existingClientName: (rpcRes as any).existing_client_name || undefined,
+          conflictingMachines: (rpcRes as any).conflicting_machines || undefined,
+          conflicts: (rpcRes as any).conflicts || undefined,
         };
       }
 
@@ -1215,6 +1247,8 @@ export async function updateOperatorMachineAssignmentsAction(
     revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
     revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.clientsList, { expire: 0 });
     revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidateTag(TAGS.users, { expire: 0 });
     revalidateTag(TAGS.operatorAssignment(operatorId), { expire: 0 });

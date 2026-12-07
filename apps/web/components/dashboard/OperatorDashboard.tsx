@@ -1064,7 +1064,7 @@ export function OperatorDashboard({
     e.preventDefault();
 
     if (!selectedMachineId) {
-      toast("error", "No Machine Selected", "Please select a valid machine before submitting daily log.");
+      toast("error", "Select a Machine", "Select a machine before submitting.");
       return;
     }
 
@@ -1073,8 +1073,17 @@ export function OperatorDashboard({
       return;
     }
 
-    if (operatingStats.isFutureEnd || !operatingStats.isValid) {
-      toast("error", operatingStats.isFutureEnd ? "Shift In Progress" : "Invalid Operating Hours", operatingStats.errorMessage || "Cannot log before shift end.");
+    if (operatingStats.isFutureEnd) {
+      toast("error", "Shift In Progress", `Shift ends at ${formatTo12Hour(endTime) || endTime}. Submit after it finishes.`);
+      return;
+    }
+
+    if (!operatingStats.isValid) {
+      const parsedTime = parseOperationalErrorMessage(
+        new Error(operatingStats.errorMessage || "End time must be after start time."),
+        { logDate: selectedLogDate, startTime, endTime }
+      );
+      toast("error", parsedTime.title, parsedTime.message);
       return;
     }
 
@@ -1090,7 +1099,11 @@ export function OperatorDashboard({
 
     if (isBreakdown) {
       if (!breakdownStats?.isValid) {
-        toast("error", "Invalid Breakdown Time", "Enter both the breakdown start and end times.");
+        const parsedBkd = parseOperationalErrorMessage(
+          new Error(breakdownStats?.errorMessage || "Enter both breakdown start and end times."),
+          { logDate: selectedLogDate, startTime, endTime }
+        );
+        toast("error", parsedBkd.title, parsedBkd.message);
         return;
       }
       const maxAllowedDuration = operatingStats.durationHours > 0 ? operatingStats.durationHours : 24;
@@ -1098,7 +1111,7 @@ export function OperatorDashboard({
         toast(
           "error",
           "Breakdown Too Long",
-          "Breakdown time cannot be longer than the shift."
+          "Breakdown time cannot exceed the shift duration."
         );
         return;
       }
@@ -1115,12 +1128,12 @@ export function OperatorDashboard({
 
     try {
       if (!startMeter.trim() || isNaN(parseFloat(startMeter)) || parseFloat(startMeter) < 0) {
-        toast("error", "Meter Reading Required", "Enter a start meter reading of zero or more.");
+        toast("error", "Start Meter Required", "Enter a valid start meter reading.");
         setSubmitting(false);
         return;
       }
       if (!endMeter.trim() || isNaN(parseFloat(endMeter)) || parseFloat(endMeter) < 0) {
-        toast("error", "Meter Reading Required", "Enter an end meter reading of zero or more.");
+        toast("error", "End Meter Required", "Enter a valid end meter reading.");
         setSubmitting(false);
         return;
       }
@@ -1199,14 +1212,16 @@ export function OperatorDashboard({
           router.refresh();
         });
       } else {
-        setMessage({ type: "error", text: res.error || "Failed to submit daily machine log." });
-        toast("error", res.errorTitle || "Submission Failed", res.error || "Could not submit daily machine log.");
+        setMessage({ type: "error", text: res.error || "Unable to save this shift right now." });
+        toast("error", res.errorTitle || "Couldn't Submit Shift", res.error || "Unable to save this shift right now.");
       }
     } catch (err: unknown) {
       const parsed = parseOperationalErrorMessage(err, {
         startTime,
         endTime,
         logDate: operatingStats?.resolvedStartDate,
+        shiftCode: activeShiftCode || (assignedMachine as any)?.shift_code || user?.shift_code || undefined,
+        machineCode: (availableMachines.find((m) => m.id === selectedMachineId) || assignedMachine)?.machine_id,
         startMeter: parseFloat(startMeter),
         endMeter: parseFloat(endMeter),
       });
@@ -1305,8 +1320,17 @@ export function OperatorDashboard({
     e.preventDefault();
     if (!editingLog) return;
 
-    if (editOperatingStats.isFutureEnd || !editOperatingStats.isValid) {
-      toast("error", editOperatingStats.isFutureEnd ? "Shift In Progress" : "Invalid Shift Timings", editOperatingStats.errorMessage || "Cannot log before shift end.");
+    if (editOperatingStats.isFutureEnd) {
+      toast("error", "Shift In Progress", `Shift ends at ${formatTo12Hour(editEndTime) || editEndTime}. Save after it finishes.`);
+      return;
+    }
+
+    if (!editOperatingStats.isValid) {
+      const parsedEditTime = parseOperationalErrorMessage(
+        new Error(editOperatingStats.errorMessage || "End time must be after start time."),
+        { logDate: editLogDate, startTime: editStartTime, endTime: editEndTime }
+      );
+      toast("error", parsedEditTime.title, parsedEditTime.message);
       return;
     }
 
@@ -1316,7 +1340,11 @@ export function OperatorDashboard({
     }
 
     if (editBreakdown && !editBreakdownStats?.isValid) {
-      toast("error", "Invalid Breakdown Time", "Enter both the breakdown start and end times.");
+      const parsedEditBkd = parseOperationalErrorMessage(
+        new Error(editBreakdownStats?.errorMessage || "Enter both breakdown start and end times."),
+        { logDate: editLogDate, startTime: editStartTime, endTime: editEndTime }
+      );
+      toast("error", parsedEditBkd.title, parsedEditBkd.message);
       return;
     }
 
@@ -1370,7 +1398,7 @@ export function OperatorDashboard({
         router.refresh();
       });
     } else {
-      toast("error", "Update Failed", res.error || "Could not update daily log.");
+      toast("error", res.errorTitle || "Update Failed", res.error || "Unable to update this shift right now.");
     }
   };
 

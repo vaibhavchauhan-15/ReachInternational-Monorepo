@@ -12,6 +12,16 @@ export interface ClientKPIs {
   cities: number;
   locationsCovered: number;
   cities_list?: string[];
+  fixed_shift_count?: number;
+  variable_shift_count?: number;
+  fixed_machine_count?: number;
+  variable_machine_count?: number;
+  quadrant_counts?: {
+    fixed_fixed: number;
+    variable_machine_fixed_shift: number;
+    fixed_machine_variable_shift: number;
+    variable_variable: number;
+  };
 }
 
 /**
@@ -38,6 +48,10 @@ function getCachedClientKPIs(filter?: ClientKPIFilter) {
           cities: 0,
           locationsCovered: 0,
           cities_list: [],
+          fixed_shift_count: 0,
+          variable_shift_count: 0,
+          fixed_machine_count: 0,
+          variable_machine_count: 0,
         };
       }
 
@@ -46,6 +60,7 @@ function getCachedClientKPIs(filter?: ClientKPIFilter) {
       const inactive = Number(data.inactive ?? 0);
       const cities = Number(data.cities ?? data.locationsCovered ?? 0);
       const locationsCovered = Number(data.locationsCovered ?? data.cities ?? 0);
+      const q = data.quadrant_counts || {};
 
       return {
         total,
@@ -54,6 +69,16 @@ function getCachedClientKPIs(filter?: ClientKPIFilter) {
         cities,
         locationsCovered,
         cities_list: Array.isArray(data.cities_list) ? data.cities_list : [],
+        fixed_shift_count: Number(data.fixed_shift_count ?? 0),
+        variable_shift_count: Number(data.variable_shift_count ?? 0),
+        fixed_machine_count: Number(data.fixed_machine_count ?? 0),
+        variable_machine_count: Number(data.variable_machine_count ?? 0),
+        quadrant_counts: {
+          fixed_fixed: Number(q.fixed_fixed ?? 0),
+          variable_machine_fixed_shift: Number(q.variable_machine_fixed_shift ?? 0),
+          fixed_machine_variable_shift: Number(q.fixed_machine_variable_shift ?? 0),
+          variable_variable: Number(q.variable_variable ?? 0),
+        },
       };
     },
     [cacheKey],

@@ -288,6 +288,18 @@ const CLIENT_STATUS_OPTIONS = [
   { id: "inactive", label: "Inactive", activeColor: "text-amber-700 dark:text-amber-400 font-semibold", dotColor: "bg-amber-500" },
 ];
 
+const CLIENT_MACHINE_TYPE_OPTIONS = [
+  { id: "all", label: "All Machines", activeColor: "text-[var(--color-ink)]", dotColor: "" },
+  { id: "fixed", label: "Fixed Machine", activeColor: "text-[var(--color-ink)] font-semibold", dotColor: "bg-neutral-500" },
+  { id: "variable", label: "Variable Machine", activeColor: "text-sky-700 dark:text-sky-400 font-semibold", dotColor: "bg-sky-500" },
+];
+
+const CLIENT_SHIFT_TYPE_OPTIONS = [
+  { id: "all", label: "All Shifts", activeColor: "text-[var(--color-ink)]", dotColor: "" },
+  { id: "fixed", label: "Fixed Shift", activeColor: "text-[var(--color-ink)] font-semibold", dotColor: "bg-emerald-500" },
+  { id: "variable", label: "Variable Shift", activeColor: "text-amber-700 dark:text-amber-400 font-semibold", dotColor: "bg-amber-500" },
+];
+
 const CLIENT_SORT_OPTIONS = [
   { id: "company_name_asc", label: "Company Name (A → Z)" },
   { id: "company_name_desc", label: "Company Name (Z → A)" },
@@ -329,6 +341,8 @@ export function ClientsCoordinatorClient({
   const searchParam = searchParams.get("search") || "";
   const statusParam = (searchParams.get("status") as "all" | "active" | "inactive") || "all";
   const cityParam = searchParams.get("city") || "all";
+  const shiftTypeParam = (searchParams.get("shiftType") as "all" | "fixed" | "variable") || "all";
+  const machineTypeParam = (searchParams.get("machineType") as "all" | "fixed" | "variable") || "all";
   const sortParam = searchParams.get("sort") || "company_name";
   const orderParam = (searchParams.get("order") as "asc" | "desc") || "asc";
 
@@ -341,6 +355,8 @@ export function ClientsCoordinatorClient({
   const [currentSearch, setCurrentSearch] = useState<string>(searchParam);
   const [localSearchTerm, setLocalSearchTerm] = useState<string>(searchParam);
   const [currentCity, setCurrentCity] = useState<string>(cityParam);
+  const [currentShiftType, setCurrentShiftType] = useState<"all" | "fixed" | "variable">(shiftTypeParam);
+  const [currentMachineType, setCurrentMachineType] = useState<"all" | "fixed" | "variable">(machineTypeParam);
   const [currentSort, setCurrentSort] = useState<string>(sortParam);
   const [currentOrder, setCurrentOrder] = useState<"asc" | "desc">(orderParam);
   const [isTabLoading, setIsTabLoading] = useState<boolean>(false);
@@ -389,6 +405,8 @@ export function ClientsCoordinatorClient({
     setCurrentSearch(searchParam);
     setLocalSearchTerm(searchParam);
     setCurrentCity(cityParam);
+    setCurrentShiftType(shiftTypeParam);
+    setCurrentMachineType(machineTypeParam);
     setCurrentSort(sortParam);
     setCurrentOrder(orderParam);
 
@@ -397,6 +415,8 @@ export function ClientsCoordinatorClient({
       status: statusParam,
       search: searchParam,
       city: cityParam,
+      shiftType: shiftTypeParam,
+      machineType: machineTypeParam,
       sortField: sortParam,
       sortOrder: orderParam,
       page,
@@ -413,7 +433,7 @@ export function ClientsCoordinatorClient({
     });
 
     // C9 Intelligent Detection: If the list query already has all active records (e.g. metrics.total === metrics.active)
-    if (statusParam === "all" && metrics.total === metrics.active && !searchParam && cityParam === "all") {
+    if (statusParam === "all" && metrics.total === metrics.active && !searchParam && cityParam === "all" && shiftTypeParam === "all" && machineTypeParam === "all") {
       const activeKey = serializeClientFilter({
         ...initialFilter,
         status: "active",
@@ -429,7 +449,7 @@ export function ClientsCoordinatorClient({
     }
 
     // C9 Intelligent Detection: If inactive count is 0, pre-seed empty inactive dataset
-    if (metrics.inactive === 0 && !searchParam && cityParam === "all") {
+    if (metrics.inactive === 0 && !searchParam && cityParam === "all" && shiftTypeParam === "all" && machineTypeParam === "all") {
       const inactiveKey = serializeClientFilter({
         ...initialFilter,
         status: "inactive",
@@ -451,6 +471,8 @@ export function ClientsCoordinatorClient({
     statusParam,
     searchParam,
     cityParam,
+    shiftTypeParam,
+    machineTypeParam,
     sortParam,
     orderParam,
     metrics.total,
@@ -509,10 +531,12 @@ export function ClientsCoordinatorClient({
     let count = 0;
     if (currentStatus !== "all") count++;
     if (currentCity !== "all") count++;
+    if (currentMachineType !== "all") count++;
+    if (currentShiftType !== "all") count++;
     if (localSearchTerm.trim() !== "") count++;
     if (currentSortKey !== "company_name_asc") count++;
     return count;
-  }, [currentStatus, currentCity, localSearchTerm, currentSortKey]);
+  }, [currentStatus, currentCity, currentMachineType, currentShiftType, localSearchTerm, currentSortKey]);
 
   const cityOptions = useMemo(() => {
     const options = [{ id: "all", label: `All Locations (${availableCities.length})` }];
@@ -643,6 +667,8 @@ export function ClientsCoordinatorClient({
       pageSize?: number;
       search?: string;
       city?: string;
+      shiftType?: "all" | "fixed" | "variable";
+      machineType?: "all" | "fixed" | "variable";
       sortField?: string;
       sortOrder?: "asc" | "desc";
     }) => {
@@ -678,6 +704,22 @@ export function ClientsCoordinatorClient({
           params.set("city", updates.city);
         } else {
           params.delete("city");
+        }
+      }
+
+      if (updates.shiftType !== undefined) {
+        if (updates.shiftType !== "all") {
+          params.set("shiftType", updates.shiftType);
+        } else {
+          params.delete("shiftType");
+        }
+      }
+
+      if (updates.machineType !== undefined) {
+        if (updates.machineType !== "all") {
+          params.set("machineType", updates.machineType);
+        } else {
+          params.delete("machineType");
         }
       }
 
@@ -734,6 +776,8 @@ export function ClientsCoordinatorClient({
           setLocalSearchTerm(nextFilter.search);
         }
         if (nextFilter.city !== undefined) setCurrentCity(nextFilter.city);
+        if (nextFilter.shiftType !== undefined) setCurrentShiftType(nextFilter.shiftType);
+        if (nextFilter.machineType !== undefined) setCurrentMachineType(nextFilter.machineType);
         if (nextFilter.sortField) setCurrentSort(nextFilter.sortField);
         if (nextFilter.sortOrder) setCurrentOrder(nextFilter.sortOrder);
         syncUrl(nextFilter);
@@ -767,6 +811,8 @@ export function ClientsCoordinatorClient({
             setLocalSearchTerm(nextFilter.search);
           }
           if (nextFilter.city !== undefined) setCurrentCity(nextFilter.city);
+          if (nextFilter.shiftType !== undefined) setCurrentShiftType(nextFilter.shiftType);
+          if (nextFilter.machineType !== undefined) setCurrentMachineType(nextFilter.machineType);
           if (nextFilter.sortField) setCurrentSort(nextFilter.sortField);
           if (nextFilter.sortOrder) setCurrentOrder(nextFilter.sortOrder);
           syncUrl(nextFilter);
@@ -789,6 +835,8 @@ export function ClientsCoordinatorClient({
       const urlStatus = (params.get("status") as "all" | "active" | "inactive") || "all";
       const urlSearch = params.get("search") || "";
       const urlCity = params.get("city") || "all";
+      const urlShiftType = (params.get("shiftType") as "all" | "fixed" | "variable") || "all";
+      const urlMachineType = (params.get("machineType") as "all" | "fixed" | "variable") || "all";
       const urlSort = params.get("sort") || "company_name";
       const urlOrder = (params.get("order") as "asc" | "desc") || "asc";
       const urlPage = parseInt(params.get("page") || "1", 10) || 1;
@@ -797,6 +845,8 @@ export function ClientsCoordinatorClient({
         status: urlStatus,
         search: urlSearch,
         city: urlCity,
+        shiftType: urlShiftType,
+        machineType: urlMachineType,
         sortField: urlSort,
         sortOrder: urlOrder,
         page: urlPage,
@@ -818,6 +868,8 @@ export function ClientsCoordinatorClient({
         status: newStatus,
         search: currentSearch,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: 1,
@@ -841,7 +893,7 @@ export function ClientsCoordinatorClient({
       }
 
       // 2. C9 Detection: If clicking Active and existing list query already has status=active
-      if (newStatus === "active") {
+      if (newStatus === "active" && currentShiftType === "all" && currentMachineType === "all") {
         // Case A: Initial or cached dataset was 'all' and total === active
         const allKey = serializeClientFilter({ ...targetFilter, status: "all" });
         const cachedAll = queryCacheRef.current.get(allKey);
@@ -903,7 +955,7 @@ export function ClientsCoordinatorClient({
       }
 
       // 3. C9 Detection: If clicking Inactive and metrics.inactive === 0 (with no search)
-      if (newStatus === "inactive" && metrics.inactive === 0 && !currentSearch) {
+      if (newStatus === "inactive" && metrics.inactive === 0 && !currentSearch && currentShiftType === "all" && currentMachineType === "all") {
         const entry: ClientQueryCacheEntry = {
           clients: [],
           total: 0,
@@ -960,6 +1012,8 @@ export function ClientsCoordinatorClient({
       currentStatus,
       currentSearch,
       currentCity,
+      currentShiftType,
+      currentMachineType,
       currentSort,
       currentOrder,
       currentPageSize,
@@ -984,6 +1038,8 @@ export function ClientsCoordinatorClient({
           status: currentStatus,
           search: newSearch,
           city: currentCity,
+          shiftType: currentShiftType,
+          machineType: currentMachineType,
           sortField: currentSort,
           sortOrder: currentOrder,
           page: 1,
@@ -991,7 +1047,7 @@ export function ClientsCoordinatorClient({
         });
       }, 350);
     },
-    [executeFilterQuery, currentStatus, currentCity, currentSort, currentOrder, currentPageSize]
+    [executeFilterQuery, currentStatus, currentCity, currentShiftType, currentMachineType, currentSort, currentOrder, currentPageSize]
   );
 
   const handleSearchSubmit = useCallback(
@@ -1004,13 +1060,15 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: 1,
         pageSize: currentPageSize,
       });
     },
-    [executeFilterQuery, currentStatus, localSearchTerm, currentCity, currentSort, currentOrder, currentPageSize]
+    [executeFilterQuery, currentStatus, localSearchTerm, currentCity, currentShiftType, currentMachineType, currentSort, currentOrder, currentPageSize]
   );
 
   const handleCityChange = useCallback(
@@ -1019,13 +1077,49 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: newCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: 1,
         pageSize: currentPageSize,
       });
     },
-    [executeFilterQuery, currentStatus, localSearchTerm, currentSort, currentOrder, currentPageSize]
+    [executeFilterQuery, currentStatus, localSearchTerm, currentShiftType, currentMachineType, currentSort, currentOrder, currentPageSize]
+  );
+
+  const handleShiftTypeChange = useCallback(
+    (newShiftType: "all" | "fixed" | "variable") => {
+      executeFilterQuery({
+        status: currentStatus,
+        search: localSearchTerm,
+        city: currentCity,
+        shiftType: newShiftType,
+        machineType: currentMachineType,
+        sortField: currentSort,
+        sortOrder: currentOrder,
+        page: 1,
+        pageSize: currentPageSize,
+      });
+    },
+    [executeFilterQuery, currentStatus, localSearchTerm, currentCity, currentMachineType, currentSort, currentOrder, currentPageSize]
+  );
+
+  const handleMachineTypeChange = useCallback(
+    (newMachineType: "all" | "fixed" | "variable") => {
+      executeFilterQuery({
+        status: currentStatus,
+        search: localSearchTerm,
+        city: currentCity,
+        shiftType: currentShiftType,
+        machineType: newMachineType,
+        sortField: currentSort,
+        sortOrder: currentOrder,
+        page: 1,
+        pageSize: currentPageSize,
+      });
+    },
+    [executeFilterQuery, currentStatus, localSearchTerm, currentCity, currentShiftType, currentSort, currentOrder, currentPageSize]
   );
 
   const handleSortSelect = useCallback(
@@ -1065,13 +1159,15 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField,
         sortOrder,
         page: 1,
         pageSize: currentPageSize,
       });
     },
-    [currentStatus, localSearchTerm, currentCity, currentPageSize, executeFilterQuery]
+    [currentStatus, localSearchTerm, currentCity, currentShiftType, currentMachineType, currentPageSize, executeFilterQuery]
   );
 
   const handleSortChange = useCallback(
@@ -1081,6 +1177,8 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: column,
         sortOrder: nextOrder,
         page: currentPage,
@@ -1092,6 +1190,8 @@ export function ClientsCoordinatorClient({
       currentStatus,
       localSearchTerm,
       currentCity,
+      currentShiftType,
+      currentMachineType,
       currentSort,
       currentOrder,
       currentPage,
@@ -1105,6 +1205,8 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: newPage,
@@ -1116,6 +1218,8 @@ export function ClientsCoordinatorClient({
       currentStatus,
       localSearchTerm,
       currentCity,
+      currentShiftType,
+      currentMachineType,
       currentSort,
       currentOrder,
       currentPageSize,
@@ -1128,6 +1232,8 @@ export function ClientsCoordinatorClient({
         status: currentStatus,
         search: localSearchTerm,
         city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: 1,
@@ -1139,6 +1245,8 @@ export function ClientsCoordinatorClient({
       currentStatus,
       localSearchTerm,
       currentCity,
+      currentShiftType,
+      currentMachineType,
       currentSort,
       currentOrder,
     ]
@@ -1151,6 +1259,8 @@ export function ClientsCoordinatorClient({
       status: "all",
       search: "",
       city: "all",
+      shiftType: "all",
+      machineType: "all",
       sortField: "company_name",
       sortOrder: "asc",
       page: 1,
@@ -1242,6 +1352,8 @@ export function ClientsCoordinatorClient({
         status: currentStatus !== "all" ? currentStatus : undefined,
         search: localSearchTerm.trim() || undefined,
         city: currentCity !== "all" ? currentCity : undefined,
+        shiftType: currentShiftType !== "all" ? currentShiftType : undefined,
+        machineType: currentMachineType !== "all" ? currentMachineType : undefined,
         sortField: currentSort,
         sortOrder: currentOrder,
         page: nextPage,
@@ -1275,6 +1387,8 @@ export function ClientsCoordinatorClient({
     currentStatus,
     localSearchTerm,
     currentCity,
+    currentShiftType,
+    currentMachineType,
     currentSort,
     currentOrder,
     currentPageSize,
@@ -1452,8 +1566,8 @@ export function ClientsCoordinatorClient({
         }
       >
         <div className="flex flex-col gap-3 w-full">
-          {/* Responsive Custom Dropdown Filter Selectors for Status, City/Location, & Sort */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 sm:gap-2.5 w-full">
+          {/* Responsive Custom Dropdown Filter Selectors for Status, Machine Mode, Shift Mode, Location, & Sort */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 items-center gap-2 sm:gap-2.5 w-full">
             {/* 1. Status Selector */}
             <div className="w-full min-w-0">
               <CustomFilterSelector
@@ -1466,7 +1580,31 @@ export function ClientsCoordinatorClient({
               />
             </div>
 
-            {/* 2. City / Location Selector */}
+            {/* 2. Machine Mode Selector */}
+            <div className="w-full min-w-0">
+              <CustomFilterSelector
+                label="Machine"
+                value={currentMachineType}
+                onChange={(val) => handleMachineTypeChange(val as "all" | "fixed" | "variable")}
+                options={CLIENT_MACHINE_TYPE_OPTIONS}
+                ariaLabel="Filter by machine allocation model"
+                align="left"
+              />
+            </div>
+
+            {/* 3. Shift Mode Selector */}
+            <div className="w-full min-w-0">
+              <CustomFilterSelector
+                label="Shift"
+                value={currentShiftType}
+                onChange={(val) => handleShiftTypeChange(val as "all" | "fixed" | "variable")}
+                options={CLIENT_SHIFT_TYPE_OPTIONS}
+                ariaLabel="Filter by shift timing model"
+                align="left"
+              />
+            </div>
+
+            {/* 4. City / Location Selector */}
             <div className="w-full min-w-0">
               <CustomFilterSelector
                 label="Location"
@@ -1478,7 +1616,7 @@ export function ClientsCoordinatorClient({
               />
             </div>
 
-            {/* 3. Sort By Selector */}
+            {/* 5. Sort By Selector */}
             <div className="w-full min-w-0">
               <CustomFilterSelector
                 label="Sort"
@@ -1516,6 +1654,30 @@ export function ClientsCoordinatorClient({
                   <button
                     type="button"
                     onClick={() => handleStatusChange("all")}
+                    className="hover:text-rose-600 transition-colors cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {currentMachineType !== "all" && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 font-medium">
+                  <span>Machine: {currentMachineType === "variable" ? "Variable Machine" : "Fixed Machine"}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleMachineTypeChange("all")}
+                    className="hover:text-rose-600 transition-colors cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {currentShiftType !== "all" && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium">
+                  <span>Shift: {currentShiftType === "variable" ? "Variable Shift" : "Fixed Shift"}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleShiftTypeChange("all")}
                     className="hover:text-rose-600 transition-colors cursor-pointer"
                   >
                     <X className="h-3 w-3" />

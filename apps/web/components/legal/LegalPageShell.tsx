@@ -92,16 +92,18 @@ export function LegalPageShell({
       <header className="sticky top-0 z-40 w-full h-12 sm:h-14 bg-[var(--color-canvas)]/95 backdrop-blur-md border-b border-[var(--color-hairline)] shadow-xs flex items-center px-3 sm:px-6 select-none print:hidden transition-colors">
         <div className="max-w-4xl mx-auto w-full flex items-center justify-between">
           {/* Mobile Back Button + Title (Clean Header, Zero Logo on Mobile) */}
-          <div className="flex sm:hidden items-center gap-2 min-w-0">
+          <div className="flex sm:hidden items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={handlePublicBack}
               aria-label="Back"
-              className="flex items-center justify-center h-8.5 w-8.5 rounded-lg text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)] active:scale-95 transition-all cursor-pointer shrink-0"
+              className="flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] -ml-1.5 rounded-full text-[var(--color-ink)] touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-95 transition-transform duration-100 cursor-pointer shrink-0 group"
             >
-              <ArrowLeft size={18} />
+              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] group-hover:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150">
+                <ArrowLeft size={16} strokeWidth={2} aria-hidden />
+              </span>
             </button>
-            <h1 className="text-sm font-semibold text-[var(--color-ink)] tracking-tight truncate">
+            <h1 className="text-[15px] font-semibold text-[var(--color-ink)] tracking-tight truncate">
               {title}
             </h1>
           </div>

@@ -322,12 +322,13 @@ export const getActiveOperatorMachineAssignments = unstable_cache(
     const baseQuery = supabase
       .from("operator_machine_assignments")
       .select(`
+          id,
           operator_id,
           machine_id,
           shift_code,
           shift_start_time,
           shift_end_time,
-          machines!inner(id, machine_id, client_id, client:clients(shift_type)),
+          machines!inner(id, machine_id, client_id, client:clients(shift_type, company_name)),
           users!operator_machine_assignments_operator_id_fkey(id, full_name)
         `)
       .lte("valid_from", dateFilter)
@@ -389,10 +390,13 @@ export const getActiveOperatorMachineAssignments = unstable_cache(
         const rawEnd = isVariable ? "" : (clientShift?.end_time || row.shift_end_time || "14:00:00");
 
         return {
+          id: row.id,
           operatorId: row.operator_id,
           operatorName: row.users?.full_name || "Operator",
           machineId: row.machine_id,
           machineCode: row.machines?.machine_id || "Machine",
+          clientId: row.machines?.client_id || null,
+          clientName: machineClient?.company_name || null,
           shiftCode: isVariable ? null : (row.shift_code || null),
           shiftName: isVariable ? null : ((clientShift as any)?.name || (row.shift_code ? `Shift ${row.shift_code}` : null)),
           clientShiftType: isVariable ? ("variable" as const) : ("fixed" as const),
@@ -401,7 +405,7 @@ export const getActiveOperatorMachineAssignments = unstable_cache(
         };
       });
   },
-  ["active-operator-machine-assignments-v4"],
+  ["active-operator-machine-assignments-v5"],
   { revalidate: CACHE_TIERS.CLASS_B_FLEET, tags: [TAGS.machines, TAGS.users, TAGS.clients] }
 );
 

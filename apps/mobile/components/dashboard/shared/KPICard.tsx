@@ -12,6 +12,8 @@ import { Skeleton } from '../../ui/Skeleton';
 import { useTheme } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric, type TypeVariant } from '@reachinternational/design-tokens';
 import { haptics } from '../../../lib/haptics';
+import { toneColors, type Tone } from '../../../lib/theming/tone';
+import { toHref } from '../../../lib/routing/dashboardRoutes';
 
 export type KPIVariant =
   | 'default'
@@ -22,11 +24,22 @@ export type KPIVariant =
   | 'purple'
   | 'indigo';
 
+/** Legacy variant names map onto the shared semantic tone scale. */
+const variantTone: Record<KPIVariant, Tone> = {
+  default: 'neutral',
+  info: 'info',
+  success: 'success',
+  warning: 'warning',
+  error: 'danger',
+  purple: 'violet',
+  indigo: 'violet',
+};
+
 export interface KPICardProps {
   label: string;
   value: number | string;
   isLoading?: boolean;
-  icon?: React.ComponentType<{ size?: number; color?: string; style?: any }>;
+  icon?: React.ComponentType<{ size?: number; color?: string; style?: object }>;
   variant?: KPIVariant;
   labelVariant?: TypeVariant;
   valueVariant?: TypeVariant;
@@ -47,98 +60,6 @@ export interface KPICardProps {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
-const variantConfig: Record<
-  KPIVariant,
-  {
-    iconBgLight: string;
-    iconBgDark: string;
-    iconColorLight: string;
-    iconColorDark: string;
-    labelColorLight?: string;
-    labelColorDark?: string;
-    valueColorLight: string;
-    valueColorDark: string;
-  }
-> = {
-  default: {
-    iconBgLight: 'rgba(100, 116, 139, 0.12)',
-    iconBgDark: 'rgba(148, 163, 184, 0.16)',
-    iconColorLight: '#64748b',
-    iconColorDark: '#94a3b8',
-    labelColorLight: '#64748b',
-    labelColorDark: '#94a3b8',
-    valueColorLight: '#171717',
-    valueColorDark: '#f8fafc',
-  },
-  info: {
-    iconBgLight: 'rgba(14, 165, 233, 0.16)',
-    iconBgDark: 'rgba(56, 189, 248, 0.20)',
-    iconColorLight: '#0284c7',
-    iconColorDark: '#38bdf8',
-    labelColorLight: '#0284c7',
-    labelColorDark: '#38bdf8',
-    valueColorLight: '#0284c7',
-    valueColorDark: '#38bdf8',
-  },
-  warning: {
-    iconBgLight: 'rgba(245, 158, 11, 0.16)',
-    iconBgDark: 'rgba(251, 191, 36, 0.20)',
-    iconColorLight: '#d97706',
-    iconColorDark: '#fbbf24',
-    labelColorLight: '#d97706',
-    labelColorDark: '#fbbf24',
-    valueColorLight: '#d97706',
-    valueColorDark: '#fbbf24',
-  },
-  success: {
-    iconBgLight: 'rgba(16, 185, 129, 0.16)',
-    iconBgDark: 'rgba(52, 211, 153, 0.20)',
-    iconColorLight: '#10b981',
-    iconColorDark: '#34d399',
-    labelColorLight: '#059669',
-    labelColorDark: '#34d399',
-    valueColorLight: '#10b981',
-    valueColorDark: '#34d399',
-  },
-  error: {
-    iconBgLight: 'rgba(244, 63, 94, 0.16)',
-    iconBgDark: 'rgba(251, 113, 133, 0.20)',
-    iconColorLight: '#e11d48',
-    iconColorDark: '#fb7185',
-    labelColorLight: '#e11d48',
-    labelColorDark: '#fb7185',
-    valueColorLight: '#e11d48',
-    valueColorDark: '#fb7185',
-  },
-  purple: {
-    iconBgLight: 'rgba(139, 92, 246, 0.16)',
-    iconBgDark: 'rgba(192, 132, 252, 0.20)',
-    iconColorLight: '#7c3aed',
-    iconColorDark: '#c084fc',
-    labelColorLight: '#7c3aed',
-    labelColorDark: '#c084fc',
-    valueColorLight: '#7c3aed',
-    valueColorDark: '#c084fc',
-  },
-  indigo: {
-    iconBgLight: 'rgba(79, 70, 229, 0.16)',
-    iconBgDark: 'rgba(129, 140, 248, 0.20)',
-    iconColorLight: '#4338ca',
-    iconColorDark: '#a5b4fc',
-    labelColorLight: '#4338ca',
-    labelColorDark: '#a5b4fc',
-    valueColorLight: '#4338ca',
-    valueColorDark: '#a5b4fc',
-  },
-};
-
-const resolveRoute = (href?: string): string | null => {
-  if (!href) return null;
-  const cleanRoute = href.replace(/^\/\(app\)/, '');
-  if (cleanRoute.startsWith('/audit')) return '/dashboard';
-  return cleanRoute;
-};
-
 export const KPICard: React.FC<KPICardProps> = ({
   label,
   value,
@@ -156,29 +77,31 @@ export const KPICard: React.FC<KPICardProps> = ({
   interactive = true,
   active = false,
   subtitle,
+  trend,
   style,
   containerStyle,
 }) => {
   const { theme, isDark } = useTheme();
   const router = useRouter();
-  const config = variantConfig[variant] || variantConfig.default;
-  const targetRoute = resolveRoute(href);
+  const tone = toneColors(variantTone[variant] ?? 'neutral', theme.colors);
+  const targetRoute = href ? toHref(href) : null;
   const isInteractive = Boolean(onPress || targetRoute || interactive);
 
   const handlePress = () => {
-    if (isInteractive) {
-      if (onPress) {
-        onPress();
-      } else if (targetRoute) {
-        router.push(targetRoute as any);
-      } else {
-        haptics.tap();
-      }
+    if (!isInteractive) return;
+    if (onPress) {
+      onPress();
+      return;
     }
+    if (targetRoute) {
+      router.push(targetRoute);
+      return;
+    }
+    haptics.tap();
   };
 
-  const resolvedLabelColor =
-    labelColor || (isDark ? config.labelColorDark || '#94a3b8' : config.labelColorLight || '#64748b');
+  const resolvedLabelColor = labelColor || (variant === 'default' ? theme.colors.mute : tone.fg);
+  const resolvedValueColor = valueColor || (variant === 'default' ? theme.colors.ink : tone.fg);
 
   return (
     <View style={[styles.touchWrapper, containerStyle]}>
@@ -188,40 +111,30 @@ export const KPICard: React.FC<KPICardProps> = ({
         className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 flex-col justify-between"
         style={[
           styles.kpiCard,
+          { borderColor: tone.border },
           active && {
-            borderColor: isDark ? '#f8fafc' : theme.colors.ink,
-            borderWidth: 1.5,
+            borderColor: theme.colors.link,
+            borderWidth: 2,
           },
           style,
         ]}
+        accessibilityRole={isInteractive ? 'button' : undefined}
+        accessibilityLabel={`${label}: ${isLoading ? 'loading' : value}${subtitle ? `, ${subtitle}` : ''}`}
       >
         {/* Header Row: Label & Icon Capsule */}
         <View style={styles.headerRow}>
           <Text
             variant={labelVariant || 'caption'}
             weight={labelWeight || 'medium'}
-            style={[
-              styles.label,
-              { color: resolvedLabelColor },
-            ]}
+            style={[styles.label, { color: resolvedLabelColor }]}
             numberOfLines={2}
           >
             {label}
           </Text>
 
           {Icon ? (
-            <View
-              style={[
-                styles.iconCircle,
-                {
-                  backgroundColor: isDark ? config.iconBgDark : config.iconBgLight,
-                },
-              ]}
-            >
-              <Icon
-                size={16}
-                color={isDark ? config.iconColorDark : config.iconColorLight}
-              />
+            <View style={[styles.iconCircle, { backgroundColor: tone.bg }]}>
+              <Icon size={16} color={tone.fg} />
             </View>
           ) : null}
         </View>
@@ -229,29 +142,39 @@ export const KPICard: React.FC<KPICardProps> = ({
         {/* Metric Value */}
         <View style={styles.valueRow}>
           {isLoading ? (
-            <Skeleton width={38} height={26} borderRadius={radiusNumeric.xs} style={{ marginVertical: 2 }} />
+            <Skeleton width={38} height={26} borderRadius={radiusNumeric.xs} style={styles.valueSkeleton} />
           ) : (
-            <Text
-              variant={valueVariant || 'title'}
-              weight={valueWeight || 'bold'}
-              style={[
-                styles.value,
-                {
-                  color: valueColor || (isDark ? config.valueColorDark : config.valueColorLight),
-                },
-              ]}
-            >
-              {value}
-            </Text>
+            <View style={styles.valueLine}>
+              <Text
+                variant={valueVariant || 'title'}
+                weight={valueWeight || 'bold'}
+                style={[styles.value, { color: resolvedValueColor }]}
+              >
+                {value}
+              </Text>
+              {trend ? (
+                <View
+                  style={[
+                    styles.trendPill,
+                    { backgroundColor: toneColors(trend.isUp ? 'success' : 'danger', theme.colors).bg },
+                  ]}
+                >
+                  <Text
+                    variant="micro"
+                    weight="semibold"
+                    style={{ color: toneColors(trend.isUp ? 'success' : 'danger', theme.colors).fg }}
+                  >
+                    {trend.isUp ? '↑' : '↓'} {trend.value}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           )}
           {Boolean(subtitle) && !isLoading ? (
             <Text
               variant="micro"
               weight="medium"
-              style={[
-                styles.subtitle,
-                { color: theme.colors.mute },
-              ]}
+              style={[styles.subtitle, { color: theme.colors.mute }]}
               numberOfLines={1}
             >
               {subtitle}
@@ -299,9 +222,26 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     minHeight: 32,
   },
-  value: {},
+  valueLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacingNumeric.xs,
+    flexWrap: 'wrap',
+  },
+  value: {
+    fontVariant: ['tabular-nums'],
+  },
+  trendPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radiusNumeric.xs,
+  },
   subtitle: {
     marginTop: 2,
+  },
+  valueSkeleton: {
+    marginVertical: 2,
   },
   kpiCard: {
     borderRadius: radiusNumeric.lg,

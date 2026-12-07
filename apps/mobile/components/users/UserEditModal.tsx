@@ -16,6 +16,7 @@ import {
   validateAadhaarNumber,
   validateLicenseNumber,
   formatAadhaar,
+  formatTo12Hour,
   parseProfileShiftTime,
   getStateById,
   getStateByName,
@@ -49,6 +50,7 @@ export interface UserEditModalProps {
   user: UserRecord | null;
   onSuccess: (updatedFields?: Partial<UserRecord>) => void;
   isSuperAdmin?: boolean;
+  canEditRole?: boolean;
 }
 
 const ALL_ROLES = [
@@ -66,6 +68,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
   user,
   onSuccess,
   isSuperAdmin = false,
+  canEditRole = true,
 }) => {
   const { theme } = useTheme();
   const { width, height: windowHeight } = useWindowDimensions();
@@ -91,46 +94,78 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
 
   // Working Location State
   const [isLoading, setIsLoading] = useState(false);
+  const hydratedFlagsRef = React.useRef({ salary: false, aadhaar: false, license: false });
+
+  const hydrateFormFromRecord = React.useCallback((rec: Partial<UserRecord>) => {
+    setFullName(rec.full_name || '');
+    setPhone(rec.phone || '');
+    setRole(rec.role || 'operator');
+    setMachineCategory((rec as any).machine_category || '');
+    const computedShift =
+      rec.shift_time ||
+      (rec.shift_start_time && rec.shift_end_time
+        ? `${formatTo12Hour(rec.shift_start_time)} - ${formatTo12Hour(rec.shift_end_time)}`
+        : '');
+    setShiftTime(computedShift);
+    setStreet(rec.street || rec.address || '');
+    setCity(rec.city || '');
+    setDistrict(rec.district || '');
+    setMonthlySalary(rec.monthly_salary !== undefined && rec.monthly_salary !== null ? String(rec.monthly_salary) : '');
+
+    const matchedState = rec.state_id
+      ? getStateById(rec.state_id)
+      : rec.state
+      ? getStateByName(rec.state)
+      : undefined;
+
+    setStateName(matchedState ? matchedState.name : rec.state || 'Maharashtra');
+    setStateId(matchedState ? matchedState.id : rec.state_id || 27);
+    setAadhaarNumber(rec.aadhaar_number ? formatAadhaar(rec.aadhaar_number) : '');
+    setLicenseNumber(rec.license_number || '');
+    setSupervisorId(rec.supervisor_id || (rec.supervisor_ids && rec.supervisor_ids[0]) || '');
+
+    hydratedFlagsRef.current = {
+      salary: rec.monthly_salary !== undefined && rec.monthly_salary !== null,
+      aadhaar: Boolean(rec.aadhaar_number),
+      license: Boolean(rec.license_number),
+    };
+  }, []);
 
   useEffect(() => {
     if (user) {
-      setFullName(user.full_name || '');
-      setPhone(user.phone || '');
-      setRole(user.role || 'operator');
-      setMachineCategory((user as any).machine_category || '');
-      setShiftTime(user.shift_time || '');
-      setStreet(user.street || user.address || '');
-      setCity(user.city || '');
-      setDistrict(user.district || '');
-      setMonthlySalary(user.monthly_salary ? String(user.monthly_salary) : '');
-
-      const matchedState = user.state_id
-        ? getStateById(user.state_id)
-        : user.state
-        ? getStateByName(user.state)
-        : undefined;
-
-      setStateName(matchedState ? matchedState.name : user.state || 'Maharashtra');
-      setStateId(matchedState ? matchedState.id : user.state_id || 27);
-      setAadhaarNumber(user.aadhaar_number ? formatAadhaar(user.aadhaar_number) : '');
-      setLicenseNumber(user.license_number || '');
-      setSupervisorId(user.supervisor_id || (user.supervisor_ids && user.supervisor_ids[0]) || '');
+      hydrateFormFromRecord(user);
     }
-  }, [user]);
+  }, [user, hydrateFormFromRecord]);
 
   useEffect(() => {
-    async function loadMetadata() {
+    let cancelled = false;
+    async function loadMetadataAndSnapshot() {
       try {
-        const { data: sups } = await supabase.rpc('get_active_supervisors_public');
-        if (sups) setSupervisors(sups as Array<{ id: string; full_name: string; email?: string }>);
+        const needsSnapshot = Boolean(user?.id && (user.aadhaar_number === undefined || user.license_number === undefined || user.monthly_salary === undefined));
+        const [supsRes, bootRes] = await Promise.all([
+          supabase.rpc('get_active_supervisors_public'),
+          needsSnapshot && user?.id
+            ? supabase.rpc('get_user_edit_bootstrap', { p_target_user_id: user.id })
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+        if (cancelled) return;
+        if (supsRes.data) {
+          setSupervisors(supsRes.data as Array<{ id: string; full_name: string; email?: string }>);
+        }
+        if (bootRes.data?.success && bootRes.data?.user) {
+          hydrateFormFromRecord(bootRes.data.user as Partial<UserRecord>);
+        }
       } catch {
         // ignore
       }
     }
     if (visible) {
-      loadMetadata();
+      void loadMetadataAndSnapshot();
     }
-  }, [visible]);
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, user?.id, user?.aadhaar_number, user?.license_number, user?.monthly_salary, hydrateFormFromRecord]);
 
   const roleOptions = useMemo(
     () => (isSuperAdmin ? ALL_ROLES : ALL_ROLES.filter((r) => r.value !== 'super_admin')),
@@ -226,76 +261,70 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
     try {
       const primarySupervisorId = isSupervisedRole(role) && supervisorId ? supervisorId : null;
       const parsedShift = shiftTime.trim() ? parseProfileShiftTime(shiftTime) : null;
-      const sal = role === 'operator' ? Number(monthlySalary) : null;
+      const parsedSalary = monthlySalary.trim() ? Number(monthlySalary) : null;
+      const sal = parsedSalary !== null && !Number.isNaN(parsedSalary) && parsedSalary >= 0 ? parsedSalary : null;
 
-      const { error: updateErr } = await supabase
-        .from('users')
-        .update({
-          full_name: fullName.trim(),
-          phone: cleanPhone,
-          role,
-          machine_category: role === 'operator' ? machineCategory.trim() || null : null,
-          shift_start_time: parsedShift?.startTime || null,
-          shift_end_time: parsedShift?.endTime || null,
-          street: street.trim() || null,
-          address: street.trim() || null,
-          monthly_salary: sal,
-          city: city.trim(),
-          district: district.trim(),
-          state: stateName.trim(),
-          state_id: stateId || null,
-          aadhaar_number: cleanAadhaar,
-          license_number: formattedLic,
-          supervisor_id: primarySupervisorId,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', user.id);
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('update_user_admin_atomic', {
+        p_target_user_id: user.id,
+        p_full_name: fullName.trim(),
+        p_phone: cleanPhone,
+        p_role: canEditRole ? role : null,
+        p_status: null,
+        p_street: street.trim() || null,
+        p_city: city.trim(),
+        p_district: district.trim(),
+        p_state: stateName.trim(),
+        p_state_id: stateId || null,
+        p_supervisor_id: primarySupervisorId,
+        p_clear_supervisor: !isSupervisedRole(role) || !primarySupervisorId,
+        p_machine_category: role === 'operator' ? machineCategory.trim() || null : null,
+        p_monthly_salary: sal,
+        p_clear_salary: hydratedFlagsRef.current.salary && !monthlySalary.trim(),
+        p_shift_start_time: parsedShift?.startTime || null,
+        p_shift_end_time: parsedShift?.endTime || null,
+        p_aadhaar_number: cleanAadhaar,
+        p_clear_aadhaar: hydratedFlagsRef.current.aadhaar && !cleanAadhaar,
+        p_license_number: formattedLic,
+        p_clear_license: hydratedFlagsRef.current.license && !formattedLic,
+      });
 
-      if (updateErr) throw updateErr;
-
-      if (isSupervisedRole(role) && primarySupervisorId) {
-        try {
-          await supabase
-            .from('user_supervisors')
-            .upsert({ user_id: user.id, supervisor_id: primarySupervisorId }, { onConflict: 'user_id,supervisor_id' });
-        } catch {
-          // ignore
-        }
+      if (rpcErr) throw rpcErr;
+      if (!rpcRes?.success) {
+        throw new Error(rpcRes?.error || 'Failed to update user account details.');
       }
 
-      // Note: public.users is the canonical single source of truth for all staff records.
-
+      const savedUser = (rpcRes.user || {}) as Partial<UserRecord>;
       haptics.confirm();
-      notifyUserUpdated(fullName.trim(), role);
-      showToast('success', 'Account Updated', `Account details for ${fullName} have been saved successfully.`);
+      notifyUserUpdated(fullName.trim(), savedUser.role || role);
+      showToast('success', 'Account Updated', rpcRes?.message || `Account details for ${fullName.trim()} saved.`);
       const updatedFields: Partial<UserRecord> = {
-        full_name: fullName.trim(),
-        phone: cleanPhone,
-        role,
-        machine_category: role === 'operator' ? machineCategory.trim() || null : null,
-        shift_start_time: parsedShift?.startTime || null,
-        shift_end_time: parsedShift?.endTime || null,
+        ...savedUser,
+        full_name: savedUser.full_name || fullName.trim(),
+        phone: savedUser.phone || cleanPhone,
+        role: (savedUser.role || role) as any,
+        machine_category: savedUser.machine_category ?? (role === "operator" ? machineCategory.trim() || null : null),
+        shift_start_time: savedUser.shift_start_time ?? parsedShift?.startTime ?? null,
+        shift_end_time: savedUser.shift_end_time ?? parsedShift?.endTime ?? null,
         shift_time: shiftTime.trim() || null,
-        street: street.trim() || null,
-        address: street.trim() || null,
-        monthly_salary: sal,
-        city: city.trim(),
-        district: district.trim(),
-        state: stateName.trim(),
-        state_id: stateId || null,
-        aadhaar_number: cleanAadhaar,
-        license_number: formattedLic,
-        supervisor_id: primarySupervisorId,
-        supervisor: primarySupervisorId
-          ? supervisors.find((s) => s.id === primarySupervisorId) || user.supervisor
-          : null,
+        street: savedUser.street ?? (street.trim() || null),
+        monthly_salary: savedUser.monthly_salary ?? sal,
+        city: savedUser.city || city.trim(),
+        district: savedUser.district || district.trim(),
+        state: savedUser.state || stateName.trim(),
+        state_id: savedUser.state_id ?? stateId ?? null,
+        supervisor_id: savedUser.supervisor_id ?? primarySupervisorId,
+        supervisor:
+          savedUser.supervisor ??
+          (primarySupervisorId
+            ? supervisors.find((s) => s.id === primarySupervisorId) ?? user.supervisor ?? null
+            : null),
       };
       onSuccess(updatedFields);
       onClose();
     } catch (err: any) {
       haptics.reject();
-      const sanitized = sanitizeDatabaseError(err);
-      showToast('error', 'Update Failed', sanitized.error || 'Failed to update user account details.');
+      const msg = err?.message || sanitizeDatabaseError(err).error || "Failed to update user account details.";
+      showToast('error', 'Update Failed', msg);
     } finally {
       setIsLoading(false);
     }
@@ -462,6 +491,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
               <SearchableSelect
                 label="Designated Role"
                 required
+                disabled={!canEditRole}
                 options={roleSelectOptions}
                 value={role}
                 onChange={(val) => {

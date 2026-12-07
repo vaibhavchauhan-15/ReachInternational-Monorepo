@@ -89,7 +89,7 @@ assert(
   'Payroll tab implements showBack={true} with backRoute="/dashboard"'
 );
 
-const usersContent = fs.readFileSync(path.join(mobileRoot, 'app/(app)/users.tsx'), 'utf-8');
+const usersContent = fs.readFileSync(path.join(mobileRoot, 'app/(app)/users/index.tsx'), 'utf-8');
 assert(
   usersContent.includes('showBack={true}') && usersContent.includes('backRoute="/dashboard"'),
   'Users tab implements showBack={true} with backRoute="/dashboard"'

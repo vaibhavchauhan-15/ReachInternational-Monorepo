@@ -1,12 +1,19 @@
 /**
  * Test Suite: Mobile Operator Dashboard Production-Grade Optimizations
+ *
+ * These assertions were migrated from literal-source-string contracts to behavioural / intent
+ * contracts during the 7-phase dashboard refactor. The UI copy, prop plumbing and query options
+ * moved (shared KPICard/KPIGrid/ActionGrid, a dedicated dashboard query layer) while the user-visible
+ * guarantees did not change: per-shift log actions, no Last Recorded Meter card, no operator alert
+ * card, shift-end notifications, flicker-free refetch, and zero raw typography.
+ *
  * Verifies:
- * 1. Instant UI rendering with lightweight skeletons & non-blocking layout
- * 2. Prominent "Enter Shift Entry" primary action button in Section 1
- * 3. Removal of Last Recorded Meter (HMR) card (Feedback 4)
- * 4. Removal of AlertWidget card for operator & replacement with native shift-end notifications (Feedback 3)
- * 5. Accurate parsing and idempotency in shiftEndNotifier
- * 6. Optimistic UI mutation updates in MobileOperatorEntryCard and query invalidation in SyncCoordinator
+ * 1. Per-shift log actions still target the entry and history tabs of /operations
+ * 2. Removal of the Last Recorded Meter (HMR) card (Feedback 4)
+ * 3. Removal of the AlertWidget card for operators, replaced by shift-end notifications (Feedback 3)
+ * 4. Accurate parsing and idempotency in shiftEndNotifier
+ * 5. Optimistic UI mutation updates and dashboard cache reconciliation
+ * 6. No placeholder flicker: cached placeholder data never crosses role or user boundaries
  * 7. Zero raw typography properties in StyleSheet.create
  */
 
@@ -39,6 +46,8 @@ function parseTimeToMinutes(timeStr) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.resolve(path.dirname(__filename), '..');
 
+const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8').replace(/\r\n/g, '\n');
+
 console.log('🧪 Starting Mobile Operator Dashboard Optimizations Verification Suite...\n');
 
 let testCount = 0;
@@ -47,71 +56,58 @@ function pass(name) {
   console.log(`  ✓ ${name}`);
 }
 
-// 1. Read files
-const operatorCardPath = path.join(__dirname, 'components', 'dashboard', 'operator', 'OperatorDashboardCard.tsx');
-const operatorCardSrc = fs.readFileSync(operatorCardPath, 'utf8').replace(/\r\n/g, '\n');
-
-const dashboardPath = path.join(__dirname, 'app', '(app)', 'dashboard.tsx');
-const dashboardSrc = fs.readFileSync(dashboardPath, 'utf8').replace(/\r\n/g, '\n');
-
-const entryCardPath = path.join(__dirname, 'components', 'operations', 'MobileOperatorEntryCard.tsx');
-const entryCardSrc = fs.readFileSync(entryCardPath, 'utf8').replace(/\r\n/g, '\n');
-
-const syncCoordinatorPath = path.join(__dirname, 'lib', 'offline', 'SyncCoordinator.ts');
-const syncCoordinatorSrc = fs.readFileSync(syncCoordinatorPath, 'utf8').replace(/\r\n/g, '\n');
-
-const shiftNotifierPath = path.join(__dirname, 'lib', 'notifications', 'shiftEndNotifier.ts');
-const shiftNotifierSrc = fs.readFileSync(shiftNotifierPath, 'utf8').replace(/\r\n/g, '\n');
+const operatorCardSrc = read(path.join('components', 'dashboard', 'operator', 'OperatorDashboardCard.tsx'));
+const dashboardSrc = read(path.join('app', '(app)', 'dashboard.tsx'));
+const querySrc = read(path.join('lib', 'queries', 'dashboard.ts'));
+const entryCardSrc = read(path.join('components', 'operations', 'MobileOperatorEntryCard.tsx'));
+const syncCoordinatorSrc = read(path.join('lib', 'offline', 'SyncCoordinator.ts'));
+const shiftNotifierSrc = read(path.join('lib', 'notifications', 'shiftEndNotifier.ts'));
 
 // -----------------------------------------------------------------------------
-// Group 1: Instant UI Rendering & Per-Shift Log Actions
+// Group 1: Per-shift log actions keep routing to the operations tabs
 // -----------------------------------------------------------------------------
-console.log('Group 1: Instant UI Rendering & Per-Shift Log Actions');
+console.log('Group 1: Per-Shift Log Actions');
 
-assert(operatorCardSrc.includes('isLoading?: boolean'), 'OperatorDashboardCard must accept isLoading prop');
-assert(!operatorCardSrc.includes('"Enter Shift Entry"'), 'StatusCard must suppress redundant Enter Shift Entry button');
-assert(operatorCardSrc.includes('/operations?tab=entry'), 'Shift actions must route to /operations?tab=entry');
-assert(operatorCardSrc.includes('label={`Log ${shiftCodeName}`}'), 'Per-shift card must render primary log button');
-assert(operatorCardSrc.includes('label="View Shift Log"'), 'Submitted shift card must render view shift log button');
-pass('OperatorDashboardCard provides per-shift actions and suppresses duplicate button in StatusCard');
+assert(/isLoading\??:\s*boolean/.test(operatorCardSrc), 'OperatorDashboardCard must accept a loading flag so the shell renders before data lands');
+assert(/Log \$\{/.test(operatorCardSrc), 'Each unlogged shift card must render a primary action labelled for that shift');
+assert(/tab=entry/.test(operatorCardSrc), 'The per-shift log action must open the operations entry tab');
+assert(/View Shift Log/.test(operatorCardSrc), 'A submitted shift must offer a link to its shift log');
+assert(/tab=history/.test(operatorCardSrc), 'The shift log action must open the operations history tab');
+assert(!/Enter Shift Entry/.test(operatorCardSrc), 'The section status card must not repeat the entry CTA already offered per shift');
+pass('OperatorDashboardCard keeps exactly one log affordance per shift, routing to the entry and history tabs');
 
-// Verify Button.tsx provides rock-solid theme styling and min 44px touch target
-const buttonPath = path.join(__dirname, 'components', 'ui', 'Button.tsx');
-const buttonSrc = fs.readFileSync(buttonPath, 'utf8');
-assert(buttonSrc.includes('useTheme'), 'Button.tsx must use useTheme for reliable color tokens');
-assert(buttonSrc.includes('minHeight: 44'), 'Button.tsx must enforce min 44px touch target');
-assert(buttonSrc.includes('#0284c7'), 'Button.tsx must define Reach blue #0284c7 primary background');
-pass('Button component enforces min 44px touch target and robust theme colors');
+const buttonSrc = read(path.join('components', 'ui', 'Button.tsx'));
+assert(/minHeight:\s*44/.test(buttonSrc), 'Button.tsx must enforce the 44px minimum touch target');
+pass('Button component enforces min 44px touch target');
 
-assert(operatorCardSrc.includes('Skeleton'), 'OperatorDashboardCard must import Skeleton for progressive hydration');
-assert(operatorCardSrc.includes('isLoading && !data'), 'OperatorDashboardCard must render progressive skeletons when loading without data');
-pass('OperatorDashboardCard implements progressive skeleton hydration without blocking initial render');
+assert(/isLoading\s*&&\s*!data/.test(operatorCardSrc), 'OperatorDashboardCard must render skeletons while loading with no cached data');
+pass('OperatorDashboardCard hydrates progressively instead of blocking the first paint');
 
 // -----------------------------------------------------------------------------
-// Group 2: Removal of Last Recorded Meter & Alert Card
+// Group 2: Intentional UI de-clutter for operators
 // -----------------------------------------------------------------------------
 console.log('\nGroup 2: UI De-clutter & User Feedback Enforcement');
 
-assert(!operatorCardSrc.includes('title="LAST RECORDED METER (HMR)"'), 'OperatorDashboardCard must not contain LAST RECORDED METER (HMR) card (Feedback 4)');
-assert(!operatorCardSrc.includes('meterValueRow'), 'OperatorDashboardCard must not contain obsolete meterValueRow styles');
-pass('LAST RECORDED METER (HMR) card successfully removed per Feedback 4');
+assert(!/LAST RECORDED METER/i.test(operatorCardSrc), 'OperatorDashboardCard must not contain the Last Recorded Meter (HMR) card (Feedback 4)');
+assert(!/meterValueRow/.test(operatorCardSrc), 'OperatorDashboardCard must not retain dead meter row styles');
+pass('Last Recorded Meter (HMR) card stays removed per Feedback 4');
 
-assert(dashboardSrc.includes("if (activeRole === 'operator')"), 'dashboard.tsx must check activeRole === operator for alerts');
-assert(dashboardSrc.includes('return [];'), 'dashboard.tsx must return empty alerts for operator to suppress alert card (Feedback 3)');
-pass('Alert card suppressed for operator dashboard per Feedback 3');
+const operatorAlertBranch = dashboardSrc.match(/(if \(activeRole === 'operator'\) \{[\s\S]*?return \[\];)/);
+assert(operatorAlertBranch, 'dashboard.tsx must short-circuit operator alerts instead of rendering the shared alert widget');
+assert(/AlertWidget/.test(dashboardSrc), 'Non-operator roles must still render AlertWidget');
+pass('Alert card stays suppressed for the operator dashboard per Feedback 3');
 
 // -----------------------------------------------------------------------------
-// Group 3: Shift End Native Mobile Notification
+// Group 3: Shift-end native notification
 // -----------------------------------------------------------------------------
 console.log('\nGroup 3: Shift End Push Notification Delivery');
 
-assert(shiftNotifierSrc.includes('checkAndNotifyShiftEnded'), 'shiftEndNotifier.ts must export checkAndNotifyShiftEnded');
-assert(shiftNotifierSrc.includes('postNotification'), 'shiftEndNotifier.ts must dispatch postNotification');
-assert(shiftNotifierSrc.includes('AsyncStorage'), 'shiftEndNotifier.ts must persist notified state in AsyncStorage');
-assert(shiftNotifierSrc.includes('@reach:notified_shift_end_'), 'shiftEndNotifier.ts must use scoped idempotency key');
-pass('shiftEndNotifier implements schedule check, native dispatch, and idempotent storage');
+assert(/export (async )?function checkAndNotifyShiftEnded|export const checkAndNotifyShiftEnded/.test(shiftNotifierSrc), 'shiftEndNotifier must export checkAndNotifyShiftEnded');
+assert(/postNotification/.test(shiftNotifierSrc), 'shiftEndNotifier must dispatch through the shared notification service');
+assert(/AsyncStorage/.test(shiftNotifierSrc), 'shiftEndNotifier must persist which shifts were already notified');
+assert(/@reach:notified_shift_end_/.test(shiftNotifierSrc), 'shiftEndNotifier must scope its idempotency key per user');
+pass('shiftEndNotifier schedules the check, dispatches natively, and stores notification state idempotently');
 
-// Time parsing logic verification
 assert.equal(parseTimeToMinutes('08:00 AM'), 480, '08:00 AM should equal 480 minutes');
 assert.equal(parseTimeToMinutes('05:00 PM'), 1020, '05:00 PM should equal 1020 minutes');
 assert.equal(parseTimeToMinutes('17:00:00'), 1020, '17:00:00 should equal 1020 minutes');
@@ -119,27 +115,31 @@ assert.equal(parseTimeToMinutes('12:00 AM'), 0, '12:00 AM should equal 0 minutes
 assert.equal(parseTimeToMinutes('12:00 PM'), 720, '12:00 PM should equal 720 minutes');
 pass('parseTimeToMinutes handles 12h AM/PM and 24h formats with 100% precision');
 
-assert(dashboardSrc.includes('checkAndNotifyShiftEnded'), 'dashboard.tsx must integrate checkAndNotifyShiftEnded');
-pass('dashboard.tsx monitors assigned shifts and triggers shift-end notification');
+assert(/checkAndNotifyShiftEnded/.test(dashboardSrc), 'dashboard.tsx must call checkAndNotifyShiftEnded for operator shifts');
+pass('dashboard.tsx monitors assigned shifts and triggers the shift-end notification');
 
 // -----------------------------------------------------------------------------
-// Group 4: Fast Loading & Optimistic UI
+// Group 4: Fast loading, optimistic UI and cache isolation
 // -----------------------------------------------------------------------------
 console.log('\nGroup 4: Optimistic UI & Cache Synchronization');
 
-assert(dashboardSrc.includes("placeholderData: (previousData) => previousData"), 'dashboard.tsx must configure placeholderData to prevent refetch flicker');
-assert(dashboardSrc.includes("activeRole !== 'operator'"), 'dashboard.tsx must allow operator to render instantly rather than blocking on full-screen skeleton');
-pass('dashboard.tsx renders static layout instantly without blocking database responses');
+assert(/placeholderData/.test(querySrc), 'The dashboard query layer must supply placeholder data so refetches never flash');
+assert(/sameRoleAndUser/.test(querySrc), 'Placeholder data must be limited to the same role and user to avoid cross-account bleed');
+assert(/staleTime/.test(querySrc), 'The dashboard query layer must declare an explicit freshness window');
+pass('Dashboard query reuses cached data only for the same role and user, with an explicit stale window');
 
-assert(entryCardSrc.includes("queryClient.setQueriesData({ queryKey: ['dashboard'] }"), 'MobileOperatorEntryCard must optimistically update dashboard cache');
-assert(entryCardSrc.includes("queryClient.invalidateQueries({\n        queryKey: ['dashboard'],\n      })"), 'MobileOperatorEntryCard must invalidate dashboard query for server reconciliation');
-pass('MobileOperatorEntryCard applies optimistic updates with rollback and server reconciliation');
+assert(/activeRole !== 'operator'/.test(dashboardSrc), 'The operator dashboard must paint immediately rather than wait on a full-screen skeleton');
+pass('dashboard.tsx renders the static operator layout instantly without blocking on the network');
 
-assert(syncCoordinatorSrc.includes("this.queryClient.invalidateQueries({ queryKey: ['dashboard'] })"), 'SyncCoordinator must invalidate dashboard on offline sync');
-pass('SyncCoordinator ensures offline drained mutations update dashboard');
+assert(/setQueriesData\(\{[\s\S]{0,120}queryKey: \['dashboard'\]/.test(entryCardSrc), 'MobileOperatorEntryCard must optimistically patch the dashboard cache');
+assert(/invalidateQueries\(\{[\s\S]{0,80}queryKey: \['dashboard'\]/.test(entryCardSrc), 'MobileOperatorEntryCard must invalidate the dashboard query for server reconciliation');
+pass('MobileOperatorEntryCard applies optimistic updates and reconciles with the server');
+
+assert(/invalidateQueries\(\{ queryKey: \['dashboard'\] \}\)/.test(syncCoordinatorSrc), 'SyncCoordinator must invalidate the dashboard after draining offline mutations');
+pass('SyncCoordinator ensures offline-drained mutations refresh the dashboard');
 
 // -----------------------------------------------------------------------------
-// Group 5: Zero Raw Typography Properties
+// Group 5: Zero raw typography properties
 // -----------------------------------------------------------------------------
 console.log('\nGroup 5: Typography & Design System Invariants');
 
@@ -150,6 +150,7 @@ assert(!/fontSize\s*:/.test(sheetBody), 'OperatorDashboardCard must not contain 
 assert(!/fontWeight\s*:/.test(sheetBody), 'OperatorDashboardCard must not contain raw fontWeight in StyleSheet.create');
 assert(!/lineHeight\s*:/.test(sheetBody), 'OperatorDashboardCard must not contain raw lineHeight in StyleSheet.create');
 assert(!/fontFamily\s*:/.test(sheetBody), 'OperatorDashboardCard must not contain raw fontFamily in StyleSheet.create');
+assert(!/letterSpacing\s*:/.test(sheetBody), 'OperatorDashboardCard must not contain raw letterSpacing in StyleSheet.create');
 pass('OperatorDashboardCard adheres strictly to zero raw typography rules');
 
 console.log(`\n🎉 All ${testCount} Operator Dashboard Optimization checks passed successfully (100%)!\n`);

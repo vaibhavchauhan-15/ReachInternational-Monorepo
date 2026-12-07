@@ -1,89 +1,215 @@
 "use client";
 
-import Link from "next/link";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
-import {
-  Home,
-  Gauge,
-  Wrench,
-  Building2,
-  Users,
-  Shield,
-  Menu,
-  User,
-  Settings,
-  Banknote,
-  CalendarCheck,
-  Activity,
-} from "lucide-react";
-import {
-  getNavForRole,
-  labelFor,
-} from "@reachinternational/permissions";
+import { getNavForRole, labelFor } from "@reachinternational/permissions";
 import type { UserRole } from "@reachinternational/types";
 import { logout } from "@/app/actions/auth";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { haptics } from "@/lib/haptics";
+import {
+  closeMenu,
+  getMenuOpenSnapshot,
+  toggleMenu,
+  useIsMenuOpen,
+  useIsMobileViewport,
+} from "@/lib/navigation/menuStore";
+import { markMobileNavIntent } from "@/lib/navigation/mobileTransitionStore";
+import { showMobileScrollChrome } from "@/lib/navigation/mobileScrollChromeStore";
 import { isRedirectError } from "@/lib/utils";
-
-const MobileMenuDrawer = dynamic(() => import("./MobileMenuDrawer"));
-
-// Icon string key +' Lucide component
-const ICONS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
-  home: Home,
-  gauge: Gauge,
-  wrench: Wrench,
-  building: Building2,
-  users: Users,
-  shield: Shield,
-  menu: Menu,
-  user: User,
-  settings: Settings,
-  banknote: Banknote,
-  "calendar-check": CalendarCheck,
-  activity: Activity,
-};
+import { MobileMenuOverlay } from "./MobileMenuOverlay";
+import { NAV_ICONS } from "./navIcons";
 
 // CSS selector for focusable text fields (hide bar when keyboard is open)
 const TEXT_FIELD =
   "input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=hidden]), textarea, select";
 
-export function BottomNav({ role, user }: { role: UserRole; user?: { full_name?: string; email?: string } }) {
+interface BottomNavTabDescriptor {
+  key: string;
+  label: string;
+  href: string;
+  icon: string;
+  match: readonly string[] | string[];
+}
+
+const TAB_ITEM_CLASS =
+  "group group/nav interactive-parent relative flex flex-col items-center justify-center w-full max-w-[76px] h-full min-h-[44px] py-1 rounded-xl transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer";
+
+function LinkTabPill({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  const { pending } = useLinkStatus();
+  const isPending = pending && !active;
+
+  return (
+    <span
+      className={`flex items-center justify-center h-[28px] w-[48px] rounded-full transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-active/nav:scale-95 ${
+        active
+          ? "bg-[#0284c7]/10 dark:bg-[#0ea5e9]/16"
+          : isPending
+            ? "bg-[#0284c7]/8 dark:bg-[#0ea5e9]/12 animate-pulse"
+            : "bg-transparent group-hover/nav:bg-[var(--color-canvas)]/70 dark:group-hover/nav:bg-white/[0.04]"
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
+const BottomNavTab = memo(function BottomNavTab({
+  tab,
+  active,
+  isMenuTab,
+  isMenuExpanded,
+  onPrepareTab,
+  onNavigateTab,
+  onToggleMenu,
+}: {
+  tab: BottomNavTabDescriptor;
+  active: boolean;
+  isMenuTab: boolean;
+  isMenuExpanded: boolean;
+  onPrepareTab: (href: string, active: boolean) => void;
+  onNavigateTab: (href: string, active: boolean) => void;
+  onToggleMenu: () => void;
+}) {
+  const Icon = NAV_ICONS[tab.icon] ?? NAV_ICONS.menu;
+
+  const iconEl = (
+    <Icon
+      size={18}
+      strokeWidth={active ? 2.15 : 1.75}
+      className={`shrink-0 transition-colors duration-150 ${
+        active
+          ? "text-[#0284c7] dark:text-[#0ea5e9]"
+          : "text-[var(--color-mute)] group-hover/nav:text-[var(--color-ink)]"
+      }`}
+      aria-hidden
+    />
+  );
+
+  const labelEl = (
+    <span
+      className={`truncate max-w-full text-center leading-none mt-0.5 text-[10.5px] sm:text-[11px] tracking-tight transition-colors duration-150 ${
+        active
+          ? "text-[#0284c7] dark:text-[#0ea5e9] font-semibold"
+          : "text-[var(--color-mute)] font-medium group-hover/nav:text-[var(--color-ink)]"
+      }`}
+    >
+      {tab.label}
+    </span>
+  );
+
+  const stateClass = active
+    ? "text-[#0284c7] dark:text-[#0ea5e9]"
+    : "text-[var(--color-mute)] hover:text-[var(--color-ink)]";
+
+  return (
+    <li
+      role="presentation"
+      className="flex-1 min-w-0 h-full flex items-center justify-center"
+    >
+      {isMenuTab ? (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active}
+          aria-expanded={isMenuExpanded}
+          aria-label={tab.label}
+          data-menu-trigger="true"
+          data-analytics-click="Menu Open"
+          onClick={onToggleMenu}
+          className={`${TAB_ITEM_CLASS} ${stateClass}`}
+        >
+          <span
+            className={`flex items-center justify-center h-[28px] w-[48px] rounded-full transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-active/nav:scale-95 ${
+              active
+                ? "bg-[#0284c7]/10 dark:bg-[#0ea5e9]/16"
+                : "bg-transparent group-hover/nav:bg-[var(--color-canvas)]/70 dark:group-hover/nav:bg-white/[0.04]"
+            }`}
+          >
+            {iconEl}
+          </span>
+          {labelEl}
+        </button>
+      ) : (
+        <Link
+          href={tab.href}
+          prefetch={true}
+          role="tab"
+          aria-selected={active}
+          aria-current={active ? "page" : undefined}
+          aria-label={tab.label}
+          onPointerDown={() => onPrepareTab(tab.href, active)}
+          onClick={() => onNavigateTab(tab.href, active)}
+          className={`${TAB_ITEM_CLASS} ${stateClass}`}
+        >
+          <LinkTabPill active={active}>{iconEl}</LinkTabPill>
+          {labelEl}
+        </Link>
+      )}
+    </li>
+  );
+});
+
+export const BottomNav = memo(function BottomNav({
+  role,
+  user,
+}: {
+  role: UserRole;
+  user?: { full_name?: string; email?: string };
+}) {
   const pathname = usePathname();
-  const { primary, more, hasMore } = getNavForRole(role);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuOpen = useIsMenuOpen();
+  const isMobileViewport = useIsMobileViewport();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  // Build tab list: primary items + More/Account as last slot
-  const tabs = [
-    ...primary.map((i) => ({
-      key: i.key,
-      label: labelFor(i, role),
-      href: i.href,
-      icon: i.icon,
-      match: i.match,
-    })),
-    {
-      key: "more" as const,
-      label: hasMore ? "Menu" : "Account",
-      href: hasMore ? "#" : "/profile",
-      icon: hasMore ? "menu" : "user",
-      match: hasMore
-        ? more.flatMap((i) => i.match)
-        : ["/profile"],
-    },
-  ];
+  const normalizedRole = ((role || "operator") as string).toLowerCase() as UserRole;
 
-  // Hide bar while a text field is focused (keyboard collision fix)
+  const { hasMore, tabs } = useMemo(() => {
+    const nav = getNavForRole(normalizedRole);
+    const list: BottomNavTabDescriptor[] = [
+      ...nav.primary.map((i) => ({
+        key: i.key,
+        label: labelFor(i, normalizedRole),
+        href: i.href,
+        icon: i.icon,
+        match: i.match,
+      })),
+      {
+        key: "more",
+        label: nav.hasMore ? "Menu" : "Account",
+        href: nav.hasMore ? "#" : "/profile",
+        icon: nav.hasMore ? "menu" : "user",
+        match: nav.hasMore
+          ? nav.more.flatMap((i) => i.match)
+          : ["/profile"],
+      },
+    ];
+    return { hasMore: nav.hasMore, tabs: list };
+  }, [normalizedRole]);
+
+  // Hide bar while a text field is focused on mobile viewports (keyboard collision fix)
   useEffect(() => {
     const el = document.documentElement;
+    if (!isMobileViewport) {
+      el.removeAttribute("data-nav-hidden");
+      return;
+    }
     const handler = (e: FocusEvent) => {
       const isFocusIn = e.type === "focusin";
       const isTextField =
         isFocusIn && (e.target as HTMLElement)?.matches?.(TEXT_FIELD);
       el.toggleAttribute("data-nav-hidden", !!isTextField);
+      if (isTextField) {
+        showMobileScrollChrome();
+      }
     };
     document.addEventListener("focusin", handler);
     document.addEventListener("focusout", handler);
@@ -92,113 +218,77 @@ export function BottomNav({ role, user }: { role: UserRole; user?: { full_name?:
       document.removeEventListener("focusout", handler);
       el.removeAttribute("data-nav-hidden");
     };
+  }, [isMobileViewport]);
+
+  const handleToggleMenu = useCallback(() => {
+    haptics.tap();
+    toggleMenu();
+  }, []);
+
+  const handlePrepareTab = useCallback((href: string, isAlreadyActive: boolean) => {
+    if (!isAlreadyActive) {
+      markMobileNavIntent(href);
+      showMobileScrollChrome();
+    }
+  }, []);
+
+  const handleNavigateTab = useCallback((href: string, isAlreadyActive: boolean) => {
+    if (!isAlreadyActive) {
+      haptics.tap();
+      markMobileNavIntent(href);
+      showMobileScrollChrome();
+    }
+    if (getMenuOpenSnapshot()) {
+      closeMenu();
+    }
+  }, []);
+
+  const handleRequestLogout = useCallback(() => {
+    setLogoutConfirmOpen(true);
   }, []);
 
   return (
     <>
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 md:hidden print:hidden rounded-t-2xl border-t border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-none transition-transform"
+        data-mobile-chrome-nav="true"
+        className="fixed inset-x-0 bottom-0 z-40 md:hidden print:hidden rounded-t-2xl border-t border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)]/95 backdrop-blur-md shadow-none will-change-transform transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
         style={{
           paddingBottom: "env(safe-area-inset-bottom, 0px)",
         }}
       >
         <ul
-          className="flex items-center justify-between h-14 max-w-md mx-auto px-1 sm:px-4"
+          className="flex items-center justify-around h-14 max-w-md mx-auto px-2"
           role="tablist"
         >
-          {tabs.map((t) => {
-            const isMenuTab = t.key === "more" && hasMore;
-            const active = t.match.some((p) => pathname.startsWith(p)) || (isMenuTab && drawerOpen);
-            const Icon = ICONS[t.icon] || Menu;
-
-            const content = (
-              <>
-                <Icon
-                  size={18}
-                  className={`shrink-0 transition-colors duration-150 ${
-                    active
-                      ? "text-[#0284c7] dark:text-[#0ea5e9]"
-                      : "text-[var(--color-mute)] group-hover:text-[var(--color-ink)]"
-                  }`}
-                  aria-hidden
-                />
-                <span className={`truncate max-w-full text-center leading-none mt-1 text-[10px] sm:text-[11px] tracking-tight ${
-                  active ? "text-[#0284c7] dark:text-[#0ea5e9] font-medium" : "text-[var(--color-mute)]"
-                }`}>
-                  {t.label}
-                </span>
-                {/* Active dot indicator (in-flow below label, never overlaps text) */}
-                <span
-                  className={`h-1 w-1 rounded-full mt-1 transition-all duration-150 ${
-                    active ? "bg-[#0284c7] dark:bg-[#0ea5e9] opacity-100" : "opacity-0"
-                  }`}
-                  aria-hidden
-                />
-              </>
-            );
-
-            const className = `group group/nav interactive-parent relative flex flex-col items-center justify-center w-full max-w-[72px] h-full min-h-[44px] px-0.5 py-1 rounded-xl transition-all duration-150 active:bg-[var(--color-canvas)] dark:active:bg-white/[0.06] active:scale-100 ${
-              active
-                ? "text-[#0284c7] dark:text-[#0ea5e9] font-medium"
-                : "text-[var(--color-mute)] font-normal hover:text-[var(--color-ink)]"
-            }`;
+          {tabs.map((tab) => {
+            const isMenuTab = tab.key === "more" && hasMore;
+            const active =
+              tab.match.some((p) => pathname.startsWith(p)) ||
+              (isMenuTab && menuOpen);
 
             return (
-              <li key={t.key} role="presentation" className="flex-1 min-w-0 h-full flex items-center justify-center">
-                {isMenuTab ? (
-                  <button
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={t.label}
-                    data-analytics-click="Menu Open"
-                    onPointerDown={() => {
-                      // Preload chunk
-                      import("./MobileMenuDrawer");
-                    }}
-                    onClick={() => setDrawerOpen(true)}
-                    className={className}
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <Link
-                    href={isMenuTab ? "#" : t.href}
-                    role="tab"
-                    aria-selected={active}
-                    aria-current={active ? "page" : undefined}
-                    aria-label={t.label}
-                    className={className}
-                  >
-                    {content}
-                  </Link>
-                )}
-              </li>
+              <BottomNavTab
+                key={tab.key}
+                tab={tab}
+                active={active}
+                isMenuTab={isMenuTab}
+                isMenuExpanded={isMenuTab ? menuOpen : false}
+                onPrepareTab={handlePrepareTab}
+                onNavigateTab={handleNavigateTab}
+                onToggleMenu={handleToggleMenu}
+              />
             );
           })}
         </ul>
       </nav>
 
-      {drawerOpen && (
-        <MobileMenuDrawer
-          items={more.map((i) => ({
-            key: i.key,
-            label: labelFor(i, role),
-            href: i.href,
-            icon: i.icon,
-            match: i.match,
-          }))}
-          user={{
-            name: user?.full_name || "User",
-            email: user?.email || "",
-            initials: user?.full_name
-              ? user.full_name.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase()
-              : "U",
-          }}
-          onClosed={() => setDrawerOpen(false)}
-          onLogout={() => setLogoutConfirmOpen(true)}
-        />
-      )}
+      {/* Pre-warmed, lightweight Menu Overlay — rendered strictly on mobile viewports (< 768px) */}
+      <MobileMenuOverlay
+        role={normalizedRole}
+        user={user}
+        onRequestLogout={handleRequestLogout}
+      />
 
       {logoutConfirmOpen && (
         <ConfirmationDialog
@@ -215,11 +305,13 @@ export function BottomNav({ role, user }: { role: UserRole; user?: { full_name?:
           onConfirm={async () => {
             try {
               setIsLoggingOut(true);
+              haptics.confirm();
               await logout();
             } catch (err) {
               if (isRedirectError(err)) {
                 return;
               }
+              haptics.reject();
               console.error("[BottomNav] Logout error:", err);
               setIsLoggingOut(false);
             }
@@ -228,4 +320,4 @@ export function BottomNav({ role, user }: { role: UserRole; user?: { full_name?:
       )}
     </>
   );
-}
+});

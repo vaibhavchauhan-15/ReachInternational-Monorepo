@@ -1,7 +1,7 @@
 /**
  * ReachInternational Mobile — React Native Reusables Button Component
  * Official RNR Button primitive powered by class-variance-authority, TextClassContext,
- * and canonical Pressable with Material Design 3 and iOS press feedback.
+ * and canonical Pressable with smooth UI-thread Vercel Geist / Apple HIG press feedback.
  * 
  * Strict Invariants:
  * - Vercel Geist design tokens (#171717 ink, hairline borders, muted washes, #0284c7 primary)
@@ -396,7 +396,6 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
           ref={ref}
           variant={touchVariant}
           haptic={haptic}
-          rippleRadius={isPill ? RADIUS_PILL : effectiveSize === 'icon' ? 24 : undefined}
           disabled={isDisabled}
           loading={isLoading}
           accessibilityRole="button"

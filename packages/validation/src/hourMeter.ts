@@ -12,9 +12,9 @@ export const CreateHourLogSchema = z.object({
   remarks: z.string().max(500, "Remarks cannot exceed 500 characters").optional().nullable(),
   shift: z.string().max(50, "Shift cannot exceed 50 characters").optional().nullable(),
   shift_code: z.string().max(20, "Shift code cannot exceed 20 characters").optional().nullable(),
-  operator_id: z.string().guid("Invalid operator ID format").optional().nullable(),
-  assignment_id: z.string().guid("Invalid assignment ID format").optional().nullable(),
-  client_id: z.string().guid("Invalid client ID format").optional().nullable(),
+  operator_id: z.guid("Invalid operator ID format").optional().nullable(),
+  assignment_id: z.guid("Invalid assignment ID format").optional().nullable(),
+  client_id: z.guid("Invalid client ID format").optional().nullable(),
   machine_condition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
   start_time: z.string().max(20, "Start time string cannot exceed 20 characters").optional().nullable(),
   end_time: z.string().max(20, "End time string cannot exceed 20 characters").optional().nullable(),
@@ -29,7 +29,7 @@ export const CreateHourLogSchema = z.object({
   standby_reason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
   standby_minutes: z.number().min(0).optional().nullable(),
   ot_basis: z.enum(["stored", "daily"]).optional().nullable(),
-  replaces_log_id: z.string().guid("Invalid replaces log ID format").optional().nullable(),
+  replaces_log_id: z.guid("Invalid replaces log ID format").optional().nullable(),
   idempotency_key: z.string().max(128, "Idempotency key cannot exceed 128 characters").optional().nullable(),
 }).refine((data) => {
   if (data.is_standby) {
@@ -86,9 +86,9 @@ export type CreateHourLogInput = z.infer<typeof CreateHourLogSchema>;
 
 export const SubmitHourLogSchema = z.object({
   machineId: z.string().min(1, "Machine ID is required"),
-  operatorId: z.string().guid("Invalid operator ID").optional().nullable(),
-  assignmentId: z.string().guid("Invalid assignment ID").optional().nullable(),
-  clientId: z.string().guid("Invalid client ID").optional().nullable(),
+  operatorId: z.guid("Invalid operator ID").optional().nullable(),
+  assignmentId: z.guid("Invalid assignment ID").optional().nullable(),
+  clientId: z.guid("Invalid client ID").optional().nullable(),
   startDate: z.string().max(50).optional().nullable(),
   logDate: z.string().max(50).optional().nullable(),
   endDate: z.string().max(50).optional().nullable(),
@@ -106,7 +106,7 @@ export const SubmitHourLogSchema = z.object({
   standbyReason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
   standbyMinutes: z.number().min(0).optional().nullable(),
   otBasis: z.enum(["stored", "daily"]).optional().nullable(),
-  replacesLogId: z.string().guid("Invalid replaces log ID format").optional().nullable(),
+  replacesLogId: z.guid("Invalid replaces log ID format").optional().nullable(),
   shift: z.string().max(50).optional().nullable(),
   shiftCode: z.string().max(20).optional().nullable(),
   machineCondition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
@@ -145,8 +145,8 @@ export const SubmitHourLogSchema = z.object({
 export type SubmitHourLogInput = z.infer<typeof SubmitHourLogSchema>;
 
 export const UpdateHourLogSchema = z.object({
-  logId: z.string().guid("Invalid log ID format"),
-  clientId: z.string().guid("Invalid client ID format").optional().nullable(),
+  logId: z.guid("Invalid log ID format"),
+  clientId: z.guid("Invalid client ID format").optional().nullable(),
   startDate: z.string().max(50).optional().nullable(),
   endDate: z.string().max(50).optional().nullable(),
   startMeter: z.number().min(0, "Start meter reading must be non-negative").optional().nullable(),
@@ -185,14 +185,14 @@ export const UpdateHourLogSchema = z.object({
 export type UpdateHourLogInput = z.infer<typeof UpdateHourLogSchema>;
 
 export const DeleteHourLogSchema = z.object({
-  logId: z.string().guid("Invalid log ID format"),
+  logId: z.guid("Invalid log ID format"),
   reason: z.string().max(255).optional().nullable(),
 });
 
 export type DeleteHourLogInput = z.infer<typeof DeleteHourLogSchema>;
 
 export const ReviewMachineLogSchema = z.object({
-  logId: z.string().guid("Invalid log ID format"),
+  logId: z.guid("Invalid log ID format"),
   status: z.enum(["approved", "rejected"]),
   notes: z.string().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
 });
@@ -200,9 +200,21 @@ export const ReviewMachineLogSchema = z.object({
 export type ReviewMachineLogInput = z.infer<typeof ReviewMachineLogSchema>;
 
 export const SetClientShiftTypeSchema = z.object({
-  clientId: z.string().guid("Invalid client ID format"),
+  clientId: z.guid("Invalid client ID format"),
   shiftType: z.enum(["fixed", "variable"]),
 });
 
 export type SetClientShiftTypeInput = z.infer<typeof SetClientShiftTypeSchema>;
+
+export const SetClientOperatingModelSchema = z
+  .object({
+    clientId: z.guid("Invalid client ID format"),
+    shiftType: z.enum(["fixed", "variable"]).optional(),
+    machineType: z.enum(["fixed", "variable"]).optional(),
+  })
+  .refine((val) => val.shiftType !== undefined || val.machineType !== undefined, {
+    message: "At least one operating model mode (shiftType or machineType) must be provided.",
+  });
+
+export type SetClientOperatingModelInput = z.infer<typeof SetClientOperatingModelSchema>;
 

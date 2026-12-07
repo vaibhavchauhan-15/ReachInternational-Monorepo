@@ -62,8 +62,16 @@ export interface FleetAssignmentItem {
     id: string;
     machine_id: string;
     model?: string | null;
-    client?: { shift_type?: string | null } | Array<{ shift_type?: string | null }> | null;
+    client_id?: string | null;
+    client?: { id?: string | null; company_name?: string | null; shift_type?: string | null } | Array<{ id?: string | null; company_name?: string | null; shift_type?: string | null }> | null;
   } | null;
+}
+
+export interface FleetClientAssignmentItem {
+  operator_id: string;
+  client_id: string;
+  shift_code?: string | null;
+  client?: { id?: string | null; company_name?: string | null } | Array<{ id?: string | null; company_name?: string | null }> | null;
 }
 
 export interface ClientShiftOption {
@@ -126,7 +134,7 @@ export function useFleetAssignments(visible: boolean, assignmentDate?: string | 
     queryFn: async ({ signal }) => {
       let query = supabase
         .from('operator_machine_assignments')
-        .select('id, operator_id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to, machine:machines(id, machine_id, model, client:clients(shift_type))')
+        .select('id, operator_id, machine_id, shift_code, shift_start_time, shift_end_time, is_active, valid_from, valid_to, machine:machines(id, machine_id, model, client_id, client:clients(id, company_name, shift_type))')
         .lte('valid_from', targetDate)
         .or(`valid_to.is.null,valid_to.gte.${targetDate}`);
 
@@ -141,6 +149,29 @@ export function useFleetAssignments(visible: boolean, assignmentDate?: string | 
         throw error;
       }
       return (data || []) as unknown as FleetAssignmentItem[];
+    },
+  });
+}
+
+export function useFleetClientOperatorAssignments(visible: boolean) {
+  return useQuery<FleetClientAssignmentItem[]>({
+    queryKey: ['assign-personnel-modal-data', 'client-assignments'],
+    enabled: visible,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .from('client_operator_assignments')
+        .select('operator_id, client_id, shift_code, client:clients(id, company_name)')
+        .eq('is_active', true)
+        .abortSignal(signal);
+
+      if (error) {
+        if (isAbortError(error, signal)) return [];
+        return [];
+      }
+      return (data || []) as unknown as FleetClientAssignmentItem[];
     },
   });
 }
@@ -380,6 +411,7 @@ export function useAssignPersonnelModalData({
   assignmentDate,
 }: UseAssignPersonnelModalDataOptions) {
   const fleetQuery = useFleetAssignments(visible, assignmentDate);
+  const clientAssignmentsQuery = useFleetClientOperatorAssignments(visible);
 
   const machinesQuery = useAssignPersonnelMachines({
     visible,
@@ -418,8 +450,9 @@ export function useAssignPersonnelModalData({
       supervisors: supervisorsQuery.data ?? (EMPTY_ARRAY as SupervisorItem[]),
       operators: operatorsQuery.data ?? (EMPTY_ARRAY as OperatorOptionItem[]),
       fleetAssignments: fleetQuery.data ?? (EMPTY_ARRAY as FleetAssignmentItem[]),
+      clientAssignments: clientAssignmentsQuery.data ?? (EMPTY_ARRAY as FleetClientAssignmentItem[]),
     }),
-    [machinesQuery.data, supervisorsQuery.data, operatorsQuery.data, fleetQuery.data]
+    [machinesQuery.data, supervisorsQuery.data, operatorsQuery.data, fleetQuery.data, clientAssignmentsQuery.data]
   );
 
   return useMemo(
@@ -428,10 +461,12 @@ export function useAssignPersonnelModalData({
       isLoading,
       isFetching:
         fleetQuery.isFetching ||
+        clientAssignmentsQuery.isFetching ||
         machinesQuery.isFetching ||
         supervisorsQuery.isFetching ||
         operatorsQuery.isFetching,
       fleetAssignments: data.fleetAssignments,
+      clientAssignments: data.clientAssignments,
       machines: data.machines,
       supervisors: data.supervisors,
       operators: data.operators,
@@ -440,6 +475,7 @@ export function useAssignPersonnelModalData({
       data,
       isLoading,
       fleetQuery.isFetching,
+      clientAssignmentsQuery.isFetching,
       machinesQuery.isFetching,
       supervisorsQuery.isFetching,
       operatorsQuery.isFetching,

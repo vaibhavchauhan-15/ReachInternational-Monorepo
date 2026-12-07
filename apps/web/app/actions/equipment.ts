@@ -12,7 +12,7 @@ import {
   equipmentEnquiryStatusSchema,
 } from "@reachinternational/validation";
 
-const ALLOWED_ADMIN_ROLES = ["super_admin", "admin", "manager"];
+const ALLOWED_ADMIN_ROLES = ["super_admin", "admin", "manager", "marketing"];
 
 /**
  * Internal revalidation helper that clears ISR and Next data cache for equipment

@@ -48,13 +48,25 @@ async function fetchOperatorEntryContextFromDb(
       res?.client_shift_type === "variable" || (res?.client as any)?.shift_type === "variable"
         ? "variable"
         : "fixed";
+    const machineType: "fixed" | "variable" =
+      res?.client_machine_type === "variable" || (res?.client as any)?.machine_type === "variable"
+        ? "variable"
+        : "fixed";
+    const rawClient = (res?.client as OperatorEntryContext["client"]) || null;
     return {
       assignment_id: (res?.assignment_id as string | null) || null,
       operator: (res?.operator as OperatorEntryContext["operator"]) || null,
       machine: (res?.machine as OperatorEntryContext["machine"]) || null,
       assigned_machine: (res?.assigned_machine as OperatorEntryContext["assigned_machine"]) || null,
-      client: (res?.client as OperatorEntryContext["client"]) || null,
+      client: rawClient
+        ? {
+            ...rawClient,
+            shift_type: rawClient.shift_type === "variable" ? "variable" : shiftType,
+            machine_type: rawClient.machine_type === "variable" ? "variable" : machineType,
+          }
+        : null,
       client_shift_type: shiftType,
+      client_machine_type: machineType,
       site_machines: Array.isArray(res?.site_machines)
         ? (res.site_machines as OperatorEntryContext["site_machines"])
         : [],
@@ -100,6 +112,8 @@ async function fetchOperatorEntryContextFromDb(
       machine: null,
       assigned_machine: null,
       client: null,
+      client_shift_type: "fixed",
+      client_machine_type: "fixed",
       site_machines: [],
       last_hmr: 0,
       last_log: null,

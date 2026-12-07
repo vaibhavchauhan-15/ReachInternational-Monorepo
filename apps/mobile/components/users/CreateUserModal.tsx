@@ -10,6 +10,7 @@ import {
 import { Text, Button, Input, useTheme, SearchableSelect, type SelectOption, AppModal, Touchable, showToast } from '../ui';
 import { haptics } from '../../lib/haptics';
 import { supabase } from '../../lib/supabase';
+import { getAppUrl } from '../../lib/env';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   validateAadhaarNumber,
@@ -205,87 +206,74 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     }
 
     setIsLoading(true);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     try {
-      const sal = role === 'operator' ? Number(monthlySalary) : null;
-      // 1. Direct Supabase Admin/Auth creation
-      const { data, error: signUpErr } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            phone: cleanPhone,
-            role,
-            machine_category: role === 'operator' ? machineCategory.trim() || null : null,
-            supervisor_id: isSupervisedRole(role) ? supervisorId || null : null,
-            shift_time: shiftTime.trim() || null,
-            street: street.trim() || null,
-            address: street.trim() || null,
-            monthly_salary: sal,
-            complete_profile: true,
-            city: city.trim(),
-            district: district.trim(),
-            state: stateVal.trim(),
-            state_id: stateIdVal ? Number(stateIdVal) : null,
-            location: `${street.trim()}, ${city.trim()}, ${district.trim()}, ${stateVal.trim()}`,
-            aadhaar_number: cleanAadhaar,
-            license_number: formattedLic,
-            status: 'active',
-          },
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        throw new Error('Authentication session expired. Please sign in again.');
+      }
+
+      const parsedShift = shiftTime.trim() ? parseProfileShiftTime(shiftTime) : null;
+      const parsedSalary = monthlySalary.trim() ? Number(monthlySalary) : null;
+      const sal =
+        role === 'operator'
+          ? parsedSalary
+          : parsedSalary !== null && !Number.isNaN(parsedSalary) && parsedSalary >= 0
+          ? parsedSalary
+          : null;
+
+      const appUrl = getAppUrl();
+      const response = await fetch(`${appUrl}/api/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
         },
+        signal: controller.signal,
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          phone: cleanPhone,
+          password,
+          role,
+          status: 'active',
+          machine_category: isSupervisedRole(role) ? machineCategory.trim() || null : null,
+          supervisor_id: isSupervisedRole(role) ? supervisorId || null : null,
+          shift_start_time: parsedShift?.startTime || null,
+          shift_end_time: parsedShift?.endTime || null,
+          shift_time: shiftTime.trim() || null,
+          street: street.trim() || null,
+          city: city.trim(),
+          district: district.trim(),
+          state: stateVal.trim(),
+          state_id: stateIdVal ? Number(stateIdVal) : null,
+          monthly_salary: sal,
+          aadhaar_number: cleanAadhaar,
+          license_number: formattedLic,
+        }),
       });
 
-      if (signUpErr) throw signUpErr;
-
-      // Ensure status is active in users table
-      if (data.user) {
-        try {
-          const parsedShift = shiftTime.trim() ? parseProfileShiftTime(shiftTime) : null;
-          await supabase
-            .from('users')
-            .update({
-              status: 'active',
-              role,
-              machine_category: role === 'operator' ? machineCategory.trim() || null : null,
-              supervisor_id: isSupervisedRole(role) ? supervisorId || null : null,
-              shift_start_time: parsedShift?.startTime || null,
-              shift_end_time: parsedShift?.endTime || null,
-              street: street.trim() || null,
-              address: street.trim() || null,
-              monthly_salary: sal,
-              complete_profile: true,
-              city: city.trim(),
-              district: district.trim(),
-              state: stateVal.trim(),
-              state_id: stateIdVal ? Number(stateIdVal) : null,
-              aadhaar_number: cleanAadhaar,
-              license_number: formattedLic,
-            })
-            .eq('id', data.user.id);
-
-          if (isSupervisedRole(role) && supervisorId) {
-            try {
-              await supabase
-                .from('user_supervisors')
-                .upsert({ user_id: data.user.id, supervisor_id: supervisorId }, { onConflict: 'user_id,supervisor_id' });
-            } catch {
-              // ignore
-            }
-          }
-        } catch {
-          // ignore
-        }
+      const payload = await response.json().catch(() => ({} as Record<string, any>));
+      if (!response.ok || payload?.error) {
+        throw new Error(payload?.error || `Failed to create user account (${response.status}).`);
       }
 
       haptics.confirm();
       notifyUserCreated(fullName.trim(), role);
-      showToast('success', 'User Created', `Account for ${fullName} has been created successfully.`);
+      showToast('success', 'User Created', payload?.message || `Account for ${fullName.trim()} has been created.`);
       onSuccess();
       onClose();
     } catch (err: any) {
       haptics.reject();
-      showToast('error', 'Creation Failed', err?.message || 'Failed to create user account.');
+      const message =
+        err?.name === 'AbortError'
+          ? 'Request timed out while contacting the server. Please verify connection and retry.'
+          : err?.message || 'Failed to create user account.';
+      showToast('error', 'Creation Failed', message);
     } finally {
+      clearTimeout(timeoutId);
       setIsLoading(false);
     }
   };

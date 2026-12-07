@@ -27,6 +27,7 @@ export interface ClientShiftCodesTabProps {
   clientId: string;
   clientName: string;
   clientShiftType?: "fixed" | "variable";
+  clientMachineType?: "fixed" | "variable";
   initialShiftCodes?: ClientShiftCode[];
   canManage?: boolean;
 }
@@ -35,6 +36,7 @@ export function ClientShiftCodesTab({
   clientId,
   clientName,
   clientShiftType = "fixed",
+  clientMachineType = "fixed",
   initialShiftCodes = [],
   canManage = true,
 }: ClientShiftCodesTabProps) {
@@ -224,8 +226,11 @@ export function ClientShiftCodesTab({
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
               {clientShiftType === "variable"
-                ? "Variable Mode"
+                ? "Variable Shift"
                 : `${shiftCodes.length} ${shiftCodes.length === 1 ? "Shift" : "Shifts"}`}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              {clientMachineType === "variable" ? "Variable M/C" : "Fixed M/C"}
             </span>
           </div>
           <p className="text-xs text-[var(--color-mute)] mt-0.5">

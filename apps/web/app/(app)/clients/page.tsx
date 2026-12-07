@@ -54,6 +54,8 @@ export default async function ClientsPage(props: {
   const search = ((searchParams?.search as string) || "").trim();
   const status = (searchParams?.status as "all" | "active" | "inactive") || "all";
   const city = (searchParams?.city as string) || "all";
+  const shiftType = (searchParams?.shiftType as "all" | "fixed" | "variable") || "all";
+  const machineType = (searchParams?.machineType as "all" | "fixed" | "variable") || "all";
   const rawSort = (searchParams?.sort as string) || "company_name_asc";
 
   let sortField = "company_name";
@@ -93,6 +95,8 @@ export default async function ClientsPage(props: {
       search,
       status,
       city,
+      shiftType,
+      machineType,
       sortField,
       sortOrder,
     }),

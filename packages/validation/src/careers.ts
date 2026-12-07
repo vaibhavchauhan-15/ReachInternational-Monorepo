@@ -41,7 +41,7 @@ const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const JobPostingInputSchema = z
   .object({
-    id: z.string().guid().optional(),
+    id: z.guid().optional(),
     title: z.string().trim().min(3, 'Title must be at least 3 characters').max(120, 'Title must not exceed 120 characters'),
     slug: z
       .string()
@@ -145,7 +145,7 @@ export const ApplicationListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().refine((val) => [10, 25, 50, 100].includes(val), 'Invalid page size').default(10),
   search: z.string().trim().max(80).optional(),
-  job_id: z.string().guid().optional(),
+  job_id: z.guid().optional(),
   status: z.enum(['all', ...APPLICATION_STATUSES]).default('all'),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   sortField: z.enum(['created_at', 'rating', 'total_experience_yrs']).default('created_at'),
@@ -155,23 +155,23 @@ export const ApplicationListQuerySchema = z.object({
 export type ApplicationListQuery = z.infer<typeof ApplicationListQuerySchema>;
 
 export const ApplicationStatusUpdateSchema = z.object({
-  id: z.string().guid(),
+  id: z.guid(),
   status: z.enum(APPLICATION_STATUSES),
   rejection_reason: z.string().trim().max(500).optional(),
 });
 
 export const ApplicationNoteSchema = z.object({
-  id: z.string().guid(),
+  id: z.guid(),
   notes: z.string().trim().max(4000),
 });
 
 export const ApplicationRatingSchema = z.object({
-  id: z.string().guid(),
+  id: z.guid(),
   rating: z.coerce.number().int().min(1).max(5).nullable(),
 });
 
 export const PublicApplyInputSchema = z.object({
-  job_id: z.string().guid().nullable().optional(),
+  job_id: z.guid().nullable().optional(),
   full_name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name must not exceed 100 characters'),
   email: z.string().trim().max(255).regex(EMAIL_REGEX, 'Please enter a valid email address'),
   phone: z.string().trim().regex(INDIAN_PHONE_REGEX, 'Enter a valid 10-digit Indian mobile number'),
@@ -190,7 +190,7 @@ export const PublicApplyInputSchema = z.object({
 export type PublicApplyInput = z.infer<typeof PublicApplyInputSchema>;
 
 export const PublicJobListItemSchema = z.object({
-  id: z.string().guid(),
+  id: z.guid(),
   job_code: z.string(),
   slug: z.string(),
   title: z.string(),

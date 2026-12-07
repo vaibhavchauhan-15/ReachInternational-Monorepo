@@ -580,3 +580,44 @@ export function resolveSiteMatchCandidates(
 }
 
 
+
+
+/**
+ * Formats a concise, deduplicated location label for directory cards and headers.
+ * Prevents duplicate city/state pairs such as "Delhi, Delhi".
+ */
+export function formatUserLocation(
+  city?: string | null,
+  district?: string | null,
+  state?: string | null
+): string {
+  const cleanCity = city?.trim() || '';
+  const cleanDistrict = district?.trim() || '';
+  const cleanState = state?.trim() || '';
+
+  const primary = cleanCity || cleanDistrict;
+  const parts: string[] = [];
+  const seen = new Set<string>();
+
+  for (const part of [primary, cleanState]) {
+    if (!part) continue;
+    const key = part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      parts.push(part);
+    }
+  }
+
+  return parts.join(', ');
+}
+
+/**
+ * Normalizes a phone string to its canonical trailing 10 digits, mirroring
+ * PostgreSQL's `public.extract_normalized_phone` for indexed B-tree lookups.
+ */
+export function extractNormalizedPhone10(phone?: string | null): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  return digits.slice(-10);
+}

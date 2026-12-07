@@ -5,5 +5,6 @@
 
 export * from './palettes';
 export * from './store';
+export * from './motion';
 export * from './makeStyles';
 

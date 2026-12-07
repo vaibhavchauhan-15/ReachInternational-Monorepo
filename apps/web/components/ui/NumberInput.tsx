@@ -145,7 +145,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
                 type="button"
                 disabled={disabled || (min !== undefined && parseFloat(internalValue) <= min)}
                 onClick={() => handleStep("dec")}
-                className="h-7 w-7 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-95 text-[var(--color-ink)] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-7 w-7 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] motion-press-tight text-[var(--color-ink)] flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 aria-label="Decrease value"
               >
                 <AnimatedMinus size={13} />
@@ -154,7 +154,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
                 type="button"
                 disabled={disabled || (max !== undefined && parseFloat(internalValue) >= max)}
                 onClick={() => handleStep("inc")}
-                className="h-7 w-7 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-95 text-[var(--color-ink)] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-7 w-7 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] motion-press-tight text-[var(--color-ink)] flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 aria-label="Increase value"
               >
                 <AnimatedPlus size={13} />

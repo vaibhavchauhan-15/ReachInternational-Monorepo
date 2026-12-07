@@ -107,7 +107,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
   ],
 
   marketing: [
-    "equipment.view", "equipment.edit",
+    "equipment.view", "equipment.edit", "equipment.manage", "equipment.publish", "equipment.enquiries",
     "profile.view", "profile.edit",
   ],
 };

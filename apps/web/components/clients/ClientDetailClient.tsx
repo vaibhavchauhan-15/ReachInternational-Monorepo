@@ -23,7 +23,12 @@ import {
   UserCheck,
   Loader2,
 } from "lucide-react";
-import { formatAllowance, hasMaintenanceAllowance, formatDate, formatExactTimestamp } from "@reachinternational/utils";
+import {
+  formatAllowance,
+  hasMaintenanceAllowance,
+  formatDate,
+  formatExactTimestamp,
+} from "@reachinternational/utils";
 import {
   AnimatedBuilding2,
   AnimatedTruck,
@@ -197,6 +202,9 @@ export function ClientDetailClient({
   const canManage = ["super_admin", "admin", "manager"].includes(currentUserRole);
   const isSuperAdmin = currentUserRole === "super_admin";
 
+  const activeShiftType: "fixed" | "variable" = client.shift_type === "variable" ? "variable" : "fixed";
+  const activeMachineType: "fixed" | "variable" = client.machine_type === "variable" ? "variable" : "fixed";
+
   const handleOpenAssignOperator = useCallback(
     (machineId?: string) => {
       setSelectedMachineIdForAssign(machineId || initialMachines[0]?.id);
@@ -213,6 +221,7 @@ export function ClientDetailClient({
         id: client.id,
         company_name: client.company_name || client.client_name,
         shift_type: client.shift_type || "fixed",
+        machine_type: client.machine_type || "fixed",
       },
     }));
   }, [initialMachines, client]);
@@ -563,6 +572,26 @@ export function ClientDetailClient({
                     Separate Billing
                   </span>
                 )}
+
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-bold border ${
+                    activeMachineType === "variable"
+                      ? "bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                      : "bg-[var(--color-canvas)] text-[var(--color-ink)] border-[var(--color-hairline)]"
+                  }`}
+                >
+                  {activeMachineType === "variable" ? "Variable Machine" : "Fixed Machine"}
+                </span>
+
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-bold border ${
+                    activeShiftType === "variable"
+                      ? "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                      : "bg-[var(--color-canvas)] text-[var(--color-ink)] border-[var(--color-hairline)]"
+                  }`}
+                >
+                  {activeShiftType === "variable" ? "Variable Shift" : "Fixed Shift"}
+                </span>
               </div>
 
               <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-[var(--color-ink)] tracking-tight truncate leading-tight">
@@ -1722,6 +1751,7 @@ export function ClientDetailClient({
               clientId={client.id}
               clientName={client.company_name || client.client_name || ""}
               clientShiftType={(client.shift_type as "fixed" | "variable") || "fixed"}
+              clientMachineType={(client.machine_type as "fixed" | "variable") || "fixed"}
               initialShiftCodes={filteredShiftCodes}
               canManage={canManage}
             />
@@ -1947,6 +1977,7 @@ export function ClientDetailClient({
         clientId={client.id}
         clientName={client.company_name || client.client_name || "Client"}
         clientShiftType={(client.shift_type as "fixed" | "variable") || "fixed"}
+        clientMachineType={(client.machine_type as "fixed" | "variable") || "fixed"}
         onSuccess={(newOperator) => {
           setClientOperators((prev) => [newOperator, ...prev]);
           router.refresh();

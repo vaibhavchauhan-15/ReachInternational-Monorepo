@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   AnimatedSearch,
@@ -18,9 +18,12 @@ import {
   AnimatedActivity,
   AnimatedScrollText,
   AnimatedCreditCard,
+  AnimatedBriefcase,
+  AnimatedFileText,
 } from "./animated-icons";
 import { motion, AnimatePresence } from "framer-motion";
 import { trackEvent, trackSearch } from "@/lib/analytics";
+import { markMobileNavIntent } from "@/lib/navigation/mobileTransitionStore";
 
 interface CommandItem {
   id: string;
@@ -49,12 +52,18 @@ export function CommandPalette({
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // Reset search input and selection index upon reopening
+  // Reset search input, selection index, and focus input upon reopening
   useEffect(() => {
     if (isOpen) {
-      setSearch("");
-      setSelectedIndex(0);
+      const raf = requestAnimationFrame(() => {
+        setSearch("");
+        setSelectedIndex(0);
+        inputRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(raf);
     }
   }, [isOpen]);
 
@@ -177,7 +186,47 @@ export function CommandPalette({
         href: "/clients",
         shortcut: "⌘C",
         keywords: ["clients", "client", "customers", "accounts", "directory", "companies"],
-        roles: ["super_admin", "admin", "manager"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "sales"],
+      },
+      {
+        id: "nav-rfq",
+        title: "Go to Quote Requests (RFQ)",
+        subtitle: "Inbound equipment rental & sales quote requests and quotations",
+        category: "Navigation",
+        icon: AnimatedFileText,
+        href: "/admin/sales/rfq",
+        keywords: ["rfq", "quote", "quote request", "quotation", "sales", "leads"],
+        roles: ["super_admin", "admin", "sales"],
+      },
+      {
+        id: "nav-hiring",
+        title: "Go to Hiring & Careers",
+        subtitle: "Manage job postings and screen candidate applications",
+        category: "Navigation",
+        icon: AnimatedBriefcase,
+        href: "/hiring",
+        keywords: ["hiring", "careers", "jobs", "recruitment", "applications", "candidates"],
+        roles: ["super_admin", "admin", "hr", "manager"],
+      },
+      {
+        id: "nav-marketing",
+        title: "Go to Marketing Equipment Catalog",
+        subtitle: "Manage public equipment fleet models, specs, and enquiries",
+        category: "Navigation",
+        icon: AnimatedWrench,
+        href: "/marketing/equipment",
+        keywords: ["marketing", "equipment", "catalog", "enquiries", "models", "website"],
+        roles: ["super_admin", "admin", "manager", "marketing"],
+      },
+      {
+        id: "nav-marketing-enquiries",
+        title: "Go to Equipment Enquiries",
+        subtitle: "Track website equipment hire & purchase enquiries",
+        category: "Navigation",
+        icon: AnimatedSparkles,
+        href: "/marketing/equipment/enquiries",
+        keywords: ["enquiries", "marketing leads", "equipment enquiries"],
+        roles: ["super_admin", "admin", "manager", "marketing"],
       },
       {
         id: "nav-users",
@@ -199,7 +248,7 @@ export function CommandPalette({
         href: "/settings",
         shortcut: "⌘S",
         keywords: ["settings", "preferences", "appearance", "theme", "dark mode", "light mode", "privacy", "terms", "delete account"],
-        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
       },
       {
         id: "action-add-machine",
@@ -288,6 +337,7 @@ export function CommandPalette({
       if (item.action) {
         item.action();
       } else if (item.href) {
+        markMobileNavIntent(item.href);
         router.push(item.href);
       }
     },
@@ -295,27 +345,26 @@ export function CommandPalette({
   );
 
   useEffect(() => {
+    if (!isOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        if (isOpen) {
-          onClose();
-        }
-      }
-
-      if (!isOpen) return;
-
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredItems.length));
+        setSelectedIndex((prev) => {
+          const next = (prev + 1) % Math.max(1, filteredItems.length);
+          itemRefs.current[next]?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((prev) =>
-          prev - 1 < 0 ? Math.max(0, filteredItems.length - 1) : prev - 1
-        );
+        setSelectedIndex((prev) => {
+          const next = prev - 1 < 0 ? Math.max(0, filteredItems.length - 1) : prev - 1;
+          itemRefs.current[next]?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (filteredItems[selectedIndex]) {
@@ -331,51 +380,68 @@ export function CommandPalette({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Access Command Palette"
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
             onClick={onClose}
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: -10 }}
+            initial={{ opacity: 0, scale: 0.97, y: -8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -10 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-50 w-full max-w-xl bg-card border border-border rounded-[var(--radius-lg)] shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            exit={{ opacity: 0, scale: 0.97, y: -6 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-50 w-full max-w-xl bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-lg shadow-[var(--shadow-floating)] overflow-hidden flex flex-col max-h-[80vh]"
           >
             {/* Search Input Bar */}
-            <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card group">
-              <AnimatedSearch size={20} className="text-muted-foreground group-focus-within:text-foreground transition-colors flex-shrink-0" />
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] group">
+              <AnimatedSearch
+                size={18}
+                className="text-[var(--color-mute)] group-focus-within:text-[var(--color-primary)] transition-colors duration-150 shrink-0"
+              />
               <input
+                ref={inputRef}
                 type="text"
                 autoFocus
                 value={search}
                 onChange={handleSearchChange}
-                placeholder="Type a command or search..."
-                className="w-full bg-transparent text-sm body-lg text-foreground placeholder:text-muted-foreground focus:outline-none"
+                placeholder="Type a command or search pages..."
+                className="w-full bg-transparent text-sm text-[var(--color-ink)] placeholder:text-[var(--color-faint)] focus:outline-none"
               />
-              {search && (
+              {search ? (
                 <button
                   type="button"
-                  onClick={() => setSearch("")}
-                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => {
+                    setSearch("");
+                    setSelectedIndex(0);
+                    inputRef.current?.focus();
+                  }}
+                  className="px-2 py-0.5 rounded-sm border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[11px] font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:border-[var(--color-faint)] active:scale-95 transition-[color,border-color,transform] duration-150 cursor-pointer shrink-0"
                 >
                   Clear
                 </button>
+              ) : (
+                <kbd className="hidden sm:inline-flex items-center rounded-[4px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-1.5 py-0.5 text-[10px] font-mono font-medium text-[var(--color-mute)] shrink-0">
+                  ESC
+                </kbd>
               )}
             </div>
 
             {/* Command Results */}
-            <div className="overflow-y-auto overscroll-contain p-2 space-y-1 max-h-96 bg-card">
+            <div className="overflow-y-auto overscroll-contain p-2 space-y-1 max-h-96 bg-[var(--color-canvas-elevated)]">
               {filteredItems.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground flex flex-col items-center gap-2">
-                  <AnimatedSparkles size={24} className="text-muted-foreground opacity-50" />
-                  No commands or pages found for &ldquo;{search}&rdquo;
+                <div className="py-10 text-center text-sm text-[var(--color-mute)] flex flex-col items-center gap-2">
+                  <AnimatedSparkles size={22} className="text-[var(--color-faint)]" />
+                  <span>No commands or pages found for &ldquo;{search}&rdquo;</span>
                 </div>
               ) : (
                 filteredItems.map((item, idx) => {
@@ -385,45 +451,53 @@ export function CommandPalette({
                   return (
                     <button
                       key={item.id}
+                      ref={(el) => {
+                        itemRefs.current[idx] = el;
+                      }}
                       type="button"
                       onClick={() => executeItem(item)}
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      className={`group interactive-parent w-full flex items-center justify-between px-3 py-2.5 rounded-[var(--radius-md)] text-left transition-all ${
+                      className={`group interactive-parent w-full flex items-center justify-between px-3 py-2 rounded-sm text-left cursor-pointer touch-manipulation transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] ${
                         isSelected
-                          ? "bg-muted text-foreground font-medium"
-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                          ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[var(--color-ink)] ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25"
+                          : "text-[var(--color-body)] hover:bg-[var(--color-hairline-soft-surface)] hover:text-[var(--color-ink)]"
                       }`}
                     >
-                      <div className="flex items-center gap-3 truncate">
+                      <div className="flex items-center gap-3 min-w-0 pr-2">
                         <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-[background-color,border-color,color,transform] duration-150 ${
                             isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-muted text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground"
+                              ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-[var(--color-on-primary)] scale-[1.03]"
+                              : "bg-[var(--color-canvas)] border-[var(--color-hairline)] text-[var(--color-mute)] group-hover:text-[var(--color-ink)] group-hover:border-[var(--color-faint)]"
                           }`}
                         >
                           <span className="flex items-center justify-center">
-                            <Icon size={16} />
+                            <Icon size={15} />
                           </span>
                         </div>
-                        <div className="flex flex-col truncate">
-                          <span className="text-xs font-semibold text-foreground group-hover:text-foreground transition-colors">
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[13px] font-semibold text-[var(--color-ink)] truncate">
                             {item.title}
                           </span>
                           {item.subtitle && (
-                            <span className="text-[11px] text-muted-foreground group-hover:text-foreground/80 truncate transition-colors">
+                            <span className="text-[11px] text-[var(--color-mute)] truncate">
                               {item.subtitle}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 flex-shrink-0">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="hidden sm:inline-flex items-center rounded-[4px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--color-mute)]">
+                          {item.category}
+                        </span>
                         <AnimatedArrowRight
                           size={14}
                           trigger="parent-hover"
-                          className={`transition-all ${
-                            isSelected ? "text-foreground opacity-100" : "text-muted-foreground opacity-0 group-hover:opacity-100"
+                          className={`transition-[opacity,transform,color] duration-150 ${
+                            isSelected
+                              ? "text-[var(--color-primary)] opacity-100 translate-x-0"
+                              : "text-[var(--color-mute)] opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0"
                           }`}
                         />
                       </div>
@@ -434,8 +508,24 @@ export function CommandPalette({
             </div>
 
             {/* Footer */}
-            <div className="px-4 py-2 border-t border-border bg-muted/40 flex items-center justify-end text-[11px] text-muted-foreground">
-              <span>REACH INTERNATIONAL Quick Actions</span>
+            <div className="px-4 py-2 border-t border-[var(--color-hairline)] bg-[var(--color-canvas)] flex items-center justify-between text-[11px] text-[var(--color-mute)]">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded-[4px] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-1 py-0.5 font-mono text-[10px] leading-none">
+                    ↑↓
+                  </kbd>
+                  <span>Navigate</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded-[4px] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-1 py-0.5 font-mono text-[10px] leading-none">
+                    ↵
+                  </kbd>
+                  <span>Open</span>
+                </span>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em]">
+                Quick Access
+              </span>
             </div>
           </motion.div>
         </div>

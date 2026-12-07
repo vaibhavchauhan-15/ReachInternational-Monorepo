@@ -1,6 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
 import path from 'path';
+import {
+  createEphemeralTestUser,
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 // 1. Load environment configuration
 const envPath = path.resolve(process.cwd(), 'apps/web/.env.local');
@@ -44,7 +49,7 @@ async function runExhaustiveShiftEntryMatrix() {
   const manojYadavId = '4cfe61cb-389d-41f9-86d3-f29b1f9c7c6a'; // Assigned to M/C-0003 on Shift A
   const sureshSharmaId = 'a32d1f6f-aae0-4ca3-adc4-748f766c685b'; // Assigned to M/C-0005 on Shift A
   const vikramSinghId = '13841eaa-c894-448f-b60f-093b341605e7'; // Supervisor
-  const unassignedSupId = '00000000-0000-0000-0000-000000000088'; // Unassigned Supervisor fixture
+  let unassignedSupId = null; // Ephemeral Unassigned Supervisor fixture (cleaned in finally)
   const hrUserId = 'f6357912-8b65-4e80-aae7-64c16c7c0734'; // HR user (Priya Nair)
   const managerId = '38376f89-acbe-4b5c-a981-53ca5b2805c0'; // Manager (Sanjeev Kapoor)
   const adminId = 'cc2b0d0c-e06d-4500-98fe-69354b2bdc16'; // Admin
@@ -71,6 +76,18 @@ async function runExhaustiveShiftEntryMatrix() {
   const boundary7DaysStr = getOffsetDateStr(-7);
   const expired8DaysStr = getOffsetDateStr(-8);
   const futureDateStr = getOffsetDateStr(2);
+
+  const testStartedAt = new Date().toISOString();
+  const fixtureMachineIds = [machine1Id, machine2Id, machine3Id, machine5Id];
+  const { data: initialMachines } = await client
+    .from('machines')
+    .select('id, status, health_status, current_operator_id, operator_ids')
+    .in('id', fixtureMachineIds);
+  const { data: initialActiveOmas } = await client
+    .from('operator_machine_assignments')
+    .select('id')
+    .in('machine_id', fixtureMachineIds)
+    .eq('is_active', true);
 
   // Pre-test cleanup on test dates to avoid conflicts
   const testDates = [past2DaysStr, past3DaysStr, past4DaysStr, past5DaysStr, past6DaysStr, boundary7DaysStr];
@@ -107,6 +124,13 @@ async function runExhaustiveShiftEntryMatrix() {
   console.log(`[Test Setup] Prepared fixtures, ensured active assignments, and cleaned test window logs (${testDates.join(', ')})\n`);
 
   try {
+    await sweepStaleTestUsersByEmailPrefixes(client, ['matrix-unassigned-sup-']);
+    unassignedSupId = await createEphemeralTestUser(client, {
+      emailPrefix: 'matrix-unassigned-sup',
+      fullName: 'Ephemeral Unassigned Supervisor',
+      role: 'supervisor',
+    });
+
     // ========================================================================
     // CATEGORY A: Machine Assignment & Equipment Authorization (Database RBAC)
     // ========================================================================
@@ -424,6 +448,7 @@ async function runExhaustiveShiftEntryMatrix() {
       p_end_time: '22:00:00',
       p_entered_by: vikramSinghId
     });
+    if (resF3?.id) createdLogIds.push(resF3.id);
     assert(
       errF3?.code === '23514' && errF3?.message.includes('cannot operate two machines during the same shift'),
       'TC-F3: Cross-machine dual shift logging rejected with 23514',
@@ -588,11 +613,43 @@ async function runExhaustiveShiftEntryMatrix() {
 
   } finally {
     // --- TEARDOWN & REVERT FIXTURES ---
-    console.log('\n--- TEARDOWN: Cleaning Created Test Shift Logs ---');
+    console.log('\n--- TEARDOWN: Cleaning Created Test Shift Logs & Ephemeral Users ---');
     if (createdLogIds.length > 0) {
       await client.from('machine_hour_logs').delete().in('id', createdLogIds);
       console.log(`Cleaned ${createdLogIds.length} generated test shift logs.`);
     }
+    await client
+      .from('machine_hour_logs')
+      .delete()
+      .in('machine_id', fixtureMachineIds)
+      .gte('created_at', testStartedAt);
+    await client
+      .from('operator_machine_assignments')
+      .update({ is_active: false, ended_at: new Date().toISOString(), end_reason: 'reassigned' })
+      .in('machine_id', fixtureMachineIds)
+      .eq('is_active', true);
+    const restoreOmaIds = (initialActiveOmas || []).map((r) => r.id);
+    if (restoreOmaIds.length > 0) {
+      await client
+        .from('operator_machine_assignments')
+        .update({ is_active: true, ended_at: null, end_reason: null })
+        .in('id', restoreOmaIds);
+    }
+    for (const m of initialMachines || []) {
+      await client
+        .from('machines')
+        .update({
+          status: m.status,
+          health_status: m.health_status,
+          current_operator_id: m.current_operator_id,
+          operator_ids: m.operator_ids,
+        })
+        .eq('id', m.id);
+    }
+    if (unassignedSupId) {
+      await deleteEphemeralUsersByIds(client, [unassignedSupId]);
+    }
+    await sweepStaleTestUsersByEmailPrefixes(client, ['matrix-unassigned-sup-']);
   }
 
   // --- SUMMARY REPORT ---

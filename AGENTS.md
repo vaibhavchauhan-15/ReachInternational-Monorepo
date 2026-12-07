@@ -364,6 +364,7 @@ Never rely only on frontend validation for critical business rules.
 - **ZERO UNAPPROVED PRODUCTION MODIFICATIONS (STRICT PERMISSION ONLY)**: AI agents can ONLY perform WRITE operations (e.g., `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `CREATE`, applying migrations, deploying edge functions, DDL/DML mutations) in the Production DB (`dhbbgfzbyatzvqafnsqp`) via Supabase CLI or MCP **WHEN THE USER EXPLICITLY INSTRUCTS TO MAKE CHANGES OR MODIFY SOMETHING IN THE PRODUCTION DB**. Without explicit user instruction, write operations to production are strictly forbidden.
 - **READ-ONLY ANYTIME IN PRODUCTION**: AI agents can ALWAYS execute READ-ONLY operations (e.g., `SELECT` queries, inspecting schemas, tables, columns, constraints, RPC definitions, triggers, RLS policies, migrations, and querying logs via Supabase CLI or MCP) in the Production DB (`dhbbgfzbyatzvqafnsqp`) at ANY TIME without restriction.
 - **Development Default for Writes & Testing**: For normal feature development, testing, schema experimentation, and seeding, all write operations and migrations MUST default to the Development project (`vlmxciuogczumumrwyot`).
+- **Zero Test User/Fixture Flooding & Mandatory Post-Test Cleanup (Dev DB)**: NEVER flood the Development DB (`vlmxciuogczumumrwyot`) with redundant or accumulating test users, clients, machines, shifts, assignments, or logs. Prefer reusing canonical seeded Dev accounts (`EMP-0001`..`EMP-0338`) for read-only and non-destructive checks; when isolation requires creating ephemeral test users or fixtures, provision the strict minimum under a deterministic prefix, ALWAYS clean up inside `try { ... } finally { ... }` (including self-healing pre-sweeps), delete FK blockers (`approval_decisions`, `approval_events`, `approval_outbox`, `approval_requests`, `push_tickets`, `push_devices`, `notifications`, `user_notification_preferences`, `user_documents` + Storage objects, `machine_log_reviews`, `machine_hour_logs`, `machine_day_rollups`, `operator_machine_assignments`, `client_shift_codes`, `client_sites`, `audit_logs`, `public.users`) before calling `auth.admin.deleteUser(uid)` with explicit error assertions, and verify **zero leaked test users/fixtures** remain immediately after every test or manual verification completes (`node supabase/verify_seed.mjs`).
 - When using Supabase MCP tools (`execute_sql`, `apply_migration`, etc.), agents MUST explicitly verify the target `project_id`: default to `"vlmxciuogczumumrwyot"` for development writes, and target `"dhbbgfzbyatzvqafnsqp"` for read-only inspection or when explicitly directed by the user for production modifications.
 
 ---
@@ -552,6 +553,10 @@ Apply this testing requirement to:
 ### NEVER claim "Tested successfully" unless the relevant test/build actually completed successfully.
 If a test cannot be run, explicitly state: **NOT RUN — reason** (or **NOT APPLICABLE** with technical justification). Fabricating results or claiming an untested platform passed is strictly prohibited.
 
+### Mandatory Test User & Fixture Hygiene (Zero Flooding):
+- **Do NOT flood the Dev DB** (`vlmxciuogczumumrwyot`) with repeated or accumulating test users, clients, machines, assignments, or benchmark logs across runs or retries.
+- **ALWAYS remove created test users & fixtures after test/verification completion**: Wrap ephemeral creation in `try { ... } finally { ... }`, clear FK blockers before calling `auth.admin.deleteUser(uid)` without swallowing `{ error }`, and verify zero test users/clients/machines/shifts remain when testing or AI verification ends (see `rules/testing/00-testing-policy.md`, `rules/testing/04-integration-api-database.md`, and `AI/RULES/TESTING-QA.md`).
+
 ---
 
 ## 15. BUILD VERIFICATION
@@ -663,6 +668,7 @@ AI agents MUST NOT:
 18. Change unrelated modules during a focused task.
 19. Make architectural decisions based only on the current file.
 20. Optimize prematurely without identifying an actual bottleneck.
+21. Flood the Development DB with testing users, clients, machines, assignments, or logs, or leave ephemeral test users or fixtures behind after test or verification completion (always remove in `try { ... } finally { ... }` with error checks and verify clean Dev DB state).
 
 ---
 

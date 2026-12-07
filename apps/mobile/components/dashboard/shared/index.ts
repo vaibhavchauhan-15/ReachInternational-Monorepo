@@ -1,4 +1,6 @@
 export * from './DashboardHeader';
+export * from './SectionEyebrow';
+export * from './ActionGrid';
 export * from './AlertWidget';
 export * from './KPICard';
 export * from './KPIGrid';

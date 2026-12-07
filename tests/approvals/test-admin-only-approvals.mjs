@@ -131,7 +131,7 @@ check('GET /api/approvals/[id] and POST /api/approvals/[id]/cancel enforce dual 
 console.log('\n--- 4. Mobile Screen, Navigation & Ambient Banners ---');
 
 const mobileScreen = fs.readFileSync(path.resolve(rootDir, 'apps/mobile/app/(app)/approvals.tsx'), 'utf8');
-const mobileUsers = fs.readFileSync(path.resolve(rootDir, 'apps/mobile/app/(app)/users.tsx'), 'utf8');
+const mobileUsers = fs.readFileSync(path.resolve(rootDir, 'apps/mobile/app/(app)/users/index.tsx'), 'utf8');
 const mobileRegistry = fs.readFileSync(path.resolve(rootDir, 'apps/mobile/components/navigation/quickAccessRegistry.ts'), 'utf8');
 
 check('Mobile approvals.tsx guards screen with PermissionDeniedView for non-admins', () => {

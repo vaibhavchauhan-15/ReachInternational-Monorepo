@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import type { User } from "@/lib/types/database";
 import { AppSidebar, SIDEBAR_WIDTH_EXPANDED, SIDEBAR_WIDTH_COLLAPSED } from "@/components/layout/AppSidebar";
 import { BottomNav } from "@/components/navigation/BottomNav";
+import { MobileRouteTransitionShell } from "@/components/navigation/MobileRouteTransitionShell";
 import { MobilePageHeader } from "@/components/layout/MobilePageHeader";
 import { SidebarProvider } from "@/components/ui/Sidebar";
 import { CurrentUserProvider } from "@/components/auth/CurrentUserContext";
@@ -57,11 +58,17 @@ export function AppShellClient({
       // ignore
     }
 
-    // Enable smooth animations for user-initiated clicks only after initial reconciliation
-    const timer = requestAnimationFrame(() => {
-      setIsInteractive(true);
+    // Enable smooth animations for user-initiated clicks only after initial hydration & paint
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setIsInteractive(true);
+      });
     });
-    return () => cancelAnimationFrame(timer);
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [defaultCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleSidebar = useCallback(() => {
@@ -111,9 +118,9 @@ export function AppShellClient({
         <div
           className={cn(
             "flex-1 flex flex-col min-w-0 max-w-full",
-            collapsed ? "md:pl-[72px]" : "md:pl-[280px]",
+            collapsed ? "md:pl-[64px]" : "md:pl-[256px]",
             isInteractive
-              ? "transition-[padding-left] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+              ? "transition-[padding-left] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
               : "transition-none"
           )}
         >
@@ -125,7 +132,9 @@ export function AppShellClient({
             data-primary-scroll="true"
             className="flex-1 w-full max-w-full px-3 sm:px-6 pt-2 md:pt-6 pb-24 md:pb-8"
           >
-            {children}
+            <MobileRouteTransitionShell>
+              {children}
+            </MobileRouteTransitionShell>
           </main>
         </div>
       </div>

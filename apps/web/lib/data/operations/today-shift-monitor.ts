@@ -6,7 +6,16 @@ import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { dedupeShiftMonitorRows } from "@/lib/utils/shift-monitor";
 import { TAGS } from "@/lib/cache/tags";
-import { getISTDateString } from "@reachinternational/utils";
+import {
+  DEFAULT_MONITOR_SORT,
+  MONITOR_PAGE_SIZE,
+} from "@/lib/operations/monitor-state";
+import {
+  EMPTY_TODAY_SHIFT_SUMMARY,
+  getISTDateString,
+  toTodayShiftSummary,
+  type TodayShiftSummary,
+} from "@reachinternational/utils";
 
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 export type { TodayShiftMonitorRow };
@@ -59,6 +68,119 @@ async function fetchTodayShiftLogMonitorFromDb(
   return rows.length > 1 ? dedupeShiftMonitorRows(rows) : rows;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Paginated roster (URL-authoritative)                                       */
+/* -------------------------------------------------------------------------- */
+
+export type TodayShiftMonitorSummary = TodayShiftSummary;
+
+export interface TodayShiftMonitorPage {
+  rows: TodayShiftMonitorRow[];
+  /** Day-wide KPI counts returned by the same RPC call (never derived from `rows`). */
+  summary: TodayShiftMonitorSummary;
+  totalCount: number;
+  hasMore: boolean;
+  page: number;
+  pageSize: number;
+  /** Present when the roster RPC failed; lets the skeleton render an error state. */
+  error?: string;
+}
+
+export interface TodayShiftMonitorPageParams {
+  actorId: string;
+  logDate: string;
+  search?: string;
+  clientId?: string;
+  shiftCode?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+const EMPTY_SUMMARY: TodayShiftMonitorSummary = EMPTY_TODAY_SHIFT_SUMMARY;
+
+function readCount(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
+}
+
+async function fetchTodayShiftMonitorPageFromDb({
+  actorId,
+  logDate,
+  search,
+  clientId,
+  shiftCode,
+  status,
+  sort,
+  page = 1,
+  pageSize = MONITOR_PAGE_SIZE,
+}: TodayShiftMonitorPageParams): Promise<TodayShiftMonitorPage> {
+  const safePage = Math.max(1, Math.floor(page));
+  const safePageSize = Math.min(Math.max(1, Math.floor(pageSize)), 100);
+  const supabase = tryCreateSupabaseAdminClient() || (await createSupabaseServerClient());
+
+  const { data, error } = await supabase.rpc("get_today_shift_log_monitor_paginated", {
+    p_actor_id: actorId,
+    p_log_date: logDate,
+    p_search: search?.trim() || null,
+    p_status: status && status !== "all" ? status : "all",
+    p_client_id: clientId || null,
+    p_shift_code: shiftCode || null,
+    p_sort: sort || DEFAULT_MONITOR_SORT,
+    p_page: safePage,
+    p_page_size: safePageSize,
+  });
+
+  if (error) {
+    console.error("[getTodayShiftMonitorPage] RPC error:", error.message || error);
+    return {
+      rows: [],
+      summary: EMPTY_SUMMARY,
+      totalCount: 0,
+      hasMore: false,
+      page: safePage,
+      pageSize: safePageSize,
+      error: "Failed to load the shift roster. Please try again.",
+    };
+  }
+
+  const payload = (data ?? {}) as Record<string, unknown>;
+  const rawSummary = (payload.summary ?? {}) as Record<string, unknown>;
+  const rawRows = Array.isArray(payload.rows)
+    ? (payload.rows as TodayShiftMonitorRow[])
+    : [];
+  const rows = rawRows.length > 1 ? dedupeShiftMonitorRows(rawRows) : rawRows;
+  const totalCount = readCount(payload.total_count ?? rawSummary.total);
+
+  return {
+    rows,
+    summary: toTodayShiftSummary(rawSummary as Partial<TodayShiftSummary>),
+    totalCount,
+    hasMore:
+      typeof payload.has_more === "boolean"
+        ? payload.has_more
+        : rows.length === safePageSize,
+    page: readCount(payload.page) || safePage,
+    pageSize: readCount(payload.page_size) || safePageSize,
+  };
+}
+
+/**
+ * Cached paginated roster. Module-scope `unstable_cache` (never inside a function body)
+ * with tag-based invalidation; `cache()` dedupes within a single request.
+ */
+const getCachedShiftMonitorPage = unstable_cache(
+  fetchTodayShiftMonitorPageFromDb,
+  ["operations-today-shift-monitor-page-v2"],
+  { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
+);
+
+export const getTodayShiftMonitorPage = cache(
+  async (params: TodayShiftMonitorPageParams): Promise<TodayShiftMonitorPage> =>
+    getCachedShiftMonitorPage(params)
+);
+
 /**
  * Cached single-day shift roster.
  *
@@ -68,7 +190,8 @@ async function fetchTodayShiftLogMonitorFromDb(
  *   into one database execution per actor/date/filter combination.
  * - Tagged with `operations:today-shift-monitor` so every mutation that touches logs,
  *   assignments or machine state invalidates it instantly (`revalidateTag`).
- * - `bypassCache` forces an authoritative read after an explicit user action.
+ * - There is NO cache-bypass path: explicit user actions revalidate the tag instead of
+ *   forcing a second uncached read.
  */
 const getCachedShiftMonitor = unstable_cache(
   fetchTodayShiftLogMonitorFromDb,
@@ -83,22 +206,9 @@ export const getTodayShiftLogMonitor = cache(
     search?: string,
     clientId?: string,
     shiftCode?: string,
-    sort?: string,
-    bypassCache: boolean = false
+    sort?: string
   ): Promise<TodayShiftMonitorRow[]> => {
     const targetDate = logDate || getISTDateString();
-
-    if (bypassCache) {
-      return fetchTodayShiftLogMonitorFromDb(
-        actorId,
-        targetDate,
-        search,
-        clientId,
-        shiftCode,
-        sort
-      );
-    }
-
     return getCachedShiftMonitor(actorId, targetDate, search, clientId, shiftCode, sort);
   }
 );

@@ -1,39 +1,37 @@
 /**
- * ReachInternational Mobile — Canonical DropdownFilterSelector Component
- * 
+ * ReachInternational Mobile — Canonical Select Dropdown Component
+ * (Powered by @rn-primitives/portal + OverlayHost for zero native Modal lag;
+ * supports optional presentation="modal" only when rendered inside a parent native Modal.)
+ *
  * Strict Invariants:
  * - Vercel Geist design tokens (#171717 ink, hairline borders, muted washes)
  * - 0 raw typography properties in StyleSheet.create (enforced via <Text variant="...">)
- * - Minimum 44px touch targets on action buttons (hitSlopToMin48, minHeight: 44)
- * - Modal portal to prevent parent z-index clipping
+ * - Minimum 44px touch targets on trigger button (hitSlopToMin48, minHeight: 44)
  * - Dynamic viewport measurement and keyboard awareness
  * - Tactile haptic feedback on selection
  */
 
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, useId } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
   Platform,
   Dimensions,
-  Modal,
   Keyboard,
+  Modal,
 } from 'react-native';
+import { Portal } from '@rn-primitives/portal';
+import { radiusNumeric } from '@reachinternational/design-tokens';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { SearchInput } from './SearchInput';
-import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { Check, Icon } from './icon';
+import { useOverlayHost } from './overlay/OverlayHost';
+import type { FilterOption } from './FilterSidebar';
 
-export interface FilterOption {
-  id: string;
-  label: string;
-  dotColor?: string;
-  activeColor?: string;
-  description?: string;
-}
+export type { FilterOption };
 
 export interface DropdownFilterSelectorProps {
   label: string;
@@ -53,6 +51,8 @@ export interface DropdownFilterSelectorProps {
   placeholder?: string;
   disabled?: boolean;
   showPrefix?: boolean;
+  /** Use 'modal' only if this control is mounted inside another native <Modal> */
+  presentation?: 'portal' | 'modal';
   testID?: string;
 }
 
@@ -93,18 +93,12 @@ const DropdownOptionRow = React.memo<DropdownOptionRowProps>(({
       accessibilityLabel={option.label}
     >
       <View style={styles.optionLeft}>
-        {option.dotColor && (
-          <View
-            style={[
-              styles.optionDot,
-              {
-                backgroundColor: option.dotColor,
-              },
-            ]}
-          />
-        )}
+        {option.dotColor ? (
+          <View style={[styles.optionDot, { backgroundColor: option.dotColor }]} />
+        ) : null}
         <Text
           variant="caption"
+          weight={isSelected ? 'semibold' : 'normal'}
           style={{
             color: isSelected ? '#0284c7' : undefined,
           }}
@@ -113,12 +107,14 @@ const DropdownOptionRow = React.memo<DropdownOptionRowProps>(({
           {option.label}
         </Text>
       </View>
-      {isSelected && (
+      {isSelected ? (
         <Check size={14} color="#0284c7" strokeWidth={2.5} animate="mount" />
-      )}
+      ) : null}
     </Pressable>
   );
 });
+
+DropdownOptionRow.displayName = 'DropdownOptionRow';
 
 export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = React.memo(({
   label,
@@ -135,8 +131,11 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
   placeholder,
   disabled = false,
   showPrefix = false,
+  presentation = 'portal',
   testID,
 }) => {
+  const instanceId = useId();
+  const { registerOverlay, unregisterOverlay } = useOverlayHost();
   const value = valueProp !== undefined ? valueProp : (selectedId ?? '');
   const onChange = onChangeProp || onSelect || (() => {});
   const showSearch = showSearchProp || Boolean(searchable);
@@ -158,19 +157,18 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
 
   const buttonRef = useRef<any>(null);
 
-  // Keyboard awareness so popover stays visible above keyboard
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
       (e) => {
         setKeyboardHeight(e.endCoordinates.height);
-      }
+      },
     );
     const hideSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         setKeyboardHeight(0);
-      }
+      },
     );
     return () => {
       showSub.remove();
@@ -178,9 +176,18 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
     };
   }, []);
 
+  useEffect(() => {
+    if (open && presentation === 'portal') {
+      registerOverlay({ id: `dropdown-${instanceId}`, onDismiss: () => setOpen(false) });
+    } else {
+      unregisterOverlay(`dropdown-${instanceId}`);
+    }
+    return () => unregisterOverlay(`dropdown-${instanceId}`);
+  }, [open, presentation, instanceId, registerOverlay, unregisterOverlay]);
+
   const selectedOption = useMemo(() => {
-    return options.find((opt) => opt.id === value) || options[0];
-  }, [options, value]);
+    return options.find((opt) => opt.id === value) || (placeholder ? undefined : options[0]);
+  }, [options, value, placeholder]);
 
   const hasSearch = Boolean(showSearch || options.length > 7);
 
@@ -190,62 +197,56 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
     return options.filter((opt) => opt.label.toLowerCase().includes(q));
   }, [options, searchQuery]);
 
-  const computeViewportPosition = (
-    triggerX: number,
-    triggerY: number,
-    triggerW: number,
-    triggerH: number
-  ) => {
-    const currentWindowW =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerWidth
-        : Dimensions.get('window').width;
+  const computeViewportPosition = useCallback(
+    (triggerX: number, triggerY: number, triggerW: number, triggerH: number) => {
+      const currentWindowW =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? window.innerWidth
+          : Dimensions.get('window').width;
 
-    const currentWindowH =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerHeight
-        : Dimensions.get('window').height;
+      const currentWindowH =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? window.innerHeight
+          : Dimensions.get('window').height;
 
-    const effectiveWindowH = Math.max(300, currentWindowH - keyboardHeight);
-    const desiredMenuWidth = Math.max(triggerW, minMenuWidth);
-    const menuWidth = Math.min(desiredMenuWidth, currentWindowW - 16);
+      const effectiveWindowH = Math.max(300, currentWindowH - keyboardHeight);
+      const desiredMenuWidth = Math.max(triggerW, minMenuWidth);
+      const menuWidth = Math.min(desiredMenuWidth, currentWindowW - 16);
 
-    let left = align === 'right' ? triggerX + triggerW - menuWidth : triggerX;
+      let left = align === 'right' ? triggerX + triggerW - menuWidth : triggerX;
+      if (left < 8) left = 8;
+      if (left + menuWidth > currentWindowW - 8) {
+        left = Math.max(8, currentWindowW - menuWidth - 8);
+      }
 
-    // Viewport horizontal clamp with 8px margin
-    if (left < 8) left = 8;
-    if (left + menuWidth > currentWindowW - 8) {
-      left = Math.max(8, currentWindowW - menuWidth - 8);
-    }
+      const itemHeight = 38;
+      const searchHeight = hasSearch ? 48 : 0;
+      const desiredMenuHeight = Math.min(
+        options.length * itemHeight + searchHeight + 16,
+        280,
+      );
 
-    const itemHeight = 38;
-    const searchHeight = hasSearch ? 48 : 0;
-    const desiredMenuHeight = Math.min(
-      options.length * itemHeight + searchHeight + 16,
-      280
-    );
+      const spaceBelow = effectiveWindowH - (triggerY + triggerH) - 12;
+      const spaceAbove = triggerY - 12;
+      const shouldOpenUpwards = spaceBelow < desiredMenuHeight && spaceAbove > spaceBelow;
+      const availableSpace = shouldOpenUpwards ? spaceAbove : spaceBelow;
+      const maxHeight = Math.min(300, Math.max(140, availableSpace));
+      const top = shouldOpenUpwards
+        ? Math.max(8, triggerY - Math.min(desiredMenuHeight, maxHeight) - 4)
+        : triggerY + triggerH + 4;
 
-    // Viewport vertical available space
-    const spaceBelow = effectiveWindowH - (triggerY + triggerH) - 12;
-    const spaceAbove = triggerY - 12;
+      setCoords({
+        top: Math.round(top),
+        left: Math.round(left),
+        width: Math.round(menuWidth),
+        maxHeight: Math.round(maxHeight),
+      });
+      setOpen(true);
+    },
+    [align, hasSearch, keyboardHeight, minMenuWidth, options.length],
+  );
 
-    const shouldOpenUpwards = spaceBelow < desiredMenuHeight && spaceAbove > spaceBelow;
-    const availableSpace = shouldOpenUpwards ? spaceAbove : spaceBelow;
-    const maxHeight = Math.min(300, Math.max(140, availableSpace));
-    const top = shouldOpenUpwards
-      ? Math.max(8, triggerY - Math.min(desiredMenuHeight, maxHeight) - 4)
-      : triggerY + triggerH + 4;
-
-    setCoords({
-      top: Math.round(top),
-      left: Math.round(left),
-      width: Math.round(menuWidth),
-      maxHeight: Math.round(maxHeight),
-    });
-    setOpen(true);
-  };
-
-  const measureAndOpen = () => {
+  const measureAndOpen = useCallback(() => {
     if (disabled) return;
     if (open) {
       setOpen(false);
@@ -259,20 +260,17 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
       return;
     }
 
-    // Web synchronous bounding rect
     if (Platform.OS === 'web' && (buttonRef.current as any).getBoundingClientRect) {
       const rect = (buttonRef.current as any).getBoundingClientRect();
       computeViewportPosition(rect.left, rect.top, rect.width, rect.height);
       return;
     }
 
-    // Native measureInWindow
     buttonRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
       computeViewportPosition(x, y, width, height);
     });
-  };
+  }, [disabled, open, computeViewportPosition]);
 
-  // Close on Escape key on web
   useEffect(() => {
     if (!open || Platform.OS !== 'web' || typeof document === 'undefined') return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -282,16 +280,87 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open]);
 
-  const handleSelectOption = useCallback((optId: string) => {
-    onChange(optId);
-    setOpen(false);
-  }, [onChange]);
+  const handleSelectOption = useCallback(
+    (optId: string) => {
+      onChange(optId);
+      setOpen(false);
+    },
+    [onChange],
+  );
 
-  const isFiltered = value !== 'all' && value !== 'default' && value !== 'machine_id_asc' && value !== 'newest';
+  const isFiltered = value !== '' && value !== 'all' && value !== 'default' && value !== 'machine_id_asc' && value !== 'newest';
+
+  const overlayContent = (
+    <View
+      style={[
+        styles.portalRoot,
+        Platform.OS === 'web' ? ({ position: 'fixed' } as any) : null,
+      ]}
+      pointerEvents="box-none"
+    >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={() => setOpen(false)}
+        accessibilityLabel="Close dropdown menu"
+      >
+        <View style={StyleSheet.absoluteFill} />
+      </Pressable>
+
+      <View
+        style={[
+          styles.dropdownMenu,
+          {
+            top: coords.top,
+            left: coords.left,
+            width: coords.width,
+            maxHeight: coords.maxHeight,
+            backgroundColor: theme.colors.canvasElevated,
+            borderColor: theme.colors.hairline,
+          },
+        ]}
+      >
+        {hasSearch ? (
+          <View style={[styles.menuSearchWrapper, { borderBottomColor: theme.colors.hairline }]}>
+            <SearchInput
+              placeholder={searchPlaceholder || `Search ${label.toLowerCase()}...`}
+              placeholderTextColor={theme.colors.mute}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              onClear={() => setSearchQuery('')}
+              autoFocus={Platform.OS === 'web'}
+            />
+          </View>
+        ) : null}
+
+        <ScrollView
+          style={styles.menuScroll}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+        >
+          {filteredOptions.length === 0 ? (
+            <View style={styles.noOptions}>
+              <Text variant="caption" style={{ color: theme.colors.mute }}>
+                No matching options
+              </Text>
+            </View>
+          ) : (
+            filteredOptions.map((opt) => (
+              <DropdownOptionRow
+                key={opt.id}
+                option={opt}
+                isSelected={opt.id === value}
+                isDark={isDark}
+                onSelect={handleSelectOption}
+              />
+            ))
+          )}
+        </ScrollView>
+      </View>
+    </View>
+  );
 
   return (
     <View style={styles.container} testID={testID}>
-      {/* Anchor Trigger Button */}
       <View ref={buttonRef} collapsable={false}>
         <Pressable
           variant="outline"
@@ -301,39 +370,44 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
           style={[
             styles.triggerBtn,
             {
-              backgroundColor: open || isFiltered
-                ? isDark
-                  ? 'rgba(2, 132, 199, 0.12)'
-                  : 'rgba(2, 132, 199, 0.08)'
-                : theme.colors.canvas,
+              backgroundColor:
+                open || isFiltered
+                  ? isDark
+                    ? 'rgba(2, 132, 199, 0.12)'
+                    : 'rgba(2, 132, 199, 0.08)'
+                  : theme.colors.canvas,
               borderColor: open || isFiltered ? '#0284c7' : theme.colors.hairline,
               opacity: disabled ? 0.5 : 1,
             },
           ]}
           accessibilityRole="combobox"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${label}: ${selectedOption?.label}`}
+          accessibilityLabel={`${label}: ${selectedOption?.label || placeholder || ''}`}
         >
           <View style={styles.triggerLeft}>
-            {showPrefix && (
-              <Text variant="caption" style={[{ color: theme.colors.mute }]}>
+            {showPrefix ? (
+              <Text variant="caption" style={{ color: theme.colors.mute }}>
                 {label}:
               </Text>
-            )}
-            {selectedOption?.dotColor && (
+            ) : null}
+            {selectedOption?.dotColor ? (
               <View style={[styles.statusDot, { backgroundColor: selectedOption.dotColor }]} />
-            )}
+            ) : null}
             <Text
               variant="caption"
               style={[
                 styles.triggerValue,
                 {
-                  color: isFiltered ? '#0284c7' : theme.colors.ink,
+                  color: isFiltered
+                    ? '#0284c7'
+                    : selectedOption
+                      ? theme.colors.ink
+                      : theme.colors.mute,
                 },
               ]}
               numberOfLines={1}
             >
-              {selectedOption?.label || label}
+              {selectedOption?.label || placeholder || label}
             </Text>
           </View>
           <Icon
@@ -345,85 +419,26 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
         </Pressable>
       </View>
 
-      {/* Universal Anchored Popover (Just below or above trigger) */}
-      <Modal
-        visible={open}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setOpen(false)}
-        statusBarTranslucent={true}
-      >
-        {/* Fullscreen transparent dismiss backdrop */}
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => setOpen(false)}
-          accessibilityLabel="Close dropdown menu"
-        >
-          <View style={StyleSheet.absoluteFill} />
-        </Pressable>
-
-        {/* Dynamic Anchored Popover Box */}
-        <View
-          style={[
-            styles.dropdownMenu,
-            {
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-              maxHeight: coords.maxHeight,
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          {/* Search Bar if long list */}
-          {hasSearch && (
-            <View
-              style={[
-                styles.menuSearchWrapper,
-                { borderBottomColor: theme.colors.hairline },
-              ]}
-            >
-              <SearchInput
-                placeholder={`Search ${label.toLowerCase()}...`}
-                placeholderTextColor={theme.colors.mute}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onClear={() => setSearchQuery('')}
-                autoFocus={Platform.OS === 'web'}
-              />
-            </View>
-          )}
-
-          {/* Options List */}
-          <ScrollView
-            style={styles.menuScroll}
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
+      {open ? (
+        presentation === 'modal' ? (
+          <Modal
+            visible
+            transparent
+            animationType="fade"
+            onRequestClose={() => setOpen(false)}
+            statusBarTranslucent
           >
-            {filteredOptions.length === 0 ? (
-              <View style={styles.noOptions}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  No matching options
-                </Text>
-              </View>
-            ) : (
-              filteredOptions.map((opt: FilterOption) => (
-                <DropdownOptionRow
-                  key={opt.id}
-                  option={opt}
-                  isSelected={opt.id === value}
-                  isDark={isDark}
-                  onSelect={handleSelectOption}
-                />
-              ))
-            )}
-          </ScrollView>
-        </View>
-      </Modal>
+            {overlayContent}
+          </Modal>
+        ) : (
+          <Portal name={`dropdown-selector-${instanceId}`}>{overlayContent}</Portal>
+        )
+      ) : null}
     </View>
   );
 });
+
+DropdownFilterSelector.displayName = 'DropdownFilterSelector';
 
 const styles = StyleSheet.create({
   container: {
@@ -453,6 +468,14 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
+  },
+  portalRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 9995,
   },
   dropdownMenu: {
     position: 'absolute',

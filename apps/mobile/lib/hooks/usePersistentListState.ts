@@ -15,6 +15,7 @@ export interface UsePersistentListStateConfig<TFilters extends Record<string, an
   defaultOrder?: 'asc' | 'desc';
   defaultFilters: TFilters;
   debounceMs?: number;
+  persistDebounceMs?: number;
   onStateHydrated?: (state: PersistentListState<TFilters>) => void;
 }
 
@@ -42,10 +43,19 @@ export interface UsePersistentListStateReturn<TFilters extends Record<string, an
  *
  * Implements ReachInternational Cross-Platform State Protocol:
  * - Fluid local text input state (inputValue)
- * - 280ms debounced storage write and state dispatch
- * - Restores user preferences seamlessly across app restarts and tab transitions
- * - Guarantees fresh data views on reopening without stale pagination offsets
+ * - 280ms debounced query dispatch
+ * - 600ms trailing debounced storage write (never one write per keystroke)
+ * - Identical payloads are never rewritten
+ * - isHydrated lets callers gate server queries so the screen paints once
+ *   (no default-filter fetch followed by a restored-filter fetch)
  */
+/**
+ * In-memory synchronous cache keyed by `storageKey` so returning to any list/directory
+ * screen (`machines`, `users`, `clients`, `attendance`, `payroll`) hydrates instantaneously
+ * on frame 0 without waiting for an AsyncStorage round-trip or triggering a double fetch.
+ */
+const hydratedListStateCache = new Map<string, PersistentListState<any>>();
+
 export function usePersistentListState<TFilters extends Record<string, any>>(
   config: UsePersistentListStateConfig<TFilters>
 ): UsePersistentListStateReturn<TFilters> {
@@ -56,20 +66,27 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
     defaultOrder = 'asc',
     defaultFilters,
     debounceMs = 280,
+    persistDebounceMs = 600,
     onStateHydrated,
   } = config;
 
-  const [inputValue, setInputValue] = useState(defaultSearch);
-  const [search, setSearchState] = useState(defaultSearch);
+  const cachedState = hydratedListStateCache.get(storageKey) as PersistentListState<TFilters> | undefined;
+
+  const [inputValue, setInputValue] = useState(() => cachedState?.search ?? defaultSearch);
+  const [search, setSearchState] = useState(() => cachedState?.search ?? defaultSearch);
   const [page, setPageState] = useState(1);
-  const [sort, setSortState] = useState(defaultSort);
-  const [order, setOrderState] = useState<'asc' | 'desc'>(defaultOrder);
-  const [filters, setFiltersState] = useState<TFilters>(defaultFilters);
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [sort, setSortState] = useState(() => cachedState?.sort ?? defaultSort);
+  const [order, setOrderState] = useState<'asc' | 'desc'>(() => cachedState?.order ?? defaultOrder);
+  const [filters, setFiltersState] = useState<TFilters>(() =>
+    cachedState ? { ...defaultFilters, ...cachedState.filters } : defaultFilters
+  );
+  const [isHydrated, setIsHydrated] = useState(() => Boolean(cachedState));
   const [isDebouncing, setIsDebouncing] = useState(false);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasHydratedRef = useRef(false);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPersistedRef = useRef<string | null>(null);
+  const hasHydratedRef = useRef(Boolean(cachedState));
 
   const defaultFiltersRef = useRef(defaultFilters);
   defaultFiltersRef.current = defaultFilters;
@@ -83,27 +100,31 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
   const onHydratedRef = useRef(onStateHydrated);
   onHydratedRef.current = onStateHydrated;
 
-  const stateRef = useRef({
-    search,
-    sort,
-    order,
-    filters,
-  });
+  const stateRef = useRef({ search, sort, order, filters });
   stateRef.current = { search, sort, order, filters };
 
-  // Helper to persist state to AsyncStorage safely
-  const persistState = useCallback(
-    async (payload: { search: string; sort: string; order: 'asc' | 'desc'; filters: TFilters }) => {
-      try {
-        await AsyncStorage.setItem(storageKey, JSON.stringify(payload));
-      } catch (err) {
-        console.warn(`[usePersistentListState] Failed to persist ${storageKey}:`, err);
-      }
+  /**
+   * Trailing-debounced persistence. Updates in-memory cache immediately for instant
+   * tab revisits and collapses disk writes cleanly.
+   */
+  const schedulePersist = useCallback(
+    (payload: { search: string; sort: string; order: 'asc' | 'desc'; filters: TFilters }) => {
+      hydratedListStateCache.set(storageKey, payload);
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = setTimeout(() => {
+        persistTimerRef.current = null;
+        const serialized = JSON.stringify(payload);
+        if (serialized === lastPersistedRef.current) return;
+        lastPersistedRef.current = serialized;
+        AsyncStorage.setItem(storageKey, serialized).catch((err) => {
+          console.warn(`[usePersistentListState] Failed to persist ${storageKey}:`, err);
+        });
+      }, persistDebounceMs);
     },
-    [storageKey]
+    [storageKey, persistDebounceMs]
   );
 
-  // 1. Restore persisted state from AsyncStorage on initial mount only
+  // 1. Restore persisted state from AsyncStorage only when not already warmed in memory cache
   useEffect(() => {
     let isMounted = true;
 
@@ -120,6 +141,14 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
             ...(parsed.filters || {}),
           };
 
+          const restoredPayload: PersistentListState<TFilters> = {
+            search: restoredSearch,
+            sort: restoredSort,
+            order: restoredOrder,
+            filters: restoredFilters,
+          };
+          hydratedListStateCache.set(storageKey, restoredPayload);
+          lastPersistedRef.current = stored;
           setInputValue(restoredSearch);
           setSearchState(restoredSearch);
           setSortState(restoredSort);
@@ -128,33 +157,42 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
           setPageState(1); // Explicit rule: Reset pagination to Page 1 on screen mount
 
           if (onHydratedRef.current) {
-            onHydratedRef.current({
-              search: restoredSearch,
-              sort: restoredSort,
-              order: restoredOrder,
-              filters: restoredFilters,
-            });
+            onHydratedRef.current(restoredPayload);
           }
         }
       } catch (err) {
         console.warn(`[usePersistentListState] Failed to hydrate ${storageKey}:`, err);
       } finally {
         if (isMounted) {
+          if (!hydratedListStateCache.has(storageKey)) {
+            hydratedListStateCache.set(storageKey, {
+              search: stateRef.current.search,
+              sort: stateRef.current.sort,
+              order: stateRef.current.order,
+              filters: stateRef.current.filters,
+            });
+          }
           setIsHydrated(true);
         }
       }
     }
 
-    if (!hasHydratedRef.current) {
+    if (cachedState && onHydratedRef.current) {
+      onHydratedRef.current({
+        search: stateRef.current.search,
+        sort: stateRef.current.sort,
+        order: stateRef.current.order,
+        filters: stateRef.current.filters,
+      });
+    } else if (!hasHydratedRef.current) {
       hasHydratedRef.current = true;
       hydrateState();
     }
 
     return () => {
       isMounted = false;
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     };
   }, [storageKey]);
 
@@ -165,35 +203,33 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
 
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
 
-      if (immediate) {
+      const commit = (nextTerm: string) => {
         setIsDebouncing(false);
-        setSearchState(term);
+        setSearchState(nextTerm);
         setPageState(1);
-        persistState({
-          search: term,
+        schedulePersist({
+          search: nextTerm,
           sort: stateRef.current.sort,
           order: stateRef.current.order,
           filters: stateRef.current.filters,
         });
+      };
+
+      if (immediate) {
+        commit(term);
         return;
       }
 
       setIsDebouncing(true);
       debounceTimerRef.current = setTimeout(() => {
-        setIsDebouncing(false);
-        setSearchState(term);
-        setPageState(1);
-        persistState({
-          search: term,
-          sort: stateRef.current.sort,
-          order: stateRef.current.order,
-          filters: stateRef.current.filters,
-        });
+        debounceTimerRef.current = null;
+        commit(term);
       }, debounceMs);
     },
-    [debounceMs, persistState]
+    [debounceMs, schedulePersist]
   );
 
   // Set Page (in-memory only, pagination is not persisted across re-opens)
@@ -210,19 +246,17 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
             ? (value as (prevVal: TFilters[K]) => TFilters[K])(prev[key])
             : value;
         const next = { ...prev, [key]: resolvedValue };
-        setTimeout(() => {
-          persistState({
-            search: stateRef.current.search,
-            sort: stateRef.current.sort,
-            order: stateRef.current.order,
-            filters: next,
-          });
-        }, 0);
+        schedulePersist({
+          search: stateRef.current.search,
+          sort: stateRef.current.sort,
+          order: stateRef.current.order,
+          filters: next,
+        });
         return next;
       });
       setPageState(1);
     },
-    [persistState]
+    [schedulePersist]
   );
 
   // Set multiple filters
@@ -230,19 +264,17 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
     (updates: Partial<TFilters>) => {
       setFiltersState((prev) => {
         const next = { ...prev, ...updates };
-        setTimeout(() => {
-          persistState({
-            search: stateRef.current.search,
-            sort: stateRef.current.sort,
-            order: stateRef.current.order,
-            filters: next,
-          });
-        }, 0);
+        schedulePersist({
+          search: stateRef.current.search,
+          sort: stateRef.current.sort,
+          order: stateRef.current.order,
+          filters: next,
+        });
         return next;
       });
       setPageState(1);
     },
-    [persistState]
+    [schedulePersist]
   );
 
   // Set Sorting
@@ -251,20 +283,21 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
       setSortState(newSort);
       setOrderState(newOrder);
       setPageState(1);
-      persistState({
+      schedulePersist({
         search: stateRef.current.search,
         sort: newSort,
         order: newOrder,
         filters: stateRef.current.filters,
       });
     },
-    [persistState]
+    [schedulePersist]
   );
 
-  // Reset all filters & search back to defaults and clear storage
+  // Reset all filters & search back to defaults
   const resetFilters = useCallback(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
     const dSearch = defaultSearchRef.current;
     const dSort = defaultSortRef.current;
@@ -279,13 +312,13 @@ export function usePersistentListState<TFilters extends Record<string, any>>(
     setOrderState(dOrder);
     setFiltersState(dFilters);
 
-    persistState({
+    schedulePersist({
       search: dSearch,
       sort: dSort,
       order: dOrder,
       filters: dFilters,
     });
-  }, [persistState]);
+  }, [schedulePersist]);
 
   // Compute active non-default filter count
   const activeFilterCount = useMemo(() => {

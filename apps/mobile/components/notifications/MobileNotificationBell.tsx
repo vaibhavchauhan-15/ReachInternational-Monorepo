@@ -3,13 +3,13 @@
  * Features:
  * - Subtle bell swinging animation on genuinely new notifications (Reanimated)
  * - Spring-based badge entry and exit
- * - Rolling count transition
- * - Min 44px touch target (hitSlopToMin48), tactile haptic feedback, unread badge (99+).
- * - Respects system reduced motion.
+ * - Rolling count transition with worklet-safe scheduleOnRN
+ * - Consistent 34x34 circular Geist hairline button matching MobileHeader actions
+ * - Min 48dp touch target (hitSlopToMin48), tactile haptic feedback, unread badge (99+)
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import Animated, {
   useSharedValue,
@@ -18,33 +18,39 @@ import Animated, {
   withTiming,
   withSequence,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { radiusNumeric } from '@reachinternational/design-tokens';
+import { capNotificationCount } from '@reachinternational/utils';
 import { Pressable } from '../ui/touch/Pressable';
-import { Bell } from '../ui/icon';
+import { getIconDescriptor } from '../ui/icon';
 import { Text } from '../ui/Text';
 import { useTheme } from '../ui/ThemeProvider';
 import { useNotificationUnreadCount } from '../../lib/hooks/useNotificationsData';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
-import { capNotificationCount } from '@reachinternational/utils';
 import { haptics } from '../../lib/haptics';
+
+const BellGlyph = getIconDescriptor('bell')!.Static;
 
 export interface MobileNotificationBellProps {
   style?: object;
   count?: number;
 }
 
-export function MobileNotificationBell({ style, count: propCount }: MobileNotificationBellProps) {
+export const MobileNotificationBell = React.memo(function MobileNotificationBell({
+  style,
+  count: propCount,
+}: MobileNotificationBellProps) {
   const router = useRouter();
   const { theme } = useTheme();
   const { data: hookUnreadCount = 0 } = useNotificationUnreadCount();
   const isReducedMotion = useReducedMotion();
 
-  // Use explicit prop count if provided, otherwise TanStack Query live count
   const unreadCount = typeof propCount === 'number' ? propCount : hookUnreadCount;
 
   const hasMountedRef = useRef(false);
   const prevCountRef = useRef(unreadCount);
+  const displayedCountRef = useRef(capNotificationCount(unreadCount));
 
-  // Reanimated shared values
   const bellRotation = useSharedValue(0);
   const badgeScale = useSharedValue(unreadCount > 0 ? 1 : 0);
   const badgeOpacity = useSharedValue(unreadCount > 0 ? 1 : 0);
@@ -59,16 +65,15 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
       prevCountRef.current = unreadCount;
+      displayedCountRef.current = formatted;
       badgeScale.value = unreadCount > 0 ? 1 : 0;
       badgeOpacity.value = unreadCount > 0 ? 1 : 0;
-      setDisplayedCount(formatted);
       return;
     }
 
     const isNewNotification = unreadCount > prevCountRef.current;
     const isMarkedRead = unreadCount === 0 && prevCountRef.current > 0;
 
-    // 1. Bell swinging animation (only on genuinely new incoming notifications)
     if (isNewNotification && !isReducedMotion) {
       bellRotation.value = withSequence(
         withTiming(18, { duration: 90 }),
@@ -80,7 +85,6 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
       );
     }
 
-    // 2. Spring-based badge entry / exit
     if (unreadCount > 0) {
       if (isReducedMotion) {
         badgeScale.value = 1;
@@ -99,18 +103,20 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
       }
     }
 
-    // 3. Rolling count transition when count changes
-    if (formatted !== displayedCount) {
+    if (formatted !== displayedCountRef.current) {
+      displayedCountRef.current = formatted;
       if (isReducedMotion) {
+        countTranslateY.value = 0;
+        countOpacity.value = 1;
         setDisplayedCount(formatted);
       } else {
         const direction = isNewNotification ? 1 : -1;
-        // Slide out
-        countOpacity.value = withTiming(0, { duration: 80 }, () => {
+        countOpacity.value = withTiming(0, { duration: 80 }, (finished) => {
+          'worklet';
+          if (!finished) return;
           countTranslateY.value = direction * 6;
-          // Set new text
-          setDisplayedCount(formatted);
-          // Slide in to rest position
+          // Schedule React state update on the RN JS runtime
+          scheduleOnRN(setDisplayedCount, formatted);
           countTranslateY.value = withSpring(0, { damping: 15, stiffness: 250 });
           countOpacity.value = withTiming(1, { duration: 80 });
         });
@@ -118,27 +124,29 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
     }
 
     prevCountRef.current = unreadCount;
-  }, [unreadCount, isReducedMotion, displayedCount, badgeOpacity, badgeScale, bellRotation, countOpacity, countTranslateY]);
+  }, [
+    unreadCount,
+    isReducedMotion,
+    badgeOpacity,
+    badgeScale,
+    bellRotation,
+    countOpacity,
+    countTranslateY,
+  ]);
 
-  const bellAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ rotate: `${bellRotation.value}deg` }],
-    };
-  });
+  const bellAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${bellRotation.value}deg` }],
+  }));
 
-  const badgeAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: badgeScale.value }],
-      opacity: badgeOpacity.value,
-    };
-  });
+  const badgeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: badgeScale.value }],
+    opacity: badgeOpacity.value,
+  }));
 
-  const countAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateY: countTranslateY.value }],
-      opacity: countOpacity.value,
-    };
-  });
+  const countAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: countTranslateY.value }],
+    opacity: countOpacity.value,
+  }));
 
   const handlePress = () => {
     haptics.select();
@@ -166,17 +174,15 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
         style,
       ]}
     >
-      {/* Animated Swinging Bell */}
       <Animated.View style={[styles.bellContainer, bellAnimatedStyle]}>
-        <Bell size={15} color={theme.colors.ink} />
+        <BellGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
       </Animated.View>
 
-      {/* Spring-based Badge with Rolling Count */}
       <Animated.View
         style={[
           styles.badgeCapsule,
           {
-            backgroundColor: theme.colors.link,
+            backgroundColor: theme.colors.primary,
             borderColor: theme.colors.canvas,
           },
           badgeAnimatedStyle,
@@ -184,28 +190,25 @@ export function MobileNotificationBell({ style, count: propCount }: MobileNotifi
         pointerEvents="none"
       >
         <Animated.View style={countAnimatedStyle}>
-          <Text
-            variant="micro"
-            style={[styles.badgeText, { color: '#ffffff' }]}
-            numberOfLines={1}
-          >
+          <Text variant="micro" style={styles.badgeText} numberOfLines={1}>
             {displayedCount}
           </Text>
         </Animated.View>
       </Animated.View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   iconBtn: {
-    height: 32,
-    width: 32,
-    borderRadius: 8,
+    height: 34,
+    width: 34,
+    borderRadius: radiusNumeric.full,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
   bellContainer: {
     alignItems: 'center',
@@ -213,8 +216,8 @@ const styles = StyleSheet.create({
   },
   badgeCapsule: {
     position: 'absolute',
-    top: -4,
-    right: -4,
+    top: -3,
+    right: -3,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
@@ -225,6 +228,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   badgeText: {
+    color: '#ffffff',
     textAlign: 'center',
     includeFontPadding: false,
   },

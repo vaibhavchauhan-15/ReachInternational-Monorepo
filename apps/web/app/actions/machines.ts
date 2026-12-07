@@ -1126,12 +1126,17 @@ export async function updateMachineOperatorsAction(
   machineId: string,
   operatorsInput: OperatorAssignmentInput[],
   /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Defaults to today. */
-  assignmentDate?: string | null
+  assignmentDate?: string | null,
+  unassignOtherClients?: boolean
 ): Promise<{
   success?: boolean;
   error?: string;
   code?: string;
   status?: number;
+  existingClientId?: string;
+  existingClientName?: string;
+  conflictingMachines?: any[];
+  conflicts?: any[];
   operator_ids?: string[];
   current_operator_id?: string | null;
   operators?: Array<{
@@ -1486,11 +1491,18 @@ export async function updateMachineOperatorsAction(
           p_notes: a.notes,
           p_shift_code: a.shiftCode,
           p_assignment_date: targetDate,
+          p_unassign_other_clients: Boolean(unassignOtherClients),
         });
 
         if (rpcErr) {
           console.error("[updateMachineOperatorsAction] assign_operator_machine_on_date_atomic RPC error:", rpcErr);
           const msg = rpcErr.message || "";
+          if (msg.includes("OPERATOR_OTHER_CLIENT_ASSIGNED") || rpcErr.code === "P0003") {
+            return {
+              error: msg || "Operator is currently assigned to another client.",
+              code: "OPERATOR_OTHER_CLIENT_ASSIGNED",
+            };
+          }
           if (msg.includes("MAX_OPERATOR_SHIFTS_REACHED") || rpcErr.code === "P0002") {
             return { error: "Operator cannot be assigned to more than 3 active shifts (maximum 3 shifts or 24h allowed)." };
           }
@@ -1509,8 +1521,14 @@ export async function updateMachineOperatorsAction(
         }
 
         if (rpcRes && typeof rpcRes === "object" && (rpcRes as any).success === false) {
+          const r = rpcRes as any;
           return {
-            error: (rpcRes as any).error || `Failed to assign operator to shift ${a.shiftCode}.`,
+            error: r.error || `Failed to assign operator to shift ${a.shiftCode}.`,
+            code: r.code,
+            existingClientId: r.existing_client_id || undefined,
+            existingClientName: r.existing_client_name || undefined,
+            conflictingMachines: r.conflicting_machines || undefined,
+            conflicts: r.conflicts || undefined,
           };
         }
       }
@@ -1562,13 +1580,14 @@ export async function updateMachineOperatorsAction(
       },
     });
 
-    revalidateTag(TAGS.machineDetail(machineId), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machines, "max");
-    revalidateTag(TAGS.operationsAssignments, "max");
-    revalidateTag(TAGS.operations, "max");
-    revalidateTag(TAGS.todayShiftMonitor, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
+    revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.operationsAssignments, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
 
     // 8. Query active assignments for shift times & shift codes to return fresh operator records directly
     let freshAssignmentsMap = new Map<string, any>();
@@ -1639,6 +1658,7 @@ export async function updateMachinePersonnelWithCaller(
     activateMachine?: boolean;
     /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Omit for today. */
     assignmentDate?: string | null;
+    unassignOtherClients?: boolean;
   },
   caller: { id: string; role: string }
 ): Promise<{
@@ -1646,6 +1666,10 @@ export async function updateMachinePersonnelWithCaller(
   error?: string;
   code?: string;
   status?: number;
+  existingClientId?: string;
+  existingClientName?: string;
+  conflictingMachines?: any[];
+  conflicts?: any[];
   assignment_date?: string;
   supervisor_ids?: string[];
   current_supervisor_id?: string | null;
@@ -1738,6 +1762,7 @@ export async function updateMachinePersonnelWithCaller(
         p_activate_machine: payload.activateMachine ?? false,
         p_caller_id: caller.id,
         p_assignment_date: assignmentDate,
+        p_unassign_other_clients: Boolean(payload.unassignOtherClients),
       });
       rpcRes = res.data;
       rpcErr = res.error;
@@ -1768,9 +1793,11 @@ export async function updateMachinePersonnelWithCaller(
 
     if (rpcErr) {
       console.error("[updateMachinePersonnelAction] save_machine_roster_on_date_atomic error:", rpcErr);
+      const isClientConflict =
+        rpcErr.code === "P0003" || rpcErr.message?.includes("OPERATOR_OTHER_CLIENT_ASSIGNED");
       return {
         error: rpcErr.message || "Failed to update machine roster",
-        code: rpcErr.code,
+        code: isClientConflict ? "OPERATOR_OTHER_CLIENT_ASSIGNED" : rpcErr.code,
       };
     }
 
@@ -1783,6 +1810,10 @@ export async function updateMachinePersonnelWithCaller(
       return {
         error: result.error || "Failed to update machine roster",
         code: result.code,
+        existingClientId: result.existing_client_id || undefined,
+        existingClientName: result.existing_client_name || undefined,
+        conflictingMachines: result.conflicting_machines || undefined,
+        conflicts: result.conflicts || undefined,
       };
     }
 
@@ -1791,6 +1822,8 @@ export async function updateMachinePersonnelWithCaller(
     revalidateTag(TAGS.machinesList, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
     revalidateTag(TAGS.machinesMeta, { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.clientsList, { expire: 0 });
     revalidateTag(TAGS.assignments, { expire: 0 });
     revalidateTag(TAGS.operationsAssignments, { expire: 0 });
     revalidateTag(TAGS.operations, { expire: 0 });
@@ -1836,6 +1869,8 @@ export async function updateMachinePersonnelAction(
     activateMachine?: boolean;
     /** Date-based assignment target (YYYY-MM-DD), today .. today+7 IST. Omit for today. */
     assignmentDate?: string | null;
+    /** When true, unassign operators from other clients before saving this roster. */
+    unassignOtherClients?: boolean;
   }
 ): ReturnType<typeof updateMachinePersonnelWithCaller> {
   if (!isValidUuid(machineId)) {

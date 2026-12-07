@@ -1,64 +1,447 @@
 /**
- * ReachInternational Mobile — Canonical Reusable FilterSidebar & FilterCategoryCard
- * 
+ * ReachInternational Mobile — Canonical Reusable FilterSidebar, FilterCategoryCard & FilterOptionGroup
+ *
+ * Single source of truth for every filtered list surface in the native app
+ * (Machines, Users, Clients, Operations, Running Logs, Attendance, Payroll,
+ * Approvals, Hiring, Marketing, Audit, RFQ, MachineDetailView).
+ *
  * Strict Invariants:
- * - Vercel Geist design tokens (#171717 ink, hairline borders, muted washes)
+ * - Vercel Geist design tokens (#171717 ink, hairline borders, muted washes, #0284c7 accent)
  * - 0 raw typography properties in StyleSheet.create (enforced via <Text variant="...">)
- * - Minimum 44px touch targets on action buttons (hitSlopToMin48, minHeight: 44)
- * - Category-wise grouping without icons in header or category titles
- * - Reusable across all screens (Machines, Users, Clients, Operations, etc.)
- * - Built on canonical Drawer with spring physics and scrim backdrop
- * - Tactile haptic feedback on filter changes, resets, and dismissals
+ * - Minimum 44px touch targets on action & option controls (hitSlopToMin48, minHeight: 44)
+ * - 1-tap inline selectors (chips, compact rows, and searchable inline accordions) — ZERO nested <Modal>s
+ * - Drawer presentation via Portal UI-thread animations (200ms open / 170ms close)
+ * - Lazy content build on first open (supports both `visible` and `isOpen` props)
+ * - Tactile haptic feedback & rapid double-tap lock on Apply actions
  */
 
-import React from 'react';
-import {
-  View,
-  StyleSheet,
-  ScrollView,
-  type StyleProp,
-  type ViewStyle,
-  Platform,
-  Modal,
-  Dimensions,
-} from 'react-native';
-import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
-import { Badge } from './Badge';
-import { Pressable } from './touch/Pressable';
-import { Drawer } from './overlay/Drawer';
-import { ScrollArea } from './ScrollArea';
-import { X, RotateCcw, Check } from './icon';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { haptics } from '../../lib/haptics';
+import { Badge } from './Badge';
+import { SearchInput } from './SearchInput';
+import { Text } from './Text';
+import { useTheme } from './ThemeProvider';
+import { Check, Icon, RotateCcw, X } from './icon';
+import { Drawer } from './overlay/Drawer';
+import { Pressable } from './touch/Pressable';
+
+// ============================================================================
+// SHARED FILTER OPTION CONTRACT
+// ============================================================================
+
+export interface FilterOption {
+  id: string;
+  label: string;
+  dotColor?: string;
+  activeColor?: string;
+  description?: string;
+}
+
+// ============================================================================
+// CANONICAL 1-TAP INLINE FILTER OPTION GROUP (ZERO NESTED MODALS)
+// ============================================================================
+
+export interface FilterOptionGroupProps {
+  /** Selected option ID */
+  value?: string;
+  /** Alias for value */
+  selectedId?: string;
+  /** Available choices */
+  options: FilterOption[];
+  /** Selection callback */
+  onChange?: (id: string) => void;
+  /** Alias for onChange */
+  onSelect?: (id: string) => void;
+  /**
+   * Presentation style:
+   * - 'auto' (default): 1-tap wrap pills when <= 7 options, collapsible searchable accordion when > 7 options
+   * - 'chips': always inline wrap pills
+   * - 'list': stacked compact 44px rows (ideal for Sort By with descriptive labels)
+   * - 'accordion': collapsible inline searchable list (ideal for large dynamic sets like States/Clients/Supervisors)
+   */
+  mode?: 'auto' | 'chips' | 'list' | 'accordion';
+  /** Force inline search input when expanded */
+  searchable?: boolean;
+  /** Search placeholder text */
+  searchPlaceholder?: string;
+  /** Optional label used for accessibility & search placeholder */
+  label?: string;
+  /** Default option id used to distinguish custom selection highlight in accordion mode */
+  defaultValue?: string;
+  /** Disable interaction while remote filter options are loading */
+  disabled?: boolean;
+  /** Optional test ID */
+  testID?: string;
+}
+
+interface OptionPillProps {
+  option: FilterOption;
+  isSelected: boolean;
+  isDark: boolean;
+  inkColor: string;
+  canvasColor: string;
+  hairlineColor: string;
+  onPressOption: (id: string) => void;
+}
+
+const OptionPill = React.memo<OptionPillProps>(({
+  option,
+  isSelected,
+  isDark,
+  inkColor,
+  canvasColor,
+  hairlineColor,
+  onPressOption,
+}) => {
+  const handlePress = useCallback(() => {
+    onPressOption(option.id);
+  }, [onPressOption, option.id]);
+
+  const accentHex = option.activeColor || (isDark ? '#38bdf8' : '#0369a1');
+  const activeBg = isDark ? 'rgba(14, 165, 233, 0.16)' : 'rgba(2, 132, 199, 0.10)';
+  const activeBorder = option.activeColor || '#0284c7';
+
+  return (
+    <Pressable
+      variant="chip"
+      haptic="select"
+      hitSlopToMin48
+      onPress={handlePress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: isSelected }}
+      accessibilityLabel={option.label}
+      style={[
+        styles.optionPill,
+        {
+          backgroundColor: isSelected ? activeBg : canvasColor,
+          borderColor: isSelected ? activeBorder : hairlineColor,
+        },
+      ]}
+    >
+      {option.dotColor ? (
+        <View style={[styles.optionDot, { backgroundColor: option.dotColor }]} />
+      ) : null}
+      <Text
+        variant="caption"
+        weight={isSelected ? 'semibold' : 'medium'}
+        style={[styles.optionPillLabel, { color: isSelected ? accentHex : inkColor }]}
+        numberOfLines={1}
+      >
+        {option.label}
+      </Text>
+      {isSelected ? (
+        <Check size={13} color={accentHex} strokeWidth={2.5} />
+      ) : null}
+    </Pressable>
+  );
+});
+
+OptionPill.displayName = 'OptionPill';
+
+interface OptionListRowProps {
+  option: FilterOption;
+  isSelected: boolean;
+  isDark: boolean;
+  inkColor: string;
+  muteColor: string;
+  onPressOption: (id: string) => void;
+}
+
+const OptionListRow = React.memo<OptionListRowProps>(({
+  option,
+  isSelected,
+  isDark,
+  inkColor,
+  muteColor,
+  onPressOption,
+}) => {
+  const handlePress = useCallback(() => {
+    onPressOption(option.id);
+  }, [onPressOption, option.id]);
+
+  const accentHex = option.activeColor || (isDark ? '#38bdf8' : '#0369a1');
+  const activeBg = isDark ? 'rgba(14, 165, 233, 0.16)' : 'rgba(2, 132, 199, 0.10)';
+
+  return (
+    <Pressable
+      variant="listRow"
+      haptic="select"
+      onPress={handlePress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: isSelected }}
+      accessibilityLabel={option.label}
+      style={[
+        styles.optionRow,
+        {
+          backgroundColor: isSelected ? activeBg : 'transparent',
+          borderColor: isSelected ? 'rgba(2, 132, 199, 0.35)' : 'transparent',
+        },
+      ]}
+    >
+      <View style={styles.optionRowLeft}>
+        {option.dotColor ? (
+          <View style={[styles.optionDot, { backgroundColor: option.dotColor }]} />
+        ) : (
+          <View
+            style={[
+              styles.radioRing,
+              {
+                borderColor: isSelected ? '#0284c7' : muteColor,
+                backgroundColor: isSelected ? '#0284c7' : 'transparent',
+              },
+            ]}
+          />
+        )}
+        <View style={styles.optionRowTextWrap}>
+          <Text
+            variant="caption"
+            weight={isSelected ? 'semibold' : 'normal'}
+            style={{ color: isSelected ? accentHex : inkColor }}
+            numberOfLines={1}
+          >
+            {option.label}
+          </Text>
+          {option.description ? (
+            <Text variant="micro" style={{ color: muteColor }} numberOfLines={1}>
+              {option.description}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {isSelected ? <Check size={14} color={accentHex} strokeWidth={2.5} /> : null}
+    </Pressable>
+  );
+});
+
+OptionListRow.displayName = 'OptionListRow';
+
+export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
+  value: valueProp,
+  selectedId,
+  options,
+  onChange: onChangeProp,
+  onSelect,
+  mode = 'auto',
+  searchable = false,
+  searchPlaceholder,
+  label = 'options',
+  defaultValue,
+  disabled = false,
+  testID,
+}) => {
+  const { theme, isDark } = useTheme();
+  const value = valueProp !== undefined ? valueProp : (selectedId ?? '');
+  const onChange = onChangeProp || onSelect;
+
+  const [expanded, setExpanded] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const resolvedMode = useMemo(() => {
+    if (mode !== 'auto') return mode;
+    if (searchable || options.length > 7) return 'accordion';
+    return 'chips';
+  }, [mode, searchable, options.length]);
+
+  const selectedOption = useMemo(
+    () => options.find((opt) => opt.id === value) || options[0],
+    [options, value],
+  );
+
+  const inferredDefault = defaultValue ?? (options[0]?.id ?? 'all');
+  const isCustomSelection = Boolean(value && value !== inferredDefault);
+
+  const filteredOptions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        (opt.description && opt.description.toLowerCase().includes(q)),
+    );
+  }, [options, searchQuery]);
+
+  const handleSelectOption = useCallback(
+    (id: string) => {
+      if (disabled) return;
+      onChange?.(id);
+      if (resolvedMode === 'accordion') {
+        setExpanded(false);
+        setSearchQuery('');
+      }
+    },
+    [disabled, onChange, resolvedMode],
+  );
+
+  const handleToggleAccordion = useCallback(() => {
+    if (disabled) return;
+    setExpanded((prev) => {
+      const next = !prev;
+      if (!next) setSearchQuery('');
+      return next;
+    });
+  }, [disabled]);
+
+  if (resolvedMode === 'chips') {
+    return (
+      <View style={[styles.chipsWrap, disabled && styles.groupDisabled]} pointerEvents={disabled ? 'none' : 'auto'} testID={testID}>
+        {options.map((opt) => (
+          <OptionPill
+            key={opt.id}
+            option={opt}
+            isSelected={opt.id === value}
+            isDark={isDark}
+            inkColor={theme.colors.ink}
+            canvasColor={theme.colors.canvas}
+            hairlineColor={theme.colors.hairline}
+            onPressOption={handleSelectOption}
+          />
+        ))}
+      </View>
+    );
+  }
+
+  if (resolvedMode === 'list') {
+    return (
+      <View style={[styles.listStack, disabled && styles.groupDisabled]} pointerEvents={disabled ? 'none' : 'auto'} testID={testID}>
+        {options.map((opt) => (
+          <OptionListRow
+            key={opt.id}
+            option={opt}
+            isSelected={opt.id === value}
+            isDark={isDark}
+            inkColor={theme.colors.ink}
+            muteColor={theme.colors.mute}
+            onPressOption={handleSelectOption}
+          />
+        ))}
+      </View>
+    );
+  }
+
+  // Accordion inline mode (zero nested modal; expands inline inside the drawer ScrollView)
+  const showInlineSearch = searchable || options.length > 7;
+  const activeBorderColor = expanded || isCustomSelection ? '#0284c7' : theme.colors.hairline;
+  const activeBgColor =
+    expanded || isCustomSelection
+      ? isDark
+        ? 'rgba(14, 165, 233, 0.14)'
+        : 'rgba(2, 132, 199, 0.08)'
+      : theme.colors.canvas;
+  const activeTextColor = isCustomSelection
+    ? isDark
+      ? '#38bdf8'
+      : '#0369a1'
+    : theme.colors.ink;
+
+  return (
+    <View style={[styles.accordionWrap, disabled && styles.groupDisabled]} pointerEvents={disabled ? 'none' : 'auto'} testID={testID}>
+      <Pressable
+        variant="outline"
+        haptic="select"
+        hitSlopToMin48
+        disabled={disabled}
+        onPress={handleToggleAccordion}
+        accessibilityRole="combobox"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${label}: ${selectedOption?.label || ''}`}
+        style={[
+          styles.accordionTrigger,
+          {
+            backgroundColor: activeBgColor,
+            borderColor: activeBorderColor,
+          },
+        ]}
+      >
+        <View style={styles.accordionTriggerLeft}>
+          {selectedOption?.dotColor ? (
+            <View style={[styles.optionDot, { backgroundColor: selectedOption.dotColor }]} />
+          ) : null}
+          <Text
+            variant="caption"
+            weight={isCustomSelection ? 'semibold' : 'medium'}
+            style={[styles.accordionTriggerLabel, { color: activeTextColor }]}
+            numberOfLines={1}
+          >
+            {selectedOption?.label || label}
+          </Text>
+        </View>
+        <View style={styles.accordionTriggerRight}>
+          {options.length > 1 ? (
+            <Text variant="micro" style={{ color: theme.colors.mute }}>
+              {options.length}
+            </Text>
+          ) : null}
+          <Icon
+            name="chevron-down"
+            size={14}
+            color={expanded || isCustomSelection ? '#0284c7' : theme.colors.mute}
+            state={expanded ? 'open' : 'closed'}
+          />
+        </View>
+      </Pressable>
+
+      {expanded ? (
+        <View
+          style={[
+            styles.accordionPanel,
+            {
+              backgroundColor: theme.colors.canvas,
+              borderColor: theme.colors.hairline,
+            },
+          ]}
+        >
+          {showInlineSearch ? (
+            <View style={[styles.accordionSearchBox, { borderBottomColor: theme.colors.hairline }]}>
+              <SearchInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onClear={() => setSearchQuery('')}
+                placeholder={searchPlaceholder || `Search ${label.toLowerCase()}...`}
+                autoFocus={Platform.OS === 'web'}
+              />
+            </View>
+          ) : null}
+
+          <ScrollView
+            style={styles.accordionScroll}
+            contentContainerStyle={styles.accordionScrollContent}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+          >
+            {filteredOptions.length === 0 ? (
+              <View style={styles.emptySearchRow}>
+                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                  No matching options
+                </Text>
+              </View>
+            ) : (
+              filteredOptions.slice(0, 120).map((opt) => (
+                <OptionListRow
+                  key={opt.id}
+                  option={opt}
+                  isSelected={opt.id === value}
+                  isDark={isDark}
+                  inkColor={theme.colors.ink}
+                  muteColor={theme.colors.mute}
+                  onPressOption={handleSelectOption}
+                />
+              ))
+            )}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
+FilterOptionGroup.displayName = 'FilterOptionGroup';
 
 // ============================================================================
 // CANONICAL FILTER CATEGORY CARD
 // ============================================================================
-
-export interface FilterCategoryItemConfig {
-  /** Unique category identifier */
-  id: string;
-  /** Section title (e.g. "Rental Status", "Health Status", "Client Allocation") */
-  title: string;
-  /** Explanatory subtitle below the title */
-  subtitle?: string;
-  /** Whether this filter currently deviates from default */
-  isFiltered?: boolean;
-  /** Badge label when filtered (defaults to "Filtered") */
-  badgeLabel?: string;
-  /** Badge color variant */
-  badgeVariant?: 'info' | 'success' | 'warning' | 'error' | 'outline' | 'neutral';
-  /** Optional index number (1, 2, 3...) */
-  index?: number;
-  /** Whether to display index prefix (defaults to false for clean minimal UX) */
-  showIndex?: boolean;
-  /** Render function for category filter control */
-  renderControl?: () => React.ReactNode;
-  /** Children node alternative */
-  children?: React.ReactNode;
-  /** Test identifier */
-  testID?: string;
-}
 
 export interface FilterCategoryCardProps {
   /** Optional index number (1, 2, 3...) */
@@ -75,14 +458,16 @@ export interface FilterCategoryCardProps {
   badgeLabel?: string;
   /** Badge color variant */
   badgeVariant?: 'info' | 'success' | 'warning' | 'error' | 'outline' | 'neutral';
-  /** Category filter controls (e.g. DropdownFilterSelector) */
+  /** Category filter controls (e.g. FilterOptionGroup, CustomDatePicker) */
   children: React.ReactNode;
   /** Optional container style */
-  style?: StyleProp<ViewStyle>;
+  style?: React.ComponentProps<typeof View>['style'];
   /** Test ID for automated tests */
   testID?: string;
   /** Whether to display index prefix (defaults to false for clean minimal UX) */
   showIndex?: boolean;
+  /** Render the section as the last child (no bottom hairline) */
+  last?: boolean;
 }
 
 export const FilterCategoryCard: React.FC<FilterCategoryCardProps> = React.memo(({
@@ -97,6 +482,7 @@ export const FilterCategoryCard: React.FC<FilterCategoryCardProps> = React.memo(
   style,
   testID,
   showIndex = false,
+  last = false,
 }) => {
   const { theme } = useTheme();
   const effectiveSubtitle = subtitle || description;
@@ -105,549 +491,492 @@ export const FilterCategoryCard: React.FC<FilterCategoryCardProps> = React.memo(
     <View
       style={[
         styles.categorySection,
+        { borderBottomColor: last ? 'transparent' : theme.colors.hairlineSoft },
+        last && styles.categorySectionLast,
         style,
       ]}
       testID={testID}
     >
-      {/* Category Header: Clean, minimal title without numbering or decorative icons */}
       <View style={styles.categoryTitleRow}>
-        <Text variant="label" style={[styles.categoryTitleText, { color: theme.colors.ink }]}>
-          {showIndex && index !== undefined ? `${index}.  ` : ''}{title}
+        <Text variant="label" weight="semibold" style={[styles.categoryTitleText, { color: theme.colors.ink }]} numberOfLines={1}>
+          {showIndex && index !== undefined ? `${index}. ` : ''}{title}
         </Text>
-        {isFiltered && (
-          <Badge
-            variant={badgeVariant}
-            size="sm"
-            label={badgeLabel}
-            style={styles.categoryBadge}
-          />
-        )}
+        {isFiltered ? (
+          <Badge variant={badgeVariant} label={badgeLabel} size="sm" />
+        ) : null}
       </View>
-
-      {/* Explanatory Subtitle (only rendered if provided) */}
       {effectiveSubtitle ? (
         <Text variant="caption" style={[styles.categorySubtitle, { color: theme.colors.mute }]}>
           {effectiveSubtitle}
         </Text>
       ) : null}
-
-      {/* Filter Control (DropdownFilterSelector, etc.) */}
-      {children}
+      <View style={styles.categoryBody}>{children}</View>
     </View>
   );
 });
 
-// ============================================================================
-// CANONICAL REUSABLE FILTER SIDEBAR DRAWER
-// ============================================================================
+FilterCategoryCard.displayName = 'FilterCategoryCard';
 
-export interface PopoverCoords {
-  top: number;
-  left?: number;
-  right?: number;
-  width?: number;
-  maxHeight?: number;
-}
+// ============================================================================
+// CANONICAL FILTER SIDEBAR (RIGHT DRAWER)
+// ============================================================================
 
 export interface FilterSidebarProps {
-  /** Visibility state of the drawer/popover */
+  /** Whether the right slide-in drawer is open */
   visible?: boolean;
-  /** Presentation mode: 'drawer' (default) or anchored 'popover' */
-  presentation?: 'drawer' | 'popover';
-  /** Anchored popover coordinates when presentation is 'popover' */
-  anchorCoords?: PopoverCoords | null;
-  /** Alias for visible */
+  /** Alias for `visible` (kept for pre-existing call sites) */
   isOpen?: boolean;
-  /** Callback when drawer requests close */
+  /** Close handler (scrim tap, back gesture, X button, or Apply) */
   onClose: () => void;
-  /** Header title (defaults to "Filters & Sorting") */
+  /** Optional dismiss-complete callback fired after the closing animation settles */
+  onDismissComplete?: () => void;
+  /** Drawer heading */
   title?: string;
-  /** Header subtitle (optional, omitted by default for clean minimalism) */
+  /** Explanatory subheading below the heading */
   subtitle?: string;
-  /** Count of currently active filters */
+  /** Number of currently applied (non-default) filters */
   activeFilterCount?: number;
-  /** Alias for activeFilterCount */
+  /** Alias for `activeFilterCount` (kept for pre-existing call sites) */
   badgeCount?: number;
-  /** Callback when "Reset All" button is pressed */
+  /** Reset every filter category to its default value */
   onResetAll?: () => void;
-  /** Alias for onResetAll */
+  /** Alias for `onResetAll` (kept for pre-existing call sites) */
   onReset?: () => void;
-  /** Custom label for apply button (e.g. "Show 1 Machine" or "Show 24 Users") */
-  applyText?: string;
-  /** Alias for applyText */
-  applyLabel?: string;
-  /** Callback when apply button is pressed (defaults to closing drawer with haptic) */
+  /** Apply handler — defaults to onClose */
   onApply?: () => void;
-  /** Maximum pixel width on wide viewports (defaults to 380) */
-  maxPixelWidth?: number;
-  /** Viewport width ratio (defaults to 0.88) */
-  widthRatio?: number;
-  /** Test identifier */
+  /** Label for the sticky primary apply button */
+  applyText?: string;
+  /** Alias for `applyText` (kept for pre-existing call sites) */
+  applyLabel?: string;
+  /** Label for the sticky secondary reset button */
+  resetText?: string;
+  /** Whether the apply action is currently disabled (e.g. no data yet) */
+  applyDisabled?: boolean;
+  /** Filter category cards */
+  children: React.ReactNode;
+  /** Test ID for automated tests */
   testID?: string;
-  /** Declarative filter categories config (alternative to direct children) */
-  categories?: FilterCategoryItemConfig[];
-  /** Custom footer actions slot (replaces default Reset All + Apply bar) */
-  footerActions?: React.ReactNode;
-  /** Filter categories and content (when not using declarative categories) */
-  children?: React.ReactNode;
 }
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
   visible,
   isOpen,
   onClose,
-  presentation = 'drawer',
-  anchorCoords,
+  onDismissComplete,
   title = 'Filters & Sorting',
   subtitle,
   activeFilterCount: activeFilterCountProp,
   badgeCount,
   onResetAll: onResetAllProp,
   onReset,
+  onApply,
   applyText: applyTextProp,
   applyLabel,
-  onApply,
-  maxPixelWidth = 380,
-  widthRatio = 0.88,
-  testID = 'reusable-filter-sidebar',
-  categories,
-  footerActions,
+  resetText = 'Reset All',
+  applyDisabled = false,
   children,
+  testID = 'filter-sidebar',
 }) => {
-  const isVisible = visible !== undefined ? visible : Boolean(isOpen);
-  const activeFilterCount = activeFilterCountProp !== undefined ? activeFilterCountProp : (badgeCount ?? 0);
-  const onResetAll = onResetAllProp || onReset;
-  const applyText = applyTextProp || applyLabel;
   const { theme, isDark } = useTheme();
-  const isApplyingRef = React.useRef(false);
+  // Normalize historical prop aliases once so both `visible` and `isOpen` mount reliably.
+  const isDrawerOpen = visible !== undefined ? visible : Boolean(isOpen);
+  const activeFilterCount = activeFilterCountProp !== undefined ? activeFilterCountProp : badgeCount ?? 0;
+  const onResetAll = onResetAllProp ?? onReset;
+  const applyText = applyTextProp ?? applyLabel ?? 'Apply Filters';
 
-  const handleApply = React.useCallback(() => {
+  // Rapid double-tap lock: prevents Apply/Reset from double-committing during dismissal.
+  const isApplyingRef = React.useRef(false);
+  const applyLockTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Lazy mount: controls stay unmounted until first open via EITHER `visible` or `isOpen`.
+  const [hasOpened, setHasOpened] = React.useState(isDrawerOpen);
+  React.useEffect(() => {
+    if (isDrawerOpen && !hasOpened) {
+      setHasOpened(true);
+    }
+  }, [isDrawerOpen, hasOpened]);
+
+  React.useEffect(() => {
+    return () => {
+      if (applyLockTimerRef.current) {
+        clearTimeout(applyLockTimerRef.current);
+        applyLockTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const runGuarded = React.useCallback((action: () => void) => {
     if (isApplyingRef.current) return;
     isApplyingRef.current = true;
-    if (onApply) {
-      onApply();
-    } else {
-      onClose();
-    }
-    setTimeout(() => {
+    action();
+    if (applyLockTimerRef.current) clearTimeout(applyLockTimerRef.current);
+    applyLockTimerRef.current = setTimeout(() => {
+      applyLockTimerRef.current = null;
       isApplyingRef.current = false;
-    }, 400);
-  }, [onApply, onClose]);
+    }, 240);
+  }, []);
 
-  const handleReset = React.useCallback(() => {
-    if (activeFilterCount === 0) return;
-    onResetAll?.();
+  const handleApply = React.useCallback(() => {
+    runGuarded(() => {
+      haptics.select();
+      if (onApply) onApply();
+      else onClose();
+    });
+  }, [runGuarded, onApply, onClose]);
+
+  const handleResetAll = React.useCallback(() => {
+    if (activeFilterCount === 0 || !onResetAll) return;
+    haptics.select();
+    onResetAll();
   }, [activeFilterCount, onResetAll]);
 
-  if (presentation === 'popover') {
-    const windowWidth =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerWidth
-        : Dimensions.get('window').width;
-    const windowHeight =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerHeight
-        : Dimensions.get('window').height;
-
-    const popoverWidth = anchorCoords?.width ?? Math.min(380, windowWidth - 24);
-    const top = anchorCoords?.top ?? 72;
-    const left = anchorCoords?.left ?? Math.max(12, windowWidth - popoverWidth - 12);
-    const maxHeight = anchorCoords?.maxHeight ?? Math.max(280, Math.min(540, windowHeight - top - 20));
-
-    return (
-      <Modal
-        visible={isVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={onClose}
-        statusBarTranslucent
-      >
-        <Pressable
-          style={styles.popoverBackdrop}
-          onPress={onClose}
-          accessibilityLabel="Dismiss filters popover"
-        >
-          <View />
-        </Pressable>
-
-        <View
-          style={[
-            styles.popoverCard,
-            {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-              top,
-              left,
-              width: popoverWidth,
-              maxHeight,
-            },
-          ]}
-          testID={testID}
-        >
-          <View style={styles.sidebarContainer}>
-            {/* Header: Clean title without icon box */}
-            <View style={[styles.sidebarHeader, { borderBottomColor: theme.colors.hairline }]}>
-              <View style={styles.headerTitleCol}>
-                <View style={styles.titleWithBadgeRow}>
-                  <Text variant="heading" style={{ color: theme.colors.ink }}>
-                    {title}
-                  </Text>
-                  {activeFilterCount > 0 && (
-                    <Badge
-                      variant="info"
-                      size="sm"
-                      label={`${activeFilterCount} active`}
-                      style={styles.activeBadge}
-                    />
-                  )}
-                </View>
-                {subtitle ? (
-                  <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
-              <Pressable
-                variant="iconButton"
-                hitSlopToMin48
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Close filters popover"
-              >
-                <X size={18} color={theme.colors.mute} />
-              </Pressable>
-            </View>
-
-            {/* Scrollable Categories Content */}
-            <ScrollArea
-              style={styles.scrollArea}
-              contentContainerStyle={styles.scrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              {categories
-                ? categories.map((cat, idx) => (
-                    <FilterCategoryCard
-                      key={cat.id}
-                      index={cat.showIndex ? idx + 1 : undefined}
-                      title={cat.title}
-                      subtitle={cat.subtitle}
-                      isFiltered={cat.isFiltered}
-                      badgeLabel={cat.badgeLabel}
-                      badgeVariant={cat.badgeVariant}
-                      testID={cat.testID}
-                    >
-                      {cat.renderControl ? cat.renderControl() : cat.children}
-                    </FilterCategoryCard>
-                  ))
-                : children}
-            </ScrollArea>
-
-            {/* Sticky Bottom Actions Bar */}
-            {footerActions ? (
-              footerActions
-            ) : (
-              <View
-                style={[
-                  styles.sidebarFooter,
-                  {
-                    borderTopColor: theme.colors.hairline,
-                    backgroundColor: theme.colors.canvasElevated,
-                  },
-                ]}
-              >
-                {onResetAll && (
-                  <Pressable
-                    variant="buttonSecondary"
-                    hitSlopToMin48
-                    disabled={activeFilterCount === 0}
-                    activeOpacity={1.0}
-                    onPress={handleReset}
-                    style={[
-                      styles.resetBtn,
-                      {
-                        borderColor: theme.colors.hairline,
-                        backgroundColor: theme.colors.canvasElevated,
-                        opacity: activeFilterCount === 0 ? 0.45 : 1,
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Reset all filters"
-                  >
-                    <RotateCcw
-                      size={14}
-                      color={activeFilterCount === 0 ? theme.colors.mute : theme.colors.ink}
-                      style={{ marginRight: 6 }}
-                    />
-                    <Text
-                      variant="label"
-                      style={{
-                        color: activeFilterCount === 0 ? theme.colors.mute : theme.colors.ink,
-                      }}
-                    >
-                      Reset All
-                    </Text>
-                  </Pressable>
-                )}
-
-                <Pressable
-                  variant="buttonPrimary"
-                  hitSlopToMin48
-                  activeOpacity={1.0}
-                  onPress={handleApply}
-                  style={styles.applyBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel={applyText || 'Apply filters and view results'}
-                >
-                  <Check size={15} color="#ffffff" style={{ marginRight: 6 }} />
-                  <Text variant="label" style={{ color: '#ffffff' }}>
-                    {applyText || 'Apply Filters'}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-        </View>
-      </Modal>
-    );
-  }
+  const handleClose = React.useCallback(() => {
+    isApplyingRef.current = false;
+    onClose();
+  }, [onClose]);
 
   return (
     <Drawer
-      visible={isVisible}
-      onClose={onClose}
-      maxPixelWidth={maxPixelWidth}
-      widthRatio={widthRatio}
+      visible={isDrawerOpen}
+      onClose={handleClose}
+      onDismissComplete={onDismissComplete}
       testID={testID}
     >
-      <View style={styles.sidebarContainer}>
-        {/* Header: Clean title without icon box */}
-        <View style={[styles.sidebarHeader, { borderBottomColor: theme.colors.hairline }]}>
-          <View style={styles.headerTitleCol}>
-            <View style={styles.titleWithBadgeRow}>
-              <Text variant="heading" style={{ color: theme.colors.ink }}>
+      <View
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: theme.colors.canvasElevated,
+            borderLeftColor: theme.colors.hairline,
+          },
+        ]}
+      >
+        {/* ── Sticky Header ── */}
+        <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
+          <View style={styles.headerTextWrap}>
+            <View style={styles.titleRow}>
+              <Text variant="title" weight="bold" style={{ color: theme.colors.ink }} numberOfLines={1}>
                 {title}
               </Text>
-              {activeFilterCount > 0 && (
-                <Badge
-                  variant="info"
-                  size="sm"
-                  label={`${activeFilterCount} active`}
-                  style={styles.activeBadge}
-                />
-              )}
+              {activeFilterCount > 0 ? (
+                <Badge variant="info" label={`${activeFilterCount} active`} size="sm" />
+              ) : null}
             </View>
             {subtitle ? (
-              <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
+              <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={2}>
                 {subtitle}
               </Text>
             ) : null}
           </View>
+
           <Pressable
-            variant="iconButton"
+            variant="ghost"
+            haptic="select"
             hitSlopToMin48
-            onPress={onClose}
-            accessibilityRole="button"
+            onPress={handleClose}
             accessibilityLabel="Close filter sidebar"
+            accessibilityRole="button"
+            style={[styles.closeBtn, { borderColor: theme.colors.hairline }]}
           >
-            <X size={20} color={theme.colors.mute} />
+            <X size={16} color={theme.colors.mute} />
           </Pressable>
         </View>
 
-        {/* Scrollable Categories Content */}
-        <ScrollArea
-          style={styles.scrollArea}
-          contentContainerStyle={styles.scrollContent}
+        {/* ── Scrollable Filter Categories ── */}
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={styles.bodyContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          nestedScrollEnabled
           removeClippedSubviews={Platform.OS === 'android'}
         >
-          {categories && categories.length > 0
-            ? categories.map((cat, idx) => (
-                <FilterCategoryCard
-                  key={cat.id || String(idx)}
-                  index={cat.index !== undefined ? cat.index : idx + 1}
-                  showIndex={cat.showIndex}
-                  title={cat.title}
-                  subtitle={cat.subtitle}
-                  isFiltered={cat.isFiltered}
-                  badgeLabel={cat.badgeLabel}
-                  badgeVariant={cat.badgeVariant}
-                  testID={cat.testID}
-                >
-                  {cat.renderControl ? cat.renderControl() : cat.children}
-                </FilterCategoryCard>
-              ))
-            : children}
-        </ScrollArea>
+          {hasOpened ? children : null}
+        </ScrollView>
 
-        {/* Sticky Footer with Reset All and Apply Actions */}
-        {footerActions ? (
-          footerActions
-        ) : (
-          <View
+        {/* ── Sticky Footer Actions ── */}
+        <View
+          style={[
+            styles.footer,
+            {
+              borderTopColor: theme.colors.hairline,
+              backgroundColor: theme.colors.canvasElevated,
+            },
+          ]}
+        >
+          <Pressable
+            variant="ghost"
+            haptic={false}
+            hitSlopToMin48
+            onPress={handleResetAll}
+            disabled={activeFilterCount === 0}
+            accessibilityLabel="Reset all filters"
+            accessibilityRole="button"
             style={[
-              styles.sidebarFooter,
+              styles.resetBtn,
               {
-                borderTopColor: theme.colors.hairline,
-                backgroundColor: theme.colors.canvasElevated,
+                borderColor: theme.colors.hairline,
+                opacity: activeFilterCount === 0 ? 0.45 : 1,
               },
             ]}
           >
-            {onResetAll && (
-              <Pressable
-                variant="buttonSecondary"
-                hitSlopToMin48
-                disabled={activeFilterCount === 0}
-                activeOpacity={1.0}
-                onPress={handleReset}
-                style={[
-                  styles.resetBtn,
-                  {
-                    borderColor: theme.colors.hairline,
-                    backgroundColor: theme.colors.canvasElevated,
-                    opacity: activeFilterCount === 0 ? 0.45 : 1,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Reset all filters"
-              >
-                <RotateCcw
-                  size={14}
-                  color={activeFilterCount === 0 ? theme.colors.mute : theme.colors.ink}
-                  style={{ marginRight: 6 }}
-                />
-                <Text
-                  variant="label"
-                  style={{
-                    color: activeFilterCount === 0 ? theme.colors.mute : theme.colors.ink,
-                  }}
-                >
-                  Reset All
-                </Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              variant="buttonPrimary"
-              hitSlopToMin48
-              activeOpacity={1.0}
-              onPress={handleApply}
-              style={styles.applyBtn}
-              accessibilityRole="button"
-              accessibilityLabel={applyText || 'Apply filters and view results'}
+            <RotateCcw size={13} color={activeFilterCount === 0 ? theme.colors.mute : theme.colors.primary} />
+            <Text
+              variant="caption"
+              weight="semibold"
+              style={{
+                color: activeFilterCount === 0 ? theme.colors.mute : theme.colors.primary,
+                marginLeft: 5,
+              }}
             >
-              <Check size={15} color="#ffffff" style={{ marginRight: 6 }} />
-              <Text variant="label" style={{ color: '#ffffff' }}>
-                {applyText || 'Apply Filters'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
+              {resetText}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            variant="primary"
+            haptic="select"
+            hitSlopToMin48
+            onPress={handleApply}
+            disabled={applyDisabled}
+            accessibilityLabel={applyText}
+            accessibilityRole="button"
+            style={[
+              styles.applyBtn,
+              {
+                backgroundColor: isDark ? '#0284c7' : '#0568a8',
+                opacity: applyDisabled ? 0.6 : 1,
+              },
+            ]}
+          >
+            <Check size={14} color="#ffffff" />
+            <Text
+              variant="caption"
+              weight="bold"
+              style={{ color: '#ffffff', marginLeft: 6 }}
+              numberOfLines={1}
+            >
+              {applyText}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </Drawer>
   );
 });
 
-// ============================================================================
-// STYLES
-// ============================================================================
+FilterSidebar.displayName = 'FilterSidebar';
 
 const styles = StyleSheet.create({
-  sidebarContainer: {
+  sheet: {
     flex: 1,
+    height: '100%',
+    borderLeftWidth: 1,
+    overflow: 'hidden',
   },
-  sidebarHeader: {
+  header: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    paddingHorizontal: spacingNumeric.md,
-    paddingVertical: spacingNumeric.md,
-    borderBottomWidth: 1,
-  },
-  headerTitleCol: {
-    flex: 1,
-    paddingRight: spacingNumeric.sm,
-  },
-  titleWithBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  activeBadge: {
-    marginLeft: 6,
-  },
-  scrollArea: {
-    flex: 1,
-  },
-  scrollContent: {
+    gap: spacingNumeric.sm,
     paddingHorizontal: spacingNumeric.md,
     paddingTop: spacingNumeric.md,
-    paddingBottom: 28,
-    gap: 16,
+    paddingBottom: spacingNumeric.sm + 4,
+    borderBottomWidth: 1,
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radiusNumeric.full ?? 999,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  body: {
+    flex: 1,
+  },
+  bodyContent: {
+    paddingHorizontal: spacingNumeric.md,
+    paddingTop: spacingNumeric.md,
+    paddingBottom: spacingNumeric.xl,
+  },
+  groupDisabled: {
+    opacity: 0.55,
   },
   categorySection: {
-    gap: 6,
+    paddingBottom: spacingNumeric.md,
+    marginBottom: spacingNumeric.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'transparent',
+    gap: spacingNumeric.sm,
+  },
+  categorySectionLast: {
+    borderBottomWidth: 0,
+    marginBottom: 0,
   },
   categoryTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+    minHeight: 20,
   },
-  categoryTitleText: {},
-  categoryBadge: {
-    marginLeft: 'auto',
+  categoryTitleText: {
+    flex: 1,
+    minWidth: 0,
   },
   categorySubtitle: {
-    marginBottom: 2,
+    marginTop: -2,
   },
-  sidebarFooter: {
+  categoryBody: {
+    width: '100%',
+  },
+  chipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  optionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radiusNumeric.full ?? 999,
+    borderWidth: 1,
+    maxWidth: '100%',
+  },
+  optionPillLabel: {
+    flexShrink: 1,
+  },
+  optionDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
+  listStack: {
+    gap: 4,
+  },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 42,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  optionRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  optionRowTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  radioRing: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    flexShrink: 0,
+  },
+  accordionWrap: {
+    width: '100%',
+    gap: 6,
+  },
+  accordionTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  accordionTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
+  },
+  accordionTriggerLabel: {
+    flexShrink: 1,
+  },
+  accordionTriggerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  accordionPanel: {
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  accordionSearchBox: {
+    padding: 8,
+    borderBottomWidth: 1,
+  },
+  accordionScroll: {
+    maxHeight: 220,
+  },
+  accordionScrollContent: {
+    padding: 6,
+    gap: 2,
+  },
+  emptySearchRow: {
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacingNumeric.sm,
     paddingHorizontal: spacingNumeric.md,
-    paddingVertical: spacingNumeric.md,
+    paddingTop: spacingNumeric.sm + 4,
+    paddingBottom: spacingNumeric.md + 6,
     borderTopWidth: 1,
   },
   resetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: spacingNumeric.md,
+    borderRadius: radiusNumeric.lg,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  applyBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-  },
-  applyBtn: {
-    flex: 1.6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    backgroundColor: '#0284c7',
-  },
-  popoverBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  },
-  popoverCard: {
-    position: 'absolute',
+    paddingHorizontal: spacingNumeric.md,
     borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-    ...Platform.select({
-      web: {
-        boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-      },
-      default: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.2,
-        shadowRadius: 16,
-        elevation: 10,
-      },
-    }),
   },
 });

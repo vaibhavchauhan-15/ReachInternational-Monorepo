@@ -1,17 +1,25 @@
 /**
  * ReachInternational Mobile — System Reduced Motion Hook
- * Resolves system animator scale / AccessibilityInfo into a boolean flag.
- * Respects OS settings without manual in-app override.
+ * Resolves the OS animation preference (iOS/Android "Remove animations",
+ * web `prefers-reduced-motion`) into a boolean flag.
+ *
+ * Invariants:
+ * - Hook order is stable: exactly one hook is called, unconditionally. The previous
+ *   implementation wrapped the hook in try/catch and declared useState/useEffect
+ *   inside the catch branch, which changes hook order between renders and can throw
+ *   "Rendered more hooks than during the previous render" mid-session.
+ * - Reanimated stays the single source of truth (it reacts to OS changes), with the
+ *   module-level AccessibilityInfo snapshot as a synchronous fallback for non-hook
+ *   code paths (e.g. `setThemeMode`).
  */
 
-import { useState, useEffect } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { useReducedMotion as useReanimatedReducedMotion } from 'react-native-reanimated';
 
 let systemReducedMotionSync = false;
 
-// Initialize and listen to system accessibility reduce motion changes
-if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
+// Subscribe once for the whole app lifetime; also seeds the sync fallback.
+if (Platform.OS !== 'web' && typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
   AccessibilityInfo.isReduceMotionEnabled()
     .then((enabled) => {
       systemReducedMotionSync = !!enabled;
@@ -25,39 +33,15 @@ if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
 
 /**
  * Returns whether reduced motion is active according to device OS settings.
- * First consults Reanimated's worklet-aware hook, falling back to AccessibilityInfo.
+ * Uses Reanimated's worklet-aware hook when available (stable hook order).
  */
 export function useReducedMotion(): boolean {
-  try {
-    const reanimatedValue = useReanimatedReducedMotion();
-    return reanimatedValue ?? systemReducedMotionSync;
-  } catch {
-    const [reducedMotion, setReducedMotion] = useState(systemReducedMotionSync);
-
-    useEffect(() => {
-      let isMounted = true;
-      AccessibilityInfo.isReduceMotionEnabled()
-        .then((enabled) => {
-          if (isMounted) setReducedMotion(!!enabled);
-        })
-        .catch(() => {});
-
-      const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-        if (isMounted) setReducedMotion(!!enabled);
-      });
-
-      return () => {
-        isMounted = false;
-        sub.remove();
-      };
-    }, []);
-
-    return reducedMotion;
-  }
+  const reanimatedValue = useReanimatedReducedMotion();
+  return typeof reanimatedValue === 'boolean' ? reanimatedValue : systemReducedMotionSync;
 }
 
 /**
- * Synchronous snapshot of system reduced motion setting for non-hook logic
+ * Synchronous snapshot of the system reduced motion setting for non-hook logic.
  */
 export function isReducedMotionActive(): boolean {
   return systemReducedMotionSync;

@@ -1,13 +1,15 @@
 import { supabase } from '../supabase';
 import type { HourLogRecord } from '../hooks/useOperationsData';
 import {
+  normalizeOptionalExportId,
+  normalizeOptionalExportText,
   resolveOperationsDateRange,
-  getISTDateString,
-  addDaysToDateStr,
+  resolveSiteMatchCandidates,
 } from '@reachinternational/utils';
+import { OPERATIONS_EXPORT_PREVIEW_ROWS } from '@reachinternational/validation';
 
 export interface MobileExportLogsParams {
-  viewMode: 'machine' | 'client' | 'operator';
+  viewMode: 'all' | 'machine' | 'client' | 'operator';
   entityId?: string;
   clientId?: string;
   clientName?: string;
@@ -28,7 +30,12 @@ export interface MobileExportLogsParams {
 export interface MobileExportLogsResult {
   success: boolean;
   logs: HourLogRecord[];
+  /** Exact number of rows matching the active filters. */
   totalCount: number;
+  /** Number of rows actually returned in `logs` (bounded preview). */
+  previewCount?: number;
+  /** True when more rows match than the bounded preview returns. */
+  truncated?: boolean;
   summary: {
     totalRunningHours: number;
     totalOtHours: number;
@@ -38,6 +45,50 @@ export interface MobileExportLogsResult {
   };
   error?: string;
 }
+
+const EXPORT_VIEW_PROJECTION = `
+  id,
+  machine_id,
+  operator_id,
+  supervisor_id,
+  client_id,
+  log_date,
+  start_meter,
+  end_meter,
+  running_hours,
+  start_time,
+  end_time,
+  overtime_hours,
+  normal_working_hours,
+  is_breakdown,
+  shift,
+  shift_code,
+  location,
+  remarks,
+  breakdown_start_time,
+  breakdown_end_time,
+  breakdown_duration,
+  breakdown_hours,
+  breakdown_minutes,
+  maintenance_minutes,
+  machine_condition,
+  idempotency_key,
+  created_at,
+  machine_code,
+  machine_name,
+  machine_model,
+  machine_serial_number,
+  client_code,
+  client_company_name,
+  client_city,
+  client_district,
+  client_state,
+  client_street,
+  operator_full_name,
+  operator_phone,
+  operator_email,
+  supervisor_full_name
+`;
 
 const EXPORT_RELATIONAL_PROJECTION = `
   id,
@@ -67,43 +118,35 @@ const EXPORT_RELATIONAL_PROJECTION = `
   breakdown_hours,
   breakdown_minutes,
   maintenance_minutes,
+  machine_condition,
+  idempotency_key,
   created_at,
-  machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, hour_meter, status, manufacturer),
+  machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, machine_name, model, serial_number, hour_meter, status, manufacturer),
   client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, street, city, district, state, pincode, phone),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone, email)
+  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone, email),
+  supervisor:users!machine_hour_logs_supervisor_id_fkey(id, full_name)
 `;
 
-const EXPORT_FLAT_PROJECTION = `
-  id,
-  machine_id,
-  operator_id,
-  supervisor_id,
-  client_id,
-  log_date,
-  start_meter,
-  end_meter,
-  running_hours,
-  start_time,
-  end_time,
-  overtime_hours,
-  normal_working_hours,
-  is_breakdown,
-  shift,
-  shift_code,
-  location,
-  remarks,
-  breakdown_start_time,
-  breakdown_end_time,
-  breakdown_duration,
-  breakdown_hours,
-  breakdown_minutes,
-  maintenance_minutes,
-  created_at
-`;
+function sanitizeSearchTerm(term: string): string {
+  return term.replace(/[,()"\n\r\\*%]/g, ' ').trim();
+}
 
-/**
- * Calculates working hours for an individual shift log.
- */
+function isMissingExportViewError(error: {
+  code?: string;
+  message?: string;
+} | null | undefined): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    (msg.includes('machine_hour_logs_export_view') &&
+      (msg.includes('does not exist') || msg.includes('could not find')))
+  );
+}
+
+/** Calculates working hours for an individual shift log. */
 function calculateShiftWorkHours(log: HourLogRecord): number {
   if (log.normal_working_hours != null && Number(log.normal_working_hours) > 0) {
     return Number(log.normal_working_hours) + Number(log.overtime_hours || 0);
@@ -127,86 +170,139 @@ function calculateShiftWorkHours(log: HourLogRecord): number {
   return Number(log.running_hours || 0);
 }
 
+function normalizeRawLog(row: any): HourLogRecord {
+  if (row.machine && typeof row.machine === 'object') {
+    const clientData = Array.isArray(row.client) ? row.client[0] : row.client;
+    return {
+      ...row,
+      machine_code: row.machine?.machine_id || row.machine_id || 'Equipment',
+      client: clientData
+        ? { ...clientData, name: clientData.company_name || '' }
+        : null,
+    } as HourLogRecord;
+  }
+
+  return {
+    ...row,
+    machine_code: row.machine_code || row.machine_id || 'Equipment',
+    machine: row.machine_id
+      ? {
+          id: row.machine_id,
+          machine_id: row.machine_code || '',
+          machine_name: row.machine_name || '',
+          model: row.machine_model || '',
+          serial_number: row.machine_serial_number || '',
+        }
+      : null,
+    client: row.client_id
+      ? {
+          id: row.client_id,
+          code: row.client_code || '',
+          company_name: row.client_company_name || '',
+          name: row.client_company_name || '',
+          city: row.client_city || '',
+          district: row.client_district || '',
+          state: row.client_state || '',
+          street: row.client_street || '',
+        }
+      : null,
+    operator: row.operator_id
+      ? {
+          id: row.operator_id,
+          full_name: row.operator_full_name || '',
+          phone: row.operator_phone || '',
+          email: row.operator_email || '',
+        }
+      : null,
+    supervisor: row.supervisor_id
+      ? {
+          id: row.supervisor_id,
+          full_name: row.supervisor_full_name || '',
+        }
+      : null,
+  } as HourLogRecord;
+}
+
 /**
- * High-performance, unpaginated operational logs fetcher for mobile exports.
- * Mirrors the server-side export action with index-optimized scans.
+ * Operational logs fetcher for mobile PDF/Print preview.
+ * Mirrors the server-side streaming route filter & sort contract identically.
  */
 export async function fetchOperationsExportLogs(
   params: MobileExportLogsParams
 ): Promise<MobileExportLogsResult> {
   try {
-    // 1. Resolve date boundaries
-    let customStart = params.customStartDate || params.startDate;
-    let customEnd = params.customEndDate || params.endDate;
-    let resolvedMonth = params.month || 'all';
-
-    if (params.month === 'today') {
-      resolvedMonth = 'custom';
-      customStart = getISTDateString();
-      customEnd = getISTDateString();
-    } else if (params.month === 'yesterday') {
-      resolvedMonth = 'custom';
-      customStart = addDaysToDateStr(getISTDateString(), -1);
-      customEnd = addDaysToDateStr(getISTDateString(), -1);
-    } else if (params.month === 'week') {
-      resolvedMonth = 'custom';
-      customStart = addDaysToDateStr(getISTDateString(), -7);
-      customEnd = getISTDateString();
-    } else if (params.month === 'month') {
-      resolvedMonth = 'current';
-    }
-
     const resolvedRange = resolveOperationsDateRange({
-      month: resolvedMonth,
-      customStart,
-      customEnd,
-      startDate: customStart,
-      endDate: customEnd,
+      month: params.month || 'all',
+      customStart: params.customStartDate,
+      customEnd: params.customEndDate,
+      startDate: params.startDate,
+      endDate: params.endDate,
     });
 
-    const sortAsc = params.sort !== 'date-desc';
+    const sortAsc = params.sort === 'date-asc';
 
-    // 2. Query builder helper
-    const buildExportQuery = (selectCols: string) => {
+    const buildQuery = (useView: boolean, head = false) => {
+      const relation = useView ? 'machine_hour_logs_export_view' : 'machine_hour_logs';
+      const cols = useView ? EXPORT_VIEW_PROJECTION : EXPORT_RELATIONAL_PROJECTION;
+
       let q = supabase
-        .from('machine_hour_logs')
-        .select(selectCols)
-        .order('log_date', { ascending: sortAsc })
-        .order('created_at', { ascending: sortAsc })
-        .limit(5000);
+        .from(relation)
+        .select(head ? 'id' : cols, head ? { count: 'exact', head: true } : undefined);
 
-      // Entity filter
+      if (!head) {
+        q = q
+          .order('log_date', { ascending: sortAsc })
+          .order('created_at', { ascending: sortAsc })
+          .order('id', { ascending: sortAsc })
+          .limit(OPERATIONS_EXPORT_PREVIEW_ROWS);
+      }
+
       if (params.viewMode === 'operator') {
-        const opId = params.operatorId || params.entityId;
-        if (opId && opId !== 'all') {
-          q = q.eq('operator_id', opId);
-        }
+        const opId =
+          normalizeOptionalExportId(params.operatorId) ??
+          normalizeOptionalExportId(params.entityId);
+        if (opId) q = q.eq('operator_id', opId);
       } else if (params.viewMode === 'machine') {
-        const mId = params.machineId || params.entityId;
-        if (mId && mId !== 'all') {
-          q = q.eq('machine_id', mId);
-        }
+        const mId =
+          normalizeOptionalExportId(params.machineId) ??
+          normalizeOptionalExportId(params.entityId);
+        if (mId) q = q.eq('machine_id', mId);
       } else if (params.viewMode === 'client') {
-        const cId = params.clientId || params.entityId;
-        if (cId && cId !== 'all') {
-          q = q.eq('client_id', cId);
+        const cId =
+          normalizeOptionalExportId(params.clientId) ??
+          normalizeOptionalExportId(params.entityId);
+        const cmId = normalizeOptionalExportId(params.clientMachineId);
+        const site = normalizeOptionalExportText(params.site);
+        if (cId) q = q.eq('client_id', cId);
+        if (cmId) q = q.eq('machine_id', cmId);
+        if (site) {
+          const candidates = resolveSiteMatchCandidates(site);
+          if (candidates.length === 1) q = q.eq('location', candidates[0]);
+          else if (candidates.length > 1) q = q.in('location', candidates);
         }
-        if (params.clientMachineId && params.clientMachineId !== 'all') {
-          q = q.eq('machine_id', params.clientMachineId);
-        }
-        if (params.site && params.site !== 'all') {
-          q = q.eq('location', params.site);
+      } else {
+        const cId = normalizeOptionalExportId(params.clientId);
+        const mId =
+          normalizeOptionalExportId(params.machineId) ??
+          normalizeOptionalExportId(params.clientMachineId);
+        const opId = normalizeOptionalExportId(params.operatorId);
+        const site = normalizeOptionalExportText(params.site);
+        if (cId) q = q.eq('client_id', cId);
+        if (mId) q = q.eq('machine_id', mId);
+        if (opId) q = q.eq('operator_id', opId);
+        if (site) {
+          const candidates = resolveSiteMatchCandidates(site);
+          if (candidates.length === 1) q = q.eq('location', candidates[0]);
+          else if (candidates.length > 1) q = q.in('location', candidates);
         }
       }
 
-      // Condition filter
       if (params.condition === 'normal') {
         q = q.eq('is_breakdown', false);
       } else if (params.condition === 'breakdown') {
         q = q.eq('is_breakdown', true);
       }
 
-      // Date range filter
       if (resolvedRange.startDate) {
         q = q.gte('log_date', resolvedRange.startDate);
       }
@@ -218,43 +314,46 @@ export async function fetchOperationsExportLogs(
         }
       }
 
+      if (params.search) {
+        const term = sanitizeSearchTerm(params.search);
+        if (term && useView) {
+          q = q.ilike('search_text', `%${term}%`);
+        }
+      }
+
       return q;
     };
 
-    // 3. Execute Primary Relational Query
+    let usedView = true;
     let rawData: any[] = [];
-    const primaryRes = await buildExportQuery(EXPORT_RELATIONAL_PROJECTION);
+    const primaryRes = await buildQuery(true, false);
 
     if (!primaryRes.error && primaryRes.data) {
       rawData = primaryRes.data;
-    } else {
-      console.warn('[fetchOperationsExportLogs] Primary projection failed, using flat fallback:', primaryRes.error?.message);
-      const fallbackRes = await buildExportQuery(EXPORT_FLAT_PROJECTION);
-      if (!fallbackRes.error && fallbackRes.data) {
-        rawData = fallbackRes.data;
-      } else {
-        throw fallbackRes.error || primaryRes.error;
-      }
+    } else if (isMissingExportViewError(primaryRes.error)) {
+      usedView = false;
+      const fallbackRes = await buildQuery(false, false);
+      if (fallbackRes.error) throw fallbackRes.error;
+      rawData = fallbackRes.data || [];
+    } else if (primaryRes.error) {
+      throw primaryRes.error;
     }
 
-    // 4. Format logs and apply search filter
-    let formattedLogs: HourLogRecord[] = rawData.map((l: any) => {
-      const clientData = Array.isArray(l.client) ? l.client[0] : l.client;
-      return {
-        ...l,
-        machine_code: l.machine?.machine_id || l.machine_id || 'Equipment',
-        client: clientData ? { ...clientData, name: clientData.company_name || clientData.client_name } : null,
-      } as HourLogRecord;
-    });
+    let formattedLogs: HourLogRecord[] = rawData.map(normalizeRawLog);
 
-    if (params.search && params.search.trim()) {
+    // Client-side search only needed in fallback mode if the DB view is absent.
+    if (!usedView && params.search && params.search.trim()) {
       const q = params.search.trim().toLowerCase();
       formattedLogs = formattedLogs.filter((log) => {
         const mCode = (log.machine_code || '').toLowerCase();
         const mModel = (log.machine?.model || '').toLowerCase();
         const mSerial = (log.machine?.serial_number || '').toLowerCase();
         const opName = (log.operator?.full_name || '').toLowerCase();
-        const cName = (log.client?.company_name || (log.client as any)?.name || '').toLowerCase();
+        const cName = (
+          log.client?.company_name ||
+          (log.client as any)?.name ||
+          ''
+        ).toLowerCase();
         const loc = (log.location || '').toLowerCase();
         const rem = (log.remarks || '').toLowerCase();
         const dStr = (log.log_date || '').toLowerCase();
@@ -272,7 +371,16 @@ export async function fetchOperationsExportLogs(
       });
     }
 
-    // 5. Aggregate summary metrics
+    let totalMatchingCount = formattedLogs.length;
+    try {
+      const countRes = await buildQuery(usedView, true);
+      if (!countRes.error && typeof countRes.count === 'number') {
+        totalMatchingCount = countRes.count;
+      }
+    } catch (countErr) {
+      console.warn('[fetchOperationsExportLogs] Count query threw:', countErr);
+    }
+
     let totalRunningHours = 0;
     let totalOtHours = 0;
     let totalBreakdowns = 0;
@@ -282,7 +390,9 @@ export async function fetchOperationsExportLogs(
     for (const log of formattedLogs) {
       const startMtr = Number(log.start_meter) || 0;
       const endMtr = Number(log.end_meter) || startMtr;
-      const run = Number(log.running_hours) || Math.max(0, Math.round((endMtr - startMtr) * 10) / 10);
+      const run =
+        Number(log.running_hours) ||
+        Math.max(0, Math.round((endMtr - startMtr) * 10) / 10);
       totalRunningHours += run;
       totalOtHours += Number(log.overtime_hours) || 0;
       totalWorkingHours += calculateShiftWorkHours(log);
@@ -293,7 +403,9 @@ export async function fetchOperationsExportLogs(
     return {
       success: true,
       logs: formattedLogs,
-      totalCount: formattedLogs.length,
+      totalCount: totalMatchingCount,
+      previewCount: formattedLogs.length,
+      truncated: totalMatchingCount > formattedLogs.length,
       summary: {
         totalRunningHours: Math.round(totalRunningHours * 10) / 10,
         totalOtHours: Math.round(totalOtHours * 10) / 10,
@@ -308,6 +420,8 @@ export async function fetchOperationsExportLogs(
       success: false,
       logs: [],
       totalCount: 0,
+      previewCount: 0,
+      truncated: false,
       summary: {
         totalRunningHours: 0,
         totalOtHours: 0,

@@ -1,6 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
 import path from 'path';
+import {
+  createEphemeralTestUser,
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 // 1. Load environment configuration
 const envPath = path.resolve(process.cwd(), 'apps/web/.env.local');
@@ -41,7 +46,7 @@ async function runAuthorizationMatrixTests() {
   const rohitSinghId = 'b3400740-3e79-44c7-9aec-a0ec3ccd22ce'; // Operator assigned to M/C-0002 on Shift B
   const manojYadavId = '4cfe61cb-389d-41f9-86d3-f29b1f9c7c6a'; // Operator assigned to M/C-0003
   const vikramSinghId = '13841eaa-c894-448f-b60f-093b341605e7'; // Authorized Supervisor
-  const unassignedSupId = '00000000-0000-0000-0000-000000000088'; // Supervisor with NO machines/operators
+  let unassignedSupId = null; // Ephemeral Supervisor with NO machines/operators (cleaned in finally)
   const hrUserId = 'f6357912-8b65-4e80-aae7-64c16c7c0734'; // HR user (Priya Nair)
   const machine2Id = '41304c2b-e901-443e-a7a7-f8d67925b577'; // M/C-0002 (Assigned to Rohit on Shift B)
   const machine3Id = 'd53d1311-e1e9-461c-a881-fa24f04d5984'; // M/C-0003 (Unassigned for Rohit Singh)
@@ -59,6 +64,14 @@ async function runAuthorizationMatrixTests() {
     .eq('log_date', testDateStr);
 
   console.log(`[Test Setup] Cleaned previous logs for date: ${testDateStr}\n`);
+
+  try {
+    await sweepStaleTestUsersByEmailPrefixes(client, ['auth-unassigned-sup-']);
+    unassignedSupId = await createEphemeralTestUser(client, {
+      emailPrefix: 'auth-unassigned-sup',
+      fullName: 'Ephemeral Unassigned Auth Supervisor',
+      role: 'supervisor',
+    });
 
   // --------------------------------------------------------------------------
   // TEST 1: Unassigned Machine Shift Entry (MUST FAIL with 42501)
@@ -287,6 +300,17 @@ async function runAuthorizationMatrixTests() {
     err9?.code === '42501' && err9?.message.includes('Not authorized to enter shift logs on behalf of operators'),
     `Non-supervisor assisted entry correctly rejected with 42501: "${err9?.message}"`
   );
+  } finally {
+    await client
+      .from('machine_hour_logs')
+      .delete()
+      .in('machine_id', [machine2Id, machine3Id])
+      .eq('log_date', testDateStr);
+    if (unassignedSupId) {
+      await deleteEphemeralUsersByIds(client, [unassignedSupId]);
+    }
+    await sweepStaleTestUsersByEmailPrefixes(client, ['auth-unassigned-sup-']);
+  }
 
   // --------------------------------------------------------------------------
   // Summary

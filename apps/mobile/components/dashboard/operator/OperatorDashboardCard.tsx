@@ -1,10 +1,5 @@
 import React from 'react';
-import {
-  View,
-  StyleSheet,
-  useWindowDimensions,
-  Platform,
-} from 'react-native';
+import { View, StyleSheet, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../ui/ThemeProvider';
 import { Text } from '../../ui/Text';
@@ -15,7 +10,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Skeleton } from '../../ui/Skeleton';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { OperatorDashboardDTO } from '@reachinternational/types';
-import { StatusCard } from '../shared/StatusCard';
+import { SectionEyebrow, StatusCard } from '../shared';
 import {
   Wrench,
   Building2,
@@ -27,6 +22,8 @@ import {
   Timer,
 } from '../../ui/icon';
 import { formatTo12Hour, getShiftDisplayTitle } from '@reachinternational/utils';
+import { toHref } from '../../../lib/routing/dashboardRoutes';
+import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 
 export interface OperatorDashboardCardProps {
   data: OperatorDashboardDTO | null;
@@ -39,8 +36,8 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 }) => {
   const { theme, isDark } = useTheme();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
+  const { isMobile } = useDashboardBreakpoints();
+  const isTabletOrDesktop = !isMobile;
 
   const isSubmitted = data?.today?.entryStatus === 'submitted';
   const isPartial = data?.today?.entryStatus === 'partial';
@@ -54,7 +51,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
   const hasNoAssignments = !isLoading && !hasShifts && !hasMachine && !hasClient;
 
   const handleNavigate = (route: string) => {
-    router.push(route as any);
+    router.push(toHref(route));
   };
 
   return (
@@ -75,13 +72,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 
       {/* 1. Today's Shift Status */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Today's Shift Status
-        </Text>
+        <SectionEyebrow>Today's Shift Status</SectionEyebrow>
         <View style={styles.oneColCol}>
           <StatusCard
             title="LOG SUBMISSION STATUS"
@@ -132,13 +123,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
       {hasShifts ? (
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
-            <Layers size={14} color={isDark ? '#94a3b8' : theme.colors.mute} />
+            <Layers size={14} color={theme.colors.mute} />
             <Text
               variant="caption"
               weight="semibold"
               style={[
                 styles.eyebrowHeader,
-                { color: isDark ? '#94a3b8' : theme.colors.mute, marginBottom: 0 },
+                { color: theme.colors.mute, marginBottom: 0 },
               ]}
             >
               Shift Coverage ({submittedCount}/{totalAssignedCount})
@@ -199,17 +190,17 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                     <View style={styles.shiftMetadataStack}>
                       <View style={styles.shiftMetaRow}>
                         <View style={styles.metaLabelGroup}>
-                          <Clock size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                          <Clock size={12} color={theme.colors.mute} />
                           <Text
                             variant="caption"
-                            style={[styles.metaLabelText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                            style={[styles.metaLabelText, { color: theme.colors.mute }]}
                           >
                             Timings:
                           </Text>
                         </View>
                         <Text
                           variant="mono"
-                          style={[styles.metaValueText, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                          style={[styles.metaValueText, { color: theme.colors.ink }]}
                         >
                           {timingLabel} {hasTiming && s.crosses_midnight ? '🌙' : ''}
                         </Text>
@@ -218,10 +209,10 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                       {isLogged && (
                         <View style={styles.shiftMetaRow}>
                           <View style={styles.metaLabelGroup}>
-                            <Timer size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                            <Timer size={12} color={theme.colors.mute} />
                             <Text
                               variant="caption"
-                              style={[styles.metaLabelText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
                             >
                               Machine RT :
                             </Text>
@@ -230,7 +221,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                             variant="mono"
                             style={[
                               styles.metaValueText,
-                              { color: isDark ? '#34d399' : '#059669' },
+                              { color: theme.colors.successDeep },
                             ]}
                           >
                             {s.running_hours_today != null ? `${Number(s.running_hours_today.toFixed(1))}h` : '0h'}
@@ -241,10 +232,10 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                       {isLogged && s.end_meter_today != null && (
                         <View style={styles.shiftMetaRow}>
                           <View style={styles.metaLabelGroup}>
-                            <Gauge size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                            <Gauge size={12} color={theme.colors.mute} />
                             <Text
                               variant="caption"
-                              style={[styles.metaLabelText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
                             >
                               End Meter:
                             </Text>
@@ -253,7 +244,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                             variant="mono"
                             style={[
                               styles.metaValueText,
-                              { color: isDark ? '#34d399' : '#059669' },
+                              { color: theme.colors.successDeep },
                             ]}
                           >
                             {s.end_meter_today.toFixed(1)} hrs
@@ -264,17 +255,17 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                       {!isLogged && (
                         <View style={styles.shiftMetaRow}>
                           <View style={styles.metaLabelGroup}>
-                            <Timer size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                            <Timer size={12} color={theme.colors.mute} />
                             <Text
                               variant="caption"
-                              style={[styles.metaLabelText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
                             >
                               Submission:
                             </Text>
                           </View>
                           <Text
                             variant="caption"
-                            style={[styles.metaValueText, { color: isDark ? '#fbbf24' : '#d97706' }]}
+                            style={[styles.metaValueText, { color: theme.colors.priorityHigh }]}
                           >
                             Pending Entry
                           </Text>
@@ -303,7 +294,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                             handleNavigate(`/operations?tab=entry${shiftQuery}`)
                           }
                           label={`Log ${shiftCodeName}`}
-                          rightIcon={<ArrowRight size={15} color="#ffffff" />}
+                          rightIcon={<ArrowRight size={15} color={theme.colors.onPrimary} />}
                         />
                       )}
                     </View>
@@ -316,13 +307,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
       ) : isLoading && !data ? (
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
-            <Layers size={14} color={isDark ? '#94a3b8' : theme.colors.mute} />
+            <Layers size={14} color={theme.colors.mute} />
             <Text
               variant="caption"
               weight="semibold"
               style={[
                 styles.eyebrowHeader,
-                { color: isDark ? '#94a3b8' : theme.colors.mute, marginBottom: 0 },
+                { color: theme.colors.mute, marginBottom: 0 },
               ]}
             >
               Shift Coverage
@@ -347,13 +338,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 
       {/* 3. Assigned Equipment & Client Worksite */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Equipment & Worksite Assignment
-        </Text>
+        <SectionEyebrow>Equipment &amp; Worksite Assignment</SectionEyebrow>
         <View
           style={isTabletOrDesktop ? styles.assignmentGrid : styles.oneColCol}
         >
@@ -372,13 +357,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                     },
                   ]}
                 >
-                  <Wrench size={14} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                  <Wrench size={14} color={theme.colors.mute} />
                 </View>
                 <Text
                   variant="caption"
                   style={[
                     styles.assignmentHeaderTitle,
-                    { color: isDark ? '#f8fafc' : theme.colors.ink },
+                    { color: theme.colors.ink },
                   ]}
                 >
                   ASSIGNED MACHINE
@@ -403,34 +388,34 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
               ) : data?.machine ? (
                 <View style={styles.assignmentDetailsStack}>
                   <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                       Model:
                     </Text>
                     <Text
                       variant="subheading"
-                      style={[styles.detailValueBold, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                      style={[styles.detailValueBold, { color: theme.colors.ink }]}
                     >
                       {data.machine.model || '—'}
                     </Text>
                   </View>
                   <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                       Machine ID:
                     </Text>
                     <Text
                       variant="mono"
-                      style={[styles.detailValueMono, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                      style={[styles.detailValueMono, { color: theme.colors.ink }]}
                     >
                       {data.machine.name || '—'}
                     </Text>
                   </View>
                   <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                       Serial Number:
                     </Text>
                     <Text
                       variant="mono"
-                      style={[styles.detailValueMonoMuted, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                      style={[styles.detailValueMonoMuted, { color: theme.colors.mute }]}
                     >
                       {data.machine.serialNumber || '—'}
                     </Text>
@@ -439,7 +424,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
               ) : (
                 <Text
                   variant="caption"
-                  style={[styles.emptyNoticeText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                  style={[styles.emptyNoticeText, { color: theme.colors.mute }]}
                 >
                   No active machine assigned. Contact your site supervisor.
                 </Text>
@@ -462,13 +447,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                     },
                   ]}
                 >
-                  <Building2 size={14} color={isDark ? '#94a3b8' : theme.colors.mute} />
+                  <Building2 size={14} color={theme.colors.mute} />
                 </View>
                 <Text
                   variant="caption"
                   style={[
                     styles.assignmentHeaderTitle,
-                    { color: isDark ? '#f8fafc' : theme.colors.ink },
+                    { color: theme.colors.ink },
                   ]}
                 >
                   CLIENT & LOCATION
@@ -489,12 +474,12 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
               ) : data?.client ? (
                 <View style={styles.assignmentDetailsStack}>
                   <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                       Client:
                     </Text>
                     <Text
                       variant="subheading"
-                      style={[styles.detailValueBold, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                      style={[styles.detailValueBold, { color: theme.colors.ink }]}
                       numberOfLines={1}
                     >
                       {data.client.name || '—'}
@@ -502,14 +487,14 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                   </View>
                   <View style={styles.detailRowStart}>
                     <View style={styles.metaLabelGroup}>
-                      <MapPin size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
-                      <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                      <MapPin size={12} color={theme.colors.mute} />
+                      <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                         Site:
                       </Text>
                     </View>
                     <Text
                       variant="body"
-                      style={[styles.detailValueSite, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                      style={[styles.detailValueSite, { color: theme.colors.ink }]}
                     >
                       {data.client.site || '—'}
                     </Text>
@@ -517,14 +502,14 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                   {(data.shift?.start || data.shift?.end) && (
                     <View style={[styles.detailRowShift, { borderTopColor: theme.colors.hairline }]}>
                       <View style={styles.metaLabelGroup}>
-                        <Clock size={12} color={isDark ? '#94a3b8' : theme.colors.mute} />
-                        <Text variant="caption" style={[styles.detailLabel, { color: isDark ? '#94a3b8' : theme.colors.mute }]}>
+                        <Clock size={12} color={theme.colors.mute} />
+                        <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
                           Shift:
                         </Text>
                       </View>
                       <Text
                         variant="mono"
-                        style={[styles.detailValueMono, { color: isDark ? '#f8fafc' : theme.colors.ink }]}
+                        style={[styles.detailValueMono, { color: theme.colors.ink }]}
                       >
                         {data.shift.start} – {data.shift.end}
                       </Text>
@@ -534,7 +519,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
               ) : (
                 <Text
                   variant="caption"
-                  style={[styles.emptyNoticeText, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
+                  style={[styles.emptyNoticeText, { color: theme.colors.mute }]}
                 >
                   Client site will be determined by machine deployment.
                 </Text>

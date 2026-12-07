@@ -109,7 +109,7 @@ export default async function ClientDetailPage(props: {
     supervisors,
     clientOperators,
   ] = await Promise.all([
-    getClientDetail(clientId),
+    getClientDetail(clientId, { includeMachines: false }),
     getClientDetailLocation(clientId),
     getClientSummary(clientId),
     getClientMachines(clientId),

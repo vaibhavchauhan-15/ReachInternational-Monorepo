@@ -196,8 +196,11 @@ export const MobileUserCard = memo(function MobileUserCard({
       ? "border-l-amber-500"
       : "border-l-slate-400";
 
-  const locationLabel = user.city || user.location || user.district || "";
-  const locationSuffix = user.state && user.state !== locationLabel ? user.state : "";
+  const locationLabel = (user.city || user.location || user.district || "").trim();
+  const locationSuffix =
+    user.state && user.state.trim().toLowerCase() !== locationLabel.toLowerCase()
+      ? user.state.trim()
+      : "";
   const supervisorName =
     user.supervisors && user.supervisors.length > 0
       ? user.supervisors.map((s) => s.full_name).join(", ")

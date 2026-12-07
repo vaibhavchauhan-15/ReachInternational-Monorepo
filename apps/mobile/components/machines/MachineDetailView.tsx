@@ -27,11 +27,18 @@ import {
   showToast,
   type HeaderActionItem,
   Pagination,
+  FilterToolbar,
   FilterSidebar,
   FilterCategoryCard,
-  DropdownFilterSelector,
+  FilterOptionGroup,
   EmptyState,
+  type ActiveFilterChip,
+  type FilterOption,
 } from '../ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../navigation';
 import { RunningLogShiftCard } from '../operations/RunningLogShiftCard';
 import { ScissorLiftLogoIcon } from '../branding/ReachInternationalLogo';
 import { supabase } from '../../lib/supabase';
@@ -256,6 +263,7 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
 }) => {
   const router = useRouter();
   const { theme, isDark } = useTheme();
+  const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
   const [machine, setMachine] = useState<any>(initialMachine);
 
   useEffect(() => {
@@ -435,8 +443,9 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
   }, [machine.health_status, machine.status]);
 
   const handleTabChange = useCallback((val: string) => {
+    chrome.reset();
     setActiveTab(val as 'overview' | 'running_hours' | 'audit_trail');
-  }, []);
+  }, [chrome]);
 
   const segmentedTabItems = useMemo(
     () => [
@@ -477,16 +486,72 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
   const activeLogFilterCount = useMemo(() => {
     let count = 0;
     if (logDatePreset !== 'all') count++;
+    if (logOperatorFilter !== 'all') count++;
     if (logSortBy !== 'date_desc') count++;
     return count;
-  }, [logDatePreset, logSortBy]);
+  }, [logDatePreset, logOperatorFilter, logSortBy]);
 
   const handleResetLogFilters = useCallback(() => {
     setLogSearch('');
     setLogDatePreset('all');
+    setLogOperatorFilter('all');
     setLogSortBy('date_desc');
     setLogPage(1);
   }, []);
+
+  const logOperatorOptions = useMemo<FilterOption[]>(() => {
+    if (!hourLogs || hourLogs.length === 0) return [{ id: 'all', label: 'All Operators' }];
+    const map = new Map<string, string>();
+    for (const l of hourLogs) {
+      const opId = l.operator_id || l.operator?.id;
+      const opName = l.operator?.full_name;
+      if (opId && opName && !map.has(opId)) {
+        map.set(opId, opName);
+      }
+    }
+    return [
+      { id: 'all', label: 'All Operators' },
+      ...Array.from(map.entries())
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([id, label]) => ({ id, label })),
+    ];
+  }, [hourLogs]);
+
+  const activeLogFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (logDatePreset !== 'all') {
+      chips.push({
+        id: 'date',
+        label: logDatePreset === '7d' ? 'Last 7 Days' : logDatePreset === '30d' ? 'Last 30 Days' : 'This Month',
+        onClear: () => {
+          setLogDatePreset('all');
+          setLogPage(1);
+        },
+      });
+    }
+    if (logOperatorFilter !== 'all') {
+      const opt = logOperatorOptions.find((o) => o.id === logOperatorFilter);
+      chips.push({
+        id: 'operator',
+        label: `Operator: ${opt?.label || 'Filtered'}`,
+        onClear: () => {
+          setLogOperatorFilter('all');
+          setLogPage(1);
+        },
+      });
+    }
+    if (logSortBy !== 'date_desc') {
+      chips.push({
+        id: 'sort',
+        label: logSortBy === 'date_asc' ? 'Oldest First' : logSortBy === 'hours_desc' ? 'High Hours' : 'Low Hours',
+        onClear: () => {
+          setLogSortBy('date_desc');
+          setLogPage(1);
+        },
+      });
+    }
+    return chips;
+  }, [logDatePreset, logOperatorFilter, logOperatorOptions, logSortBy]);
 
   // Title formatting: Model - Serial No (Screenshot 2 Match)
   const displayTitle =
@@ -1403,21 +1468,25 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {/* Top Standardized Mobile Header */}
-      <MobileHeader
-        title={machine.model || 'Machine Details'}
-        subtitle={machine.machine_id}
-        showBack={true}
-        onPressBack={onBack}
-        actions={headerActions}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title={machine.model || 'Machine Details'}
+          subtitle={machine.machine_id}
+          showBack={true}
+          onPressBack={onBack}
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: chrome.topInset + spacingNumeric.md }]}
         refreshControl={
           <AppRefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
+            progressViewOffset={chrome.topInset}
           />
         }
       >
@@ -2400,88 +2469,21 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
               {/* Filter & Data Feed */}
               {!isLoadingLogs && !logsError && hourLogs && hourLogs.length > 0 && (
                 <View style={styles.logsBody}>
-                  {/* Search Bar & Filter Toggle */}
-                  <View style={[styles.logSearchRow, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
-                    <Search size={14} color={theme.colors.mute} />
-                    <TextInput
-                      style={[styles.logSearchInput, { color: theme.colors.ink }]}
-                      placeholder="Search logs by operator, date, meter..."
-                      placeholderTextColor={theme.colors.mute}
-                      value={logSearch}
-                      onChangeText={(t) => {
-                        setLogSearch(t);
-                        setLogPage(1);
-                      }}
-                    />
-                    {logSearch.length > 0 && (
-                      <Pressable variant="iconButton" haptic="tap" hitSlopToMin48 onPress={() => setLogSearch('')}>
-                        <X size={14} color={theme.colors.mute} />
-                      </Pressable>
-                    )}
-
-                    <Pressable variant="outline" haptic="tap"
-                      onPress={() => setIsFilterSidebarOpen(true)}
-                      style={[
-                        styles.filterToggleBtn,
-                        (activeLogFilterCount > 0 || isFilterSidebarOpen) && {
-                          backgroundColor: isDark ? '#0c4a6e' : '#e0f2fe',
-                          borderColor: '#0284c7',
-                          opacity: 1,
-                        },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="Open filter sidebar"
-                    >
-                      <SlidersHorizontal
-                        size={14}
-                        color={activeLogFilterCount > 0 || isFilterSidebarOpen ? '#0284c7' : theme.colors.mute}
-                      />
-                    </Pressable>
-                  </View>
-
-                  {/* Active Filter / Sort Chips Bar */}
-                  {(activeLogFilterCount > 0 || logSearch.length > 0) && (
-                    <View style={[styles.expandableFilters, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
-                      {/* Date Preset Selector Chip */}
-                      {logDatePreset !== 'all' && (
-                        <Pressable variant="outline" haptic="tap"
-                          onPress={() => setIsFilterSidebarOpen(true)}
-                          style={[styles.filterTriggerChip, { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline }]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Modify date filter"
-                        >
-                          <Text variant="caption" style={[styles.filterChipText, { color: theme.colors.ink }]}>
-                            Date: {logDatePreset === '7d' ? '7 Days' : logDatePreset === '30d' ? '30 Days' : 'This Month'}
-                          </Text>
-                          <ChevronDown size={12} color={theme.colors.mute} />
-                        </Pressable>
-                      )}
-
-                      {/* Sort Selector Chip */}
-                      {logSortBy !== 'date_desc' && (
-                        <Pressable variant="outline" haptic="tap"
-                          onPress={() => setIsFilterSidebarOpen(true)}
-                          style={[styles.filterTriggerChip, { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline }]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Modify sorting order"
-                        >
-                          <Text variant="caption" style={[styles.filterChipText, { color: theme.colors.ink }]}>
-                            Sort: {logSortBy === 'date_asc' ? 'Oldest' : logSortBy === 'hours_desc' ? 'High Hours' : 'Low Hours'}
-                          </Text>
-                          <ChevronDown size={12} color={theme.colors.mute} />
-                        </Pressable>
-                      )}
-
-                      {/* Clear Filters */}
-                      <Pressable variant="outline" haptic="tap"
-                        onPress={handleResetLogFilters}
-                        accessibilityRole="button"
-                        accessibilityLabel="Reset all filters"
-                      >
-                        <Text variant="caption" weight="medium" style={[styles.resetFilterText, { color: theme.colors.error }]}>Reset</Text>
-                      </Pressable>
-                    </View>
-                  )}
+                  {/* Canonical Search & Filter Toolbar */}
+                  <FilterToolbar
+                    searchQuery={logSearch}
+                    onSearchChange={(t) => {
+                      setLogSearch(t);
+                      setLogPage(1);
+                    }}
+                    placeholder="Search logs by operator, date, meter..."
+                    activeFilterCount={activeLogFilterCount}
+                    activeFilters={activeLogFilterChips}
+                    onResetFilters={handleResetLogFilters}
+                    showFilterToggle
+                    isFilterOpen={isFilterSidebarOpen}
+                    onToggleFilter={() => setIsFilterSidebarOpen(true)}
+                  />
 
                   {/* Log Cards List */}
                   {paginatedLogs.length === 0 ? (
@@ -3473,13 +3475,13 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
 
       {/* Reusable FilterSidebar for Running Logs */}
       <FilterSidebar
-        isOpen={isFilterSidebarOpen}
+        visible={isFilterSidebarOpen}
         onClose={() => setIsFilterSidebarOpen(false)}
         title="Filters & Sorting"
-        badgeCount={activeLogFilterCount}
-        onReset={handleResetLogFilters}
+        activeFilterCount={activeLogFilterCount}
+        onResetAll={handleResetLogFilters}
         onApply={() => setIsFilterSidebarOpen(false)}
-        applyLabel={`Show ${filteredLogs.length} Log${filteredLogs.length === 1 ? '' : 's'}`}
+        applyText={`Show ${filteredLogs.length} Log${filteredLogs.length === 1 ? '' : 's'}`}
         testID="machine-detail-logs-filter-sidebar"
       >
         <FilterCategoryCard
@@ -3487,43 +3489,65 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
           isFiltered={logDatePreset !== 'all'}
           testID="category-date-range"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Date Range"
-            selectedId={logDatePreset}
+            mode="chips"
+            value={logDatePreset}
             options={[
               { id: 'all', label: 'All Dates' },
               { id: '7d', label: 'Last 7 Days' },
               { id: '30d', label: 'Last 30 Days' },
               { id: 'month', label: 'This Month' },
             ]}
-            onSelect={(val) => {
+            onChange={(val) => {
               setLogDatePreset(val as any);
               setLogPage(1);
             }}
-            minMenuWidth={280}
           />
         </FilterCategoryCard>
+
+        {logOperatorOptions.length > 2 && (
+          <FilterCategoryCard
+            title="Operator"
+            isFiltered={logOperatorFilter !== 'all'}
+            testID="category-log-operator"
+          >
+            <FilterOptionGroup
+              label="Operator"
+              mode={logOperatorOptions.length > 6 ? 'accordion' : 'chips'}
+              searchable={logOperatorOptions.length > 6}
+              searchPlaceholder="Search operator..."
+              value={logOperatorFilter}
+              options={logOperatorOptions}
+              onChange={(val) => {
+                setLogOperatorFilter(val);
+                setLogPage(1);
+              }}
+            />
+          </FilterCategoryCard>
+        )}
 
         <FilterCategoryCard
           title="Sort By"
           isFiltered={logSortBy !== 'date_desc'}
           badgeLabel="Custom"
+          last
           testID="category-sorting-order"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Sort By"
-            selectedId={logSortBy}
+            mode="list"
+            value={logSortBy}
             options={[
               { id: 'date_desc', label: 'Date: Newest First' },
               { id: 'date_asc', label: 'Date: Oldest First' },
               { id: 'hours_desc', label: 'Hours: High to Low' },
               { id: 'hours_asc', label: 'Hours: Low to High' },
             ]}
-            onSelect={(val) => {
+            onChange={(val) => {
               setLogSortBy(val as any);
               setLogPage(1);
             }}
-            minMenuWidth={280}
           />
         </FilterCategoryCard>
       </FilterSidebar>

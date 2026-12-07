@@ -25,6 +25,10 @@ import {
   ReachLongLogo,
   Text,
 } from '../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../components/navigation';
 import { Pressable } from '../components/ui/touch/Pressable';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
@@ -47,6 +51,7 @@ export default function TermsOfServiceScreen({ onPressBack, backRoute }: TermsOf
   const router = useRouter();
   const { theme, isDark } = useTheme();
   const { width, height } = useWindowDimensions();
+  const chrome = useCollapsibleScrollChrome();
 
   const isDesktop = width >= 1024;
   const isShortScreen = height < 740;
@@ -90,20 +95,24 @@ export default function TermsOfServiceScreen({ onPressBack, backRoute }: TermsOf
         },
       ]}
     >
-      <MobileHeader
-        title="Terms of Service"
-        showBack={true}
-        backRoute={backRoute}
-        onPressBack={handleBack}
-        showQuickAccess={false}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Terms of Service"
+          showBack={true}
+          backRoute={backRoute}
+          onPressBack={handleBack}
+          showQuickAccess={false}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         contentContainerStyle={[
           styles.content,
           {
             paddingHorizontal: isDesktop ? 40 : spacingNumeric.md,
-            paddingVertical: isShortScreen ? 14 : spacingNumeric.lg,
+            paddingTop: chrome.topInset + (isShortScreen ? 14 : spacingNumeric.lg),
+            paddingBottom: 110,
           },
         ]}
       >

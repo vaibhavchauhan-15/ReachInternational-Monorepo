@@ -2,8 +2,8 @@ import React from 'react';
 import { View, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
 import { AppModal, Button, Input, Switch, Text, useTheme, useTypeStyle } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
-import { Lock, X, Wrench, Sparkles, CheckCircle2 } from '../ui/icon';
-import { CLIENT_SHIFT_PRESETS } from '@reachinternational/utils';
+import { Lock, X, Wrench, Sparkles, CheckCircle2, SlidersHorizontal } from '../ui/icon';
+import { CLIENT_SHIFT_PRESETS, DEFAULT_CLIENT_SHIFT_PRESET_ID, getClientOperatingModelMeta } from '@reachinternational/utils';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 
 export interface ClientItemData {
@@ -29,6 +29,7 @@ export interface ClientItemData {
   billing_pincode?: string;
   maintenance_allowance_minutes?: number;
   shift_type?: 'fixed' | 'variable';
+  machine_type?: 'fixed' | 'variable';
   status: 'active' | 'inactive';
 }
 
@@ -74,6 +75,8 @@ export interface ClientModalProps {
   setAllowanceMinutes: (val: string) => void;
   shiftType?: 'fixed' | 'variable';
   setShiftType?: (val: 'fixed' | 'variable') => void;
+  machineType?: 'fixed' | 'variable';
+  setMachineType?: (val: 'fixed' | 'variable') => void;
   selectedPresetId: string;
   setSelectedPresetId: (val: string) => void;
   onSave: () => void;
@@ -121,6 +124,8 @@ export const ClientModal: React.FC<ClientModalProps> = ({
   setAllowanceMinutes,
   shiftType = 'fixed',
   setShiftType,
+  machineType = 'fixed',
+  setMachineType,
   selectedPresetId,
   setSelectedPresetId,
   onSave,
@@ -448,18 +453,65 @@ export const ClientModal: React.FC<ClientModalProps> = ({
             </View>
           </View>
 
-          {/* Section 5: Shift Operating Model & Templates */}
+          {/* Section 5: Operational Model Matrix (Machine × Shift) */}
           <View style={[styles.formSection, { borderColor: theme.colors.hairline, backgroundColor: theme.colors.canvas }]}>
-            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, textTransform: 'uppercase', marginBottom: 4 }}>
-              Shift Operating Model
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4, gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <SlidersHorizontal size={14} color={theme.colors.primary} />
+                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, textTransform: 'uppercase' }}>
+                  Operational Model Matrix
+                </Text>
+              </View>
+              <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: isDark ? '#082f49' : '#e0f2fe', borderWidth: 1, borderColor: isDark ? '#0369a1' : '#bae6fd' }}>
+                <Text variant="micro" weight="semibold" style={{ color: isDark ? '#7dd3fc' : '#0284c7' }}>
+                  {getClientOperatingModelMeta(machineType, shiftType).summaryLabel}
+                </Text>
+              </View>
+            </View>
+
+            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, marginTop: 4, marginBottom: 4 }}>
+              Machine Allocation Model
             </Text>
-            <Text variant="caption" style={{ color: theme.colors.mute, marginBottom: 8 }}>
-              Choose fixed client shift schedules or variable working hours (operators enter manual clock times and shifts stay null).
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+              {([
+                { value: 'fixed' as const, title: 'Fixed Machine', sub: 'Assigned M/C only' },
+                { value: 'variable' as const, title: 'Variable Machine', sub: 'Any client rented M/C' },
+              ]).map((opt) => {
+                const isSelected = machineType === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    variant="cardSelect"
+                    haptic="select"
+                    onPress={() => setMachineType?.(opt.value)}
+                    style={{
+                      flex: 1,
+                      borderWidth: 1.5,
+                      borderColor: isSelected ? theme.colors.primary : theme.colors.hairline,
+                      backgroundColor: isSelected ? (isDark ? 'rgba(0, 112, 243, 0.1)' : 'rgba(0, 112, 243, 0.05)') : theme.colors.canvasElevated,
+                      borderRadius: radiusNumeric.sm,
+                      padding: 10,
+                      minHeight: 44,
+                    }}
+                  >
+                    <Text variant="body" weight="semibold" style={{ color: isSelected ? theme.colors.primary : theme.colors.ink }}>
+                      {opt.title}
+                    </Text>
+                    <Text variant="caption" style={{ color: isSelected ? theme.colors.primary : theme.colors.mute }}>
+                      {opt.sub}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, marginBottom: 4 }}>
+              Shift Timing Model
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {([
-                { value: 'fixed' as const, title: 'Fixed Shifts', sub: 'Client creates shifts' },
-                { value: 'variable' as const, title: 'Variable Shift', sub: 'Manual clock entry' },
+                { value: 'fixed' as const, title: 'Fixed Shift', sub: 'Assigned fixed shift' },
+                { value: 'variable' as const, title: 'Variable Shift', sub: 'Custom start/end time' },
               ]).map((opt) => {
                 const isSelected = shiftType === opt.value;
                 return (
@@ -471,6 +523,8 @@ export const ClientModal: React.FC<ClientModalProps> = ({
                       setShiftType?.(opt.value);
                       if (opt.value === 'variable') {
                         setSelectedPresetId('none');
+                      } else if (!selectedPresetId || selectedPresetId === 'none' || selectedPresetId === 'custom') {
+                        setSelectedPresetId(DEFAULT_CLIENT_SHIFT_PRESET_ID);
                       }
                     }}
                     style={{
@@ -493,9 +547,28 @@ export const ClientModal: React.FC<ClientModalProps> = ({
                 );
               })}
             </View>
+
+            <View
+              style={{
+                marginTop: 10,
+                padding: 10,
+                borderRadius: radiusNumeric.sm,
+                borderWidth: 1,
+                borderColor: isDark ? 'rgba(2, 132, 199, 0.35)' : '#bae6fd',
+                backgroundColor: isDark ? 'rgba(2, 132, 199, 0.12)' : '#f0f9ff',
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                gap: 6,
+              }}
+            >
+              <Lock size={13} color={theme.colors.primary} style={{ marginTop: 2 }} />
+              <Text variant="caption" style={{ color: theme.colors.ink, flex: 1 }}>
+                {getClientOperatingModelMeta(machineType, shiftType).operatorRuleSummary}
+              </Text>
+            </View>
           </View>
 
-          {!editingClient && shiftType !== 'variable' && (
+          {(!editingClient || editingClient.shift_type === 'variable') && shiftType !== 'variable' && (
             <View style={[styles.formSection, { borderColor: theme.colors.hairline, backgroundColor: theme.colors.canvas }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                 <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink, textTransform: 'uppercase' }}>

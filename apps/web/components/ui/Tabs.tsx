@@ -130,7 +130,7 @@ export function Tabs({
             type="button"
             disabled={tab.disabled}
             onClick={() => handleTabClick(tab.id)}
-            className={`group group/tab interactive-parent relative px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap cursor-pointer ${
+            className={`group group/tab interactive-parent relative px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 motion-press select-none whitespace-nowrap cursor-pointer ${
               isActive
                 ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-xs font-bold"
                 : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-canvas)]/50"

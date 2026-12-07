@@ -1,102 +1,58 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
-import { spacingNumeric } from '@reachinternational/design-tokens';
+import { View, StyleSheet } from 'react-native';
+import { dashboardGap, useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 
-export interface KPIGridProps {
+interface KPIGridProps {
   children: React.ReactNode;
-  columns?: 1 | 2 | 3 | 4 | 5 | 6;
-  style?: any;
+  /** Column count authored on the web dashboard; resolved per breakpoint like Tailwind classes. */
+  columns?: 2 | 3 | 4 | 5 | 6;
+  style?: object;
 }
 
+/**
+ * KPIGrid — the single KPI layout primitive for every role dashboard.
+ *
+ * Web parity: `grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-5` style classes resolve to
+ * the same column counts here through useDashboardBreakpoints, and the web rule
+ * `[&>*:last-child:nth-child(odd)]:col-span-2` (a lone last card filling the row) is reproduced
+ * for the 5-column layout on phones.
+ *
+ * Gutters are produced by half-gap padding inside each cell over a negative-margin container, so
+ * widths stay exact percentages and the gap never overflows the row (RN percentage widths ignore
+ * the flex `gap`).
+ */
 export const KPIGrid: React.FC<KPIGridProps> = ({ children, columns = 4, style }) => {
-  const { width } = useWindowDimensions();
-  const isTablet = width > 640 && width < 1024;
-  const isDesktop = width >= 1024;
+  const { breakpoint, columnsFor } = useDashboardBreakpoints();
+  const cols = columnsFor(columns);
+  const gap = dashboardGap(breakpoint);
+  const items = React.Children.toArray(children);
+  const fillLoneLastCard = columns === 5 && breakpoint === 'mobile' && items.length % 2 === 1;
 
-  let effectiveCols = 2;
-  if (columns === 1) {
-    effectiveCols = 1;
-  } else if (isDesktop) {
-    effectiveCols = columns;
-  } else if (isTablet) {
-    if (columns === 2) {
-      effectiveCols = 2;
-    } else if (columns === 3) {
-      effectiveCols = 3;
-    } else if (columns === 5 && width >= 768) {
-      effectiveCols = 5;
-    } else if (columns === 6 && width >= 860) {
-      effectiveCols = 6;
-    } else {
-      effectiveCols = Math.min(columns, 4);
-    }
-  } else {
-    effectiveCols = Math.min(columns, 2);
-  }
-
-  const validChildren = React.Children.toArray(children).filter(Boolean);
-
-  if (Platform.OS === 'web') {
-    return (
-      <View
-        style={[
-          {
-            display: 'grid' as any,
-            gridTemplateColumns: `repeat(${effectiveCols}, minmax(0, 1fr))` as any,
-            gap: spacingNumeric.sm,
-            width: '100%',
-          },
-          style,
-        ]}
-      >
-        {validChildren.map((child, index) => (
+  return (
+    <View style={[styles.grid, { marginHorizontal: -gap / 2 }, style]}>
+      {items.map((child, index) => {
+        const isLoneLast = fillLoneLastCard && index === items.length - 1;
+        return (
           <View
             key={index}
             style={{
-              height: '100%',
-              minWidth: 0,
-              minHeight: 104,
-              display: 'flex' as any,
-              flexDirection: 'column' as any,
+              width: isLoneLast ? '100%' : `${100 / cols}%`,
+              paddingHorizontal: gap / 2,
+              paddingBottom: gap,
             }}
           >
             {child}
           </View>
-        ))}
-      </View>
-    );
-  }
-
-  // Native iOS / Android: flex wrapping with explicit percentage width per item
-  const itemPercent =
-    effectiveCols === 1
-      ? '100%'
-      : effectiveCols === 3
-      ? '31.5%'
-      : effectiveCols === 4
-      ? '23.2%'
-      : effectiveCols === 5
-      ? '18.2%'
-      : effectiveCols === 6
-      ? '14.9%'
-      : '48.5%';
-
-  return (
-    <View style={[styles.nativeGrid, style]}>
-      {validChildren.map((child, index) => (
-        <View key={index} style={{ width: itemPercent, minHeight: 104 }}>
-          {child}
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  nativeGrid: {
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacingNumeric.sm,
     width: '100%',
   },
 });

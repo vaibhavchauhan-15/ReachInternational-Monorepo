@@ -168,7 +168,7 @@ try {
   assert(!operatorCardContent.includes('title="LAST RECORDED METER (HMR)"'), 'OperatorDashboardCard suppresses Last Recorded Meter card');
 
   // Test 8: Validate /users Workflow Verification (RBAC, Assignment, Deletion, Status, Layout)
-  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users.tsx');
+  const usersScreenPath = path.join(__dirname, 'app', '(app)', 'users', 'index.tsx');
   const userDetailModalPath = path.join(__dirname, 'components', 'users', 'UserDetailModal.tsx');
   const assignMachineModalPath = path.join(__dirname, 'components', 'users', 'AssignMachineModal.tsx');
   const assignSupervisorModalPath = path.join(__dirname, 'components', 'users', 'AssignSupervisorModal.tsx');
@@ -214,6 +214,15 @@ try {
 
   // Status Toggling & Rollback
   assert(usersContent.includes('setStatusConfirmUser(targetUser)'), 'users.tsx requires explicit confirmation for status change');
+assert(usersContent.includes("const { data: pendingRequestsData, refetch: refetchPendingRequests } = usePendingApprovalRequests("), 'users.tsx reads pending approvals from the approval_counts RPC only');
+assert(!usersContent.includes("from('approval_requests')"), 'users.tsx keeps zero table-count fallback for approvals');
+assert(usersContent.includes('useUsersDirectory({') && usersContent.includes("enabled: Boolean(canAccessUsers)"), 'users.tsx gates the directory query on the permission check');
+assert(usersContent.includes('ALL hooks') || /if \(currentUserRole && !canAccessUsers\)/.test(usersContent), 'users.tsx permission guard runs below every hook');
+assert(!usersContent.includes("|| 'super_admin'"), 'users.tsx never falls back to super_admin');
+assert(usersContent.includes("router.push({ pathname: '/(app)/users/[id]', params: { id: u.id } })"), 'users.tsx navigates to the single detail route (no inline detail view)');
+assert(!usersContent.includes('setSelectedUser') && !usersContent.includes('<UserDetailView'), 'users.tsx no longer renders an inline UserDetailView');
+assert(usersContent.includes('totalUsersCount') && usersContent.includes('directorySummary?.total ?? 0'), 'users.tsx separates KPI total (summary) from filtered total');
+assert(usersContent.includes('fetchUsersForExport(') && !usersContent.includes("from('users')\n              .select"), 'users.tsx exports through the shared directory RPC');
   assert(usersContent.includes('statusSubmittingRef.current'), 'users.tsx implements statusSubmittingRef double-tap lock');
   assert(usersContent.includes("'toggle_user_status_atomic'"), 'users.tsx calls toggle_user_status_atomic RPC');
   assert(usersContent.includes('haptics.reject()') && usersContent.includes('prev.map((u) => (u.id === statusConfirmUser.id ? { ...u, status: updatedStatus } : u))'), 'users.tsx preserves UI integrity and provides haptics on status update');
@@ -228,17 +237,19 @@ try {
     usersContent.includes('handleTriggerResetPassword') && (usersContent.includes('handleTriggerResetPassword(u)') || userActionsPopoverContent.includes('onResetPassword')),
     'users.tsx More Actions menu includes password triggers'
   );
-  assert(
-    (usersContent.includes('onOpenMoreActions?.(u') || userTouchCardContent.includes('onOpenMoreActions?.(u')) &&
-      (usersContent.includes('onAssignMachine(u)') || userTouchCardContent.includes('onAssignMachine(u)') || userTouchCardContent.includes('onAssignMachine?.(u)')) &&
-      (usersContent.includes('onAssignSupervisor(u)') || userTouchCardContent.includes('onAssignSupervisor(u)') || userTouchCardContent.includes('onAssignSupervisor?.(u)')),
-    'UserTouchCard includes canonical 3-action toolbar with More, Assign Machine, and Supervisor'
-  );
+assert(
+  (usersContent.includes('onOpenMoreActions?.(u') || userTouchCardContent.includes('onOpenMoreActions?.(u')) &&
+  (userActionsPopoverContent.includes('onAssignMachine(user)') || userTouchCardContent.includes('onAssignMachine(u)')) &&
+  (userActionsPopoverContent.includes('onAssignSupervisor(user)') || userTouchCardContent.includes('onAssignSupervisor(u)')),
+  'UserTouchCard routes More, Assign Machine and Supervisor through the one actions sheet'
+);
   assert(userDetailContent.includes('<DeleteUserConfirmDialog') && userDetailContent.includes('<ConfirmDialog'), 'UserDetailModal maintains 100% parity with confirmation dialogs');
 
   // Responsive Layout & Ergonomics
   assert(sheetContent.includes("maxWidth: 640") && sheetContent.includes("alignItems: 'center'"), 'Sheet.tsx centers and constrains maxWidth to 640px for wide viewports');
-  assert(usersContent.includes("maxWidth: 560") && usersContent.includes("alignSelf: 'center'"), 'users.tsx constrains moreActionsSheetContent maxWidth to 560px');
+  assert(userActionsPopoverContent.includes('<Sheet') && !userActionsPopoverContent.includes('position:'), 'UserActionsPopover renders the canonical Sheet (no hand-positioned popover)');
+assert(userTouchCardContent.includes('accessibilityState={{ selected: isSelected }}'), 'UserTouchCard exposes accessibilityState.selected');
+assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.includes('shadowOpacity'), 'UserTouchCard renders no per-card elevation/shadow');
   assert(usersContent.includes("maxWidth: 1200") && usersContent.includes("alignSelf: 'center'"), 'users.tsx constrains scrollContent maxWidth to 1200px');
   assert(usersContent.includes('hitSlopToMin48'), 'UserTouchCard uses hitSlopToMin48 for minimum 48px touch ergonomic compliance');
 
@@ -311,8 +322,12 @@ try {
   const useOpsDataContent = fs.readFileSync(path.join(__dirname, 'lib', 'hooks', 'useOperationsData.ts'), 'utf8');
   const operatorEntryContent = fs.readFileSync(path.join(__dirname, 'components', 'operations', 'MobileOperatorEntryCard.tsx'), 'utf8');
 
-  assert(useOpsDataContent.includes("console.error('[useTodayShiftMonitor] RPC Error:', error);") && useOpsDataContent.includes('throw error;'), 'useTodayShiftMonitor throws on RPC error (zero error masking)');
-  assert(useOpsDataContent.includes("console.error('[useOperatorEntryContext] RPC Error:', error);") && useOpsDataContent.includes('throw error;'), 'useOperatorEntryContext throws on RPC error (zero error masking)');
+  assert(useOpsDataContent.includes("reportRpcFailure('useTodayShiftMonitor', error);") && useOpsDataContent.includes('throw error;'), 'useTodayShiftMonitor throws on RPC error (zero error masking)');
+  assert(useOpsDataContent.includes("reportRpcFailure('useOperatorEntryContext', error);") && useOpsDataContent.includes('throw error;'), 'useOperatorEntryContext throws on RPC error (zero error masking)');
+ assert(useOpsDataContent.includes('isNetworkError(error)') && useOpsDataContent.includes('reportedTransportFailures'), 'useTodayShiftMonitor classifies transport/DNS failures and dedupes offline warnings');
+ assert(useOpsDataContent.includes('function reportRpcFailure(') && useOpsDataContent.includes('console.warn('), 'useTodayShiftMonitor warns once on offline/DNS failures instead of painting red LogBox');
+ const errorStateContent = fs.readFileSync(path.join(__dirname, 'components', 'ui', 'ErrorState.tsx'), 'utf8');
+ assert(errorStateContent.includes('isNetworkError(error)') && errorStateContent.includes('@reachinternational/utils'), 'ErrorState classifies Android UnknownHostException / DNS failures as network (zero host leakage)');
   assert(operatorEntryContent.includes('isError && !entryContext') && operatorEntryContent.includes('<ErrorState'), 'MobileOperatorEntryCard renders ErrorState on query failure');
   assert(operatorEntryContent.includes('No Equipment Assigned') && operatorEntryContent.includes('<EmptyState'), 'MobileOperatorEntryCard renders EmptyState when unassigned');
   assert(operatorEntryContent.includes('isMeterRegressed') && operatorEntryContent.includes('<FormError'), 'MobileOperatorEntryCard validates meter regression via FormError');
@@ -429,15 +444,11 @@ try {
   assert(dropdownFilterCheck.includes('DropdownOptionRow = React.memo'), 'DropdownOptionRow is memoized');
   assert(!dropdownFilterCheck.includes('setWindowWidth'), 'DropdownFilterSelector eliminates unused windowWidth state');
 
-  const machineFilterCheck = fs.readFileSync(path.join(__dirname, 'components/machines/MachineFilterSidebar.tsx'), 'utf8');
-  assert(!machineFilterCheck.includes('index={1}'), 'MachineFilterSidebar removes numbered section prefixes');
-  assert(machineFilterCheck.includes('title="Rental Status"'), 'MachineFilterSidebar uses clean Rental Status title');
-  assert(machineFilterCheck.includes('title="Health Status"'), 'MachineFilterSidebar uses clean Health Status title');
-  assert(machineFilterCheck.includes('title="Client Allocation"'), 'MachineFilterSidebar uses clean Client Allocation title');
-  assert(machineFilterCheck.includes('title="Site Supervisor"'), 'MachineFilterSidebar uses clean Site Supervisor title');
-  assert(machineFilterCheck.includes('title="Sort By"'), 'MachineFilterSidebar uses clean Sort By title');
-  assert(!machineFilterCheck.includes('subtitle="Filter equipment by rental availability status"'), 'MachineFilterSidebar eliminates redundant subtitles');
-  assert(!machineFilterCheck.includes('subtitle="Category-wise fleet equipment refinement"'), 'MachineFilterSidebar eliminates header subtitle');
+  const canonicalSidebarCheck = fs.readFileSync(path.join(__dirname, 'components/ui/FilterSidebar.tsx'), 'utf8');
+  assert(canonicalSidebarCheck.includes('export const FilterCategoryCard'), 'canonical FilterSidebar exports FilterCategoryCard');
+  assert(canonicalSidebarCheck.includes('export interface FilterSidebarProps'), 'canonical FilterSidebar exports its props contract');
+  assert(!fs.existsSync(path.join(__dirname, 'components/machines/MachineFilterSidebar.tsx')), 'Legacy MachineFilterSidebar component is eradicated');
+  assert(!fs.existsSync(path.join(__dirname, 'components/machines/MachineFilterPanel.tsx')), 'Legacy MachineFilterPanel component is eradicated');
 
   // Test 179: Validate Universal Filters & Sorting and Duplicate Modal Eradication
   const todayShiftCheck = fs.readFileSync(path.join(__dirname, 'components/operations/MobileTodayShiftMonitorTab.tsx'), 'utf8');
@@ -506,25 +517,25 @@ try {
   assert(searchInputCheck182.includes('leftIconWrapper: {') && searchInputCheck182.includes('clearBtn: {'), 'SearchInput protects left icon and clear button with flexShrink: 0');
 
   const shiftMonitorCheck182 = fs.readFileSync(path.join(__dirname, 'components/operations/MobileTodayShiftMonitorTab.tsx'), 'utf8').replace(/\r\n/g, '\n');
-  assert(shiftMonitorCheck182.includes('<View style={styles.searchContainer}>'), 'MobileTodayShiftMonitorTab wraps SearchInput in searchContainer');
-  assert(shiftMonitorCheck182.includes('searchContainer: {\n    flex: 1,\n    minWidth: 0'), 'MobileTodayShiftMonitorTab searchContainer has flex: 1 and minWidth: 0');
-  assert(shiftMonitorCheck182.includes('filterToggleBtn: {') && shiftMonitorCheck182.includes('quickResetBtn: {'), 'MobileTodayShiftMonitorTab styles filter and reset buttons');
+  assert(shiftMonitorCheck182.includes('<FilterToolbar'), 'MobileTodayShiftMonitorTab delegates search & filter layout to canonical FilterToolbar');
+  assert(shiftMonitorCheck182.includes('<FilterOptionGroup'), 'MobileTodayShiftMonitorTab uses fast inline FilterOptionGroup');
+  assert(!shiftMonitorCheck182.includes('styles.toolbarTopRow'), 'MobileTodayShiftMonitorTab eradicates bespoke overlapping toolbarTopRow');
 
   const operatorHistCheck182 = fs.readFileSync(path.join(__dirname, 'components/operations/MobileOperatorHistoryTab.tsx'), 'utf8').replace(/\r\n/g, '\n');
-  assert(operatorHistCheck182.includes('<View style={styles.searchContainer}>'), 'MobileOperatorHistoryTab wraps SearchInput in searchContainer');
-  assert(operatorHistCheck182.includes('searchContainer: {\n    flex: 1,\n    minWidth: 0'), 'MobileOperatorHistoryTab searchContainer has flex: 1 and minWidth: 0');
+  assert(operatorHistCheck182.includes('<FilterToolbar'), 'MobileOperatorHistoryTab delegates search & filter layout to canonical FilterToolbar');
+  assert(!operatorHistCheck182.includes('styles.searchFilterRow'), 'MobileOperatorHistoryTab eradicates bespoke searchFilterRow');
 
-  const machinePanelCheck182 = fs.readFileSync(path.join(__dirname, 'components/machines/MachineFilterPanel.tsx'), 'utf8').replace(/\r\n/g, '\n');
-  assert(machinePanelCheck182.includes('searchContainer: {\n    flex: 1,\n    minWidth: 0'), 'MachineFilterPanel searchContainer defines minWidth: 0');
+  const canonicalSidebarLayoutCheck = fs.readFileSync(path.join(__dirname, 'components/ui/FilterSidebar.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  assert(canonicalSidebarLayoutCheck.includes('categorySection: {'), 'FilterSidebar defines the shared categorySection layout');
 
-  const userPanelCheck182 = fs.readFileSync(path.join(__dirname, 'components/users/UserFiltersPanel.tsx'), 'utf8').replace(/\r\n/g, '\n');
-  assert(userPanelCheck182.includes('searchContainer: {\n    flex: 1,\n    minWidth: 0'), 'UserFiltersPanel searchContainer defines minWidth: 0');
+  assert(!fs.existsSync(path.join(__dirname, 'components/machines/MachineFilterPanel.tsx')), 'Legacy MachineFilterPanel search container is eradicated');
+  assert(!fs.existsSync(path.join(__dirname, 'components/users/UserFiltersPanel.tsx')), 'Legacy UserFiltersPanel search container is eradicated');
 
   const filterToolbarCheck182 = fs.readFileSync(path.join(__dirname, 'components/ui/FilterToolbar.tsx'), 'utf8').replace(/\r\n/g, '\n');
   assert(filterToolbarCheck182.includes('searchFlexWrap: {\n    flex: 1,\n    minWidth: 0'), 'FilterToolbar searchFlexWrap defines minWidth: 0');
 
   const attendanceToolbarCheck182 = fs.readFileSync(path.join(__dirname, 'app/(app)/attendance.tsx'), 'utf8').replace(/\r\n/g, '\n');
-  assert(attendanceToolbarCheck182.includes('searchContainer: {\n    flex: 1,\n    minWidth: 0'), 'Attendance screen searchContainer defines minWidth: 0');
+  assert(attendanceToolbarCheck182.includes('<FilterToolbar'), 'Attendance screen delegates search & filter layout to canonical FilterToolbar');
 
   // Test 183: Centralized Native Badges with Light & Dark Theme Tokens, Roles, and Universal Reuse
   const badgeCheck183 = fs.readFileSync(path.join(__dirname, 'components/ui/Badge.tsx'), 'utf8');
@@ -562,21 +573,19 @@ try {
   assert(!clientsCheck183.includes('#064e3b26'), 'clients.tsx eradicates transparent #064e3b26 in favor of 100% solid opaque Badge');
   assert(!clientsCheck183.includes('#78350f26'), 'clients.tsx eradicates transparent #78350f26 in favor of 100% solid opaque Badge');
 
-  // Test 184: Running Logs Screen Redesign & Visual Parity with Web App
+  // Test 184: Running Logs Screen — Canonical Filter Toolbar + Sidebar
   const runningLogsScreenCheck184 = fs.readFileSync(path.join(__dirname, 'app/(app)/running-logs.tsx'), 'utf8');
-  assert(runningLogsScreenCheck184.includes('RunningLogFilterPanel'), 'running-logs.tsx orchestrates RunningLogFilterPanel');
+  assert(runningLogsScreenCheck184.includes('<FilterToolbar'), 'running-logs.tsx renders canonical FilterToolbar');
+  assert(runningLogsScreenCheck184.includes('<FilterSidebar'), 'running-logs.tsx renders canonical FilterSidebar');
+  assert(!runningLogsScreenCheck184.includes('RunningLogFilterPanel'), 'running-logs.tsx eradicates legacy RunningLogFilterPanel');
   assert(runningLogsScreenCheck184.includes('RunningLogSummaryCard'), 'running-logs.tsx renders RunningLogSummaryCard');
   assert(runningLogsScreenCheck184.includes('RunningLogMachineHeaderCard'), 'running-logs.tsx renders RunningLogMachineHeaderCard');
   assert(runningLogsScreenCheck184.includes('RunningLogShiftCard'), 'running-logs.tsx renders RunningLogShiftCard');
   assert(runningLogsScreenCheck184.includes('useOperationsMasterData'), 'running-logs.tsx queries centralized master data hook');
   assert(runningLogsScreenCheck184.includes('useOperationsLogs'), 'running-logs.tsx queries operations logs with TanStack Query');
+  assert(runningLogsScreenCheck184.includes('title="Client"') && runningLogsScreenCheck184.includes('title="Month"'), 'running-logs.tsx sidebar exposes clean Client and Month categories');
 
-  const filterPanelCheck184 = fs.readFileSync(path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx'), 'utf8');
-  assert(filterPanelCheck184.includes('SegmentedToggle'), 'RunningLogFilterPanel renders SegmentedToggle for mode selection');
-  assert(filterPanelCheck184.includes("id: 'machine', label: 'Machine'"), 'RunningLogFilterPanel provides Machine view option');
-  assert(filterPanelCheck184.includes("id: 'client', label: 'Clients'"), 'RunningLogFilterPanel provides Clients view option');
-  assert(filterPanelCheck184.includes("id: 'operator', label: 'Operator'"), 'RunningLogFilterPanel provides Operator view option');
-  assert(filterPanelCheck184.includes('inlineDescription'), 'RunningLogFilterPanel passes inlineDescription to SearchableSelect');
+  assert(!fs.existsSync(path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx')), 'Legacy RunningLogFilterPanel component file is eradicated');
 
   const shiftCardCheck184 = fs.readFileSync(path.join(__dirname, 'components/operations/RunningLogShiftCard.tsx'), 'utf8');
   assert(shiftCardCheck184.includes('export function formatExcelDate('), 'RunningLogShiftCard exports formatExcelDate');
@@ -594,14 +603,13 @@ try {
   assert(operationsDataHookCheck184.includes(".from('client_sites')"), 'useOperationsData queries client_sites table');
   assert(operationsDataHookCheck184.includes("clientSites,"), 'useOperationsData integrates clientSites in master data');
 
-  // Test 185: Attendance & Running Logs Feedback Polish: Operator EMP ID, Month Badges Removal, Separate Start/End CustomDatePicker, Quiet Empty State
+  // Test 185: Attendance & Running Logs Feedback Polish: Operator EMP ID, Quiet Empty State, Separate Start/End CustomDatePicker
   assert(operationsDataHookCheck184.includes('employee_id?: string | null;'), 'useOperationsData defines employee_id on OperatorRecord');
   assert(operationsDataHookCheck184.includes("select('id, employee_id, full_name"), 'useOperationsData queries employee_id in users query');
 
-  assert(filterPanelCheck184.includes('code: o.employee_id || undefined'), 'RunningLogFilterPanel displays operator EMP ID as code');
-  assert(!filterPanelCheck184.includes("code: 'OP'"), 'RunningLogFilterPanel eradicates hardcoded OP code badge');
-  assert(!filterPanelCheck184.includes("code: 'JAN'"), 'RunningLogFilterPanel eradicates code badges from MONTH_OPTIONS');
-  assert(!filterPanelCheck184.includes("code: 'CUST'"), 'RunningLogFilterPanel eradicates CUST badge from custom month option');
+  assert(runningLogsScreenCheck184.includes('EMP:'), 'running-logs.tsx surfaces operator EMP ID in the filter sidebar');
+  assert(!runningLogsScreenCheck184.includes("code: 'OP'"), 'running-logs.tsx eradicates hardcoded OP code badge');
+  assert(!runningLogsScreenCheck184.includes("code: 'JAN'"), 'running-logs.tsx eradicates code badges from month options');
 
   assert(!fs.existsSync(path.join(__dirname, 'components/ui/DateRangePicker.tsx')), 'DateRangePicker extra component is eradicated');
 
@@ -609,17 +617,17 @@ try {
   assert(!uiIndexCheck185.includes("export * from './DateRangePicker'"), 'components/ui/index.ts does not export DateRangePicker');
   assert(uiIndexCheck185.includes("export * from './CustomDatePicker'"), 'components/ui/index.ts exports CustomDatePicker');
 
-  assert(!filterPanelCheck184.includes('<DateRangePicker'), 'RunningLogFilterPanel eradicates DateRangePicker extra component');
-  assert(filterPanelCheck184.includes('<CustomDatePicker'), 'RunningLogFilterPanel reuses canonical CustomDatePicker');
-  assert(filterPanelCheck184.includes('label="Start Date"'), 'RunningLogFilterPanel includes separate Start Date picker');
-  assert(filterPanelCheck184.includes('label="End Date"'), 'RunningLogFilterPanel includes separate End Date picker');
+  assert(runningLogsScreenCheck184.includes('<CustomDatePicker'), 'running-logs.tsx reuses canonical CustomDatePicker');
+  assert(runningLogsScreenCheck184.includes('label="Start Date"'), 'running-logs.tsx includes separate Start Date picker');
+  assert(runningLogsScreenCheck184.includes('label="End Date"'), 'running-logs.tsx includes separate End Date picker');
 
   assert(runningLogsScreenCheck184.includes('quietEmptyCard'), 'running-logs.tsx renders clean quiet empty card on filtered results');
   assert(runningLogsScreenCheck184.includes('RunningLogSummaryCard'), 'running-logs.tsx preserves summary card visibility during filtering');
 
+
   // Test 200: Unparented Text Node & Empty String Children Prevention
   const machineDetailViewCheck = fs.readFileSync(path.join(__dirname, 'components/machines/MachineDetailView.tsx'), 'utf8');
-  assert(machineDetailViewCheck.includes('(activeLogFilterCount > 0 || logSearch.length > 0)'), 'MachineDetailView uses boolean length check for logSearch active filters');
+  assert(machineDetailViewCheck.includes('<FilterToolbar') && machineDetailViewCheck.includes('activeFilters={activeLogFilterChips}'), 'MachineDetailView renders active log filters via type-safe FilterToolbar');
   assert(!machineDetailViewCheck.includes('(activeLogFilterCount > 0 || logSearch) &&'), 'MachineDetailView eradicates unparented empty string condition');
 
   const emptyStateCheck = fs.readFileSync(path.join(__dirname, 'components/ui/EmptyState.tsx'), 'utf8');
@@ -661,10 +669,84 @@ try {
   assert(docCacheCheck.includes('shareDocumentReliable'), 'documentCache exports reliable share helper');
   assert(docCacheCheck.includes('localFileCache'), 'documentCache caches local files to avoid duplicate transfers');
 
-  // Test 250: Canonical Press Feedback System & CI Static Guard (Run 2)
+  // Test 245: Shared Zod Schema Runtime Compatibility (Expo Go / Hermes module-scope crash guard)
+const validationSrcDir = path.join(__dirname, '..', '..', 'packages', 'validation', 'src');
+const validationSourceFiles = fs
+.readdirSync(validationSrcDir)
+.filter((file) => (file.endsWith('.ts') || file.endsWith('.tsx')) && !file.includes('.test.'));
+const zodChainMatches = (source) => [
+...(source.match(/z\.string\(\)\s*\.guid\(/g) || []),
+...(source.match(/z\.string\(\)\s*\.uuid\(/g) || []),
+];
+const zodChainOffenders = validationSourceFiles.filter((file) =>
+zodChainMatches(fs.readFileSync(path.join(validationSrcDir, file), 'utf8')).length > 0
+);
+assert(
+zodChainOffenders.length === 0,
+`Shared validation schemas avoid Zod 3-only string validators (offenders: ${zodChainOffenders.join(', ') || 'none'})`
+);
+
+const machineSchemaSource = fs.readFileSync(path.join(validationSrcDir, 'machine.ts'), 'utf8');
+assert(
+machineSchemaSource.includes('z.guid('),
+`CreateMachineSchema uses the Zod 4 z.guid() validator (Expo Go module-scope safe)`
+);
+
+const metroConfigSource = fs.readFileSync(path.join(__dirname, 'metro.config.js'), 'utf8');
+assert(
+metroConfigSource.includes("/[\\\\/]zod@3\\./"),
+`metro.config.js replays zod resolution through the workspace resolver and guards against Zod 3`
+);
+
+// Test 246: Reanimated Worklet UI-Runtime Remote Function Guard (MobileNotificationBell & animation callbacks)
+const notifBellSource = fs.readFileSync(
+  path.join(__dirname, 'components/notifications/MobileNotificationBell.tsx'),
+  'utf8'
+);
+assert(
+  notifBellSource.includes('scheduleOnRN(setDisplayedCount, formatted)') ||
+    notifBellSource.includes('runOnJS(setDisplayedCount)(formatted)'),
+  'MobileNotificationBell schedules setDisplayedCount onto the RN JS runtime instead of calling it synchronously on the UI runtime'
+);
+assert(
+  notifBellSource.includes('if (!finished) return;'),
+  'MobileNotificationBell guards its withTiming completion worklet on finished before mutating state/starting slide-in'
+);
+const withTimingCallbackMatch = notifBellSource.match(/withTiming\([^;]*?\(\s*finished\s*\)\s*=>\s*\{[\s\S]*?\}\s*\)/);
+assert(
+  Boolean(withTimingCallbackMatch) && !/(?<![\w.])setDisplayedCount\s*\(/.test(withTimingCallbackMatch[0]),
+  'MobileNotificationBell withTiming completion worklet never calls setDisplayedCount(...) directly'
+);
+
+// Test 250: Canonical Press Feedback System & CI Static Guard (Run 2)
   console.log('\n[Test Runner]: Executing Mobile Press Feedback Verification Suite...');
   execSync('node test/test-press-feedback.mjs', { cwd: __dirname, stdio: 'inherit' });
   assert(true, 'Mobile Press Feedback Suite passed all verification checks');
+
+  // Test 251: Mobile Menu Overlay & Fast Bottom Navigation Suite
+  console.log('\n[Test Runner]: Executing Mobile Menu Overlay Verification Suite...');
+  execSync('node test/test-menu-overlay.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Mobile Menu Overlay Suite passed all verification checks');
+
+  // Test 252: Scroll-Driven Chrome, Optimized Header, Bell & Bottom Nav Suite
+  console.log('\n[Test Runner]: Executing Scroll Chrome & Header Verification Suite...');
+  execSync('node test/test-scroll-chrome-and-header.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Scroll Chrome & Header Suite passed all verification checks');
+
+  // Test 253: UI-Thread FastAppNavigator & Reanimated Runtime Verification Suite
+  console.log('\n[Test Runner]: Executing Navigation Transitions & Live FastAppNavigator Runtime Suite...');
+  execSync('node test/test-navigation-transitions.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Navigation Transitions & Live FastAppNavigator Runtime Suite passed all verification checks');
+
+  // Test 254: Circular Theme Switching & Optimization Verification Suite
+  console.log('\n[Test Runner]: Executing Circular Theme Switching & Optimization Suite...');
+  execSync('node test/test-theme-switching.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Circular Theme Switching Suite passed all verification checks');
+
+  // Test 255: Today Shift Monitor KPI Strip Interactive Parity & Profiler Suite
+  console.log('\n[Test Runner]: Executing Today Shift Monitor KPI Strip Parity Suite...');
+  execSync('node test/test-today-shift-monitor-kpi-strip.mjs', { cwd: __dirname, stdio: 'inherit' });
+  assert(true, 'Today Shift Monitor KPI Strip Parity Suite passed all verification checks');
 
   console.log(`\n✅ Verification Suite Passed: All ${passed}/${passed + failed} test scenarios verified!`);
   process.exit(failed > 0 ? 1 : 0);

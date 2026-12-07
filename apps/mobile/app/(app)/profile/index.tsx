@@ -13,6 +13,10 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../../lib/auth/useAuth';
 import { useTheme, MobileHeader , Text, useToast, ConfirmDialog } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { Pressable } from '../../../components/ui/touch/Pressable';
 import {
   toProfileView,
@@ -192,6 +196,7 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
   const router = useRouter();
   const { toast } = useToast();
   const insets = useSafeAreaInsets();
+  const chrome = useCollapsibleScrollChrome();
 
   const handleBack = useCallback(() => {
     if (onPressBack) {
@@ -597,41 +602,50 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {/* Top Header: Back arrow + Profile Title + Download Icon in Header + Search Quick Access Icon */}
-      <MobileHeader
-        title="Profile"
-        showBack={true}
-        backRoute={backRoute}
-        onPressBack={handleBack}
-        showQuickAccess={true}
-        rightAction={
-          <Pressable
-            variant="iconButton"
-            hitSlopToMin48
-            style={[
-              styles.headerDownloadBtn,
-              {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
-              },
-            ]}
-            onPress={handleDownloadProfile}
-            accessibilityLabel="Download profile summary"
-          >
-            <Download size={17} color={theme.colors.ink} />
-          </Pressable>
-        }
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Profile"
+          showBack={true}
+          backRoute={backRoute}
+          onPressBack={handleBack}
+          showQuickAccess={true}
+          rightAction={
+            <Pressable
+              variant="iconButton"
+              hitSlopToMin48
+              style={[
+                styles.headerDownloadBtn,
+                {
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+              onPress={handleDownloadProfile}
+              accessibilityLabel="Download profile summary"
+            >
+              <Download size={17} color={theme.colors.ink} />
+            </Pressable>
+          }
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         contentContainerStyle={[
           styles.scrollContent,
           {
             backgroundColor: theme.colors.canvas,
+            paddingTop: chrome.topInset + 16,
             paddingBottom: Math.max(insets.bottom, 16) + 100,
           },
         ]}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.link} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            progressViewOffset={chrome.topInset}
+            tintColor={theme.colors.link}
+          />
         }
       >
         <View style={styles.containerInner}>

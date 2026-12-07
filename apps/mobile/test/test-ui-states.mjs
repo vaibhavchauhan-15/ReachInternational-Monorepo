@@ -85,14 +85,14 @@ assert(uiIndexContent.includes("export * from './FormError'"), 'components/ui ex
 
 const errorStateContent = fs.readFileSync(path.join(mobileDir, 'components/ui/ErrorState.tsx'), 'utf-8');
 assert(errorStateContent.includes('classifyError') && errorStateContent.includes('SQLSTATE'), 'ErrorState classifies and sanitizes raw SQL/database error leaks');
-assert(errorStateContent.includes('haptics.select()'), 'ErrorState triggers tactile haptics on retry interaction');
+assert(errorStateContent.includes('haptic="select"'), 'ErrorState triggers tactile haptics on retry interaction');
 
 const emptyStateContent = fs.readFileSync(path.join(mobileDir, 'components/ui/EmptyState.tsx'), 'utf-8');
 assert(emptyStateContent.includes("'no-results'"), 'EmptyState supports "no-results" variant');
 assert(emptyStateContent.includes("'filtered'"), 'EmptyState supports "filtered" variant');
 
 const permDeniedContent = fs.readFileSync(path.join(mobileDir, 'components/ui/PermissionDeniedView.tsx'), 'utf-8');
-assert(permDeniedContent.includes('haptics.select()'), 'PermissionDeniedView uses haptics on dashboard navigation');
+assert(permDeniedContent.includes('haptic="select"'), 'PermissionDeniedView uses haptics on dashboard navigation');
 
 // 4. Audit Route-Level UI States
 console.log('\n[Suite 4] Route-Level UI State Integration:');
@@ -144,7 +144,7 @@ assert(accountDelContent.includes('<ConfirmDialog'), 'account-deletion/index.tsx
 assert(accountDelContent.includes('<FormError'), 'account-deletion/index.tsx uses FormError for confirmation keyword validation');
 
 // Users Management
-const usersContent = fs.readFileSync(path.join(mobileDir, 'app/(app)/users.tsx'), 'utf-8');
+const usersContent = fs.readFileSync(path.join(mobileDir, 'app/(app)/users/index.tsx'), 'utf-8');
 assert(usersContent.includes('<ErrorState'), 'users.tsx renders ErrorState on initial load failure');
 assert(usersContent.includes('<EmptyState'), 'users.tsx renders EmptyState on empty / filtered user lists');
 assert(usersContent.includes('<ConfirmDialog'), 'users.tsx uses ConfirmDialog for all destructive & approval actions');

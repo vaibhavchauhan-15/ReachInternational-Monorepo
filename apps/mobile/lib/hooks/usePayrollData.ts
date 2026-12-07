@@ -19,6 +19,8 @@ export interface UsePayrollDataOptions {
   month: string; // "YYYY-MM"
   searchQuery?: string;
   payoutFilter?: string; // 'all' | 'pending' | 'disbursed' | 'with_ot' | 'with_deductions'
+  stateFilter?: string;
+  sortBy?: string; // 'sl_no' | 'name_asc' | 'name_desc' | 'highest_net' | 'highest_attended' | 'highest_ot' | 'highest_balance'
   enabled?: boolean;
 }
 
@@ -26,6 +28,8 @@ export function usePayrollData({
   month,
   searchQuery = '',
   payoutFilter = 'all',
+  stateFilter = 'all',
+  sortBy = 'sl_no',
   enabled = true,
 }: UsePayrollDataOptions) {
   const queryClient = useQueryClient();
@@ -70,9 +74,19 @@ export function usePayrollData({
 
   const rawOperators = payrollData?.operators || [];
 
+  const availableStates = useMemo(() => {
+    const unique = new Set<string>();
+    for (const op of rawOperators) {
+      if (op.state && op.state.trim()) {
+        unique.add(op.state.trim());
+      }
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [rawOperators]);
+
   // 2. Filtered & Sorted Operators (Delegated Business Logic)
   const filteredOperators = useMemo(() => {
-    let list = rawOperators;
+    let list = [...rawOperators];
     const q = searchQuery.toLowerCase().trim();
 
     if (q) {
@@ -102,8 +116,33 @@ export function usePayrollData({
       );
     }
 
+    if (stateFilter !== 'all') {
+      const normalizedState = stateFilter.trim().toLowerCase();
+      list = list.filter((op) => (op.state || '').trim().toLowerCase() === normalizedState);
+    }
+
+    list.sort((a, b) => {
+      switch (sortBy) {
+        case 'name_asc':
+          return a.full_name.localeCompare(b.full_name);
+        case 'name_desc':
+          return b.full_name.localeCompare(a.full_name);
+        case 'highest_net':
+          return (b.net_pay || 0) - (a.net_pay || 0) || a.full_name.localeCompare(b.full_name);
+        case 'highest_attended':
+          return (b.attended_days || b.work_days || 0) - (a.attended_days || a.work_days || 0) || a.full_name.localeCompare(b.full_name);
+        case 'highest_ot':
+          return ((b.ot_hours || b.ot_days || 0) - (a.ot_hours || a.ot_days || 0)) || a.full_name.localeCompare(b.full_name);
+        case 'highest_balance':
+          return (b.balance_pay || 0) - (a.balance_pay || 0) || a.full_name.localeCompare(b.full_name);
+        case 'sl_no':
+        default:
+          return (a.sl_no ?? 0) - (b.sl_no ?? 0) || a.full_name.localeCompare(b.full_name);
+      }
+    });
+
     return list;
-  }, [rawOperators, searchQuery, payoutFilter]);
+  }, [rawOperators, searchQuery, payoutFilter, stateFilter, sortBy]);
 
   // 3. Domain Calculation: Summary KPIs
   const summaryKpis: PayrollSummaryKpis = useMemo(() => {
@@ -145,6 +184,7 @@ export function usePayrollData({
     payrollData,
     operators: filteredOperators,
     rawOperators,
+    availableStates,
     summaryKpis,
     isLoading,
     isFetching,

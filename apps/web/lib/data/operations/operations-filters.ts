@@ -18,6 +18,7 @@ export interface OperationsMachineFilterOption {
   status: string | null;
   client_id?: string | null;
   client_shift_type?: "fixed" | "variable" | null;
+  client_machine_type?: "fixed" | "variable" | null;
   hour_meter?: number | null;
 }
 
@@ -28,6 +29,7 @@ export interface OperationsClientFilterOption {
   client_name?: string;
   name?: string;
   shift_type?: "fixed" | "variable" | null;
+  machine_type?: "fixed" | "variable" | null;
   phone?: string | null;
   street?: string | null;
   city?: string | null;
@@ -61,7 +63,7 @@ export const getCachedOperationsMachines = cache(async (): Promise<OperationsMac
       const supabase = createSupabaseAdminClient();
       const { data, error } = await supabase
         .from("machines")
-        .select("id, machine_id, model, serial_number, manufacturer, status, client_id, hour_meter, client:clients!machines_client_id_fkey(shift_type)")
+        .select("id, machine_id, model, serial_number, manufacturer, status, client_id, hour_meter, client:clients!machines_client_id_fkey(shift_type, machine_type)")
         .order("machine_id");
 
       if (error || !data) {
@@ -72,6 +74,7 @@ export const getCachedOperationsMachines = cache(async (): Promise<OperationsMac
       return data.map((m: any) => ({
         ...m,
         client_shift_type: m.client?.shift_type || "fixed",
+        client_machine_type: m.client?.machine_type || "fixed",
         machine_code: m.machine_id,
         machine_name: m.model ? `${m.machine_id} (${m.model})` : m.machine_id,
       }));
@@ -96,7 +99,7 @@ export const getCachedOperationsClients = cache(async (): Promise<OperationsClie
       const supabase = createSupabaseAdminClient();
       const { data, error } = await supabase
         .from("clients")
-        .select("id, code, company_name, phone, street, city, district, state, pincode, status, shift_type")
+        .select("id, code, company_name, phone, street, city, district, state, pincode, status, shift_type, machine_type")
         .eq("status", "active")
         .order("company_name");
 

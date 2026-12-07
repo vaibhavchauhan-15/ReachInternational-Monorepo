@@ -78,6 +78,65 @@ export function sanitizeUserErrorMessage(error: unknown, fallback = "An unexpect
 }
 
 /**
+ * Transport / DNS failure signatures.
+ *
+ * React Native (Hermes) surfaces a dead network or a broken DNS resolver as a native
+ * exception string rather than a typed error, e.g. on Android:
+ * "fetch failed: java.net.UnknownHostException: Unable to resolve host \"<ref>.supabase.co\": No address associated with hostname"
+ * Web surfaces the same class of failure as "TypeError: Failed to fetch".
+ */
+const NETWORK_ERROR_TOKENS: readonly string[] = [
+ "network request failed",
+ "failed to fetch",
+ "fetch failed",
+ "network error",
+ "enotfound",
+ "eai_again",
+ "econnrefused",
+ "econnreset",
+ "enetunreach",
+ "ehostunreach",
+ "unknownhost",
+ "unable to resolve host",
+ "no address associated with hostname",
+ "network is unreachable",
+ "the internet connection appears to be offline",
+ "could not connect to the server",
+ "nsurlerrordomain",
+];
+
+const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
+ "NETWORK_ERROR",
+ "ENOTFOUND",
+ "EAI_AGAIN",
+ "ECONNREFUSED",
+ "ECONNRESET",
+ "ENETUNREACH",
+ "EHOSTUNREACH",
+]);
+
+/**
+ * Detects transport-level failures: offline device, DNS resolution failure, refused or
+ * reset connections. These are expected runtime conditions (never defects), so callers
+ * degrade to cached UI with a retry affordance instead of treating them as crashes.
+ *
+ * Cancellation is NOT a network failure — use `isAbortError` for aborted requests.
+ */
+export function isNetworkError(error: unknown): boolean {
+ if (!error) return false;
+
+ const raw =
+ typeof error === "string"
+ ? error
+ : (error as any)?.message || (error as any)?.error_description || "";
+ const lower = String(raw).toLowerCase();
+ const code = String((error as any)?.code || (error as any)?.status || "").toUpperCase();
+
+ if (NETWORK_ERROR_CODES.has(code)) return true;
+ return NETWORK_ERROR_TOKENS.some((token) => lower.includes(token));
+}
+
+/**
  * Classifies an error into standard categories with friendly titles and sanitized messages.
  * Cross-platform: Used across Web ErrorState, Mobile ErrorState, and API catch handlers.
  */
@@ -99,8 +158,9 @@ export function classifyError(error: unknown): ClassifiedError {
   const lower = rawMessage.toLowerCase();
   const code = String((error as any)?.code || (error as any)?.status || "");
 
-  // 1. Network / Offline
+  // 1. Network / Offline (offline device, DNS failure, refused/reset connection)
   if (
+    isNetworkError(error) ||
     lower.includes("network") ||
     lower.includes("offline") ||
     lower.includes("failed to fetch") ||
@@ -376,9 +436,20 @@ function _sanitizeDatabaseErrorRaw(
     }
 
     // Machine Shift Logs — Machine Duplicate Shift
-    if (combined.includes("uq_machine_hour_logs_machine_date_shift")) {
+    if (
+      combined.includes("uq_machine_hour_logs_machine_date_shift") ||
+      combined.includes("idx_mhl_assignment_log_date_unique")
+    ) {
       return {
-        error: "A log has already been submitted for this machine and shift today.",
+        error: "This shift is already logged for this machine on the selected date.",
+        code: "23505",
+        statusCode: 409,
+      };
+    }
+
+    if (combined.includes("uq_machine_hour_logs_machine_date_standby")) {
+      return {
+        error: "Standby is already logged for this machine on the selected date.",
         code: "23505",
         statusCode: 409,
       };
@@ -456,10 +527,36 @@ function _sanitizeDatabaseErrorRaw(
         statusCode: 400,
       };
     }
-    if (combined.includes("meter_range") || combined.includes("cannot be less than start meter")) {
+    if (
+      combined.includes("meter_range") ||
+      combined.includes("chk_end_meter_gte_start") ||
+      combined.includes("cannot be less than start meter")
+    ) {
       return {
         error: "Ending hour meter reading cannot be less than starting hour meter reading.",
         fieldErrors: { endMeter: "Ending meter must be greater than or equal to starting meter." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("max_running_hours") || combined.includes("cannot exceed 24 hours")) {
+      return {
+        error: "A single shift cannot exceed 24 hours.",
+        fieldErrors: { endMeter: "Running hours cannot exceed 24 hours." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("machine_hour_logs_datetime_order")) {
+      return {
+        error: "Shift end time must be after start time.",
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("chk_mhl_maintenance_bounds")) {
+      return {
+        error: "Maintenance allowance cannot exceed breakdown time.",
         code: "23514",
         statusCode: 400,
       };

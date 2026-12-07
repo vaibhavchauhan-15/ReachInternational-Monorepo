@@ -1457,7 +1457,7 @@ export function UserDetailClient({
       </section>
 
       {/* ─── 4. TAB STRIP (Search removed from profile view) ─── */}
-      <div className="sticky top-12 z-20 -mx-3 border-b border-[var(--color-hairline)] bg-[var(--color-canvas)]/92 px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:top-0">
+      <div className="sticky top-[var(--mobile-chrome-h,48px)] z-20 -mx-3 border-b border-[var(--color-hairline)] bg-[var(--color-canvas)]/92 px-3 py-2 backdrop-blur-md transition-[top] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none sm:-mx-6 sm:px-6 md:top-0">
         <nav
           aria-label="Profile sections"
           className="-mx-1 flex min-w-0 flex-wrap items-center gap-1.5 px-1 py-0.5"

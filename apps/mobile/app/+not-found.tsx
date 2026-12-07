@@ -108,6 +108,32 @@ export default function NotFoundScreen() {
       return <Redirect href="/settings/account/profile" />;
     }
 
+    // Domain singular/plural & convenience route aliases
+    const bare = raw.replace(/^\/\(app\)/, '').replace(/\/$/, '') || '/';
+    if (bare === '/machine') {
+      return <Redirect href="/machines" />;
+    }
+    if (/^\/machines\/[^/]+$/.test(bare)) {
+      const machineParam = bare.split('/').pop() || '';
+      return <Redirect href={`/machines?machineId=${encodeURIComponent(machineParam)}` as any} />;
+    }
+    if (bare === '/client') {
+      return <Redirect href="/clients" />;
+    }
+    if (bare === '/audits') {
+      return <Redirect href="/audit" />;
+    }
+    if (/^\/audits\/[^/]+$/.test(bare)) {
+      const auditId = bare.split('/').pop() || '';
+      return <Redirect href={`/audit/${encodeURIComponent(auditId)}` as any} />;
+    }
+    if (bare === '/quote-request' || bare === '/quote-requests' || bare === '/sales/rfq') {
+      return <Redirect href="/admin/sales/rfq" />;
+    }
+    if (bare === '/marketing-equipment') {
+      return <Redirect href="/marketing/equipment" />;
+    }
+
     // Specific Settings sub-pages aliases
     if (raw.startsWith('/(app)/settings/')) {
       const sub = raw.replace(/^\/\(app\)\/settings\//, '');

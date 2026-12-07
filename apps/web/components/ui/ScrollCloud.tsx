@@ -1,22 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * ScrollCloud — company-standard mobile scroll cloud/dissolve effect.
  *
- * Renders an elegant, feather-light gradient dissolve directly beneath
- * any sticky header that smoothly appears as the user scrolls, softening
- * incoming cards and text as they pass under the header into the canvas background.
- *
- * Fully token-driven (`--color-canvas`) so it adapts seamlessly to both light & dark modes.
- * Adheres strictly to the Vercel Geist design system.
- *
- * Usage:
- *   <div className="sticky top-0 z-40 ...">
- *     <header> ... </header>
- *     <ScrollCloud height={24} intensity="subtle" />
- *   </div>
+ * Updates opacity directly on the DOM node inside requestAnimationFrame
+ * so vertical scrolling produces zero React state re-renders.
  */
 export interface ScrollCloudProps {
   className?: string;
@@ -26,6 +16,8 @@ export interface ScrollCloudProps {
   threshold?: number;
   /** Effect intensity: "subtle" (company standard) | "medium" | "hard" (default: "subtle") */
   intensity?: "subtle" | "medium" | "hard";
+  /** When true, only attach scroll listeners on viewports < 768px */
+  mobileOnly?: boolean;
 }
 
 export function ScrollCloud({
@@ -33,18 +25,31 @@ export function ScrollCloud({
   height = 24,
   threshold = 10,
   intensity = "subtle",
+  mobileOnly = false,
 }: ScrollCloudProps) {
-  const [progress, setProgress] = useState(0);
+  const cloudRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (
+      mobileOnly &&
+      typeof window.matchMedia === "function" &&
+      !window.matchMedia("(max-width: 767px)").matches
+    ) {
+      if (cloudRef.current) {
+        cloudRef.current.style.opacity = "0";
+      }
+      return;
+    }
+
     let raf = 0;
     const update = () => {
       raf = 0;
-      const y =
-        typeof window !== "undefined"
-          ? window.scrollY || document.documentElement.scrollTop || 0
-          : 0;
-      setProgress(y >= threshold ? 1 : y <= 0 ? 0 : y / threshold);
+      const el = cloudRef.current;
+      if (!el) return;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const opacity = y >= threshold ? 1 : y <= 0 ? 0 : y / threshold;
+      el.style.opacity = String(opacity);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
@@ -55,7 +60,7 @@ export function ScrollCloud({
       window.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [threshold]);
+  }, [threshold, mobileOnly]);
 
   // Clean token-driven gradient fade directly into the canvas background without dirty blur masks
   const gradientClass =
@@ -67,9 +72,10 @@ export function ScrollCloud({
 
   return (
     <div
+      ref={cloudRef}
       aria-hidden="true"
       className={`pointer-events-none absolute top-full left-0 right-0 transition-opacity duration-200 ease-out ${className}`}
-      style={{ height, opacity: progress }}
+      style={{ height, opacity: 0 }}
     >
       <div className={`absolute inset-0 ${gradientClass}`} />
     </div>

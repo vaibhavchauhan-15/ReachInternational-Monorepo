@@ -21,6 +21,7 @@ import { Pressable } from '../ui/touch/Pressable';
 import { WifiOff, RefreshCw, AlertCircle } from '../ui/icon';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
+import { setOfflineBannerVisible } from '../../lib/navigation/scrollChromeStore';
 import { OfflineCollisionModal } from './OfflineCollisionModal';
 
 export const OfflineBanner: React.FC = () => {
@@ -39,7 +40,13 @@ export const OfflineBanner: React.FC = () => {
   }
 
   const totalQueued = pendingCount + syncingCount + failedCount + conflictCount;
+  const isBannerVisible = isOffline || totalQueued > 0 || isSyncing;
   const conflictingMutation = queue.find((item) => item.status === 'conflict') || null;
+
+  useEffect(() => {
+    setOfflineBannerVisible(isBannerVisible);
+    return () => setOfflineBannerVisible(false);
+  }, [isBannerVisible]);
 
   // Auto-sync when online: If offline shift entries exist in local storage, sync automatically to cloud DB
   useEffect(() => {
@@ -51,7 +58,7 @@ export const OfflineBanner: React.FC = () => {
   }, [isOffline, pendingCount, failedCount, isSyncing, isChecking, syncNow]);
 
   // Only render if device is offline or if items are currently queued/syncing
-  if (!isOffline && totalQueued === 0 && !isSyncing) {
+  if (!isBannerVisible) {
     return null;
   }
 

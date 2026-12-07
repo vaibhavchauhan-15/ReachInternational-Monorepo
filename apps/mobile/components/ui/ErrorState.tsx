@@ -27,6 +27,7 @@ import {
   ChevronRight,
 } from './icon';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { isNetworkError } from '@reachinternational/utils';
 
 export type ErrorClassification = 'network' | 'timeout' | 'server' | 'permission' | 'generic';
 
@@ -71,9 +72,10 @@ export function classifyError(error: unknown): {
   const lower = rawMessage.toLowerCase();
   const code = String((error as any)?.code || (error as any)?.status || '');
 
-  // 1. Network / Offline
+  // 1. Network / Offline (offline device, DNS failure, refused/reset connection)
   if (
-    lower.includes('network') ||
+    isNetworkError(error) ||
+ lower.includes('network') ||
     lower.includes('offline') ||
     lower.includes('failed to fetch') ||
     lower.includes('connection') ||
@@ -272,6 +274,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
             <Pressable
               variant="buttonPrimary"
               hitSlopToMin48
+              haptic="select"
               onPress={handleRetryPress}
               disabled={isRetrying}
               style={[

@@ -13,6 +13,8 @@ import {
 import { useRouter } from 'expo-router';
 import { useTheme } from '../ui/ThemeProvider';
 import { MobileHeader } from '../ui/MobileHeader';
+import { CollapsibleTopChrome } from '../navigation/CollapsibleTopChrome';
+import { useCollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 
 export interface SettingsScreenContainerProps {
@@ -40,6 +42,7 @@ export function SettingsScreenContainer({
 }: SettingsScreenContainerProps) {
   const { theme } = useTheme();
   const router = useRouter();
+  const chrome = useCollapsibleScrollChrome();
 
   const handleBack = useCallback(() => {
     if (onPressBack) {
@@ -76,27 +79,24 @@ export function SettingsScreenContainer({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title={title}
-        showBack={showBack}
-        backRoute={backRoute}
-        onPressBack={handleBack}
-        showQuickAccess={!showBack}
-        showQuickAccessCapsule={false}
-        rightAction={headerRight}
-      />
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+          {...chrome.scrollProps}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingTop: chrome.topInset + spacingNumeric.md },
+            contentContainerStyle,
+          ]}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
+                progressViewOffset={chrome.topInset}
                 tintColor={theme.colors.link}
               />
             ) : undefined
@@ -105,6 +105,17 @@ export function SettingsScreenContainer({
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title={title}
+          showBack={showBack}
+          backRoute={backRoute}
+          onPressBack={handleBack}
+          showQuickAccess={!showBack}
+          showQuickAccessCapsule={false}
+          rightAction={headerRight}
+        />
+      </CollapsibleTopChrome>
     </View>
   );
 }

@@ -1,10 +1,14 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Tabs, Redirect } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { useAuth } from '../../lib/auth/useAuth';
-import { useTheme, Text } from '../../components/ui';
+import { Text } from '../../components/ui';
 import { useThemeColor } from '../../lib/theming';
+import { FastAppNavigator } from '../../components/navigation/FastAppNavigator';
 import { MobileBottomNav } from '../../components/navigation/MobileBottomNav';
+import { MobileMenuOverlay } from '../../components/navigation/MobileMenuOverlay';
+import { MobileCommandPaletteHost } from '../../components/navigation/MobileCommandPaletteHost';
+import { ScrollChromeProvider } from '../../components/navigation/ScrollChromeContext';
 import { OfflineBanner } from '../../components/offline/OfflineBanner';
 
 import { NotificationPermissionModal } from '../../components/permissions';
@@ -19,6 +23,7 @@ export default function AppLayout() {
   const muteColor = useThemeColor('mute');
   const [showPermissionModal, setShowPermissionModal] = React.useState(false);
   const motion = useNavigationMotion();
+  const renderTabBar = React.useCallback(() => <MobileBottomNav />, []);
 
   // Check if notification permission should be prompted after app install/login
   React.useEffect(() => {
@@ -50,68 +55,86 @@ export default function AppLayout() {
   }
 
   return (
-    <View style={styles.container}>
-      <OfflineBanner />
-      <Tabs
-        backBehavior="history"
-        tabBar={() => <MobileBottomNav />}
-        screenOptions={{
-          headerShown: false,
-          ...motion.tabsSlide,
-          ...motion.tabsFade,
-          sceneStyle: { backgroundColor: canvasColor },
-        }}
-      >
-        {/* Primary Monorepo Modules Accessible via Bottom Nav (Strictly Monotonic Left-to-Right Nav Order) */}
-        <Tabs.Screen name="dashboard" options={{ title: 'Home' }} />
-        <Tabs.Screen name="operations" options={{ title: 'Operations' }} />
-        <Tabs.Screen name="machines" options={{ title: 'Machines' }} />
-        <Tabs.Screen name="attendance" options={{ title: 'Attendance' }} />
-        <Tabs.Screen name="users" options={{ title: 'Users' }} />
-        <Tabs.Screen name="users/[id]" options={{ ...motion.tabsShift, title: 'User Details' }} />
-        <Tabs.Screen name="clients/index" options={{ title: 'Clients' }} />
-        <Tabs.Screen name="clients/[id]" options={{ ...motion.tabsShift, title: 'Client Details' }} />
-        <Tabs.Screen name="payroll" options={{ title: 'Payroll' }} />
-        <Tabs.Screen name="settings/index" options={{ title: 'Settings' }} />
+    <ScrollChromeProvider>
+      <View style={styles.container}>
+        <OfflineBanner />
+        <FastAppNavigator
+          backBehavior="history"
+          tabBar={renderTabBar}
+          sceneBackgroundColor={canvasColor}
+          screenOptions={motion.appTab}
+        >
+        {/* Primary Peer Modules & Bottom Nav Destinations */}
+        <FastAppNavigator.Screen name="dashboard" options={{ ...motion.appTab, title: 'Home' }} />
+        <FastAppNavigator.Screen name="operations" options={{ ...motion.appTab, title: 'Operations' }} />
+        <FastAppNavigator.Screen name="machines" options={{ ...motion.appTab, title: 'Machines' }} />
+        <FastAppNavigator.Screen name="attendance" options={{ ...motion.appTab, title: 'Attendance' }} />
+        <FastAppNavigator.Screen name="running-logs" options={{ ...motion.appTab, title: 'Running Logs' }} />
+        <FastAppNavigator.Screen name="users/index" options={{ ...motion.appTab, title: 'Users' }} />
+        <FastAppNavigator.Screen name="clients/index" options={{ ...motion.appTab, title: 'Clients' }} />
+        <FastAppNavigator.Screen name="payroll" options={{ ...motion.appTab, title: 'Payroll' }} />
+        <FastAppNavigator.Screen name="hiring/index" options={{ ...motion.appTab, title: 'Hiring' }} />
+        <FastAppNavigator.Screen name="marketing/index" options={{ ...motion.appTab, title: 'Marketing' }} />
+        <FastAppNavigator.Screen name="audit/index" options={{ ...motion.appTab, title: 'Audit Trail' }} />
+        <FastAppNavigator.Screen name="rfq" options={{ ...motion.appTab, title: 'Quote Requests' }} />
+        <FastAppNavigator.Screen name="admin/sales/rfq/index" options={{ ...motion.appTab, title: 'Quote Requests' }} />
+        <FastAppNavigator.Screen name="hr" options={{ ...motion.appTab, title: 'HR' }} />
+        <FastAppNavigator.Screen name="settings/index" options={{ ...motion.appTab, title: 'Settings' }} />
+        <FastAppNavigator.Screen name="profile/index" options={{ ...motion.appTab, title: 'Profile' }} />
+
+        {/* Hierarchical Detail & Drill-Down Stack Destinations */}
+        <FastAppNavigator.Screen name="users/[id]" options={{ ...motion.appPush, title: 'User Details' }} />
+        <FastAppNavigator.Screen name="clients/[id]" options={{ ...motion.appPush, title: 'Client Details' }} />
+        <FastAppNavigator.Screen name="notifications" options={{ ...motion.appPush, title: 'Notifications' }} />
+        <FastAppNavigator.Screen name="approvals" options={{ ...motion.appPush, title: 'Approvals' }} />
+        <FastAppNavigator.Screen name="audit/[id]" options={{ ...motion.appPush, title: 'Audit Detail' }} />
 
         {/* Settings Module — Account */}
-        <Tabs.Screen name="settings/account/index" options={{ ...motion.tabsShift, title: 'Account Settings' }} />
-        <Tabs.Screen name="settings/account/profile" options={{ ...motion.tabsShift, title: 'Profile' }} />
-        <Tabs.Screen name="settings/account/change-password" options={{ ...motion.tabsShift, title: 'Change Password' }} />
-        <Tabs.Screen name="settings/account/forgot-password" options={{ ...motion.tabsShift, title: 'Forgot Password' }} />
-        <Tabs.Screen name="settings/account/change-email" options={{ ...motion.tabsShift, title: 'Change Email' }} />
+        <FastAppNavigator.Screen name="settings/account/index" options={{ ...motion.appPush, title: 'Account Settings' }} />
+        <FastAppNavigator.Screen name="settings/account/profile" options={{ ...motion.appPush, title: 'Profile' }} />
+        <FastAppNavigator.Screen name="settings/account/change-password" options={{ ...motion.appPush, title: 'Change Password' }} />
+        <FastAppNavigator.Screen name="settings/account/forgot-password" options={{ ...motion.appPush, title: 'Forgot Password' }} />
+        <FastAppNavigator.Screen name="settings/account/change-email" options={{ ...motion.appPush, title: 'Change Email' }} />
 
         {/* Settings Module — Notifications */}
-        <Tabs.Screen name="settings/notifications" options={{ ...motion.tabsShift, title: 'Notification Settings' }} />
+        <FastAppNavigator.Screen name="settings/notifications" options={{ ...motion.appPush, title: 'Notification Settings' }} />
 
         {/* Settings Module — Preferences */}
-        <Tabs.Screen name="settings/preferences/index" options={{ ...motion.tabsShift, title: 'Preferences' }} />
-        <Tabs.Screen name="settings/preferences/font-size" options={{ ...motion.tabsShift, title: 'Font Size' }} />
+        <FastAppNavigator.Screen name="settings/preferences/index" options={{ ...motion.appPush, title: 'Preferences' }} />
+        <FastAppNavigator.Screen name="settings/preferences/font-size" options={{ ...motion.appPush, title: 'Font Size' }} />
 
         {/* Settings Module — About */}
-        <Tabs.Screen name="settings/about/index" options={{ ...motion.tabsShift, title: 'About App' }} />
-        <Tabs.Screen name="settings/about/whats-new" options={{ ...motion.tabsShift, title: "What's New" }} />
-        <Tabs.Screen name="settings/about/about-us" options={{ ...motion.tabsShift, title: 'About Us' }} />
-        <Tabs.Screen name="settings/about/app-info" options={{ ...motion.tabsShift, title: 'App Information' }} />
-        <Tabs.Screen name="settings/about/privacy" options={{ ...motion.tabsShift, title: 'Privacy Policy' }} />
-        <Tabs.Screen name="settings/about/terms" options={{ ...motion.tabsShift, title: 'Terms of Service' }} />
-        <Tabs.Screen name="settings/about/support" options={{ ...motion.tabsShift, title: 'Support & Contact' }} />
-        <Tabs.Screen name="settings/about/cookies" options={{ ...motion.tabsShift, title: 'Cookies & Storage Policy' }} />
+        <FastAppNavigator.Screen name="settings/about/index" options={{ ...motion.appPush, title: 'About App' }} />
+        <FastAppNavigator.Screen name="settings/about/whats-new" options={{ ...motion.appPush, title: "What's New" }} />
+        <FastAppNavigator.Screen name="settings/about/about-us" options={{ ...motion.appPush, title: 'About Us' }} />
+        <FastAppNavigator.Screen name="settings/about/app-info" options={{ ...motion.appPush, title: 'App Information' }} />
+        <FastAppNavigator.Screen name="settings/about/privacy" options={{ ...motion.appPush, title: 'Privacy Policy' }} />
+        <FastAppNavigator.Screen name="settings/about/terms" options={{ ...motion.appPush, title: 'Terms of Service' }} />
+        <FastAppNavigator.Screen name="settings/about/support" options={{ ...motion.appPush, title: 'Support & Contact' }} />
+        <FastAppNavigator.Screen name="settings/about/cookies" options={{ ...motion.appPush, title: 'Cookies & Storage Policy' }} />
 
-        {/* Operational Modules Accessible via Settings & Command Palette */}
-        <Tabs.Screen name="notifications" options={{ ...motion.tabsShift, title: 'Notifications' }} />
-        <Tabs.Screen name="approvals" options={{ ...motion.tabsShift, title: 'Approvals' }} />
-        <Tabs.Screen name="running-logs" options={{ ...motion.tabsShift, title: 'Running Logs' }} />
-        <Tabs.Screen name="audit" options={{ title: 'Audit' }} />
-        <Tabs.Screen name="hr" options={{ ...motion.tabsShift, title: 'HR' }} />
-        <Tabs.Screen name="profile/index" options={{ ...motion.tabsShift, title: 'Profile' }} />
-        <Tabs.Screen name="profile/edit" options={{ ...motion.tabsShift, title: 'Edit Profile' }} />
-        <Tabs.Screen name="privacy" options={{ ...motion.tabsShift, title: 'Privacy Policy' }} />
-        <Tabs.Screen name="terms" options={{ ...motion.tabsShift, title: 'Terms of Service' }} />
-        <Tabs.Screen name="account-deletion/index" options={{ ...motion.tabsShift, title: 'Account Deletion' }} />
-        <Tabs.Screen name="account-deletion/guide" options={{ ...motion.tabsShift, title: 'Account Deletion Guide' }} />
-        <Tabs.Screen name="motion-lab" options={{ ...motion.tabsShift, title: 'Motion Lab' }} />
-      </Tabs>
+        {/* Sub-routes for Hiring, RFQ, Marketing, Profile & Compliance */}
+        <FastAppNavigator.Screen name="hiring/jobs/index" options={{ ...motion.appPush, title: 'Job Postings' }} />
+        <FastAppNavigator.Screen name="hiring/jobs/new" options={{ ...motion.appPush, title: 'New Job Posting' }} />
+        <FastAppNavigator.Screen name="hiring/jobs/[id]/index" options={{ ...motion.appPush, title: 'Job Detail' }} />
+        <FastAppNavigator.Screen name="hiring/jobs/[id]/edit" options={{ ...motion.appPush, title: 'Edit Job Posting' }} />
+        <FastAppNavigator.Screen name="hiring/applications" options={{ ...motion.appPush, title: 'Job Applications' }} />
+        <FastAppNavigator.Screen name="admin/sales/rfq/clients" options={{ ...motion.appPush, title: 'RFQ Accounts' }} />
+        <FastAppNavigator.Screen name="admin/sales/rfq/new" options={{ ...motion.appPush, title: 'New Manual RFQ' }} />
+        <FastAppNavigator.Screen name="admin/sales/rfq/settings" options={{ ...motion.appPush, title: 'RFQ Settings' }} />
+        <FastAppNavigator.Screen name="admin/sales/rfq/[id]" options={{ ...motion.appPush, title: 'RFQ Detail' }} />
+        <FastAppNavigator.Screen name="marketing/equipment/index" options={{ ...motion.appPush, title: 'Equipment Catalog' }} />
+        <FastAppNavigator.Screen name="marketing/equipment/enquiries" options={{ ...motion.appPush, title: 'Equipment Enquiries' }} />
+        <FastAppNavigator.Screen name="marketing/equipment/new" options={{ ...motion.appPush, title: 'Add Equipment Model' }} />
+        <FastAppNavigator.Screen name="marketing/equipment/settings" options={{ ...motion.appPush, title: 'Taxonomy Settings' }} />
+        <FastAppNavigator.Screen name="marketing/equipment/[id]" options={{ ...motion.appPush, title: 'Edit Equipment Model' }} />
+        <FastAppNavigator.Screen name="profile/edit" options={{ ...motion.appPush, title: 'Edit Profile' }} />
+        <FastAppNavigator.Screen name="privacy" options={{ ...motion.appPush, title: 'Privacy Policy' }} />
+        <FastAppNavigator.Screen name="terms" options={{ ...motion.appPush, title: 'Terms of Service' }} />
+        <FastAppNavigator.Screen name="account-deletion/index" options={{ ...motion.appPush, title: 'Account Deletion' }} />
+        <FastAppNavigator.Screen name="account-deletion/guide" options={{ ...motion.appPush, title: 'Account Deletion Guide' }} />
+        <FastAppNavigator.Screen name="motion-lab" options={{ ...motion.appPush, title: 'Motion Lab' }} />
+      </FastAppNavigator>
 
       {/* Post-Install / First-Run Notification Permission Primer */}
       <NotificationPermissionModal
@@ -121,12 +144,17 @@ export default function AppLayout() {
 
       {/* Production-Ready What's New Announcement Controller */}
       <WhatsNewController suppress={showPermissionModal} />
-    </View>
+
+        {/* Single Global Pre-warmed Menu & Lazy Command Palette Hosts */}
+        <MobileMenuOverlay />
+        <MobileCommandPaletteHost />
+      </View>
+    </ScrollChromeProvider>
   );
 }
 
 /**
- * Tab-level ErrorBoundary prevents single-tab crashes from blowing away
+ * Root App ErrorBoundary prevents single-screen crashes from blowing away
  * the persistent MobileBottomNav shell and keeps the user in-app.
  */
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
@@ -140,6 +168,8 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
         retryLabel="Reload Section"
       />
       <MobileBottomNav />
+      <MobileMenuOverlay />
+      <MobileCommandPaletteHost />
     </View>
   );
 }

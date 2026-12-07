@@ -21,4 +21,5 @@ export * from "./rfq.ts";
 export * from "./documents.ts";
 export * from "./approvals.ts";
 export * from "./notifications.ts";
+export * from "./operationsExport.ts";
 export * from "./pushNotifications.ts";

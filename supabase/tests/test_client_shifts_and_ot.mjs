@@ -72,6 +72,12 @@ async function runTestSuite() {
     }
   }
 
+  let tempMachine = null;
+  let customShift = null;
+  let testOperator = null;
+  const testDate = "2026-09-20";
+  const testDate2 = "2026-09-21";
+
   try {
     // 1. Verify client_shift_codes table
     const { data: shifts, error: shiftsErr } = await supabase
@@ -94,11 +100,11 @@ async function runTestSuite() {
       .select("id, full_name, role")
       .eq("role", "operator")
       .limit(1);
-    const testOperator = operators?.[0];
+    testOperator = operators?.[0];
     assert(!!testOperator, `Found test operator: ${testOperator?.full_name} (${testOperator?.id})`);
 
     // Create an isolated temporary test machine
-    const { data: tempMachine, error: tmErr } = await supabase
+    const { data: createdMachine, error: tmErr } = await supabase
       .from("machines")
       .insert({
         machine_id: `M-TEST-${Date.now().toString().slice(-4)}`,
@@ -112,10 +118,10 @@ async function runTestSuite() {
       })
       .select()
       .single();
+    tempMachine = createdMachine;
     assert(!!tempMachine && !tmErr, `Created isolated test machine: ${tempMachine?.machine_id} (${tempMachine?.id})`, tmErr?.message);
     const testMachine = tempMachine;
 
-    const testDate = "2026-09-20";
     console.log(`\nUsing isolated test operational date: ${testDate}`);
 
     // Clean up any test records on this date
@@ -225,14 +231,13 @@ async function runTestSuite() {
     // TEST 4: Built-in Overtime Test (Client B 12-hour shift: 8h normal + 4h built-in OT)
     console.log("\n--- TEST 4: Built-in Overtime (12h Shift = 8h Normal + 4h OT) ---");
     // Create temporary 12h shift template
-    const testDate2 = "2026-09-21";
     await supabase
       .from("machine_hour_logs")
       .delete()
       .eq("operator_id", testOperator.id)
       .eq("log_date", testDate2);
 
-    const { data: customShift } = await supabase
+    const { data: createdCustomShift } = await supabase
       .from("client_shift_codes")
       .upsert({
         client_id: testClient.id,
@@ -246,6 +251,7 @@ async function runTestSuite() {
       })
       .select()
       .single();
+    customShift = createdCustomShift;
 
     const { data: rpc12, error: rpc12Err } = await supabase.rpc("submit_operator_hour_log_atomic", {
       p_machine_id: testMachine.id,
@@ -277,8 +283,14 @@ async function runTestSuite() {
     assert(Number(log12?.normal_working_hours) === 8, `12h shift normal hours is 8h (actual: ${log12?.normal_working_hours})`);
     assert(Number(log12?.overtime_hours) === 4, `12h shift built-in overtime is 4h (actual: ${log12?.overtime_hours})`);
 
-    // Clean up test records
-    await supabase.from("machine_hour_logs").delete().eq("operator_id", testOperator.id).in("log_date", [testDate, testDate2]);
+  } catch (err) {
+    console.error("Unhandled test suite exception:", err);
+    failed++;
+  } finally {
+    // Clean up test records even if assertions/tests throw
+    if (testOperator?.id) {
+      await supabase.from("machine_hour_logs").delete().eq("operator_id", testOperator.id).in("log_date", [testDate, testDate2]);
+    }
     if (customShift?.id) {
       await supabase.from("client_shift_codes").delete().eq("id", customShift.id);
     }
@@ -286,10 +298,6 @@ async function runTestSuite() {
       await supabase.from("machines").delete().eq("id", tempMachine.id);
     }
     console.log("\nCleaned up all temporary test records.");
-
-  } catch (err) {
-    console.error("Unhandled test suite exception:", err);
-    failed++;
   }
 
   console.log("\n=================================================================");

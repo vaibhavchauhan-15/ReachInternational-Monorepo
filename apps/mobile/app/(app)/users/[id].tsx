@@ -10,11 +10,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../../lib/auth/useAuth';
 import { useTheme, MobileHeader, PermissionDeniedView } from '../../../components/ui';
 import { UserDetailView, type UserDetailTabKey } from '../../../components/users/UserDetailView';
+import { useInvalidateUsersDirectory } from '../../../lib/hooks/useUsersDirectory';
 
 export default function UserDetailScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const router = useRouter();
   const { theme } = useTheme();
+  const invalidateUsersDirectory = useInvalidateUsersDirectory();
   const { role, user: authUser } = useAuth();
 
   const normalizedRole = (role || '').toLowerCase();
@@ -55,13 +57,14 @@ export default function UserDetailScreen() {
       <UserDetailView
         userId={decodedId}
         onBack={handleBack}
-        currentUserRole={role || 'super_admin'}
+        currentUserRole={role ?? ''}
         currentUserId={authUser?.id}
         initialTab={(tab as UserDetailTabKey) || 'machines'}
         onViewUser={(targetId: string) => {
           router.push(`/(app)/users/${targetId}` as any);
         }}
-        onUserDeleted={handleBack}
+        onUserUpdated={() => { void invalidateUsersDirectory(); }}
+        onUserDeleted={() => { void invalidateUsersDirectory(); handleBack(); }}
       />
     </View>
   );

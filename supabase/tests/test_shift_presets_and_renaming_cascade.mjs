@@ -2,6 +2,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
+import {
+  deleteEphemeralClients,
+  deleteEphemeralMachines,
+  deleteEphemeralUsersByIds,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -333,17 +338,14 @@ async function runTests() {
   } finally {
     // Clean up test records
     console.log('\n🧹 Cleaning up test artifacts on Dev DB...');
-    if (testMachineId) {
-      await supabase.from('operator_machine_assignments').delete().eq('machine_id', testMachineId);
-      await supabase.from('machines').delete().eq('id', testMachineId);
-    }
-    if (testClientId) {
-      await supabase.from('client_shift_codes').delete().eq('client_id', testClientId);
-      await supabase.from('clients').delete().eq('id', testClientId);
-    }
+    const { data: staleMachines } = await supabase.from('machines').select('id').like('machine_id', 'M/C-TEST-%');
+    await deleteEphemeralMachines(supabase, [testMachineId, ...(staleMachines || []).map((m) => m.id)]);
+
+    const { data: staleClients } = await supabase.from('clients').select('id').like('code', 'TEST-CLI-%');
+    await deleteEphemeralClients(supabase, [testClientId, ...(staleClients || []).map((c) => c.id)]);
+
     if (testOperatorId) {
-      await supabase.from('users').delete().eq('id', testOperatorId);
-      await supabase.auth.admin.deleteUser(testOperatorId);
+      await deleteEphemeralUsersByIds(supabase, [testOperatorId]);
     }
     console.log('Cleanup complete.');
   }

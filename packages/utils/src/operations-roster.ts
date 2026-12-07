@@ -1,0 +1,913 @@
+/**
+ * ReachInternational Operations Roster Rules
+ *
+ * Canonical, platform-independent filter / sort / summary / grouping rules for the
+ * Operations day roster ("Today Shift Monitor") and running-hours log views.
+ * Shared verbatim by Web (`apps/web`) and Native Mobile (`apps/mobile`) so the two
+ * clients can never drift. This module contains zero React, Supabase, or platform API
+ * usage and is safe to import from RSC, client components, and Hermes.
+ *
+ * STATUS VOCABULARY (must match the database):
+ *   pending | entered | unassigned   -> `machine_hour_logs` row status
+ *   breakdown | maintenance          -> machine health overlays
+ * `OPERATIONS_STATUS_ORDER` is the single ordering used by filter pills and counts.
+ *
+ * SORT KEYS (must match the RPC ordering contract):
+ *   date-asc | date-desc | hours-asc | hours-desc | meter-asc | meter-desc
+ * Every sort falls back to a deterministic tie-break:
+ *   primary key -> `created_at` DESC -> `id` / `log_id` ASC -> original index.
+ * This mirrors migration 266 (`get_today_shift_log_monitor`), which orders by
+ * shift timing, machine code, shift code and then `l.created_at DESC`, and it keeps
+ * equal-key rows in their original order even when no timestamps are present.
+ *
+ * SEARCH FIELD LIST (mirrors `get_today_shift_log_monitor` in migration 266):
+ *   machine_id (UUID) + machine_code,
+ *   machine_serial_number (serial),
+ *   machine_model (model),
+ *   site_name + location + client_city (location),
+ *   remarks,
+ *   operator_name, operator_phone, operator_employee_id,
+ *   client_name, client_code.
+ * Matching is trim + lowercase + diacritic-insensitive (`José` matches `jose`).
+ */
+
+import { parseTimeToMinutes } from './date.ts';
+import { normalizeOperationsFilter } from './operations-keys.ts';
+import { dedupeShiftMonitorRows } from './shift.ts';
+
+// ─── Status Vocabulary ───────────────────────────────────────────────────────
+
+/**
+ * Canonical Operations status order used by filter pills, counts, and grouping.
+ * Order is display order: pending -> entered -> unassigned -> breakdown -> maintenance.
+ */
+export const OPERATIONS_STATUS_ORDER = [
+  'pending',
+  'entered',
+  'unassigned',
+  'breakdown',
+  'maintenance',
+] as const;
+
+export type OperationsStatus = (typeof OPERATIONS_STATUS_ORDER)[number];
+
+/** Row-level entry status stored by `machine_hour_logs`. */
+export type OperationsEntryStatus = 'pending' | 'entered' | 'unassigned';
+
+/** Status selector value: `all` plus every canonical status. */
+export type OperationsStatusFilter = 'all' | OperationsStatus;
+
+// ─── Today Shift Monitor KPI Strip Contract (Shared Web + Mobile) ────────────
+
+/** Status values accepted by Today Shift Monitor interactive KPI cards & paginated RPC. */
+export const TODAY_SHIFT_KPI_STATUS_VALUES = [
+  'all',
+  'entered',
+  'pending',
+  'unassigned',
+  'breakdown',
+  'maintenance',
+] as const;
+
+export type TodayShiftKPIStatus = (typeof TODAY_SHIFT_KPI_STATUS_VALUES)[number];
+
+/** Canonical semantic tones mapped onto Geist tokens across Web and Native. */
+export type TodayShiftKPITone = 'neutral' | 'success' | 'warning' | 'error' | 'info';
+
+/**
+ * Day-wide 6-metric summary contract shared between Postgres RPCs
+ * (`get_today_shift_monitor_page` / `get_today_shift_monitor_summary`),
+ * Next.js Server Components, and Expo Native Mobile.
+ */
+export interface TodayShiftSummary {
+  total: number;
+  entered: number;
+  pending: number;
+  unassigned: number;
+  breakdown: number;
+  maintenance: number;
+}
+
+export const EMPTY_TODAY_SHIFT_SUMMARY: Readonly<TodayShiftSummary> = Object.freeze({
+  total: 0,
+  entered: 0,
+  pending: 0,
+  unassigned: 0,
+  breakdown: 0,
+  maintenance: 0,
+});
+
+/** Single shared label dictionary consumed by Web and Native Mobile KPI strips. */
+export const TODAY_SHIFT_KPI_LABELS: Readonly<Record<keyof TodayShiftSummary, string>> =
+  Object.freeze({
+    total: 'Total Shift',
+    entered: 'Entered',
+    pending: 'Pending',
+    unassigned: 'Unassigned',
+    breakdown: 'Breakdown',
+    maintenance: 'Maintenance',
+  });
+
+export interface TodayShiftKPIMetricDefinition {
+  readonly key: keyof TodayShiftSummary;
+  readonly status: TodayShiftKPIStatus;
+  readonly label: string;
+  readonly tone: TodayShiftKPITone;
+}
+
+/**
+ * Canonical display order, key, status filter value, label, and semantic tone
+ * for the Today Shift Monitor KPI strip across Web and Native Mobile.
+ */
+export const TODAY_SHIFT_KPI_METRICS: readonly TodayShiftKPIMetricDefinition[] = Object.freeze([
+  Object.freeze({
+    key: 'total',
+    status: 'all',
+    label: TODAY_SHIFT_KPI_LABELS.total,
+    tone: 'neutral',
+  }),
+  Object.freeze({
+    key: 'entered',
+    status: 'entered',
+    label: TODAY_SHIFT_KPI_LABELS.entered,
+    tone: 'success',
+  }),
+  Object.freeze({
+    key: 'pending',
+    status: 'pending',
+    label: TODAY_SHIFT_KPI_LABELS.pending,
+    tone: 'warning',
+  }),
+  Object.freeze({
+    key: 'unassigned',
+    status: 'unassigned',
+    label: TODAY_SHIFT_KPI_LABELS.unassigned,
+    tone: 'error',
+  }),
+  Object.freeze({
+    key: 'breakdown',
+    status: 'breakdown',
+    label: TODAY_SHIFT_KPI_LABELS.breakdown,
+    tone: 'error',
+  }),
+  Object.freeze({
+    key: 'maintenance',
+    status: 'maintenance',
+    label: TODAY_SHIFT_KPI_LABELS.maintenance,
+    tone: 'info',
+  }),
+]);
+
+/**
+ * Shared filter toggle transition for KPI cards:
+ * - Clicking a status card applies that filter.
+ * - Clicking the already-active status card clears it back to `'all'`.
+ * - Clicking Total Shift (`'all'`) clears any active status back to `'all'`.
+ */
+export function resolveNextMonitorStatus(
+  current: TodayShiftKPIStatus,
+  clicked: TodayShiftKPIStatus
+): TodayShiftKPIStatus {
+  if (clicked === 'all') return 'all';
+  return current === clicked ? 'all' : clicked;
+}
+
+/** Normalizes any partial/DB summary payload into the strict 6-metric shape. */
+export function toTodayShiftSummary(
+  source?: Partial<TodayShiftSummary> | null
+): TodayShiftSummary {
+  const readCount = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return {
+    total: readCount(source?.total),
+    entered: readCount(source?.entered),
+    pending: readCount(source?.pending),
+    unassigned: readCount(source?.unassigned),
+    breakdown: readCount(source?.breakdown),
+    maintenance: readCount(source?.maintenance),
+  };
+}
+
+/** Canonical roster sort keys. */
+export type OperationsRosterSortKey =
+  | 'date-asc'
+  | 'date-desc'
+  | 'hours-asc'
+  | 'hours-desc'
+  | 'meter-asc'
+  | 'meter-desc';
+
+/** Group key used when a row has no usable `log_date`. */
+export const OPERATIONS_ROSTER_UNKNOWN_DATE = 'Unknown Date';
+
+// ─── Row Contract ────────────────────────────────────────────────────────────
+
+/** Optional nested machine relation (running-hours logs join this shape). */
+export interface OperationsRosterNestedMachine {
+  machine_id?: string | null;
+  serial_number?: string | null;
+  model?: string | null;
+  city?: string | null;
+  hour_meter?: number | null;
+  status?: string | null;
+  health_status?: string | null;
+}
+
+/** Optional nested client relation. */
+export interface OperationsRosterNestedClient {
+  client_name?: string | null;
+  company_name?: string | null;
+  code?: string | null;
+  city?: string | null;
+  shift_type?: string | null;
+}
+
+/** Optional nested operator relation. */
+export interface OperationsRosterNestedOperator {
+  full_name?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  employee_id?: string | null;
+}
+
+/**
+ * Minimal structural contract every roster-capable row must satisfy.
+ * `TodayShiftMonitorRow` and `MachineHourLog` both fit without adaptation.
+ */
+export interface OperationsRosterRow {
+  machine_id: string;
+  id?: string | null;
+  operator_id?: string | null;
+  operator_name?: string | null;
+  operator_phone?: string | null;
+  operator_employee_id?: string | null;
+  machine_code?: string | null;
+  machine_serial_number?: string | null;
+  machine_model?: string | null;
+  client_id?: string | null;
+  client_code?: string | null;
+  client_name?: string | null;
+  client_city?: string | null;
+  client_shift_type?: 'fixed' | 'variable' | null;
+  site_name?: string | null;
+  location?: string | null;
+  shift_code?: string | null;
+  shift_name?: string | null;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  status?: OperationsEntryStatus | null;
+  log_id?: string | null;
+  log_date?: string | null;
+  created_at?: string | null;
+  start_meter?: number | null;
+  end_meter?: number | null;
+  current_meter?: number | null;
+  running_hours?: number | null;
+  remarks?: string | null;
+  is_breakdown?: boolean | null;
+  machine_status?: string | null;
+  machine_health_status?: string | null;
+  machine?: OperationsRosterNestedMachine | null;
+  client?: OperationsRosterNestedClient | null;
+  operator?: OperationsRosterNestedOperator | null;
+}
+
+/** Filter selector for {@link filterRoster}. */
+export interface OperationsRosterFilter {
+  status?: OperationsStatusFilter | null;
+  clientId?: string | null;
+  machineId?: string | null;
+  shift?: string | null;
+  query?: string | null;
+}
+
+/** Counts + totals used by KPI strips and filter pills. */
+export interface OperationsRosterSummary {
+  total: number;
+  entered: number;
+  pending: number;
+  unassigned: number;
+  breakdown: number;
+  maintenance: number;
+  uniqueMachines: number;
+  uniqueOperators: number;
+  totalRunningHours: number;
+  byStatus: Record<OperationsStatus, number>;
+}
+
+/** Machine grouping produced by {@link groupRosterByMachine}. */
+export interface OperationsRosterMachineGroup<T extends OperationsRosterRow = OperationsRosterRow> {
+  machineId: string;
+  machineCode: string;
+  machineSerialNumber: string | null;
+  machineModel: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  siteName: string | null;
+  rows: T[];
+  summary: OperationsRosterSummary;
+}
+
+/** Date grouping produced by {@link groupRosterByDate}. */
+export interface OperationsRosterDateGroup<T extends OperationsRosterRow = OperationsRosterRow> {
+  date: string;
+  rows: T[];
+  summary: OperationsRosterSummary;
+}
+
+// ─── Internal Normalizers ────────────────────────────────────────────────────
+
+function cleanText(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function foldText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function normalizeShiftCodeValue(shiftCode?: string | null): string | null {
+  const cleaned = cleanText(shiftCode);
+  if (!cleaned) return null;
+  const stripped = cleaned.replace(/^shift\s*/i, '').toUpperCase();
+  return stripped.length > 0 ? stripped : null;
+}
+
+function getClientShiftType(row: OperationsRosterRow): "fixed" | "variable" | null {
+  const raw = cleanText(row.client_shift_type) ?? cleanText(row.client?.shift_type);
+  if (!raw) return null;
+  const lowered = raw.toLowerCase();
+  if (lowered === 'variable') return 'variable';
+  if (lowered === 'fixed') return 'fixed';
+  return null;
+}
+
+function getMachineCode(row: OperationsRosterRow): string {
+  return (
+    cleanText(row.machine_code) ??
+    cleanText(row.machine?.machine_id) ??
+    cleanText(row.machine_id) ??
+    ''
+  );
+}
+
+function getMachineSerial(row: OperationsRosterRow): string | null {
+  return cleanText(row.machine_serial_number) ?? cleanText(row.machine?.serial_number);
+}
+
+function getMachineModel(row: OperationsRosterRow): string | null {
+  return cleanText(row.machine_model) ?? cleanText(row.machine?.model);
+}
+
+function getClientName(row: OperationsRosterRow): string | null {
+  return (
+    cleanText(row.client_name) ??
+    cleanText(row.client?.client_name) ??
+    cleanText(row.client?.company_name)
+  );
+}
+
+function getClientCode(row: OperationsRosterRow): string | null {
+  return cleanText(row.client_code) ?? cleanText(row.client?.code);
+}
+
+function getOperatorName(row: OperationsRosterRow): string | null {
+  return (
+    cleanText(row.operator_name) ??
+    cleanText(row.operator?.full_name) ??
+    cleanText(row.operator?.name)
+  );
+}
+
+function getOperatorPhone(row: OperationsRosterRow): string | null {
+  return cleanText(row.operator_phone) ?? cleanText(row.operator?.phone);
+}
+
+function getOperatorEmployeeId(row: OperationsRosterRow): string | null {
+  return cleanText(row.operator_employee_id) ?? cleanText(row.operator?.employee_id);
+}
+
+function getShiftCode(row: OperationsRosterRow): string | null {
+  return normalizeShiftCodeValue(row.shift_code);
+}
+
+function isVariableShift(row: OperationsRosterRow): boolean {
+  return getClientShiftType(row) === 'variable' || getShiftCode(row) === null;
+}
+
+function getEntryStatus(row: OperationsRosterRow): OperationsEntryStatus {
+  const raw = cleanText(row.status)?.toLowerCase();
+  if (raw === 'entered' || raw === 'pending' || raw === 'unassigned') return raw;
+  // Missing/unknown status is derived from the authoritative row evidence.
+  if (cleanText(row.log_id)) return "entered";
+  if (cleanText(row.operator_id)) return "pending";
+  return "unassigned";
+}
+
+function normalizeHealthToken(value: unknown): string | null {
+  const cleaned = cleanText(value);
+  if (!cleaned) return null;
+  return cleaned.toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function getHealthStatus(row: OperationsRosterRow): string | null {
+  return normalizeHealthToken(row.machine_health_status) ?? normalizeHealthToken(row.machine?.health_status);
+}
+
+function getMachineStatus(row: OperationsRosterRow): string | null {
+  return normalizeHealthToken(row.machine_status) ?? normalizeHealthToken(row.machine?.status);
+}
+
+function getLogDateKey(row: OperationsRosterRow): string | null {
+  const cleaned = cleanText(row.log_date);
+  if (!cleaned) return null;
+  return cleaned.length >= 10 ? cleaned.slice(0, 10) : cleaned;
+}
+
+function getRunningHours(row: OperationsRosterRow): number | null {
+  const explicit = toFiniteNumber(row.running_hours);
+  if (explicit !== null) return explicit;
+  const start = toFiniteNumber(row.start_meter);
+  const end = toFiniteNumber(row.end_meter);
+  if (start === null || end === null) return null;
+  return roundTo(end - start, 1);
+}
+
+function getMeterReading(row: OperationsRosterRow): number | null {
+  return (
+    toFiniteNumber(row.current_meter) ??
+    toFiniteNumber(row.end_meter) ??
+    toFiniteNumber(row.start_meter) ??
+    toFiniteNumber(row.machine?.hour_meter)
+  );
+}
+
+function getRowIdentity(row: OperationsRosterRow): string {
+  return cleanText(row.id) ?? cleanText(row.log_id) ?? '';
+}
+
+// ─── Search ──────────────────────────────────────────────────────────────────
+
+/**
+ * Normalizes a raw search query once per render: trim, lowercase, dedupe internal
+ * whitespace, and strip diacritics. Pass the result to {@link matchesSearch}.
+ */
+export function normalizeRosterSearchQuery(query?: string | null): string {
+  if (typeof query !== 'string') return '';
+  return foldText(query).replace(/\s+/g, ' ').trim();
+}
+
+function getSearchableFields(row: OperationsRosterRow): Array<string | null | undefined> {
+  return [
+    // machine
+    cleanText(row.machine_id),
+    getMachineCode(row),
+    getMachineSerial(row),
+    getMachineModel(row),
+    // location
+    cleanText(row.site_name),
+    cleanText(row.location),
+    cleanText(row.client_city) ?? cleanText(row.client?.city) ?? cleanText(row.machine?.city),
+    // remarks
+    cleanText(row.remarks),
+    // operator
+    getOperatorName(row),
+    getOperatorPhone(row),
+    getOperatorEmployeeId(row),
+    // client
+    getClientName(row),
+    getClientCode(row),
+  ];
+}
+
+/**
+ * Diacritic-insensitive substring match against the canonical search field list.
+ * An empty/normalized-empty query matches every row.
+ */
+export function matchesSearch(row: OperationsRosterRow, normalizedQuery?: string | null): boolean {
+  const query = normalizeRosterSearchQuery(normalizedQuery);
+  if (!query) return true;
+  return getSearchableFields(row).some((value) => {
+    const text = cleanText(value);
+    if (!text) return false;
+    return foldText(text).includes(query);
+  });
+}
+
+// ─── Normalize & Dedupe ──────────────────────────────────────────────────────
+
+/**
+ * Returns a normalized shallow copy of every valid roster row.
+ *
+ * - Drops rows without a `machine_id` (they cannot be grouped or deduped).
+ * - Trims text, coerces numeric strings, normalizes status and shift codes, and
+ *   flattens `machine` / `client` / `operator` relations into the flat fields.
+ * - Never mutates the input and preserves any consumer-specific extra fields.
+ */
+export function normalizeRoster<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined
+): T[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const normalized: T[] = [];
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const machineId = cleanText(row.machine_id);
+    if (!machineId) continue;
+
+    const clientShiftType = getClientShiftType(row);
+    const shiftCode =
+      clientShiftType === 'variable' ? null : normalizeShiftCodeValue(row.shift_code);
+
+    normalized.push(
+      Object.assign({}, row, {
+        machine_id: machineId,
+        machine_code: getMachineCode(row) || null,
+        machine_serial_number: getMachineSerial(row),
+        machine_model: getMachineModel(row),
+        client_id: cleanText(row.client_id),
+        client_code: getClientCode(row),
+        client_name: getClientName(row),
+        client_city:
+          cleanText(row.client_city) ?? cleanText(row.client?.city) ?? cleanText(row.machine?.city),
+        client_shift_type: clientShiftType,
+        site_name: cleanText(row.site_name),
+        location: cleanText(row.location),
+        operator_id: cleanText(row.operator_id),
+        operator_name: getOperatorName(row),
+        operator_phone: getOperatorPhone(row),
+        operator_employee_id: getOperatorEmployeeId(row),
+        shift_code: shiftCode,
+        shift_name: cleanText(row.shift_name),
+        shift_start: cleanText(row.shift_start),
+        shift_end: cleanText(row.shift_end),
+        status: getEntryStatus(row),
+        log_id: cleanText(row.log_id),
+        log_date: cleanText(row.log_date),
+        created_at: cleanText(row.created_at),
+        start_meter: toFiniteNumber(row.start_meter),
+        end_meter: toFiniteNumber(row.end_meter),
+        current_meter: toFiniteNumber(row.current_meter),
+        running_hours: getRunningHours(row),
+        remarks: cleanText(row.remarks),
+        is_breakdown: typeof row.is_breakdown === 'boolean' ? row.is_breakdown : null,
+        machine_status: getMachineStatus(row),
+        machine_health_status: getHealthStatus(row),
+      })
+    );
+  }
+
+  return normalized;
+}
+
+/**
+ * Canonical roster dedupe. Delegates to `dedupeShiftMonitorRows` (entered >
+ * pending > unassigned, one row per machine + normalized shift tuple) after
+ * normalizing the payload so the dedupe keys are always comparable.
+ */
+export function dedupeRoster<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined
+): T[] {
+  const normalized = normalizeRoster(rows);
+  return normalized.length > 1 ? dedupeShiftMonitorRows(normalized) : normalized;
+}
+
+// ─── Filter ──────────────────────────────────────────────────────────────────
+
+function normalizeStatusFilter(status?: OperationsStatusFilter | null): OperationsStatus | null {
+  if (!status || status === 'all') return null;
+  return (OPERATIONS_STATUS_ORDER as readonly string[]).includes(status)
+    ? (status as OperationsStatus)
+    : null;
+}
+
+function normalizeShiftFilter(shift?: string | null): string | null {
+  const cleaned = cleanText(shift);
+  if (!cleaned) return null;
+  if (cleaned.toLowerCase() === 'all') return null;
+  return cleaned.replace(/^shift\s*/i, '').toUpperCase() || null;
+}
+
+function matchesStatusFilter(row: OperationsRosterRow, status: OperationsStatus | null): boolean {
+  if (!status) return true;
+  if (status === 'breakdown') return getHealthStatus(row) === 'breakdown';
+  if (status === 'maintenance') {
+    return getHealthStatus(row) === 'under_maintenance' || getMachineStatus(row) === 'under_maintenance';
+  }
+  return getEntryStatus(row) === status;
+}
+
+function matchesClientFilter(row: OperationsRosterRow, clientId: string | null): boolean {
+  if (!clientId) return true;
+  const target = clientId.trim();
+  if (!target) return true;
+
+  if (target.toLowerCase() === 'unassigned') {
+    const clientName = getClientName(row)?.toLowerCase() ?? null;
+    return (
+      !cleanText(row.client_id) &&
+      (!clientName || clientName === 'available / unassigned' || clientName === 'unassigned')
+    );
+  }
+
+  if (target.toLowerCase().startsWith('name:')) {
+    const name = target.slice('name:'.length).trim().toLowerCase();
+    return (getClientName(row) ?? '').toLowerCase() === name;
+  }
+
+  return cleanText(row.client_id) === target;
+}
+
+function matchesMachineFilter(row: OperationsRosterRow, machineId: string | null): boolean {
+  if (!machineId) return true;
+  const target = machineId.trim().toLowerCase();
+  if (!target) return true;
+  const rowId = cleanText(row.machine_id)?.toLowerCase() ?? null;
+  return rowId === target || getMachineCode(row).toLowerCase() === target;
+}
+
+function matchesShiftFilter(row: OperationsRosterRow, shift: string | null): boolean {
+  if (!shift) return true;
+  if (shift === 'VARIABLE') return isVariableShift(row);
+  return getShiftCode(row) === shift;
+}
+
+/**
+ * Filters a roster by status, client, machine, shift, and search query.
+ *
+ * Entity/search inputs are normalized with the shared `normalizeOperationsFilter`
+ * (single `all`/empty handling for every Operations view); `clientId` additionally
+ * accepts the UI selectors `unassigned` and `name:<client name>`.
+ */
+export function filterRoster<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined,
+  filter: OperationsRosterFilter = {}
+): T[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const normalized = normalizeOperationsFilter({
+    machineId: filter.machineId,
+    clientId: filter.clientId,
+    search: filter.query,
+  });
+  const machineId = normalized.machineId ?? null;
+  const clientId = normalized.clientId ?? null;
+  const status = normalizeStatusFilter(filter.status);
+  const shift = normalizeShiftFilter(filter.shift);
+  const query = normalizeRosterSearchQuery(normalized.search);
+
+  return rows.filter(
+    (row) =>
+      matchesStatusFilter(row, status) &&
+      matchesClientFilter(row, clientId) &&
+      matchesMachineFilter(row, machineId) &&
+      matchesShiftFilter(row, shift) &&
+      matchesSearch(row, query)
+  );
+}
+
+// ─── Sort ────────────────────────────────────────────────────────────────────
+
+function resolveSortKey(sortKey?: OperationsRosterSortKey | string | null): OperationsRosterSortKey {
+  switch (sortKey) {
+    case 'date-asc':
+    case 'date-desc':
+    case 'hours-asc':
+    case 'hours-desc':
+    case 'meter-asc':
+    case 'meter-desc':
+      return sortKey;
+    // Legacy aliases produced by the current monitor UI.
+    case 'time_asc':
+      return 'date-asc';
+    case 'time_desc':
+      return 'date-desc';
+    default:
+      return 'date-desc';
+  }
+}
+
+function compareNullableNumber(a: number | null, b: number | null, direction: 1 | -1): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1; // Nulls last in both directions (mirrors `NULLS LAST`).
+  if (b === null) return -1;
+  return (a - b) * direction;
+}
+
+function compareNullableString(a: string | null, b: string | null, direction: 1 | -1): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  if (a === b) return 0;
+  return (a < b ? -1 : 1) * direction;
+}
+
+function comparePrimaryKey<T extends OperationsRosterRow>(
+  a: T,
+  b: T,
+  sortKey: OperationsRosterSortKey,
+  direction: 1 | -1
+): number {
+  if (sortKey === 'hours-asc' || sortKey === 'hours-desc') {
+    return compareNullableNumber(getRunningHours(a), getRunningHours(b), direction);
+  }
+  if (sortKey === 'meter-asc' || sortKey === 'meter-desc') {
+    return compareNullableNumber(getMeterReading(a), getMeterReading(b), direction);
+  }
+
+  // date-asc / date-desc: date, then shift start time (RPC time ordering).
+  const dateCompare = compareNullableString(getLogDateKey(a), getLogDateKey(b), direction);
+  if (dateCompare !== 0) return dateCompare;
+
+  const startCompare = compareNullableNumber(
+    parseTimeToMinutes(a.shift_start),
+    parseTimeToMinutes(b.shift_start),
+    direction
+  );
+  if (startCompare !== 0) return startCompare;
+
+  // Deterministic secondary ordering mirrored from migration 266.
+  const machineCompare = getMachineCode(a).localeCompare(getMachineCode(b));
+  if (machineCompare !== 0) return machineCompare;
+  return (getShiftCode(a) ?? '').localeCompare(getShiftCode(b) ?? '');
+}
+
+function compareTieBreak(a: OperationsRosterRow, b: OperationsRosterRow): number {
+  // Newest row first, matching `l.created_at DESC` in migration 266.
+  const createdCompare = compareNullableString(
+    cleanText(a.created_at),
+    cleanText(b.created_at),
+    -1
+  );
+  if (createdCompare !== 0) return createdCompare;
+  return getRowIdentity(a).localeCompare(getRowIdentity(b));
+}
+
+/**
+ * Stable, non-mutating roster sort for the six canonical sort keys.
+ * Ties resolve by `created_at` DESC, then `id`/`log_id` ASC, then input order.
+ */
+export function sortRoster<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined,
+  sortKey?: OperationsRosterSortKey | string | null
+): T[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const resolved = resolveSortKey(sortKey);
+  const direction: 1 | -1 = resolved.endsWith('-desc') ? -1 : 1;
+
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const primary = comparePrimaryKey(a.row, b.row, resolved, direction);
+      if (primary !== 0) return primary;
+      const tie = compareTieBreak(a.row, b.row);
+      if (tie !== 0) return tie;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.row);
+}
+
+// ─── Summary ─────────────────────────────────────────────────────────────────
+
+/**
+ * Counts roster rows by the canonical status vocabulary.
+ *
+ * `entered` / `pending` / `unassigned` are exclusive row statuses;
+ * `breakdown` / `maintenance` are machine-health overlays and may overlap them
+ * (exactly like the Web and Native KPI strips).
+ */
+export function summarizeRoster<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined
+): OperationsRosterSummary {
+  const byStatus: Record<OperationsStatus, number> = {
+    pending: 0,
+    entered: 0,
+    unassigned: 0,
+    breakdown: 0,
+    maintenance: 0,
+  };
+  const machines = new Set<string>();
+  const operators = new Set<string>();
+  let totalRunningHours = 0;
+
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      byStatus[getEntryStatus(row)] += 1;
+      if (getHealthStatus(row) === 'breakdown') byStatus.breakdown += 1;
+      if (getHealthStatus(row) === 'under_maintenance' || getMachineStatus(row) === 'under_maintenance') {
+        byStatus.maintenance += 1;
+      }
+      const machineId = cleanText(row.machine_id);
+      if (machineId) machines.add(machineId);
+      const operatorId = cleanText(row.operator_id);
+      if (operatorId) operators.add(operatorId);
+      totalRunningHours += getRunningHours(row) ?? 0;
+    }
+  }
+
+  const total = rows && Array.isArray(rows) ? rows.length : 0;
+
+  return {
+    total,
+    entered: byStatus.entered,
+    pending: byStatus.pending,
+    unassigned: byStatus.unassigned,
+    breakdown: byStatus.breakdown,
+    maintenance: byStatus.maintenance,
+    uniqueMachines: machines.size,
+    uniqueOperators: operators.size,
+    totalRunningHours: roundTo(totalRunningHours, 2),
+    byStatus,
+  };
+}
+
+// ─── Grouping ────────────────────────────────────────────────────────────────
+
+/**
+ * Groups rows by machine in first-appearance order. Each group carries its own
+ * summary, and its rows keep the caller-provided order (sort before grouping when
+ * deterministic ordering is required).
+ */
+export function groupRosterByMachine<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined
+): OperationsRosterMachineGroup<T>[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const key = cleanText(row.machine_id) || getMachineCode(row) || 'unknown-machine';
+    const existing = groups.get(key);
+    if (existing) existing.push(row);
+    else groups.set(key, [row]);
+  }
+
+  return Array.from(groups.entries()).map(([key, groupRows]) => {
+    const first = groupRows[0];
+    return {
+      machineId: key,
+      machineCode: getMachineCode(first),
+      machineSerialNumber: getMachineSerial(first),
+      machineModel: getMachineModel(first),
+      clientId: cleanText(first.client_id),
+      clientName: getClientName(first),
+      siteName: cleanText(first.site_name) ?? cleanText(first.location),
+      rows: groupRows,
+      summary: summarizeRoster(groupRows),
+    };
+  });
+}
+
+/**
+ * Groups rows by IST log date (`YYYY-MM-DD`) in first-appearance order.
+ * Rows without a usable date are grouped under `OPERATIONS_ROSTER_UNKNOWN_DATE`
+ * at the end of the result.
+ */
+export function groupRosterByDate<T extends OperationsRosterRow>(
+  rows: readonly T[] | null | undefined
+): OperationsRosterDateGroup<T>[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const key = getLogDateKey(row) ?? OPERATIONS_ROSTER_UNKNOWN_DATE;
+    const existing = groups.get(key);
+    if (existing) existing.push(row);
+    else groups.set(key, [row]);
+  }
+
+  const unknown = groups.get(OPERATIONS_ROSTER_UNKNOWN_DATE);
+  if (unknown) {
+    groups.delete(OPERATIONS_ROSTER_UNKNOWN_DATE);
+    groups.set(OPERATIONS_ROSTER_UNKNOWN_DATE, unknown);
+  }
+
+  return Array.from(groups.entries()).map(([date, groupRows]) => ({
+    date,
+    rows: groupRows,
+    summary: summarizeRoster(groupRows),
+  }));
+}

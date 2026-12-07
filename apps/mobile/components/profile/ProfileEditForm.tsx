@@ -39,6 +39,7 @@ import {
   validateIfscCode,
 } from '@reachinternational/utils';
 import { haptics } from '../../lib/haptics';
+import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
 export interface ProfileEditFormProps {
   currentUser?: any;
@@ -47,6 +48,7 @@ export interface ProfileEditFormProps {
   onSuccess?: (req?: any) => void;
   onCancel?: () => void;
   isModal?: boolean;
+  chrome?: CollapsibleScrollChrome;
 }
 
 export function ProfileEditForm({
@@ -56,6 +58,7 @@ export function ProfileEditForm({
   onSuccess,
   onCancel,
   isModal = false,
+  chrome,
 }: ProfileEditFormProps) {
   const { theme, isDark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -527,9 +530,11 @@ export function ProfileEditForm({
   return (
     <View style={isModal ? styles.modalContainer : styles.pageContainer}>
       <ScrollView
+        {...(!isModal && chrome ? chrome.scrollProps : {})}
         style={styles.body}
         contentContainerStyle={[
           styles.bodyContent,
+          !isModal && chrome ? { paddingTop: chrome.topInset + spacingNumeric.md } : null,
           { paddingBottom: isModal ? 24 : Math.max(insets.bottom + 90, 120) },
         ]}
         keyboardShouldPersistTaps="handled"

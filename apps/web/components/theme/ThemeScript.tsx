@@ -46,10 +46,10 @@ export function ThemeScript() {
 
     if (isCollapsed) {
       root.classList.add('sidebar-collapsed');
-      root.style.setProperty('--sidebar-width', '72px');
+      root.style.setProperty('--sidebar-width', '64px');
     } else {
       root.classList.remove('sidebar-collapsed');
-      root.style.setProperty('--sidebar-width', '280px');
+      root.style.setProperty('--sidebar-width', '256px');
     }
 
     document.cookie = sbKey + '=' + isCollapsed + '; path=/; max-age=31536000; SameSite=Lax';

@@ -27,6 +27,10 @@ import {
   Pressable,
 } from '../../components/ui';
 import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
+import {
   Sheet,
   Dialog,
   Popover,
@@ -55,6 +59,7 @@ export default function MotionLabScreen() {
   const router = useRouter();
   const { theme, isDark } = useTheme();
   const { isReduced, SPATIAL, EFFECTS, DUR } = useMotion();
+  const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
 
   // Overlay state triggers
   const [showSheet, setShowSheet] = useState(false);
@@ -87,14 +92,22 @@ export default function MotionLabScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="Motion Lab"
-        subtitle="Android 16 Expressive Tuning"
-        showBack={true}
-        backRoute="/dashboard"
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Motion Lab"
+          subtitle="Android 16 Expressive Tuning"
+          showBack={true}
+          backRoute="/dashboard"
+        />
+      </CollapsibleTopChrome>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        {...chrome.scrollProps}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: chrome.topInset + 16, paddingBottom: 110 },
+        ]}
+      >
         {/* System Motion Status Card */}
         <Card style={styles.card}>
           <View style={styles.headerRow}>

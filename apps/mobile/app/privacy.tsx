@@ -18,6 +18,10 @@ import {
   Text,
   Separator,
 } from '../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../components/navigation';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   BRAND_NAME,
@@ -39,6 +43,7 @@ export interface PrivacyPolicyScreenProps {
 export default function PrivacyPolicyScreen({ onPressBack, backRoute }: PrivacyPolicyScreenProps = {}) {
   const router = useRouter();
   const { theme } = useTheme();
+  const chrome = useCollapsibleScrollChrome();
 
   const handleContactEmail = () => {
     Linking.openURL(`mailto:${BRAND_EMAIL}?subject=Privacy%20Policy%20Inquiry`);
@@ -73,16 +78,22 @@ export default function PrivacyPolicyScreen({ onPressBack, backRoute }: PrivacyP
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {/* Top Header with Back Button */}
-      <MobileHeader
-        title="Privacy Policy"
-        showBack={true}
-        backRoute={backRoute}
-        onPressBack={handleBack}
-        showQuickAccess={false}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Privacy Policy"
+          showBack={true}
+          backRoute={backRoute}
+          onPressBack={handleBack}
+          showQuickAccess={false}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        {...chrome.scrollProps}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: 110 },
+        ]}
       >
         {/* Policy Metadata Card */}
         <Card variant="elevated" style={styles.card}>

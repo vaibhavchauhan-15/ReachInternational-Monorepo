@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
@@ -70,7 +70,7 @@ function calculateFlyoutPosition(
   caretTop = Math.max(minCaretTop, Math.min(caretTop, maxCaretTop));
 
   // Position flyout immediately to the right of collapsed sidebar
-  const left = Math.max(rect.right + 4, SIDEBAR_WIDTH_COLLAPSED + 4);
+  const left = Math.max(rect.right + 10, SIDEBAR_WIDTH_COLLAPSED + 8);
 
   return { left, top: constrainedTop, caretTop };
 }
@@ -86,13 +86,13 @@ export function CollapsedSidebarFlyout({
   onMouseLeave,
 }: CollapsedSidebarFlyoutProps) {
   const pathname = usePathname();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [position, setPosition] = useState<Position | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const subItemCount = item.subItems?.length || 1;
 
@@ -210,17 +210,17 @@ export function CollapsedSidebarFlyout({
           aria-label={`${item.label} submenu`}
           onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
-          initial={{ opacity: 0, x: -10 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -8 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, x: -6, scale: 0.98 }}
+          animate={{ opacity: 1, x: 0, scale: 1 }}
+          exit={{ opacity: 0, x: -6, scale: 0.98 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
           style={{
             position: "fixed",
             left: `${activePosition.left}px`,
             top: `${activePosition.top}px`,
             zIndex: 60,
           }}
-          className="w-68 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-2xl shadow-xl shadow-slate-900/10 dark:shadow-black/50 select-none overflow-visible"
+          className="w-60 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-md shadow-[var(--shadow-floating)] select-none overflow-visible"
         >
           {/* Visual Connection Caret Beak */}
           <div
@@ -229,20 +229,23 @@ export function CollapsedSidebarFlyout({
           />
 
           {/* Header */}
-          <div className="relative z-20 flex items-center justify-between px-4 py-3 bg-[var(--color-hairline-soft-surface)]/50 border-b border-[var(--color-hairline)] rounded-t-2xl">
-            <div className="flex items-center gap-2.5 min-w-0 pr-2">
-              <ParentIcon size={16} className={`h-4 w-4 shrink-0 ${isActiveParent ? "text-sky-600 dark:text-sky-400 font-bold" : "text-[var(--color-body)]"}`} />
-              <span className="text-xs font-bold text-[var(--color-ink)] truncate">
+          <div className="relative z-20 flex items-center justify-between px-3 py-2.5 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] rounded-t-md">
+            <div className="flex items-center gap-2 min-w-0 pr-2">
+              <ParentIcon
+                size={15}
+                className={`h-[15px] w-[15px] shrink-0 ${isActiveParent ? "text-[var(--color-primary)]" : "text-[var(--color-body)]"}`}
+              />
+              <span className="text-[13px] font-semibold text-[var(--color-ink)] truncate">
                 {item.label}
               </span>
             </div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 shrink-0">
+            <span className="text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] border border-[#0284c7]/15 dark:border-[#0ea5e9]/25 shrink-0">
               {badgeLabel}
             </span>
           </div>
 
           {/* Submenu Links */}
-          <div className="relative z-20 p-2 space-y-1">
+          <div className="relative z-20 p-1.5 space-y-0.5">
             {item.subItems?.map((sub) => {
               const subUrl = sub.href || `${item.href}?tab=${sub.tab}`;
               const isSubActive = sub.href ? (pathname === sub.href || pathname.startsWith(sub.href + "/")) : (isActiveParent && currentTab === sub.tab);
@@ -251,10 +254,10 @@ export function CollapsedSidebarFlyout({
                   key={sub.tab}
                   href={subUrl}
                   onClick={onClose}
-                  className={`flex items-center gap-2.5 w-full px-3 py-2 rounded-xl text-xs transition-colors duration-150 cursor-pointer ${
+                  className={`flex items-center gap-2 w-full px-2.5 py-1.5 rounded-sm text-[13px] transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer ${
                     isSubActive
-                      ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-bold border border-sky-500/20 shadow-2xs"
-                      : "text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] font-medium"
+                      ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] font-semibold"
+                      : "text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5 font-medium"
                   }`}
                 >
                   <span className="truncate">{sub.label}</span>

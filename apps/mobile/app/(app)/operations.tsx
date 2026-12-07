@@ -5,8 +5,8 @@ import {
   ScrollView,
   RefreshControl,
 } from 'react-native';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+// Reanimated FadeIn removed: navigator handles UI-thread transitions without double-fading
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   useTheme,
   MobileHeader,
@@ -18,6 +18,10 @@ import {
   SegmentedToggle,
   ScrollArea,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { MeterLogModal } from '../../components/work/MeterLogModal';
 import { MobileConflictResolutionModal } from '../../components/operations/MobileConflictResolutionModal';
 import { OperationsExportModal } from '../../components/operations/OperationsExportModal';
@@ -47,12 +51,13 @@ import {
   UserPlus,
 } from '../../components/ui/icon';
 import {
+  isAdminRole,
   isManagerOrAbove,
   isSupervisorOrAbove,
 } from '@reachinternational/permissions';
 
 export type OpsTab = 'entry' | 'history' | 'today';
-export type LogsViewMode = 'machine' | 'client' | 'operator';
+export type { LogsViewMode } from '../../components/operations/types';
 
 export type { HourLogRecord };
 
@@ -61,6 +66,34 @@ export type { HourLogRecord };
  * render, which silently defeats React.memo on the memoized child tabs.
  */
 const EMPTY_CONFLICTS: HourLogRecord[] = [];
+
+/**
+ * Tab visit order. Used only to decide which inactive surfaces can be released once the
+ * user has been away from them for a while (see INACTIVE_TAB_UNMOUNT_MS).
+ */
+const TAB_ORDER: OpsTab[] = ['entry', 'history', 'today'];
+
+/**
+ * Inactive tab bodies are released after this window. Keeping a visited tab mounted makes
+ * re-entry instant (0ms display toggle), but an indefinitely mounted roster/list would pin
+ * its rows in the JS heap for the whole session — so it is dropped once it has been idle.
+ */
+const INACTIVE_TAB_UNMOUNT_MS = 5 * 60_000;
+
+/**
+ * Query-key groups reconciled by a manual/aggregate refresh. Declared at module scope so the
+ * array identity is stable and the refresh callback is not recreated on every render.
+ */
+const ROSTER_REFRESH_KEYS = [
+  ['operator', 'entry-context'],
+  ['operator', 'history-infinite'],
+  ['operator', 'history-count'],
+  ['operator', 'history-logs'],
+  ['operations', 'today-shift-monitor'],
+  ['operations', 'today-shift-monitor-infinite'],
+  ['operations', 'today-shift-summary'],
+  ['dashboard'],
+] as const;
 
 export default function OperationsScreen() {
   const { theme, isDark } = useTheme();
@@ -72,6 +105,7 @@ export default function OperationsScreen() {
   const isOperator = (role || '').toLowerCase() === 'operator';
   const userRoleLower = (role || '').toLowerCase();
   const isSuperAdmin = userRoleLower === 'super_admin';
+  const isAdmin = isAdminRole(userRoleLower);
   const isManagerTier = isManagerOrAbove(userRoleLower);
   const canFillShiftEntry = isSupervisorOrAbove(userRoleLower);
   const params = useLocalSearchParams<{ tab?: string; shift?: string; machine?: string; date?: string }>();
@@ -86,6 +120,49 @@ export default function OperationsScreen() {
   // Lazy loading state: History tab & count are only fetched on first user visit
   const [hasLoadedHistory, setHasLoadedHistory] = useState(() => activeTab === 'history');
 
+  // Lazy tab mounting: a surface is mounted only after its first visit. Once mounted it is
+  // kept alive behind a 0ms display toggle so switching back is instant, then released after
+  // an inactivity window so the JS heap stays flat across long sessions.
+  const [mountedTabs, setMountedTabs] = useState<ReadonlySet<OpsTab>>(
+    () => new Set<OpsTab>([activeTab])
+  );
+
+  useEffect(() => {
+    setMountedTabs((prev) => (prev.has(activeTab) ? prev : new Set(prev).add(activeTab)));
+  }, [activeTab]);
+
+  const activeTabRef = useRef<OpsTab>(activeTab);
+  activeTabRef.current = activeTab;
+
+  useEffect(() => {
+    const idleTabs = TAB_ORDER.filter((tab) => tab !== activeTab && mountedTabs.has(tab));
+    if (idleTabs.length === 0) return;
+
+    const timer = setTimeout(() => {
+      setMountedTabs((prev) => {
+        const current = activeTabRef.current;
+        let changed = false;
+        const next = new Set(prev);
+        for (const tab of idleTabs) {
+          if (tab !== current && next.has(tab)) {
+            next.delete(tab);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, INACTIVE_TAB_UNMOUNT_MS);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, mountedTabs]);
+
+  const isScreenFocused = useIsFocused();
+  const showSegmentedToggle =
+    (isOperator || activeTab === 'entry' || activeTab === 'history') && activeTab !== 'today';
+  const chrome = useCollapsibleScrollChrome({
+    estimatedExtraHeight: showSegmentedToggle ? 54 : 0,
+  });
+
   const {
     data: entryContext,
     isLoading: isEntryLoading,
@@ -95,13 +172,14 @@ export default function OperationsScreen() {
   } = useOperatorEntryContext(
     isOperator ? user?.id : undefined,
     typeof params.date === 'string' ? params.date : undefined,
-    typeof params.machine === 'string' ? params.machine : undefined
+    typeof params.machine === 'string' ? params.machine : undefined,
+    isScreenFocused && activeTab === 'entry'
   );
 
   // Lazy HEAD count query: runs only once the operator opens Log History
   const { data: operatorHistoryCount, isLoading: isHistoryCountLoading } = useOperatorHistoryCount(
     isOperator ? user?.id : undefined,
-    isOperator && hasLoadedHistory
+    isOperator && hasLoadedHistory && isScreenFocused && activeTab === 'history'
   );
 
   const lastParamTabRef = useRef(params.tab);
@@ -116,6 +194,7 @@ export default function OperationsScreen() {
 
     if (!tabChanged && !shiftChanged) return;
 
+    chrome.reset();
     if (params.tab && (params.tab === 'entry' || params.tab === 'history' || params.tab === 'today')) {
       setActiveTab(params.tab as OpsTab);
       if (params.tab === 'history') {
@@ -124,7 +203,7 @@ export default function OperationsScreen() {
     } else if (params.shift && isOperator) {
       setActiveTab('entry');
     }
-  }, [params.tab, params.shift, isOperator]);
+  }, [params.tab, params.shift, isOperator, chrome]);
 
   // Assisted Shift Entry state for Supervisors/Managers/Admins
   const [assistedRow, setAssistedRow] = useState<TodayShiftMonitorRow | null>(null);
@@ -147,18 +226,17 @@ export default function OperationsScreen() {
   const [editingLogRecord, setEditingLogRecord] = useState<HourLogRecord | null>(null);
 
   // Single canonical refresh cascade.
-  // Note: invalidateQueries already refetches active queries, so the entry-context query is
-  // NOT additionally refetched imperatively — that duplicated the RPC on every refresh.
+  // Every group is marked stale (cheap, cache-only) but only ACTIVE queries are refetched:
+  // a tab that is paused or was released for inactivity must never trigger a network read
+  // from a refresh the user initiated on another surface. The data is reconciled lazily the
+  // next time that tab is focused. invalidateQueries already refetches active queries, so the
+  // entry-context query is NOT additionally refetched imperatively — that duplicated the RPC.
   const handleDataRefresh = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] }),
-      queryClient.invalidateQueries({ queryKey: ['operator', 'history-infinite'] }),
-      queryClient.invalidateQueries({ queryKey: ['operator', 'history-count'] }),
-      queryClient.invalidateQueries({ queryKey: ['operator', 'history-logs'] }),
-      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] }),
-      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] }),
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-    ]);
+    await Promise.all(
+      ROSTER_REFRESH_KEYS.map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey, refetchType: 'active' })
+      )
+    );
   }, [queryClient]);
 
   useScreenSync({
@@ -326,6 +404,7 @@ export default function OperationsScreen() {
 
   const handleTabChange = useCallback(
     (tab: 'entry' | 'history') => {
+      chrome.reset();
       setActiveTab(tab);
       if (tab === 'history') {
         setHasLoadedHistory(true);
@@ -333,49 +412,63 @@ export default function OperationsScreen() {
       lastParamTabRef.current = tab;
       router.setParams({ tab });
     },
-    [router]
+    [router, chrome]
   );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
 
-      {/* 1. TOP STANDARDIZED MOBILE HEADER: [Logo] + [Page Title] + [Quick Access] + [3-Dot Actions] */}
-      <MobileHeader
-        title={isOperator ? 'Operations' : "Today's Shift Logs"}
-        showBack={true}
-        backRoute="/dashboard"
-        actions={headerActions}
-      />
+      {/* 1. TOP STANDARDIZED MOBILE HEADER + SEGMENTED TOGGLE (AUTO-HIDE ON SCROLL) */}
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title={isOperator ? 'Operations' : "Today's Shift Logs"}
+          showBack={true}
+          backRoute="/dashboard"
+          actions={headerActions}
+        />
 
-      {/* 2. TOP NAVBAR (SEGMENTED SLIDING TOGGLE: SHIFT VS LOG HISTORY) */}
-      {(isOperator || activeTab === 'entry' || activeTab === 'history') && activeTab !== 'today' && (
-        <View style={styles.segmentedToggleWrapper}>
-          <SegmentedToggle
-            value={activeTab === 'history' ? 'history' : 'entry'}
-            onChange={(val) => handleTabChange(val as 'entry' | 'history')}
-            options={segmentedItems}
-            size="md"
-            fullWidth
-          />
-        </View>
-      )}
+        {showSegmentedToggle && (
+          <View style={[styles.segmentedToggleWrapper, { backgroundColor: theme.colors.canvas }]}>
+            <SegmentedToggle
+              value={activeTab === 'history' ? 'history' : 'entry'}
+              onChange={(val) => handleTabChange(val as 'entry' | 'history')}
+              options={segmentedItems}
+              size="md"
+              fullWidth
+            />
+          </View>
+        )}
+      </CollapsibleTopChrome>
 
-      {/* 2. TAB: OPERATOR LOG ENTRY (Zero-unmount persistent viewport for 0ms instant toggle) */}
-      {(isOperator || activeTab === 'entry' || activeTab === 'history') && activeTab !== 'today' && (
+      {/* 2. TAB: OPERATOR LOG ENTRY (Mounted lazily on first visit, paused while inactive) */}
+      {(isOperator || mountedTabs.has('entry')) && (
         <View
           key="entry-tab"
+          collapsable={false}
           style={[
             styles.tabContainer,
             { display: activeTab === 'entry' ? 'flex' : 'none' },
           ]}
         >
           <ScrollArea
+            chrome={activeTab === 'entry' ? chrome : undefined}
             style={styles.contentScroll}
-            contentContainerStyle={[styles.contentContainer, { paddingHorizontal: 0, paddingTop: 4 }]}
+            contentContainerStyle={[
+              styles.contentContainer,
+              { paddingHorizontal: 0, paddingTop: chrome.topInset + spacingNumeric.sm },
+            ]}
             scrollEventThrottle={16}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.link} />}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                progressViewOffset={chrome.topInset}
+                tintColor={theme.colors.link}
+              />
+            }
           >
             <MobileOperatorEntryCard
+              isActive={isScreenFocused && activeTab === 'entry'}
               entryContext={entryContext}
               isLoading={isEntryLoading}
               isError={isEntryError}
@@ -391,24 +484,29 @@ export default function OperationsScreen() {
       )}
 
       {/* 2.5. TODAY'S SHIFT MONITOR (SUPERVISORS / MANAGERS / ADMINS) */}
-      {!isOperator && activeTab === 'today' && (
-        <Animated.View
+      {!isOperator && mountedTabs.has('today') && (
+        <View
           key="today-tab"
-          entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}
-          style={styles.todayContainer}
+          collapsable={false}
+          style={[
+            styles.todayContainer,
+            { display: activeTab === 'today' ? 'flex' : 'none' },
+          ]}
         >
           <MobileTodayShiftMonitorTab
+            isActive={isScreenFocused && activeTab === 'today'}
             actorId={user?.id}
             userRole={role || userProfile?.role}
             onEnterLog={handleMonitorEnterLog}
+            chrome={activeTab === 'today' ? chrome : undefined}
             refreshing={refreshing}
             onRefresh={onRefresh}
           />
-        </Animated.View>
+        </View>
       )}
 
       {/* 3. TAB: OPERATOR LOG HISTORY (Lazy loaded on first click, kept alive with 0ms instant display toggle) */}
-      {(isOperator || activeTab === 'history') && hasLoadedHistory && (
+      {mountedTabs.has('history') && hasLoadedHistory && (
         <View
           key="history-tab"
           style={[
@@ -417,21 +515,23 @@ export default function OperationsScreen() {
           ]}
         >
           <MobileOperatorHistoryTab
+            isActive={isScreenFocused && activeTab === 'history'}
             user={user}
             assignedMachine={entryContext?.machine}
-            onEditLog={handleEditLog}
+            onEditLog={isAdmin ? handleEditLog : undefined}
             refreshing={refreshing}
             onRefresh={onRefresh}
             pendingConflicts={pendingConflicts}
             showAllConflicts={showAllConflicts}
             setShowAllConflicts={setShowAllConflicts}
             onOpenConflictModal={handleOpenConflictModal}
+            chrome={activeTab === 'history' ? chrome : undefined}
           />
         </View>
       )}
 
-      {/* Edit Machine Hour Log Modal */}
-      {editingLogRecord && (
+      {/* Edit Machine Hour Log Modal (Admin Only) */}
+      {editingLogRecord && isAdmin && (
         <MeterLogModal
           visible={Boolean(editingLogRecord)}
           onClose={handleCloseEditLog}
@@ -440,6 +540,9 @@ export default function OperationsScreen() {
           machineCode={editingLogRecord.machine?.machine_id || editingLogRecord.machine_code}
           model={editingLogRecord.machine?.model}
           serialNumber={editingLogRecord.machine?.serial_number}
+          currentUserId={user?.id || userProfile?.id}
+          currentUserRole={role || userProfile?.role}
+          currentUserName={userProfile?.full_name}
           onSubmit={async () => {
             setEditingLogRecord(null);
             await handleDataRefresh();
@@ -448,13 +551,16 @@ export default function OperationsScreen() {
       )}
 
       {/* Review Overtime Conflict Modal */}
-      <MobileConflictResolutionModal
+      {showConflictModal && selectedConflictLog ? (
+        <MobileConflictResolutionModal
         visible={showConflictModal}
         onClose={handleCloseConflictModal}
         log={selectedConflictLog}
         currentUserId={user?.id || ''}
         onSuccess={handleDataRefresh}
       />
+
+      ) : null}
 
       {/* Export / Print Modal (Loaded strictly on demand with server-side fetch) */}
       {showExportModal && (
@@ -490,12 +596,17 @@ export default function OperationsScreen() {
           initialClientShiftType={assistedRow.client_shift_type === 'variable' ? 'variable' : 'fixed'}
           initialShiftCode={assistedRow.client_shift_type === 'variable' ? undefined : (assistedRow.shift_code || undefined)}
           initialAssignedShiftCodes={assistedRow.client_shift_type !== 'variable' && assistedRow.shift_code ? [assistedRow.shift_code] : undefined}
-          initialStartMeter={assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined}
+          initialStartMeter={
+            assistedRow.status === 'entered' && isAdmin && assistedRow.start_meter != null
+              ? assistedRow.start_meter
+              : (assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined)
+          }
           initialLogDate={assistedRow.log_date || undefined}
+          editingLogId={assistedRow.status === 'entered' && isAdmin ? (assistedRow.log_id || undefined) : undefined}
           onSubmit={(submittedLog?: any) => {
             const targetAssisted = assistedRow;
             setAssistedRow(null);
-            if (targetAssisted) {
+            if (targetAssisted && !(targetAssisted.status === 'entered' && isAdmin && submittedLog?.machine_changed)) {
               queryClient.setQueriesData<TodayShiftMonitorRow[]>(
                 { queryKey: ['operations', 'today-shift-monitor'] },
                 (oldRows) => {
@@ -508,6 +619,7 @@ export default function OperationsScreen() {
                       return {
                         ...r,
                         status: 'entered' as const,
+                        start_meter: submittedLog?.start_meter ?? r.start_meter,
                         end_meter: submittedLog?.end_meter ?? r.end_meter,
                         running_hours: submittedLog?.running_hours ?? r.running_hours,
                       };
@@ -517,7 +629,7 @@ export default function OperationsScreen() {
                 }
               );
             }
-            handleDataRefresh();
+            void handleDataRefresh();
           }}
         />
       )}

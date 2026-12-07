@@ -37,11 +37,11 @@ export const SiteSchema = z.object({
 });
 
 export const UpdateSiteSchema = SiteSchema.partial().extend({
-  id: z.string().guid(),
+  id: z.guid(),
 });
 
 export const ClientSiteDropdownItemSchema = z.object({
-  id: z.string().guid(),
+  id: z.guid(),
   code: z.string().min(1).max(20),
   site_code: z.string().min(1).max(50),
   site_name: z.string().min(1).max(200),

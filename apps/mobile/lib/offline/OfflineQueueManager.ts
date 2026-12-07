@@ -649,6 +649,7 @@ export class OfflineQueueManager {
               startTime: typeof payload.start_time === 'string' ? payload.start_time : undefined,
               endTime: typeof payload.end_time === 'string' ? payload.end_time : undefined,
               shiftCode: typeof payload.shift_code === 'string' ? payload.shift_code : undefined,
+              machineCode: typeof payload.machine_code === 'string' ? payload.machine_code : undefined,
               startMeter: typeof payload.start_meter === 'number' ? payload.start_meter : undefined,
               endMeter: typeof payload.end_meter === 'number' ? payload.end_meter : undefined,
             });
@@ -704,6 +705,7 @@ export class OfflineQueueManager {
             startTime: typeof item.payload?.start_time === 'string' ? item.payload.start_time : undefined,
             endTime: typeof item.payload?.end_time === 'string' ? item.payload.end_time : undefined,
             shiftCode: typeof item.payload?.shift_code === 'string' ? item.payload.shift_code : undefined,
+            machineCode: typeof item.payload?.machine_code === 'string' ? item.payload.machine_code : undefined,
             startMeter: typeof item.payload?.start_meter === 'number' ? item.payload.start_meter : undefined,
             endMeter: typeof item.payload?.end_meter === 'number' ? item.payload.end_meter : undefined,
           });
@@ -762,14 +764,23 @@ export class OfflineQueueManager {
       msg.includes('breakdown duration') ||
       msg.includes('maintenance or decommissioned') ||
       msg.includes('unauthorized operator') ||
+      msg.includes('not authorized to submit shift log') ||
+      msg.includes('fixed-machine') ||
+      msg.includes('cannot change shift') ||
+      msg.includes('no fixed shift is assigned') ||
       msg.includes('client id does not match') ||
       msg.includes('assigned to shift') ||
       msg.includes('cannot exceed 24 hours') ||
       msg.includes('standby') ||
       msg.includes('running + breakdown exceeds shift duration') ||
       msg.includes('shift duration must be at least 15 minutes') ||
+      details.includes('forbidden_fixed_') ||
+      details.includes('forbidden_variable_') ||
+      code === '42501' || // insufficient_privilege / 2x2 client matrix enforcement
       code === '23514' || // check_violation
       code === '23505' || // unique_violation (for conflicting data)
+      code === '23P01' || // exclusion_violation (machine timeline overlap)
+      code === '23503' || // foreign_key_violation
       code === 'P0001'    // raise_exception (trigger error)
     );
   }

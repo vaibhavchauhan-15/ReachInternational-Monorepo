@@ -51,13 +51,14 @@ function NativeIndicator({ value, className }: { value: number | undefined | nul
   const progress = useDerivedValue(() => value ?? 0);
 
   const indicator = useAnimatedStyle(() => {
+    'worklet';
     return {
       width: withSpring(
         `${interpolate(progress.value, [0, 100], [1, 100], Extrapolation.CLAMP)}%`,
         { overshootClamping: true }
       ),
     };
-  }, [value]);
+  });
 
   if (Platform.OS === 'web') {
     return null;

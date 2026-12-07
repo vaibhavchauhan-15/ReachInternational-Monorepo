@@ -1,32 +1,42 @@
 /**
- * ReachInternational Mobile — Canonical Reusable FilterToolbar & SearchInput
+ * ReachInternational Mobile — Canonical Reusable FilterToolbar
  * Matches Web FilterToolbar (apps/web/components/ui/FilterToolbar.tsx)
- * Geist Design Tokens, 3-Tier Viewport Responsiveness, 44px Touch Targets, Web Outline Suppression
+ * Geist Design Tokens, 3-Tier Viewport Responsiveness, 44px+ Touch Targets, Zero-Overflow Flex Safety
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useCallback } from 'react';
 import {
-  View,
-  TextInput,
-  StyleSheet,
-  ActivityIndicator,
   Platform,
+  ScrollView,
+  StyleSheet,
+  View,
   type StyleProp,
   type ViewStyle,
-  type TextStyle,
-  type TextInputProps,
 } from 'react-native';
-import { Search, X, RotateCcw, SlidersHorizontal, ChevronDown } from './icon';
-import { useTheme } from './ThemeProvider';
-import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { SearchInput, type SearchInputProps } from './SearchInput';
-import { Text } from './Text';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+} from 'react-native-reanimated';
+import { radiusNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
+import { useMotion } from '../../lib/motion/useMotion';
+import { SearchInput } from './SearchInput';
+import { Text } from './Text';
+import { useTheme } from './ThemeProvider';
+import { RotateCcw, SlidersHorizontal, X } from './icon';
 import { Pressable } from './touch/Pressable';
 
 // ============================================================================
 // CANONICAL FILTER TOOLBAR
 // ============================================================================
+
+export interface ActiveFilterChip {
+  id: string;
+  label: string;
+  dotColor?: string;
+  onClear?: () => void;
+}
 
 export interface FilterToolbarProps {
   /** Search query value */
@@ -41,6 +51,8 @@ export interface FilterToolbarProps {
   onResetFilters?: () => void;
   /** Custom actions slot on the top search row (e.g. Refresh, Export, etc.) */
   actions?: React.ReactNode;
+  /** Optional quick-clear chips for active filters */
+  activeFilters?: ActiveFilterChip[];
   /** Filter options/pills/dropdowns content rendered below search */
   children?: React.ReactNode;
   /** Whether search query or filter is actively loading */
@@ -53,21 +65,24 @@ export interface FilterToolbarProps {
   style?: StyleProp<ViewStyle>;
   /** Optional search box container style */
   searchContainerStyle?: StyleProp<ViewStyle>;
-  /** Optional toggle button for expandable filter panels */
+  /** Optional toggle button for expandable filter sidebar */
   showFilterToggle?: boolean;
-  /** Filter panel open state */
+  /** Filter sidebar open state */
   isFilterOpen?: boolean;
-  /** Toggle callback for expandable filter panel */
+  /** Toggle callback for filter sidebar */
   onToggleFilter?: () => void;
+  /** Optional smooth animated collapse/expand for children filter drawer */
+  collapsibleChildren?: boolean;
 }
 
-export const FilterToolbar: React.FC<FilterToolbarProps> = ({
+export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
   searchQuery,
   onSearchChange,
   placeholder = 'Search...',
   activeFilterCount = 0,
   onResetFilters,
   actions,
+  activeFilters,
   children,
   isLoading = false,
   searchVariant = 'rounded',
@@ -77,17 +92,23 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
   showFilterToggle = false,
   isFilterOpen = false,
   onToggleFilter,
+  collapsibleChildren = false,
 }) => {
   const { theme, isDark } = useTheme();
+  const { isReduced } = useMotion();
 
-  const handleToggle = () => {
+  const handleToggle = useCallback(() => {
     haptics.select();
     onToggleFilter?.();
-  };
+  }, [onToggleFilter]);
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
+    haptics.select();
     onResetFilters?.();
-  };
+  }, [onResetFilters]);
+
+  const isHighlighted = isFilterOpen || activeFilterCount > 0;
+  const visibleActiveChips = activeFilters && activeFilters.length > 0 ? activeFilters : null;
 
   return (
     <View
@@ -102,7 +123,7 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
     >
       {/* Top Search & Action Row */}
       <View style={styles.topRow}>
-        {onSearchChange !== undefined && searchQuery !== undefined && (
+        {onSearchChange !== undefined && searchQuery !== undefined ? (
           <View style={styles.searchFlexWrap}>
             <SearchInput
               value={searchQuery}
@@ -114,84 +135,69 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
               containerStyle={searchContainerStyle}
             />
           </View>
-        )}
+        ) : null}
 
-        {/* Optional Filter Panel Toggle Button */}
-        {showFilterToggle && onToggleFilter && (
+        {/* Canonical Filter Sidebar Toggle Button */}
+        {showFilterToggle && onToggleFilter ? (
           <Pressable
             variant="chip"
             haptic="select"
+            hitSlopToMin48
             onPress={handleToggle}
             style={[
               styles.filterToggleBtn,
               {
-                backgroundColor:
-                  isFilterOpen || activeFilterCount > 0
-                    ? '#0284c7'
-                    : theme.colors.canvas,
-                borderColor:
-                  isFilterOpen || activeFilterCount > 0
-                    ? '#0284c7'
-                    : theme.colors.hairline,
+                backgroundColor: isHighlighted ? '#0284c7' : theme.colors.canvas,
+                borderColor: isHighlighted ? '#0284c7' : theme.colors.hairline,
               },
             ]}
             accessibilityLabel="Toggle filters"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isFilterOpen }}
           >
             <SlidersHorizontal
               size={13}
-              color={
-                isFilterOpen || activeFilterCount > 0
-                  ? '#ffffff'
-                  : theme.colors.ink
-              }
+              color={isHighlighted ? '#ffffff' : theme.colors.ink}
             />
             <Text
               variant="label"
-              style={{
-                color:
-                  isFilterOpen || activeFilterCount > 0
-                    ? '#ffffff'
-                    : theme.colors.ink,
-              }}
+              weight="medium"
+              style={{ color: isHighlighted ? '#ffffff' : theme.colors.ink }}
             >
               Filter
             </Text>
-            {activeFilterCount > 0 && (
+            {activeFilterCount > 0 ? (
               <View
                 style={[
                   styles.activeBadge,
                   {
-                    backgroundColor:
-                      isFilterOpen || activeFilterCount > 0
-                        ? '#ffffff'
-                        : '#0284c7',
+                    backgroundColor: isHighlighted ? '#ffffff' : '#0284c7',
                   },
                 ]}
               >
                 <Text
-                  variant="caption"
+                  variant="micro"
+                  weight="bold"
                   style={{
-                    color:
-                      isFilterOpen || activeFilterCount > 0
-                        ? '#0284c7'
-                        : '#ffffff',
+                    color: isHighlighted ? '#0284c7' : '#ffffff',
                   }}
                 >
                   {activeFilterCount}
                 </Text>
               </View>
-            )}
+            ) : null}
           </Pressable>
-        )}
+        ) : null}
 
         {/* Custom Actions (e.g. Refresh button) */}
         {actions}
 
         {/* Quick Reset Button */}
-        {activeFilterCount > 0 && onResetFilters && (
+        {activeFilterCount > 0 && onResetFilters ? (
           <Pressable
             variant="chip"
             haptic="select"
+            hitSlopToMin48
             onPress={handleReset}
             style={[
               styles.resetBtn,
@@ -200,20 +206,100 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
                 borderColor: theme.colors.hairline,
               },
             ]}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Reset filters"
+            accessibilityRole="button"
           >
             <RotateCcw size={13} color={theme.colors.mute} />
-            <Text variant="label" style={{ color: theme.colors.mute }}>Reset</Text>
+            <Text variant="label" style={{ color: theme.colors.mute }}>
+              Reset
+            </Text>
           </Pressable>
-        )}
+        ) : null}
       </View>
 
-      {/* Children Section (e.g. Scrollable Filter Pills, Selectors) */}
-      {children && <View style={styles.childrenContainer}>{children}</View>}
+      {/* Active Filter Summary Chips (1-tap clear without reopening drawer) */}
+      {visibleActiveChips ? (
+        <Animated.View
+          entering={isReduced ? undefined : FadeIn.duration(180)}
+          exiting={isReduced ? undefined : FadeOut.duration(140)}
+          layout={isReduced ? undefined : LinearTransition.duration(180)}
+        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.activeChipsScroll}
+          >
+            {visibleActiveChips.map((chip) => {
+              const chipBg = isDark ? 'rgba(14, 165, 233, 0.14)' : 'rgba(2, 132, 199, 0.08)';
+              const chipText = isDark ? '#38bdf8' : '#0369a1';
+              if (chip.onClear) {
+                return (
+                  <Pressable
+                    key={chip.id}
+                    variant="chip"
+                    haptic="select"
+                    hitSlopToMin48
+                    onPress={chip.onClear}
+                    accessibilityLabel={`Clear filter ${chip.label}`}
+                    accessibilityRole="button"
+                    style={[
+                      styles.activeChip,
+                      {
+                        backgroundColor: chipBg,
+                        borderColor: 'rgba(2, 132, 199, 0.3)',
+                      },
+                    ]}
+                  >
+                    {chip.dotColor ? (
+                      <View style={[styles.chipDot, { backgroundColor: chip.dotColor }]} />
+                    ) : null}
+                    <Text variant="caption" weight="medium" style={{ color: chipText }} numberOfLines={1}>
+                      {chip.label}
+                    </Text>
+                    <X size={11} color={chipText} />
+                  </Pressable>
+                );
+              }
+              return (
+                <View
+                  key={chip.id}
+                  style={[
+                    styles.activeChip,
+                    {
+                      backgroundColor: chipBg,
+                      borderColor: 'rgba(2, 132, 199, 0.3)',
+                    },
+                  ]}
+                >
+                  {chip.dotColor ? (
+                    <View style={[styles.chipDot, { backgroundColor: chip.dotColor }]} />
+                  ) : null}
+                  <Text variant="caption" weight="medium" style={{ color: chipText }} numberOfLines={1}>
+                    {chip.label}
+                  </Text>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </Animated.View>
+      ) : null}
+
+      {/* Children Section (e.g. Sub-controls rendered inside toolbar card with lightweight UI-thread transition) */}
+      {children && (!collapsibleChildren || isFilterOpen) ? (
+        <Animated.View
+          entering={isReduced || !collapsibleChildren ? undefined : FadeIn.duration(200)}
+          exiting={isReduced || !collapsibleChildren ? undefined : FadeOut.duration(150)}
+          layout={isReduced ? undefined : LinearTransition.duration(200)}
+          style={styles.childrenContainer}
+        >
+          {children}
+        </Animated.View>
+      ) : null}
     </View>
   );
-};
+});
+
+FilterToolbar.displayName = 'FilterToolbar';
 
 // ============================================================================
 // STYLES
@@ -224,7 +310,7 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
     padding: 10,
-    gap: 10,
+    gap: 8,
     ...Platform.select({
       web: {
         boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
@@ -251,8 +337,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 40,
-    paddingHorizontal: 10,
+    minHeight: 40,
+    paddingHorizontal: 11,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
     flexShrink: 0,
@@ -269,11 +355,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 40,
+    minHeight: 40,
     paddingHorizontal: 10,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
     flexShrink: 0,
+  },
+  activeChipsScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 2,
+  },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 28,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radiusNumeric.full ?? 999,
+    borderWidth: 1,
+  },
+  chipDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   childrenContainer: {
     width: '100%',

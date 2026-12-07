@@ -71,25 +71,51 @@ const ClientTableRow = memo(function ClientTableRow({
         <span><Highlight text={client.client_id || client.code || ""} query={searchTerm || ""} /></span>
       </td>
 
-      {/* Company & Tax */}
-      <td className="py-2.5 px-4 max-w-[260px]">
+      {/* Company, Operating Model & Tax */}
+      <td className="py-2.5 px-4 max-w-[290px]">
         <div className="font-bold text-[var(--color-ink)] group-hover:text-sky-600 text-left transition-colors truncate">
           <Highlight text={client.company_name || client.client_name || ""} query={searchTerm || ""} />
         </div>
-        {(client.gstin || client.pan_number) && (
-          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-            {client.gstin && (
-              <span className="font-mono text-[10px] bg-purple-500/10 text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded border border-purple-500/20 font-semibold">
-                GST: {client.gstin}
-              </span>
-            )}
-            {client.pan_number && (
-              <span className="font-mono text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded border border-sky-500/20 font-semibold">
-                PAN: {client.pan_number}
-              </span>
-            )}
-          </div>
-        )}
+        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+          <span
+            className={`font-mono text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+              client.machine_type === "variable"
+                ? "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20"
+                : "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border-[var(--color-hairline)]"
+            }`}
+            title={
+              client.machine_type === "variable"
+                ? "Operators can select any operational rented machine of this client"
+                : "Operators restricted to assigned machine(s) only"
+            }
+          >
+            {client.machine_type === "variable" ? "Var M/C" : "Fixed M/C"}
+          </span>
+          <span
+            className={`font-mono text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+              client.shift_type === "variable"
+                ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20"
+                : "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border-[var(--color-hairline)]"
+            }`}
+            title={
+              client.shift_type === "variable"
+                ? "Variable daily start/end times entered by operator"
+                : "Fixed assigned shift templates enforced"
+            }
+          >
+            {client.shift_type === "variable" ? "Var Shift" : "Fixed Shift"}
+          </span>
+          {client.gstin && (
+            <span className="font-mono text-[10px] bg-purple-500/10 text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded border border-purple-500/20 font-semibold">
+              GST: {client.gstin}
+            </span>
+          )}
+          {client.pan_number && (
+            <span className="font-mono text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded border border-sky-500/20 font-semibold">
+              PAN: {client.pan_number}
+            </span>
+          )}
+        </div>
       </td>
 
       {/* Contact Person */}

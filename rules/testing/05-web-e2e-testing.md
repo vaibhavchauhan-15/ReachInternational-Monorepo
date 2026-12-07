@@ -95,6 +95,7 @@ pnpm --filter @reachinternational/web build
 1. **Journey Completion**: All critical user actions (submitting a form, navigating between pages, searching a table) complete with appropriate visual feedback.
 2. **Zero Broken Assets**: All brand SVGs, hero imagery, and favicon icons load with HTTP 200.
 3. **No Auth Leaks**: Attempting to access `/dashboard` or `/machines` without an authenticated session immediately redirects to `/login`.
+4. **Zero Test Flooding & Clean Post-E2E Dev DB**: Do not flood Dev DB (`vlmxciuogczumumrwyot`) with test users, clients, machines, or shifts; any ephemeral E2E records created during automated runs or manual verification MUST be removed inside `try { ... } finally { ... }` immediately after verification completes.
 
 ---
 

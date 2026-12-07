@@ -1,11 +1,14 @@
 /**
  * ReachInternational Mobile — Canonical Touch Wrapper
- * Combines Android RenderThread native ripple, UI-thread Reanimated micro-scale,
- * semantic soft haptics, disabled/loading states, and 48dp minimum touch targets.
- * Complies with Google Material Design 3 and Apple Human Interface Guidelines.
+ * Lightweight, zero-re-render UI-thread Reanimated press feedback (scale + opacity)
+ * with Geist ease-out cubic curves, semantic soft haptics, disabled/loading states,
+ * and 48dp minimum touch targets.
+ *
+ * Intentionally omits Android circular ripples for clean, unified Vercel Geist /
+ * Apple HIG press physics across Android, iOS, and Web.
  */
 
-import React, { createContext, memo, useContext, useEffect, useState, forwardRef, type ReactNode } from 'react';
+import React, { createContext, memo, useContext, useEffect, useRef, useState, forwardRef, type ReactNode } from 'react';
 import {
   Pressable as RNPressable,
   Platform,
@@ -16,15 +19,15 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
+  ReduceMotion,
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { motion } from '@reachinternational/design-tokens';
 import { haptics, type HapticKind } from '../../../lib/haptics';
 import { PRESS } from '../../../lib/motion/tokens';
-import { useTheme } from '../ThemeProvider';
 import { useReducedMotion } from '../../../lib/preferences/useReducedMotion';
 import { getTouchFeedback, type TouchVariant } from './feedback';
 
@@ -37,27 +40,23 @@ const PressProgressContext = createContext<SharedValue<number> | null>(null);
  */
 export const usePressProgress = () => useContext(PressProgressContext);
 
-export interface PressableProps extends Omit<RNPressableProps, 'style' | 'children' | 'onPressIn' | 'onPressOut'> {
+export interface PressableProps extends Omit<RNPressableProps, 'style' | 'children' | 'onPressIn' | 'onPressOut' | 'android_ripple'> {
   className?: string;
   variant?: TouchVariant;
   /** Explicit haptic override. false = completely silent */
   haptic?: HapticKind | false;
-  /** Custom ripple radius override */
-  rippleRadius?: number;
   /** Enforce minimum 48dp target via hitSlop on small buttons */
   hitSlopToMin48?: boolean;
   /** Visual & interaction loading state */
   loading?: boolean;
   /**
-   * Opt-in UI-thread press scale override (e.g. PRESS.scale = 0.97).
+   * Opt-in UI-thread press scale override (e.g. PRESS.scale = 0.98).
    * Leave undefined to inherit the variant's matrix scale from feedback.ts.
-   * Backward compatible: variants that intentionally hold 1.0 (cards, list rows,
-   * tabs) are unaffected unless a caller explicitly opts in.
    */
   pressScale?: number;
-  /** Opt-in press-in duration in ms (defaults to PRESS.inMs = 90). */
+  /** Opt-in press-in duration in ms (defaults to variant matrix). */
   pressInMs?: number;
-  /** Opt-in press-out duration in ms (defaults to PRESS.outMs = 110). */
+  /** Opt-in press-out duration in ms (defaults to variant matrix). */
   pressOutMs?: number;
   /** Legacy compatibility for components migrated from TouchableOpacity */
   activeOpacity?: number;
@@ -65,22 +64,46 @@ export interface PressableProps extends Omit<RNPressableProps, 'style' | 'childr
   children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
 }
 
-/**
- * Standard 48dp hitSlop inset for icons and small touchables
- */
+/** Pre-allocated static insets & styles (zero render allocations) */
 const HIT_SLOP_MIN_48: Insets = { top: 8, bottom: 8, left: 8, right: 8 };
+const PRESS_RETENTION: Insets = { top: 16, bottom: 16, left: 16, right: 16 };
+const DISABLED_OPACITY_STYLE: ViewStyle = { opacity: 0.38 };
+
+// Geist easeOutCubic — instant initial velocity on touch-down, smooth settle on release
+const PRESS_EASING = Easing.bezier(PRESS.easing[0], PRESS.easing[1], PRESS.easing[2], PRESS.easing[3]);
+
+const WEB_TOUCH_INTERACTIVE: ViewStyle = Platform.select({
+  web: {
+    outlineStyle: 'none',
+    WebkitTapHighlightColor: 'transparent',
+    userSelect: 'none',
+    touchAction: 'manipulation',
+    cursor: 'pointer',
+  } as any,
+  default: {},
+});
+
+const WEB_TOUCH_DISABLED: ViewStyle = Platform.select({
+  web: {
+    outlineStyle: 'none',
+    WebkitTapHighlightColor: 'transparent',
+    userSelect: 'none',
+    touchAction: 'manipulation',
+    cursor: 'not-allowed',
+  } as any,
+  default: {},
+});
 
 export const Pressable = memo(
   forwardRef<React.ElementRef<typeof RNPressable>, PressableProps>(function Pressable(
     {
       variant = 'card',
       haptic,
-      rippleRadius,
       hitSlopToMin48 = true,
       loading = false,
       pressScale,
-      pressInMs = PRESS.inMs,
-      pressOutMs = PRESS.outMs,
+      pressInMs,
+      pressOutMs,
       disabled = false,
       activeOpacity: _activeOpacity,
       style,
@@ -90,56 +113,69 @@ export const Pressable = memo(
       accessibilityRole,
       accessibilityState,
       hitSlop,
+      pressRetentionOffset,
       ...rest
     }: PressableProps,
     ref
   ) {
-    const { isDark } = useTheme();
     const reduceMotion = useReducedMotion();
-    const config = getTouchFeedback(variant, isDark, rippleRadius);
+    const config = getTouchFeedback(variant);
 
     const isInteractive = !disabled && !loading;
     const progress = useSharedValue(0);
+    const pressedRef = useRef(false);
 
-    // Resolved micro-scale: explicit opt-in override wins, otherwise the variant matrix value
+    const hasPressedCallback = typeof style === 'function' || typeof children === 'function';
+    const [isPressed, setIsPressed] = useState(false);
+
+    // Resolved micro-scale and opacity targets (UI thread only)
     const scaleTarget = pressScale ?? config.scale;
-    const hasScaleFeedback = scaleTarget !== 1.0;
+    const opacityTarget = _activeOpacity ?? config.activeOpacity;
+    const resolvedInMs = pressInMs ?? config.inMs;
+    const resolvedOutMs = pressOutMs ?? config.outMs;
 
-    // Reset progress and pressed state when component unmounts or interaction state changes
+    const hasScaleFeedback = !reduceMotion && scaleTarget !== 1.0;
+    const hasOpacityFeedback = opacityTarget < 1.0;
+    const hasVisualFeedback = hasScaleFeedback || hasOpacityFeedback;
+
+    // Reset progress and pressed state when interaction state changes or on unmount
     useEffect(() => {
+      pressedRef.current = false;
       progress.value = 0;
-      setIsPressed(false);
-      return () => {
+      if (hasPressedCallback) {
         setIsPressed(false);
+      }
+      return () => {
+        pressedRef.current = false;
         progress.value = 0;
       };
-    }, [disabled, loading, progress]);
+    }, [disabled, loading, hasPressedCallback, progress]);
 
-    // Micro-scale running on the UI thread (strictly 1.0 unless a variant or caller opts in)
+    // Single UI-thread worklet driving compositor-only scale + opacity (0 JS re-renders)
     const animStyle = useAnimatedStyle(() => {
       'worklet';
-      if (reduceMotion || !hasScaleFeedback) {
+      const p = progress.value;
+      if (p <= 0.0001 || !hasVisualFeedback) {
         return {};
       }
-      const currentScale = 1 - (1 - scaleTarget) * progress.value;
+      if (hasScaleFeedback && hasOpacityFeedback) {
+        return {
+          transform: [{ scale: 1 - (1 - scaleTarget) * p }],
+          opacity: 1 - (1 - opacityTarget) * p,
+        };
+      }
+      if (hasScaleFeedback) {
+        return {
+          transform: [{ scale: 1 - (1 - scaleTarget) * p }],
+        };
+      }
       return {
-        transform: [{ scale: currentScale }],
+        opacity: 1 - (1 - opacityTarget) * p,
       };
     });
 
     // Material 3 disabled opacity: 38%
-    const opacityStyle = !isInteractive ? { opacity: 0.38 } : undefined;
-
-    // Native Android RenderThread ripple
-    const androidRipple =
-      Platform.OS === 'android' && isInteractive
-        ? {
-            color: config.rippleColor,
-            borderless: config.borderless,
-            radius: config.radius,
-            foreground: config.foreground,
-          }
-        : undefined;
+    const opacityStyle = !isInteractive ? DISABLED_OPACITY_STYLE : undefined;
 
     // Resolve 48dp hitSlop for small variants
     const resolvedHitSlop =
@@ -149,10 +185,8 @@ export const Pressable = memo(
         : undefined);
 
     // Determine accessibility role
-    // Containers like 'card', 'listRow', and 'plain' frequently host interactive child elements
-    // (inputs, action buttons, chips). In HTML / React Native Web, rendering them as <button>
-    // causes fatal DOM nesting violations ('<button> cannot contain a nested <button>').
-    // Therefore, container variants resolve to undefined (rendering as a semantic <div> on Web).
+    // Containers like 'card', 'listRow', and 'plain' frequently host interactive child elements.
+    // On Web, rendering them as <button> causes fatal nested-<button> DOM violations.
     const isContainerVariant =
       variant === 'card' || variant === 'listRow' || variant === 'plain' || variant === 'kpiCard';
     const resolvedRole =
@@ -160,59 +194,48 @@ export const Pressable = memo(
         ? (accessibilityRole === 'button' ? undefined : accessibilityRole)
         : (accessibilityRole ?? 'button');
 
-    const resolvePressStyle = (isPressed: boolean): ViewStyle | undefined => {
-      if (!isPressed || !isInteractive) return undefined;
-
-      const pressStyles: any = {};
-
-      // Apply activeOpacity on iOS and Web
-      if (Platform.OS !== 'android') {
-        const effectiveOpacity = _activeOpacity ?? config.activeOpacity;
-        if (effectiveOpacity < 1.0) {
-          pressStyles.opacity = effectiveOpacity;
-        }
-      }
-
-      // Apply pressed background tint if defined
-      if (config.pressedBackgroundColor) {
-        pressStyles.backgroundColor = config.pressedBackgroundColor;
-      }
-
-      return Object.keys(pressStyles).length > 0 ? pressStyles : undefined;
-    };
-
-    const [isPressed, setIsPressed] = useState(false);
-
     const handlePressIn = (_e: GestureResponderEvent) => {
-      if (!isInteractive) return;
-      setIsPressed(true);
-      if (hasScaleFeedback && !reduceMotion) {
-        progress.value = withTiming(1, { duration: pressInMs });
+      if (!isInteractive || pressedRef.current) return;
+      pressedRef.current = true;
+      if (hasPressedCallback) {
+        setIsPressed(true);
+      }
+      if (hasVisualFeedback) {
+        progress.value = withTiming(1, {
+          duration: resolvedInMs,
+          easing: PRESS_EASING,
+          reduceMotion: ReduceMotion.System,
+        });
       }
     };
 
-    const releaseScale = () => {
-      if (hasScaleFeedback && !reduceMotion) {
-        progress.value = withTiming(0, { duration: pressOutMs });
+    const releasePress = () => {
+      if (!pressedRef.current) return;
+      pressedRef.current = false;
+      if (hasPressedCallback) {
+        setIsPressed(false);
+      }
+      if (hasVisualFeedback) {
+        progress.value = withTiming(0, {
+          duration: resolvedOutMs,
+          easing: PRESS_EASING,
+          reduceMotion: ReduceMotion.System,
+        });
       }
     };
 
     const handlePressOut = (_e: GestureResponderEvent) => {
-      if (!isInteractive) return;
-      setIsPressed(false);
-      releaseScale();
+      releasePress();
     };
 
     const handleResponderTerminate = () => {
-      setIsPressed(false);
-      releaseScale();
+      releasePress();
     };
 
     const handlePress = (e: GestureResponderEvent) => {
       if (!isInteractive) return;
 
-      setIsPressed(false);
-      releaseScale();
+      releasePress();
 
       // Resolve semantic haptic trigger
       const targetHaptic = haptic !== undefined ? haptic : config.defaultHaptic;
@@ -231,30 +254,13 @@ export const Pressable = memo(
       onLongPress?.(e);
     };
 
-    const webTouchStyle: ViewStyle = Platform.select({
-      web: {
-        outlineStyle: 'none',
-        WebkitTapHighlightColor: 'transparent',
-        userSelect: 'none',
-        cursor: isInteractive ? 'pointer' : 'not-allowed',
-      } as any,
-      default: {},
-    });
-
-    const pressFeedbackStyle = resolvePressStyle(isPressed);
+    const webTouchStyle = isInteractive ? WEB_TOUCH_INTERACTIVE : WEB_TOUCH_DISABLED;
     const resolvedUserStyle =
       typeof style === 'function' ? style({ pressed: isPressed }) : style;
-    const flatUser = Array.isArray(resolvedUserStyle)
-      ? resolvedUserStyle
-      : [resolvedUserStyle];
 
-    const finalStyle = [
-      webTouchStyle,
-      ...flatUser,
-      animStyle,
-      opacityStyle,
-      pressFeedbackStyle,
-    ];
+    const finalStyle = opacityStyle
+      ? [webTouchStyle, resolvedUserStyle, animStyle, opacityStyle]
+      : [webTouchStyle, resolvedUserStyle, animStyle];
 
     const resolvedChildren =
       typeof children === 'function' ? (children as any)({ pressed: isPressed }) : children;
@@ -278,7 +284,8 @@ export const Pressable = memo(
             ...accessibilityState,
           }}
           hitSlop={resolvedHitSlop}
-          android_ripple={androidRipple}
+          pressRetentionOffset={pressRetentionOffset ?? PRESS_RETENTION}
+          android_ripple={undefined}
           disabled={!isInteractive}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}

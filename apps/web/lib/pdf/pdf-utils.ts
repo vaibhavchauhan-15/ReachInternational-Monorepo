@@ -191,7 +191,7 @@ export function openPrintWindow(
     .join("\n");
 
   win.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light" style="color-scheme: light;">
 <head>
   <meta charset="UTF-8" />
   <base href="${origin}/" />
@@ -199,7 +199,19 @@ export function openPrintWindow(
   ${parentStylesheets}
   <style>
     *, *::before, *::after { box-sizing: border-box; }
-    html, body {
+    :root, html, body {
+      color-scheme: light !important;
+      --color-ink: #171717;
+      --color-canvas: #ffffff;
+      --color-canvas-elevated: #ffffff;
+      --color-surface: #ffffff;
+      --color-body: #374151;
+      --color-mute: #6b7280;
+      --color-faint: #9ca3af;
+      --color-hairline: #d4d4d4;
+      --color-hairline-soft: #f3f4f6;
+      --color-hairline-soft-surface: #f3f4f6;
+      --color-primary: #0284c7;
       background: #ffffff !important;
       color: #000000 !important;
       margin: 0 !important;
@@ -246,10 +258,10 @@ export function openPrintWindow(
       }
       .no-print { display: none !important; }
       .print-page {
-        width: 210mm !important;
-        height: 287mm !important;
-        max-height: 287mm !important;
-        min-height: 287mm !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: 282mm !important;
+        height: auto !important;
         page-break-after: always !important;
         break-after: page !important;
         page-break-inside: avoid !important;
@@ -258,13 +270,13 @@ export function openPrintWindow(
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
-        padding: 1.5mm 0 !important;
+        padding: 2mm 0 !important;
         margin: 0 !important;
         border: none !important;
         border-radius: 0 !important;
         box-shadow: none !important;
         background: #ffffff !important;
-        overflow: hidden !important;
+        color: #171717 !important;
       }
       .print-page:last-child {
         page-break-after: auto !important;

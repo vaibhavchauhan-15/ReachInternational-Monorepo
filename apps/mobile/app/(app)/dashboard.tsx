@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth/useAuth';
 import {
-  useTheme,
+  useThemeColors,
   MobileHeader,
   ErrorState,
   classifyError,
@@ -19,8 +19,11 @@ import {
   ScrollArea,
   type HeaderActionItem,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { spacingNumeric } from '@reachinternational/design-tokens';
-import { supabase } from '../../lib/supabase';
 import {
   DashboardHeader,
   AlertWidget,
@@ -31,6 +34,8 @@ import {
   AdminDashboardCard,
   SuperAdminDashboardCard,
   HRDashboardCard,
+  SalesDashboardCard,
+  MarketingDashboardCard,
   getDashboardHeaderActions,
 } from '../../components/dashboard';
 import type {
@@ -44,28 +49,37 @@ import type {
   DashboardAlert,
 } from '@reachinternational/types';
 import { haptics } from '../../lib/haptics';
+import {
+  dashboardQueryOptions,
+  type AnyDashboardRole,
+  type SalesDashboardSummary,
+  type MarketingDashboardSummary,
+} from '../../lib/queries/dashboard';
 import { useScreenSync } from '../../lib/offline';
 import { checkAndNotifyShiftEnded } from '../../lib/notifications';
 
-const CANONICAL_ROLES: readonly DashboardRole[] = [
+const CANONICAL_ROLES: readonly AnyDashboardRole[] = [
   'super_admin',
   'admin',
   'manager',
   'supervisor',
   'hr',
   'operator',
+  'sales',
+  'marketing',
 ];
 
 export default function DashboardScreen() {
   const router = useRouter();
   const { user, role, userProfile } = useAuth();
-  const { theme, isDark, setMode } = useTheme();
+  const colors = useThemeColors();
+  const chrome = useCollapsibleScrollChrome();
 
   const [refreshing, setRefreshing] = useState(false);
   const [isSlowNetwork, setIsSlowNetwork] = useState(false);
   const [isSlowDismissed, setIsSlowDismissed] = useState(false);
 
-  const activeRole = (role as DashboardRole) || 'operator';
+  const activeRole = ((role || 'operator').toLowerCase() as AnyDashboardRole);
   const userName = userProfile?.full_name || (user?.email ? user.email.split('@')[0] : 'User');
   const isRecognizedRole = CANONICAL_ROLES.includes(activeRole);
 
@@ -78,53 +92,13 @@ export default function DashboardScreen() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ['dashboard', activeRole, user?.id],
-    queryFn: async () => {
-      if (!user?.id) return null;
-
-      switch (activeRole) {
-        case 'super_admin': {
-          const { data, error } = await supabase.rpc('get_super_admin_dashboard');
-          if (error) throw error;
-          return data as SuperAdminDashboardDTO;
-        }
-        case 'admin': {
-          const { data, error } = await supabase.rpc('get_admin_dashboard');
-          if (error) throw error;
-          return data as AdminDashboardDTO;
-        }
-        case 'manager': {
-          const { data, error } = await supabase.rpc('get_manager_dashboard');
-          if (error) throw error;
-          return data as ManagerDashboardDTO;
-        }
-        case 'supervisor': {
-          const { data, error } = await supabase.rpc('get_supervisor_dashboard', {
-            p_supervisor_id: user.id,
-          });
-          if (error) throw error;
-          return data as SupervisorDashboardDTO;
-        }
-        case 'hr': {
-          const { data, error } = await supabase.rpc('get_hr_dashboard');
-          if (error) throw error;
-          return data as HRDashboardDTO;
-        }
-        case 'operator':
-        default: {
-          const { data, error } = await supabase.rpc('get_operator_dashboard', {
-            p_operator_id: user.id,
-          });
-          if (error) throw error;
-          return data as OperatorDashboardDTO;
-        }
-      }
-    },
-    enabled: Boolean(user?.id && isRecognizedRole),
-    staleTime: 1000 * 60 * 5, // 5 minutes fresh cache
-    placeholderData: (previousData) => previousData,
+    ...dashboardQueryOptions({
+      role: activeRole,
+      userId: user?.id,
+      enabled: isRecognizedRole,
+    }),
     retry: 2,
-    retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 10000),
+    retryDelay: (attemptIndex: number) => Math.min(1000 * 2 ** attemptIndex, 8000),
   });
 
   // Telemetry: detect slow network if initial or refetch takes > 7 seconds
@@ -148,8 +122,10 @@ export default function DashboardScreen() {
   const managerData = activeRole === 'manager' ? (dashboardData as ManagerDashboardDTO | null) : null;
   const supervisorData = activeRole === 'supervisor' ? (dashboardData as SupervisorDashboardDTO | null) : null;
   const hrData = activeRole === 'hr' ? (dashboardData as HRDashboardDTO | null) : null;
+  const salesData = activeRole === 'sales' ? (dashboardData as SalesDashboardSummary | null) : null;
+  const marketingData = activeRole === 'marketing' ? (dashboardData as MarketingDashboardSummary | null) : null;
   const operatorData =
-    activeRole === 'operator' || !['super_admin', 'admin', 'manager', 'supervisor', 'hr'].includes(activeRole)
+    activeRole === 'operator'
       ? (dashboardData as OperatorDashboardDTO | null)
       : null;
 
@@ -195,11 +171,9 @@ export default function DashboardScreen() {
       refreshing,
       onRefresh,
       router,
-      isDark,
-      setMode,
-      inkColor: theme.colors.ink,
+      inkColor: colors.ink,
     });
-  }, [activeRole, isDark, onRefresh, refreshing, router, setMode, theme.colors.ink]);
+  }, [activeRole, onRefresh, refreshing, router, colors.ink]);
 
   // Extract alerts for the active role matching web AlertWidget
   const alerts: DashboardAlert[] = useMemo(() => {
@@ -229,29 +203,33 @@ export default function DashboardScreen() {
   }, [activeRole, operatorData?.assigned_shifts]);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      {/* Flush edge-to-edge solid mobile top header: [Home] title + [Quick Search] matching web Screenshot */}
-      <MobileHeader
-        title="Home"
-        showBack={false}
-        showQuickAccess={true}
-        showQuickAccessCapsule={false}
-        showMoreMenu={false}
-        actions={headerActions}
-      />
+    <View style={[styles.container, { backgroundColor: colors.canvas }]}>
+      {/* Flush edge-to-edge solid mobile top header with scroll-driven hide/reveal */}
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Home"
+          showBack={false}
+          showQuickAccess={true}
+          showQuickAccessCapsule={false}
+          showMoreMenu={false}
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       {/* Case 1: Unrecognized Role Access Gate */}
       {!isRecognizedRole ? (
-        <PermissionDeniedView
-          currentRole={activeRole}
-          featureName="Operational Dashboard"
-          title="Dashboard Access Restricted"
-          description="Your current user role does not have authorization to access this operational dashboard."
-          onBack={() => router.replace('/login')}
-        />
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          <PermissionDeniedView
+            currentRole={activeRole}
+            featureName="Operational Dashboard"
+            title="Dashboard Access Restricted"
+            description="Your current user role does not have authorization to access this operational dashboard."
+            onBack={() => router.replace('/(auth)/login')}
+          />
+        </View>
       ) : isLoading && !dashboardData && activeRole !== 'operator' ? (
         /* Case 2: Initial Loading Skeleton with Ambient Slow Network Banner */
-        <View style={styles.container}>
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
           {isSlowNetwork && !isSlowDismissed && (
             <SlowNetworkBanner
               visible={true}
@@ -262,29 +240,36 @@ export default function DashboardScreen() {
             />
           )}
           <DashboardSkeleton
-            role={activeRole}
+            role={(['super_admin', 'admin', 'manager', 'supervisor', 'hr', 'operator'].includes(activeRole)
+              ? activeRole
+              : 'operator') as DashboardRole}
             kpiCount={activeRole === 'super_admin' ? 6 : activeRole === 'admin' ? 5 : 4}
           />
         </View>
       ) : isError && !dashboardData ? (
         /* Case 3: Initial Load Failed (Network, Timeout, Server, or 403 Forbidden) */
         classifyError(error).classification === 'permission' ? (
-          <PermissionDeniedView
-            currentRole={activeRole}
-            featureName="Operational Dashboard"
-            title="Dashboard Access Restricted"
-            description="You do not have required permissions to view this operational dashboard."
-            onBack={() => router.replace('/login')}
-          />
+          <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+            <PermissionDeniedView
+              currentRole={activeRole}
+              featureName="Operational Dashboard"
+              title="Dashboard Access Restricted"
+              description="You do not have required permissions to view this operational dashboard."
+              onBack={() => router.replace('/(auth)/login')}
+            />
+          </View>
         ) : (
-          <ScrollView
-            contentContainerStyle={styles.content}
+          <ScrollArea
+            chrome={chrome}
+            style={styles.scrollArea}
+            contentContainerStyle={[styles.content, { paddingTop: chrome.topInset + spacingNumeric.sm }]}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
-                tintColor={theme.colors.link}
-                colors={[theme.colors.link]}
+                progressViewOffset={chrome.topInset}
+                tintColor={colors.link}
+                colors={[colors.link]}
               />
             }
           >
@@ -295,18 +280,21 @@ export default function DashboardScreen() {
               retryLabel="Retry Dashboard"
               style={{ marginTop: spacingNumeric.lg }}
             />
-          </ScrollView>
+          </ScrollArea>
         )
       ) : (
         /* Case 4: Dashboard Active (Cached or Live Server State) */
         <ScrollArea
-          contentContainerStyle={styles.content}
+          chrome={chrome}
+          style={styles.scrollArea}
+          contentContainerStyle={[styles.content, { paddingTop: chrome.topInset + spacingNumeric.sm }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={theme.colors.link}
-              colors={[theme.colors.link]}
+              progressViewOffset={chrome.topInset}
+              tintColor={colors.link}
+              colors={[colors.link]}
             />
           }
           scrollEventThrottle={16}
@@ -346,6 +334,12 @@ export default function DashboardScreen() {
           {activeRole === 'hr' && (
             <HRDashboardCard data={hrData} />
           )}
+          {activeRole === 'sales' && (
+            <SalesDashboardCard data={salesData} />
+          )}
+          {activeRole === 'marketing' && (
+            <MarketingDashboardCard data={marketingData} />
+          )}
           {activeRole === 'operator' && (
             <OperatorDashboardCard
               data={operatorData}
@@ -360,6 +354,9 @@ export default function DashboardScreen() {
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+  scrollArea: {
     flex: 1,
   },
   content: {

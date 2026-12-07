@@ -14,6 +14,29 @@ import { useTypeScale } from '../../lib/typography/TypeScaleProvider';
 
 const TextClassContext = React.createContext<string | undefined>(undefined);
 
+const STATIC_TEXT_VARIANT_MAP: Record<string, string> = Object.freeze({
+  default: 'text-foreground web:select-text text-base font-normal',
+  h1: 'text-foreground web:select-text text-4xl font-extrabold tracking-tight',
+  h2: 'text-foreground web:select-text text-3xl font-semibold tracking-tight',
+  h3: 'text-foreground web:select-text text-2xl font-semibold tracking-tight',
+  h4: 'text-foreground web:select-text text-xl font-semibold tracking-tight',
+  p: 'text-foreground web:select-text text-base leading-7',
+  lead: 'text-foreground web:select-text text-xl text-muted-foreground',
+  large: 'text-foreground web:select-text text-lg font-semibold',
+  small: 'text-foreground web:select-text text-sm font-medium leading-none',
+  muted: 'text-foreground web:select-text text-sm text-muted-foreground',
+  hero: 'text-foreground web:select-text font-bold',
+  display: 'text-foreground web:select-text font-bold',
+  title: 'text-foreground web:select-text font-semibold',
+  heading: 'text-foreground web:select-text font-semibold',
+  subheading: 'text-foreground web:select-text font-medium text-muted-foreground',
+  body: 'text-foreground web:select-text font-normal',
+  label: 'text-foreground web:select-text font-medium',
+  caption: 'text-foreground web:select-text text-muted-foreground',
+  micro: 'text-foreground web:select-text text-muted-foreground',
+  mono: 'text-foreground web:select-text font-mono',
+});
+
 const textVariants = cva('text-foreground web:select-text', {
   variants: {
     variant: {
@@ -136,8 +159,8 @@ const Text = React.forwardRef<TextRef, TextProps>(
     return (
       <Component
         ref={ref}
-        className={cn(textVariants({ variant: matchedVariant }), textClass, className)}
-        style={[dynamicTypeStyle, style]}
+        className={textClass || className ? cn(STATIC_TEXT_VARIANT_MAP[matchedVariant] ?? textVariants({ variant: matchedVariant }), textClass, className) : (STATIC_TEXT_VARIANT_MAP[matchedVariant] ?? textVariants({ variant: matchedVariant }))}
+        style={dynamicTypeStyle ? (style ? [dynamicTypeStyle, style] : dynamicTypeStyle) : style}
         {...props}
       />
     );

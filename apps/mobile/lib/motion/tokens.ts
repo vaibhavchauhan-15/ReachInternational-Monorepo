@@ -64,13 +64,14 @@ export const SCALE = {
 } as const;
 
 /**
- * Press-feedback timing & scale preset (single source of truth).
- * Canonical scale: 0.98 (replaces deprecated 0.97).
- * Timing: 90ms in / 110ms out.
+ * Press-feedback timing, curve & scale preset (single source of truth).
+ * Canonical scale: 0.98 (Vercel Geist / Apple HIG).
+ * Timing: 85ms ease-out cubic in / 130ms ease-out cubic out (zero overshoot).
  * Consumed by components/ui/touch/Pressable and touch/feedback.
  */
 export const PRESS = {
   scale: 0.98,
-  inMs: 90,
-  outMs: 110,
+  inMs: 85,
+  outMs: 130,
+  easing: [0.16, 1, 0.3, 1] as const,
 } as const;

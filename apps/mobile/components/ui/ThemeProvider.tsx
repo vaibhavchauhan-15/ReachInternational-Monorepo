@@ -4,46 +4,32 @@
  * Zero context re-render overhead; 0ms pointer swaps.
  */
 
-import React, { createContext } from 'react';
+import React from 'react';
 import {
-  useTheme,
-  useIsDark,
-  useThemeMode,
-  useThemeColors,
-  useThemeColor,
-  useSetThemeMode,
-  setThemeMode,
-  LIGHT_THEME,
+  ThemeMotionProvider,
   type RNThemeType,
   type ThemeMode,
+  type ThemeTransitionOrigin,
 } from '../../lib/theming';
 
-export type { RNThemeType, ThemeMode };
+export type { RNThemeType, ThemeMode, ThemeTransitionOrigin };
 
 export interface ThemeContextType {
   theme: RNThemeType;
   colors: RNThemeType['colors'];
   isDark: boolean;
-  setMode: (mode: ThemeMode) => void;
+  setMode: (mode: ThemeMode, origin?: ThemeTransitionOrigin) => void;
+  toggleTheme: (origin?: ThemeTransitionOrigin) => void;
   mode: ThemeMode;
   ready: boolean;
 }
 
-export const ThemeContext = createContext<ThemeContextType>({
-  theme: LIGHT_THEME,
-  colors: LIGHT_THEME.colors,
-  isDark: false,
-  setMode: () => {},
-  mode: 'system',
-  ready: true,
-});
-
 /**
  * Lightweight Zero-Overhead ThemeProvider
- * Theme state is powered by external store with useSyncExternalStore.
+ * Theme state is powered by the module-level store (useSyncExternalStore) + ThemeMotionProvider.
  */
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  return <>{children}</>;
+  return <ThemeMotionProvider>{children}</ThemeMotionProvider>;
 };
 
 export {
@@ -52,6 +38,13 @@ export {
   useThemeMode,
   useThemeColors,
   useThemeColor,
+  useThemeSelector,
   useSetThemeMode,
+  useToggleTheme,
+  useThemeMotion,
+  M3_THEME_DURATION_MS,
+  M3_EMPHASIZED_EASING,
   setThemeMode,
-};
+  toggleThemeMode,
+  triggerThemeWithOrigin,
+} from '../../lib/theming';

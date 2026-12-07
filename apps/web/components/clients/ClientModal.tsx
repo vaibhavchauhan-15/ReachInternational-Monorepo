@@ -7,7 +7,7 @@ import {
   AnimatedMapPin,
   AnimatedReceipt,
 } from "@/components/ui/animated-icons";
-import { AlertCircle, Save, Lock, Wrench, Clock, CheckCircle2, Moon, Sparkles } from "lucide-react";
+import { AlertCircle, Save, Lock, Wrench, Clock, CheckCircle2, Moon, Sparkles, SlidersHorizontal } from "lucide-react";
 import type { CRMClient } from "@/lib/types/database";
 import { createClientAction, updateClientAction, type ClientFormState } from "@/app/actions/clients";
 import { Button, Input, Switch, CustomTimePicker, useToast } from "@/components/ui";
@@ -16,6 +16,7 @@ import {
   CLIENT_SHIFT_PRESETS,
   DEFAULT_CLIENT_SHIFT_PRESET_ID,
   formatTo12Hour,
+  getClientOperatingModelMeta,
 } from "@reachinternational/utils";
 
 interface ClientModalProps {
@@ -59,8 +60,9 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
   const [allowanceMinutes, setAllowanceMinutes] = useState(0);
   const [allowanceTime, setAllowanceTime] = useState("00:00");
 
-  // Shift Operating Model ('fixed' | 'variable')
+  // Operating Model ('fixed' | 'variable' for both Machine Allocation & Shift Timing)
   const [shiftType, setShiftType] = useState<"fixed" | "variable">("fixed");
+  const [machineType, setMachineType] = useState<"fixed" | "variable">("fixed");
 
   // Operational Shift Template Preset (1-Click Industry Templates)
   const [selectedPresetId, setSelectedPresetId] = useState<string>(DEFAULT_CLIENT_SHIFT_PRESET_ID);
@@ -97,8 +99,13 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
       setAllowanceMinutes(m);
       setAllowanceTime(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
       setShiftType((client?.shift_type as "fixed" | "variable") || "fixed");
+      setMachineType((client?.machine_type as "fixed" | "variable") || "fixed");
+      setSelectedPresetId(
+        client?.shift_type === "variable" ? DEFAULT_CLIENT_SHIFT_PRESET_ID : "none"
+      );
     } else {
       setShiftType("fixed");
+      setMachineType("fixed");
       setCompanyName("");
       setContactPerson("");
       setPhone("");
@@ -179,8 +186,9 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
     const totalAllowanceMinutes = Math.max(0, (allowanceHours * 60) + allowanceMinutes);
     formData.append("maintenanceAllowanceMinutes", String(totalAllowanceMinutes));
     formData.append("shiftType", shiftType);
-    if (!isEditing && shiftType === "fixed") {
-      formData.append("shift_preset", selectedPresetId);
+    formData.append("machineType", machineType);
+    if (shiftType === "fixed" && (!isEditing || client?.shift_type === "variable")) {
+      formData.append("shift_preset", selectedPresetId || DEFAULT_CLIENT_SHIFT_PRESET_ID);
     }
 
     // Validate all required fields
@@ -532,78 +540,154 @@ export function ClientModal({ isOpen, onClose, client, onSuccess }: ClientModalP
             </div>
           </div>
 
-          {/* Section 5: Shift Operating Model */}
+          {/* Section 5: Operational Model Matrix (Machine Allocation × Shift Timing) */}
           <div
             data-hover-parent
-            className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5 space-y-3 transition-colors"
+            className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5 space-y-3.5 transition-colors"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--color-hairline)]">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-hairline)] flex-wrap">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)]">
-                <Clock size={16} className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                Shift Operating Model
+                <SlidersHorizontal size={15} className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                Operational Model Matrix
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-900/30 px-2 py-0.5 text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 border border-sky-500/20">
-                {shiftType === "variable" ? "Flexible Hours" : "Standard Schedule"}
+                {getClientOperatingModelMeta(machineType, shiftType).summaryLabel}
               </span>
             </div>
 
-            <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
-              Choose how machine operators record daily shifts for this client.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setShiftType("fixed")}
-                className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
-                  shiftType === "fixed"
-                    ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
-                    : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-1">
-                    <span className="text-xs font-bold text-[var(--color-ink)]">Fixed Shift</span>
-                    {shiftType === "fixed" ? (
-                      <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
-                    ) : (
-                      <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
-                    )}
+            {/* 5A. Machine Allocation Mode */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[var(--color-ink)] block">
+                Machine Allocation Model
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMachineType("fixed")}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    machineType === "fixed"
+                      ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                      : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span className="text-xs font-bold text-[var(--color-ink)]">Fixed Machine</span>
+                      {machineType === "fixed" ? (
+                        <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                      Operators log strictly on supervisor-assigned machine(s) only. Equipment switcher is locked.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
-                    Standard static shift hours daily (e.g. 06:00 AM – 02:00 PM). Fast 1-tap entry for operators.
-                  </p>
-                </div>
-              </button>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setShiftType("variable")}
-                className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
-                  shiftType === "variable"
-                    ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
-                    : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-1">
-                    <span className="text-xs font-bold text-[var(--color-ink)]">Variable Shift</span>
-                    {shiftType === "variable" ? (
-                      <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
-                    ) : (
-                      <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
-                    )}
+                <button
+                  type="button"
+                  onClick={() => setMachineType("variable")}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    machineType === "variable"
+                      ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                      : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span className="text-xs font-bold text-[var(--color-ink)]">Variable Machine</span>
+                      {machineType === "variable" ? (
+                        <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                      Operators can select & log any operational rented machine deployed to this client site.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
-                    Flexible daily shift hours (weather/work dependent). Operators enter actual start & end times.
-                  </p>
-                </div>
-              </button>
+                </button>
+              </div>
+            </div>
+
+            {/* 5B. Shift Timing Mode */}
+            <div className="space-y-1.5 pt-1">
+              <span className="text-[11px] font-semibold text-[var(--color-ink)] block">
+                Shift Timing Model
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShiftType("fixed");
+                    if (!selectedPresetId || selectedPresetId === "none") {
+                      setSelectedPresetId(DEFAULT_CLIENT_SHIFT_PRESET_ID);
+                    }
+                  }}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    shiftType === "fixed"
+                      ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                      : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span className="text-xs font-bold text-[var(--color-ink)]">Fixed Shift</span>
+                      {shiftType === "fixed" ? (
+                        <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                      Assigned fixed shift template (e.g. Shift A / S1). Operators cannot switch to another shift.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShiftType("variable")}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    shiftType === "variable"
+                      ? "border-sky-500 bg-sky-500/5 dark:bg-sky-500/10 shadow-xs ring-1 ring-sky-500/30"
+                      : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:border-sky-500/40"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span className="text-xs font-bold text-[var(--color-ink)]">Variable Shift</span>
+                      {shiftType === "variable" ? (
+                        <CheckCircle2 size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full border border-[var(--color-hairline)] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                      Flexible daily shift hours. Operators enter custom start & end times on site.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Effective Operator Enforcement Preview */}
+            <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 dark:bg-sky-500/10 px-3 py-2 text-[11px] text-[var(--color-ink)] flex items-start gap-2">
+              <Lock size={13} className="text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">
+                  {getClientOperatingModelMeta(machineType, shiftType).summaryLabel}:{" "}
+                </span>
+                <span className="text-[var(--color-mute)]">
+                  {getClientOperatingModelMeta(machineType, shiftType).operatorRuleSummary}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Section 6: Operational Shift Templates (1-Click Industry Presets) */}
-          {!isEditing && shiftType === "fixed" && (
+          {(!isEditing || client?.shift_type === "variable") && shiftType === "fixed" && (
             <div
               data-hover-parent
               className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5 space-y-3 transition-colors"

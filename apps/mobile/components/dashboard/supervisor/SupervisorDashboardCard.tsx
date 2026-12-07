@@ -1,12 +1,11 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
-import { Text } from '../../ui/Text';
 import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { SupervisorDashboardDTO } from '@reachinternational/types';
 import {
+  SectionEyebrow,
   KPIGrid,
   KPICard,
   StatusCard,
@@ -25,7 +24,6 @@ export interface SupervisorDashboardCardProps {
 export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = ({
   data,
 }) => {
-  const { theme, isDark } = useTheme();
   const router = useRouter();
 
   const submitted = data?.todayLogs?.submitted ?? 0;
@@ -55,13 +53,7 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
 
       {/* Team Scope & Shift Submissions */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          My Supervised Fleet & Team
-        </Text>
+        <SectionEyebrow>My Supervised Fleet &amp; Team</SectionEyebrow>
         <KPIGrid columns={4}>
           <KPICard
             label="Machines"
@@ -96,13 +88,7 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
 
       {/* Daily Field Exceptions */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Field Exceptions & Shift Metrics
-        </Text>
+        <SectionEyebrow>Field Exceptions &amp; Shift Metrics</SectionEyebrow>
         <KPIGrid columns={2}>
           <StatusCard
             title="Breakdown Incidents"
@@ -140,9 +126,5 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacingNumeric.xs,
-  },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: spacingNumeric.sm,
   },
 });

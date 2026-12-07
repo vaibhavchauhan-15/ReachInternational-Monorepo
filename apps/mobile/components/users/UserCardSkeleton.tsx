@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Skeleton, useTheme } from '../ui';
+import { useTheme, Skeleton } from '../ui';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 
 export interface UserCardSkeletonProps {
@@ -19,120 +19,28 @@ export const UserCardSkeleton: React.FC<UserCardSkeletonProps> = ({
         {
           backgroundColor: theme.colors.canvasElevated,
           borderColor: theme.colors.hairline,
-          borderLeftColor: theme.colors.hairline,
         },
       ]}
     >
-      {/* Top Header: Avatar + Name + Badges */}
-      <View style={styles.cardHeader}>
-        <View style={styles.avatarRow}>
-          {/* Avatar Circle */}
-          <Skeleton
-            width={32}
-            height={32}
-            borderRadius={16}
-            animate={animate}
-            style={styles.noMargin}
-          />
-          {/* User Name */}
-          <Skeleton
-            width={140}
-            height={16}
-            borderRadius={radiusNumeric.sm}
-            animate={animate}
-            style={styles.noMargin}
-          />
+      {/* Left 38x38 tonal avatar placeholder */}
+      <Skeleton width={38} height={38} borderRadius={19} animate={animate} />
+
+      {/* Right Content matching compact 3-row UserTouchCard geometry */}
+      <View style={styles.content}>
+        <View style={styles.topRow}>
+          <Skeleton width="52%" height={14} borderRadius={4} animate={animate} />
+          <Skeleton width={30} height={30} borderRadius={15} animate={animate} />
         </View>
 
-        {/* Compact Badges Row Placeholder (Role + Status) */}
         <View style={styles.badgeRow}>
-          <Skeleton
-            width={72}
-            height={20}
-            borderRadius={radiusNumeric.full}
-            animate={animate}
-            style={styles.noMargin}
-          />
-          <Skeleton
-            width={56}
-            height={20}
-            borderRadius={radiusNumeric.full}
-            animate={animate}
-            style={styles.noMargin}
-          />
+          <Skeleton width={68} height={20} borderRadius={999} animate={animate} />
+          <Skeleton width={62} height={13} borderRadius={4} animate={animate} />
         </View>
-      </View>
 
-      {/* Metadata Well Box */}
-      <View
-        style={[
-          styles.metaBox,
-          {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
-          },
-        ]}
-      >
-        {/* Role Pill & Phone Chip Row */}
         <View style={styles.metaRow}>
-          <Skeleton
-            width={84}
-            height={20}
-            borderRadius={radiusNumeric.full}
-            animate={animate}
-            style={styles.noMargin}
-          />
-          <Skeleton
-            width={100}
-            height={18}
-            borderRadius={radiusNumeric.sm}
-            animate={animate}
-            style={styles.noMargin}
-          />
+          <Skeleton width={108} height={12} borderRadius={4} animate={animate} />
+          <Skeleton width="34%" height={12} borderRadius={4} animate={animate} />
         </View>
-
-        {/* Location Row Placeholder */}
-        <Skeleton
-          width="60%"
-          height={13}
-          borderRadius={radiusNumeric.sm}
-          animate={animate}
-          style={{ marginVertical: 1 }}
-        />
-
-        {/* Supervisor Row Placeholder */}
-        <Skeleton
-          width="75%"
-          height={13}
-          borderRadius={radiusNumeric.sm}
-          animate={animate}
-          style={{ marginVertical: 1 }}
-        />
-      </View>
-
-      {/* Bottom Action Buttons: More, Assign Machine, Supervisor */}
-      <View style={[styles.cardActionsContainer, { borderTopColor: theme.colors.hairline }]}>
-        <Skeleton
-          width={64}
-          height={36}
-          borderRadius={radiusNumeric.pill}
-          animate={animate}
-          style={styles.noMargin}
-        />
-        <Skeleton
-          width={120}
-          height={36}
-          borderRadius={radiusNumeric.pill}
-          animate={animate}
-          style={styles.noMargin}
-        />
-        <Skeleton
-          width={96}
-          height={36}
-          borderRadius={radiusNumeric.pill}
-          animate={animate}
-          style={styles.noMargin}
-        />
       </View>
     </View>
   );
@@ -144,7 +52,7 @@ export interface UserListSkeletonProps {
 }
 
 export const UserListSkeleton: React.FC<UserListSkeletonProps> = ({
-  count = 4,
+  count = 5,
   animate = true,
 }) => {
   return (
@@ -159,55 +67,37 @@ export const UserListSkeleton: React.FC<UserListSkeletonProps> = ({
 const styles = StyleSheet.create({
   listContainer: {
     width: '100%',
+    gap: spacingNumeric.sm + 2,
   },
   card: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    borderLeftWidth: 4,
-    padding: spacingNumeric.md,
-    gap: 8,
-    marginBottom: spacingNumeric.md,
+    paddingHorizontal: spacingNumeric.md + 2,
+    paddingVertical: spacingNumeric.md,
+    gap: spacingNumeric.md,
   },
-  cardHeader: {
+  content: {
+    flex: 1,
+    minWidth: 0,
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  avatarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    marginRight: 8,
+    gap: spacingNumeric.sm,
   },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  nameEmailStack: {
-    flex: 1,
-  },
-  metaBox: {
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    padding: spacingNumeric.sm,
-    gap: 6,
+    gap: 8,
+    marginTop: 4,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  cardActionsContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacingNumeric.sm,
-    marginTop: 4,
-    paddingTop: spacingNumeric.sm,
-    borderTopWidth: 1,
-  },
-  noMargin: {
-    marginVertical: 0,
+    gap: 12,
+    marginTop: 8,
   },
 });

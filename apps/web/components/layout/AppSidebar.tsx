@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
+import { useIsMobileViewport } from "@/lib/navigation/menuStore";
 import {
   AnimatedHome,
   AnimatedUsers,
@@ -64,7 +65,7 @@ export const mainNavItems: NavItem[] = [
     href: "/clients",
     label: "Clients",
     icon: AnimatedBuilding2,
-    roles: ["super_admin", "admin", "manager", "supervisor"],
+    roles: ["super_admin", "admin", "manager", "supervisor", "sales"],
   },
   {
     href: "/users",
@@ -100,27 +101,31 @@ export const mainNavItems: NavItem[] = [
     href: "/marketing/equipment",
     label: "Marketing",
     icon: AnimatedBriefcase,
-    roles: ["super_admin", "admin", "hr", "manager"],
+    roles: ["super_admin", "admin", "hr", "manager", "marketing"],
     subItems: [
       {
         label: "Equipment Fleet",
         tab: "equipment",
         href: "/marketing/equipment",
+        roles: ["super_admin", "admin", "manager", "marketing"],
       },
       {
         label: "Enquiries",
         tab: "enquiries",
         href: "/marketing/equipment/enquiries",
+        roles: ["super_admin", "admin", "manager", "marketing"],
       },
       {
         label: "Careers",
         tab: "careers",
         href: "/hiring/jobs",
+        roles: ["super_admin", "admin", "hr", "manager"],
       },
       {
         label: "Applications",
         tab: "applications",
         href: "/hiring/applications",
+        roles: ["super_admin", "admin", "hr"],
       },
     ],
   },
@@ -128,17 +133,18 @@ export const mainNavItems: NavItem[] = [
     href: "/audit",
     label: "Audit Logs",
     icon: AnimatedScrollText,
-    roles: ["super_admin", "admin", "manager"],
+    roles: ["super_admin", "admin", "manager", "supervisor", "hr"],
   },
   {
     href: "/settings",
     label: "Settings",
     icon: AnimatedSettings,
-    roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+    roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
   },
 ];
 
 export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProps) {
+  const isMobileViewport = useIsMobileViewport();
   const [cmdOpen, setCmdOpen] = useState(false);
   const { mobileOpen, setMobileOpen } = useSidebar();
 
@@ -146,10 +152,46 @@ export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProp
   const handleCloseCmd = useCallback(() => setCmdOpen(false), []);
   const handleCloseMobileDrawer = useCallback(() => setMobileOpen(false), [setMobileOpen]);
 
+  // Global Ctrl+K / Cmd+K Quick Access shortcut for desktop & tablet viewports
+  useEffect(() => {
+    if (isMobileViewport) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (target?.isContentEditable) return;
+        event.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMobileViewport]);
+
   const visibleMainItems = useMemo(() => {
-    const filtered = mainNavItems.filter(
-      (item) => !item.roles || item.roles.includes(user.role)
-    );
+    const filtered = mainNavItems
+      .filter((item) => !item.roles || item.roles.includes(user.role))
+      .map((item) => {
+        if (!item.subItems) return item;
+        const allowedSubs = item.subItems.filter(
+          (sub) => !sub.roles || sub.roles.includes(user.role)
+        );
+        const primaryHref =
+          item.href === "/marketing/equipment" && user.role === "hr"
+            ? "/hiring/jobs"
+            : item.href;
+        return {
+          ...item,
+          href: primaryHref,
+          subItems: allowedSubs,
+        };
+      });
 
     if (user.role === "operator") {
       filtered.sort((a, b) => {
@@ -169,6 +211,11 @@ export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProp
 
     return filtered;
   }, [user.role]);
+
+  // Skip hidden desktop sidebar tree & animated icon bridges on mobile viewports (< 768px)
+  if (isMobileViewport) {
+    return null;
+  }
 
   return (
     <>
@@ -213,6 +260,7 @@ export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProp
       <CommandPalette
         isOpen={cmdOpen}
         onClose={handleCloseCmd}
+        userRole={user.role}
       />
     </>
   );

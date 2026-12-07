@@ -18,7 +18,7 @@
  * - 100% Geist Design System tokens and zero raw typography properties
  */
 
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, useId } from 'react';
 import {
   View,
   StyleSheet,
@@ -28,9 +28,11 @@ import {
   Modal,
   Keyboard,
 } from 'react-native';
+import { Portal } from '@rn-primitives/portal';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
+import { useOverlayHost } from './overlay/OverlayHost';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   Calendar as CalendarIcon,
@@ -71,6 +73,8 @@ export interface CustomDatePickerProps {
   disabled?: boolean;
   /** Placeholder text when value is empty */
   placeholder?: string;
+  /** Calendar display mode: 'modal' (default for modal forms), 'portal', or 'inline' (for FilterSidebar) */
+  presentation?: 'modal' | 'portal' | 'inline';
 }
 
 const MONTH_NAMES = [
@@ -132,10 +136,22 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   disabled = false,
   placeholder = 'Select date...',
   clearable = false,
+  presentation = 'modal',
 }) => {
+  const instanceId = useId();
+  const { registerOverlay, unregisterOverlay } = useOverlayHost();
   const { theme, isDark } = useTheme();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (open && presentation === 'portal') {
+      registerOverlay({ id: `datepicker-${instanceId}`, onDismiss: () => setOpen(false) });
+    } else {
+      unregisterOverlay(`datepicker-${instanceId}`);
+    }
+    return () => unregisterOverlay(`datepicker-${instanceId}`);
+  }, [open, presentation, instanceId, registerOverlay, unregisterOverlay]);
 
   // Responsive width tracking
   const [windowWidth, setWindowWidth] = useState(() =>
@@ -269,6 +285,11 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     if (disabled) return;
     if (open) {
       setOpen(false);
+      return;
+    }
+
+    if (presentation === 'inline') {
+      setOpen(true);
       return;
     }
 
@@ -680,47 +701,104 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         </Pressable>
       </View>
 
-      {/* Universal Anchored Popover (Just below or above trigger) */}
-      <Modal
-        visible={open}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setOpen(false)}
-        statusBarTranslucent={true}
-      >
-        {/* Fullscreen transparent backdrop for outside dismissal */}
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => setOpen(false)}
-          accessibilityLabel="Close calendar"
-        >
-          <View style={StyleSheet.absoluteFill} />
-        </Pressable>
-
-        {/* Dynamic Anchored Popover Box positioned just below/up the trigger */}
-        <View
-          style={[
-            styles.calendarPopoverMenu,
-            {
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-              maxHeight: coords.maxHeight,
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <ScrollView
-            style={styles.popoverScroll}
-            contentContainerStyle={styles.popoverScrollContent}
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
+      {/* Calendar presentation: inline accordion, zero-Modal Portal, or native Modal */}
+      {open ? (
+        presentation === 'inline' ? (
+          <View
+            style={[
+              styles.inlineCalendarBox,
+              {
+                backgroundColor: theme.colors.canvas,
+                borderColor: theme.colors.hairline,
+              },
+            ]}
           >
             {renderCalendarContent()}
-          </ScrollView>
-        </View>
-      </Modal>
+          </View>
+        ) : presentation === 'portal' ? (
+          <Portal name={`datepicker-${instanceId}`}>
+            <View
+              style={[
+                styles.portalOverlayRoot,
+                Platform.OS === 'web' ? ({ position: 'fixed' } as any) : null,
+              ]}
+              pointerEvents="box-none"
+            >
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setOpen(false)}
+                accessibilityLabel="Close calendar"
+              >
+                <View style={StyleSheet.absoluteFill} />
+              </Pressable>
+
+              <View
+                style={[
+                  styles.calendarPopoverMenu,
+                  {
+                    top: coords.top,
+                    left: coords.left,
+                    width: coords.width,
+                    maxHeight: coords.maxHeight,
+                    backgroundColor: theme.colors.canvasElevated,
+                    borderColor: theme.colors.hairline,
+                  },
+                ]}
+              >
+                <ScrollView
+                  style={styles.popoverScroll}
+                  contentContainerStyle={styles.popoverScrollContent}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {renderCalendarContent()}
+                </ScrollView>
+              </View>
+            </View>
+          </Portal>
+        ) : (
+          <Modal
+            visible={open}
+            transparent={true}
+            animationType="fade"
+            onRequestClose={() => setOpen(false)}
+            statusBarTranslucent={true}
+          >
+            {/* Fullscreen transparent backdrop for outside dismissal */}
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setOpen(false)}
+              accessibilityLabel="Close calendar"
+            >
+              <View style={StyleSheet.absoluteFill} />
+            </Pressable>
+
+            {/* Dynamic Anchored Popover Box positioned just below/up the trigger */}
+            <View
+              style={[
+                styles.calendarPopoverMenu,
+                {
+                  top: coords.top,
+                  left: coords.left,
+                  width: coords.width,
+                  maxHeight: coords.maxHeight,
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+            >
+              <ScrollView
+                style={styles.popoverScroll}
+                contentContainerStyle={styles.popoverScrollContent}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                {renderCalendarContent()}
+              </ScrollView>
+            </View>
+          </Modal>
+        )
+      ) : null}
     </View>
   );
 };
@@ -729,6 +807,20 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     minWidth: '47%',
+  },
+  portalOverlayRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 9995,
+  },
+  inlineCalendarBox: {
+    marginTop: 6,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   triggerBtn: {
     flexDirection: 'row',

@@ -335,14 +335,17 @@ export function SettingsClient({
   const displayUser = profileDetail || user;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 select-none pb-12">
+    <div className="w-full max-w-5xl mx-auto space-y-6 select-none pb-12">
       {/* ─── Page Title Header (Desktop/Tablet only; MobilePageHeader renders on mobile) ─── */}
-      <div className="hidden sm:flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-[var(--color-hairline)]">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--color-ink)] tracking-tight">
+      <div className="hidden sm:flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 pb-4 border-b border-[var(--color-hairline)]">
+        <div className="space-y-1">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--color-mute)]">
+            Workspace &amp; Account
+          </p>
+          <h1 className="text-2xl sm:text-[28px] font-semibold text-[var(--color-ink)] tracking-tight leading-tight">
             Settings
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--color-mute)] mt-0.5">
+          <p className="text-xs sm:text-sm text-[var(--color-mute)]">
             Manage account preferences, appearance, notifications, security, and system options.
           </p>
         </div>
@@ -356,17 +359,17 @@ export function SettingsClient({
       {/* ========================================================================= */}
       {/* 2-COLUMN RESPONSIVE GRID (DESKTOP) / STACKED (MOBILE) */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
         {/* LEFT COLUMN: APPEARANCE & NOTIFICATIONS */}
         <div className="space-y-5">
           {/* CARD 2: APPEARANCE & THEME */}
-          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] hover:border-[var(--color-faint)]/60 transition-[border-color,box-shadow] duration-200 space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/15">
                 <Palette size={16} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[var(--color-ink)]">
+                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                   Appearance
                 </h3>
                 <p className="text-[11px] text-[var(--color-mute)]">
@@ -381,13 +384,13 @@ export function SettingsClient({
           </div>
 
           {/* CARD 3: NOTIFICATION PREFERENCES */}
-          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] hover:border-[var(--color-faint)]/60 transition-[border-color,box-shadow] duration-200 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/15">
                 <Bell size={16} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[var(--color-ink)]">
+                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                   Notifications
                 </h3>
                 <p className="text-[11px] text-[var(--color-mute)]">
@@ -459,7 +462,7 @@ export function SettingsClient({
                   onChange={(e) => handleNotifToggle("quietHoursEnabled", e.target.checked)}
                 />
               </div>
-              <div className="border-t border-[var(--color-hairline)] pt-3 flex items-start gap-2.5 rounded-xl bg-emerald-500/5 dark:bg-emerald-500/10 p-3">
+              <div className="border border-emerald-500/20 flex items-start gap-2.5 rounded-md bg-emerald-500/[0.06] dark:bg-emerald-500/10 p-3">
                 <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
                 <div className="space-y-0.5 text-left">
                   <p className="text-xs font-semibold text-[var(--color-ink)]">
@@ -477,13 +480,13 @@ export function SettingsClient({
         {/* RIGHT COLUMN: SECURITY & LEGAL */}
         <div className="space-y-5">
           {/* CARD 4: SECURITY & CREDENTIALS */}
-          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] hover:border-[var(--color-faint)]/60 transition-[border-color,box-shadow] duration-200 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/15">
                 <Lock size={16} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[var(--color-ink)]">
+                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                   Security & Password
                 </h3>
                 <p className="text-[11px] text-[var(--color-mute)]">
@@ -492,7 +495,7 @@ export function SettingsClient({
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
+            <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-[var(--color-ink)]">
                   Account Password
@@ -510,16 +513,16 @@ export function SettingsClient({
                   setPasswordError(null);
                   setPasswordModalOpen(true);
                 }}
-                className="text-xs font-semibold cursor-pointer shrink-0 shadow-2xs"
+                className="text-xs font-semibold cursor-pointer shrink-0"
               >
                 Change
               </Button>
             </div>
 
-            <div className="p-3 rounded-xl bg-[var(--color-hairline-soft-surface)]/30 border border-[var(--color-hairline)] space-y-1.5 text-xs">
+            <div className="p-3 rounded-md bg-[var(--color-hairline-soft-surface)]/40 border border-[var(--color-hairline)] space-y-1.5 text-xs">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[var(--color-mute)]">Session Role:</span>
-                <span className="font-bold text-[var(--color-ink)] uppercase">
+                <span className="font-mono font-semibold text-[var(--color-ink)] uppercase">
                   {user.role}
                 </span>
               </div>
@@ -533,9 +536,9 @@ export function SettingsClient({
           </div>
 
           {/* CARD 5: LEGAL & PLATFORM INFORMATION */}
-          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl divide-y divide-[var(--color-hairline)] overflow-hidden shadow-xs">
+          <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg divide-y divide-[var(--color-hairline)] overflow-hidden shadow-[var(--shadow-whisper)] hover:border-[var(--color-faint)]/60 transition-[border-color,box-shadow] duration-200">
             <div className="px-4 sm:px-5 py-3.5">
-              <h3 className="text-sm font-bold text-[var(--color-ink)]">
+              <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                 Legal & Platform
               </h3>
               <p className="text-[11px] text-[var(--color-mute)]">
@@ -545,35 +548,35 @@ export function SettingsClient({
 
             <Link
               href="/privacy"
-              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors min-h-[48px] group"
+              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.995] transition-[background-color,transform] duration-150 min-h-[48px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
             >
               <span className="flex items-center gap-2.5">
-                <ShieldCheck size={16} className="text-[var(--color-mute)] group-hover:text-emerald-500 transition-colors shrink-0" />
+                <ShieldCheck size={16} className="text-[var(--color-mute)] group-hover:text-emerald-500 transition-colors duration-150 shrink-0" />
                 Privacy Policy
               </span>
-              <ChevronRight size={15} className="text-[var(--color-mute)] shrink-0" />
+              <ChevronRight size={15} className="text-[var(--color-mute)] group-hover:text-[var(--color-ink)] group-hover:translate-x-0.5 transition-[color,transform] duration-150 shrink-0" />
             </Link>
 
             <Link
               href="/terms"
-              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors min-h-[48px] group"
+              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.995] transition-[background-color,transform] duration-150 min-h-[48px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
             >
               <span className="flex items-center gap-2.5">
-                <FileText size={16} className="text-[var(--color-mute)] group-hover:text-sky-500 transition-colors shrink-0" />
+                <FileText size={16} className="text-[var(--color-mute)] group-hover:text-sky-500 transition-colors duration-150 shrink-0" />
                 Terms of Service
               </span>
-              <ChevronRight size={15} className="text-[var(--color-mute)] shrink-0" />
+              <ChevronRight size={15} className="text-[var(--color-mute)] group-hover:text-[var(--color-ink)] group-hover:translate-x-0.5 transition-[color,transform] duration-150 shrink-0" />
             </Link>
 
             <Link
               href="/account-deletion-guide"
-              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors min-h-[48px] group"
+              className="flex items-center justify-between px-4 sm:px-5 py-3 text-xs sm:text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.995] transition-[background-color,transform] duration-150 min-h-[48px] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
             >
               <span className="flex items-center gap-2.5">
-                <BookOpen size={16} className="text-[var(--color-mute)] group-hover:text-amber-500 transition-colors shrink-0" />
+                <BookOpen size={16} className="text-[var(--color-mute)] group-hover:text-amber-500 transition-colors duration-150 shrink-0" />
                 Account Deletion Guide
               </span>
-              <ChevronRight size={15} className="text-[var(--color-mute)] shrink-0" />
+              <ChevronRight size={15} className="text-[var(--color-mute)] group-hover:text-[var(--color-ink)] group-hover:translate-x-0.5 transition-[color,transform] duration-150 shrink-0" />
             </Link>
 
             <div className="px-4 sm:px-5 py-3 bg-[var(--color-canvas)] flex items-center justify-between text-[11px] text-[var(--color-mute)]">
@@ -587,9 +590,9 @@ export function SettingsClient({
       {/* ========================================================================= */}
       {/* SECTION 6: DANGER ZONE — Delete Account */}
       {/* ========================================================================= */}
-      <div className="border border-rose-500/20 bg-rose-500/[0.03] rounded-2xl p-3.5 sm:p-5 shadow-xs space-y-3.5">
+      <div className="border border-rose-500/20 bg-rose-500/[0.03] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] space-y-3.5">
         <div>
-          <h3 className="text-sm font-bold text-rose-600 dark:text-rose-400">
+          <h3 className="text-sm font-semibold text-rose-600 dark:text-rose-400">
             Danger Zone
           </h3>
           <p className="text-[11px] text-[var(--color-mute)] mt-0.5">
@@ -609,7 +612,7 @@ export function SettingsClient({
           ) : (
             <Link
               href="/delete-account"
-              className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto h-11 sm:h-8.5 px-3.5 rounded-xl border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 text-xs font-bold text-rose-600 dark:text-rose-400 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto h-11 sm:h-9 px-3.5 rounded-sm border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 active:scale-[0.985] text-xs font-semibold text-rose-600 dark:text-rose-400 transition-[background-color,transform] duration-150 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5 text-rose-500 shrink-0" />
               <span>Delete Account</span>
@@ -621,14 +624,14 @@ export function SettingsClient({
       {/* ========================================================================= */}
       {/* SECTION 7: SIGN OUT */}
       {/* ========================================================================= */}
-      <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl p-3.5 sm:p-5 shadow-xs">
+      <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)]">
         <form action={logout} className="w-full">
           <Button
             type="submit"
             variant="outline"
             size="sm"
             icon={<LogOut className="h-4 w-4" />}
-            className="w-full h-11 sm:h-9 px-4 text-xs font-bold cursor-pointer justify-center"
+            className="w-full h-11 sm:h-9 px-4 text-xs font-semibold cursor-pointer justify-center"
           >
             Sign Out of Session
           </Button>

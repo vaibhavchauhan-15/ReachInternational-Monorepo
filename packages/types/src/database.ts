@@ -571,10 +571,13 @@ export interface MachineOperatorAssignmentPayload {
 }
 
 export interface ActiveOperatorOtherAssignment {
+  id?: string;
   operatorId: string;
   operatorName: string;
   machineId: string;
   machineCode: string;
+  clientId?: string | null;
+  clientName?: string | null;
   shiftCode?: string | null;
   shiftName?: string | null;
   clientShiftType?: "fixed" | "variable";
@@ -750,8 +753,10 @@ export interface OperatorEntryContext {
     company_name: string;
     site: string;
     shift_type?: "fixed" | "variable";
+    machine_type?: "fixed" | "variable";
   } | null;
   client_shift_type?: "fixed" | "variable";
+  client_machine_type?: "fixed" | "variable";
   site_machines?: Array<{
     id: string;
     machine_id: string;
@@ -763,6 +768,7 @@ export interface OperatorEntryContext {
     site_id?: string | null;
     client_name?: string | null;
     client_shift_type?: "fixed" | "variable" | null;
+    client_machine_type?: "fixed" | "variable" | null;
     site_name?: string | null;
     site_city?: string | null;
   }>;
@@ -776,6 +782,7 @@ export interface OperatorEntryContext {
     machine_id: string;
     machine_code: string;
     client_shift_type?: "fixed" | "variable" | null;
+    client_machine_type?: "fixed" | "variable" | null;
     shift_code: string | null;
     shift_start: string | null;
     shift_end: string | null;
@@ -787,7 +794,9 @@ export interface OperatorEntryContext {
     machine_id: string;
     model?: string | null;
     serial_number?: string | null;
+    client_id?: string | null;
     client_shift_type?: "fixed" | "variable" | null;
+    client_machine_type?: "fixed" | "variable" | null;
   }>;
   today_logged_shift_codes?: string[];
   today_logs?: Array<{
@@ -831,6 +840,7 @@ export interface TodayShiftMonitorRow {
   client_name: string;
   client_city?: string | null;
   client_shift_type?: "fixed" | "variable" | null;
+  client_machine_type?: "fixed" | "variable" | null;
   site_name?: string | null;
   current_meter?: number | null;
   shift_code: string | null;
@@ -1369,6 +1379,7 @@ export interface CRMClient {
    */
   maintenance_allowance_minutes?: number;
   shift_type?: "fixed" | "variable";
+  machine_type?: "fixed" | "variable";
   status: "active" | "inactive";
   deleted_at?: string | null;
   created_at: string;

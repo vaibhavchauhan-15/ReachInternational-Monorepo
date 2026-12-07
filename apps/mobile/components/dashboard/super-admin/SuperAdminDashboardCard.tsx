@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
-import { Text } from '../../ui/Text';
 import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { SuperAdminDashboardDTO } from '@reachinternational/types';
 import {
+  ActionGrid,
+  SectionEyebrow,
   KPIGrid,
   KPICard,
   PrimaryAction,
@@ -26,13 +26,8 @@ export interface SuperAdminDashboardCardProps {
   data: SuperAdminDashboardDTO | null;
 }
 
-export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = ({
-  data,
-}) => {
-  const { theme, isDark } = useTheme();
+export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = ({ data }) => {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
 
   const totalUsers = data?.totalUsers ?? 0;
   const activeMachines = data?.activeMachines ?? 0;
@@ -45,9 +40,9 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
 
   return (
     <View style={styles.container}>
-      {/* Empty State when platform directory is empty */}
       {hasNoPlatformData && (
         <View style={styles.section}>
+          <SectionEyebrow>Platform Status</SectionEyebrow>
           <EmptyState
             variant="empty"
             title="Platform Fleet & Directory Empty"
@@ -59,104 +54,43 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
         </View>
       )}
 
-      {/* Primary KPI Grid (6 metrics in 2-column cards matching web mobile portview) */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Platform Fleet & Identity Metrics
-        </Text>
+        <SectionEyebrow>Platform Fleet &amp; Identity Metrics</SectionEyebrow>
         <KPIGrid columns={6}>
-          <KPICard
-            label="Total Staff"
-            value={totalUsers}
-            icon={Users}
-            variant="default"
-            href="/users"
-          />
-          <KPICard
-            label="Active Fleet"
-            value={activeMachines}
-            icon={Wrench}
-            variant="info"
-            href="/machines"
-          />
-          <KPICard
-            label="Active Clients"
-            value={totalClients}
-            icon={Building2}
-            variant="default"
-            href="/clients"
-          />
-          <KPICard
-            label="Active Shifts"
-            value={activeAssignments}
-            icon={CalendarCheck}
-            variant="warning"
-            href="/operations"
-          />
-          <KPICard
-            label="Logs Today"
-            value={todayLogs}
-            icon={Clock}
-            variant={todayLogs > 0 ? 'success' : 'default'}
-            href="/running-logs"
-          />
-          <KPICard
-            label="Audit Events"
-            value={recentAuditActions}
-            icon={ShieldCheck}
-            variant="default"
-            href="/audit"
-          />
+          <KPICard label="Total Staff" value={totalUsers} icon={Users} variant="default" href="/users" />
+          <KPICard label="Active Fleet" value={activeMachines} icon={Wrench} variant="info" href="/machines" />
+          <KPICard label="Active Clients" value={totalClients} icon={Building2} variant="default" href="/clients" />
+          <KPICard label="Active Shifts" value={activeAssignments} icon={CalendarCheck} variant="warning" href="/operations" />
+          <KPICard label="Logs Today" value={todayLogs} icon={Clock} variant={todayLogs > 0 ? 'success' : 'default'} href="/running-logs" />
+          <KPICard label="Audit Events" value={recentAuditActions} icon={ShieldCheck} variant="default" href="/audit" />
         </KPIGrid>
       </View>
 
-      {/* Governance & System Controls */}
       <View style={styles.section}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.eyebrowHeader, { color: isDark ? '#94a3b8' : theme.colors.mute }]}
-        >
-          Governance & System Controls
-        </Text>
-        <View
-          style={[
-            styles.actionList,
-            isTabletOrDesktop && styles.actionGrid,
-          ]}
-        >
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="System Audit Trail"
-              description="Inspect recent administrative mutations and security events"
-              href="/audit"
-              icon={Shield}
-              variant="primary"
-            />
-          </View>
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="User & Access Directory"
-              description="Manage administrative roles, supervisor scopes, and operators"
-              href="/users"
-              icon={Users}
-              variant="secondary"
-            />
-          </View>
-          <View style={isTabletOrDesktop ? styles.actionGridItem : undefined}>
-            <PrimaryAction
-              title="Machinery Fleet Registry"
-              description="Global view of all equipment, client sites, and telemetry"
-              href="/machines"
-              icon={SlidersHorizontal}
-              variant="secondary"
-            />
-          </View>
-        </View>
+        <SectionEyebrow>Governance &amp; System Controls</SectionEyebrow>
+        <ActionGrid columns={2}>
+          <PrimaryAction
+            title="System Audit Trail"
+            description="Inspect recent administrative mutations and security events"
+            href="/audit"
+            icon={Shield}
+            variant="primary"
+          />
+          <PrimaryAction
+            title="User & Access Directory"
+            description="Manage administrative roles, supervisor scopes, and operators"
+            href="/users"
+            icon={Users}
+            variant="secondary"
+          />
+          <PrimaryAction
+            title="Machinery Fleet Registry"
+            description="Global view of all equipment, client sites, and telemetry"
+            href="/machines"
+            icon={SlidersHorizontal}
+            variant="secondary"
+          />
+        </ActionGrid>
       </View>
     </View>
   );
@@ -168,25 +102,5 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacingNumeric.xs,
-  },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: spacingNumeric.sm,
-  },
-  actionList: {
-    gap: spacingNumeric.sm,
-  },
-  actionGrid: {
-    flexDirection: 'row',
-    gap: spacingNumeric.sm,
-    width: '100%',
-  },
-  actionGridItem: {
-    flex: 1,
-    minWidth: 0,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
   },
 });

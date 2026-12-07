@@ -28,6 +28,10 @@ import {
   ConfirmDialog,
   FormError,
 } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { supabase } from '../../../lib/supabase';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
@@ -51,6 +55,7 @@ export default function AccountDeletionScreen() {
   const { user, userProfile, role } = useAuth();
   const { theme, isDark } = useTheme();
   const { toast } = useToast();
+  const chrome = useCollapsibleScrollChrome();
 
   const [selectedReason, setSelectedReason] = useState(REASON_OPTIONS[0]);
   const [customReason, setCustomReason] = useState('');
@@ -227,18 +232,24 @@ export default function AccountDeletionScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="Account Deletion"
-        showBack={true}
-        backRoute="/settings/account"
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Account Deletion"
+          showBack={true}
+          backRoute="/settings/account"
+        />
+      </CollapsibleTopChrome>
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          {...chrome.scrollProps}
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: 110 },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Top Guide Action Button / Banner */}

@@ -31,7 +31,7 @@ import {
 } from './AssignmentSelectionSummary';
 import { AssignmentActionBar } from './AssignmentActionBar';
 import { Text } from '../ui/Text';
-import { CustomDatePicker } from '../ui';
+import { CustomDatePicker, ConfirmDialog } from '../ui';
 import { useTheme } from '../ui/ThemeProvider';
 import { useToast } from '../ui';
 import { haptics } from '../../lib/haptics';
@@ -52,6 +52,7 @@ import {
 import {
   useAssignPersonnelMachines,
   useClientShiftCodes,
+  useFleetClientOperatorAssignments,
   MachineOptionItem,
   DEFAULT_MODAL_SHIFTS,
 } from '../../lib/hooks/useAssignPersonnelModalData';
@@ -169,6 +170,18 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
   const [machineSearchQuery, setMachineSearchQuery] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [unassignOtherClientsConfirmed, setUnassignOtherClientsConfirmed] = useState(false);
+  const [pendingClientSwitch, setPendingClientSwitch] = useState<{
+    newItem: OperatorMachineItem;
+    previousClientName: string;
+    previousMachineCodes: string[];
+  } | null>(null);
+  const [pendingSaveConflict, setPendingSaveConflict] = useState<{
+    message: string;
+    existingClientName: string;
+  } | null>(null);
+
+  const { data: activeClientRoster = [] } = useFleetClientOperatorAssignments(Boolean(visible && operatorId));
 
   const savingRef = useRef(false);
 
@@ -195,6 +208,9 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
     setSelectedShiftCode('S1');
     setMachineSearchQuery('');
     setAssignmentDate(getAssignmentDateWindow().today);
+    setUnassignOtherClientsConfirmed(false);
+    setPendingClientSwitch(null);
+    setPendingSaveConflict(null);
   }, [visible, operatorId]);
 
   useEffect(() => {
@@ -272,9 +288,11 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
     if (!targetShift) return null;
 
     const candRanges = shiftToMinuteRanges(targetShift.start_time, targetShift.end_time);
+    const targetClientId = selectedCandidateMachine?.client_id || null;
 
-    // Check overlap with existing roster shifts for this operator
+    // Check overlap with existing roster shifts for this operator (same client only; switching clients prompts confirm)
     for (const existing of roster) {
+      if (targetClientId && existing.clientId && existing.clientId !== targetClientId) continue;
       if (existing.isVariable || targetShift.start_time === 'Flexible' || existing.shiftStartTime === 'Flexible') continue;
       const existingRanges = shiftToMinuteRanges(existing.shiftStartTime, existing.shiftEndTime);
       if (doRangesOverlap(candRanges, existingRanges)) {
@@ -288,22 +306,9 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
   // Add machine to operator's roster
   const handleAddMachineToRoster = useCallback(() => {
     if (!selectedCandidateMachine) return;
-    if (roster.length >= 3) {
-      toast('warning', 'Limit Reached', 'An operator can have a maximum of 3 active shifts (24h) across the fleet.');
-      return;
-    }
 
     const isVar = selectedCandidateMachine.client?.shift_type === 'variable';
-    if (isVar && roster.some((r) => r.machineId === selectedCandidateMachine.id)) {
-      toast('warning', 'Already Assigned', `${selectedCandidateMachine.machine_id} is already in this operator's roster.`);
-      return;
-    }
     if (!isVar && !selectedShiftCode) return;
-    if (!isVar && shiftConflictWarning) {
-      haptics.reject();
-      toast('error', 'Schedule Conflict', shiftConflictWarning);
-      return;
-    }
 
     let shiftCode = selectedShiftCode;
     let shiftStartTime = '08:00 AM';
@@ -334,12 +339,48 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
       isVariable: isVar,
     };
 
+    const targetClientId = selectedCandidateMachine.client_id || null;
+    const conflictingRows = targetClientId
+      ? roster.filter((r) => Boolean(r.clientId) && r.clientId !== targetClientId)
+      : [];
+    const conflictingClientAss = targetClientId
+      ? activeClientRoster.find(
+          (c) => c.operator_id === operatorId && c.client_id && c.client_id !== targetClientId
+        )
+      : undefined;
+
+    if (conflictingRows.length > 0 || conflictingClientAss) {
+      const clObj = conflictingClientAss?.client;
+      const resolvedClientObj = Array.isArray(clObj) ? clObj[0] : clObj;
+      setPendingClientSwitch({
+        newItem,
+        previousClientName: conflictingRows[0]?.clientName || resolvedClientObj?.company_name || 'previous client',
+        previousMachineCodes: Array.from(new Set(conflictingRows.map((r) => r.machineCode).filter(Boolean))),
+      });
+      return;
+    }
+
+    if (roster.length >= 3) {
+      toast('warning', 'Limit Reached', 'An operator can have a maximum of 3 active shifts (24h) across the fleet.');
+      return;
+    }
+
+    if (isVar && roster.some((r) => r.machineId === selectedCandidateMachine.id)) {
+      toast('warning', 'Already Assigned', `${selectedCandidateMachine.machine_id} is already in this operator's roster.`);
+      return;
+    }
+    if (!isVar && shiftConflictWarning) {
+      haptics.reject();
+      toast('error', 'Schedule Conflict', shiftConflictWarning);
+      return;
+    }
+
     haptics.confirm();
     setRoster((prev) => [...prev, newItem]);
     setSelectedMachineId('');
     setIsAddingMachine(false);
     setSubmitError(null);
-  }, [selectedCandidateMachine, selectedShiftCode, roster, shiftConflictWarning, candidateMachineShifts, toast]);
+  }, [selectedCandidateMachine, selectedShiftCode, roster, activeClientRoster, operatorId, shiftConflictWarning, candidateMachineShifts, toast]);
 
   // Remove machine from roster
   const handleRemoveMachine = useCallback((item: SelectedAssignmentSummaryItem) => {
@@ -366,9 +407,13 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
   }, [roster, initialSnapshot]);
 
   // Save mutations with optimistic updates and rollback
-  const handleSaveAssignments = async () => {
+  const handleSaveAssignments = async (overrideUnassignOtherClients?: boolean) => {
     if (savingRef.current || isSaving) return;
     if (!operatorId) return;
+    const effectiveUnassignOtherClients =
+      typeof overrideUnassignOtherClients === 'boolean'
+        ? overrideUnassignOtherClients
+        : unassignOtherClientsConfirmed;
 
     savingRef.current = true;
     setIsSaving(true);
@@ -415,7 +460,7 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
         );
 
         if (!alreadyActive) {
-          const { error: rpcErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
+          const { data: rpcRes, error: rpcErr } = await supabase.rpc('assign_operator_machine_on_date_atomic', {
             p_machine_id: rItem.machineId,
             p_operator_id: operatorId,
             p_shift_start_time: rItem.isVariable ? '08:00:00' : to24HourTime(rItem.shiftStartTime),
@@ -424,6 +469,7 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
             p_assigned_by: currentUserId,
             p_notes: rItem.isVariable ? 'Variable machinery assignment' : 'Assigned via mobile operator equipment dialog',
             p_assignment_date: assignmentDate,
+            p_unassign_other_clients: effectiveUnassignOtherClients,
           });
 
           if (rpcErr) {
@@ -434,6 +480,16 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
               msg = `Shift collides with existing assignment on ${rItem.machineCode}.`;
             }
             throw new Error(msg);
+          }
+
+          if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
+            const err = new Error((rpcRes as any).error || 'Failed to assign operator to machine.') as Error & {
+              code?: string;
+              existingClientName?: string;
+            };
+            err.code = (rpcRes as any).code;
+            err.existingClientName = (rpcRes as any).existing_client_name;
+            throw err;
           }
         }
       }
@@ -451,6 +507,10 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
       queryClient.invalidateQueries({ queryKey: ['userDetail', operatorId] });
       queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['clientDetail'] });
+      queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
 
       haptics.confirm();
       toast(
@@ -469,6 +529,14 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
       }
       if (previousUserDetail) {
         queryClient.setQueryData(['userDetail', operatorId], previousUserDetail);
+      }
+
+      if (err?.code === 'OPERATOR_OTHER_CLIENT_ASSIGNED' && !effectiveUnassignOtherClients) {
+        setPendingSaveConflict({
+          message: err.message || 'Operator is currently assigned to another client.',
+          existingClientName: err.existingClientName || 'another client',
+        });
+        return;
       }
 
       haptics.reject();
@@ -498,7 +566,7 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
       targetEntity={targetEntity}
       footer={
         <AssignmentActionBar
-          onSave={handleSaveAssignments}
+          onSave={() => handleSaveAssignments()}
           onCancel={onClose}
           isSaving={isSaving}
           hasUnsavedChanges={hasUnsavedChanges}
@@ -691,6 +759,61 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
           )}
         </View>
       )}
+
+      <ConfirmDialog
+        visible={Boolean(pendingClientSwitch)}
+        onClose={() => setPendingClientSwitch(null)}
+        onConfirm={() => {
+          if (!pendingClientSwitch) return;
+          const { newItem } = pendingClientSwitch;
+          setRoster((prev) => [
+            ...prev.filter((r) => !(r.clientId && newItem.clientId && r.clientId !== newItem.clientId)),
+            newItem,
+          ]);
+          setUnassignOtherClientsConfirmed(true);
+          setSelectedMachineId('');
+          setIsAddingMachine(false);
+          setSubmitError(null);
+          setPendingClientSwitch(null);
+          haptics.confirm();
+          toast('info', 'Client Reassigned', `Replaced older client assignment with ${newItem.machineCode}. Save to confirm.`);
+        }}
+        title="Unassign Operator From Previous Client?"
+        message={
+          pendingClientSwitch
+            ? `${operator?.full_name || 'This operator'} is currently assigned to ${pendingClientSwitch.previousClientName}${
+                pendingClientSwitch.previousMachineCodes.length > 0
+                  ? ` (${pendingClientSwitch.previousMachineCodes.join(', ')})`
+                  : ''
+              }. Each operator can only be assigned to one client at a time. Proceed to unassign them from ${pendingClientSwitch.previousClientName} and assign ${pendingClientSwitch.newItem.machineCode}?`
+            : ''
+        }
+        confirmText="Proceed & Unassign"
+        cancelText="Cancel"
+        variant="warning"
+      />
+
+      <ConfirmDialog
+        visible={Boolean(pendingSaveConflict)}
+        onClose={() => {
+          if (!isSaving) setPendingSaveConflict(null);
+        }}
+        onConfirm={async () => {
+          setPendingSaveConflict(null);
+          setUnassignOtherClientsConfirmed(true);
+          await handleSaveAssignments(true);
+        }}
+        title="Confirm Unassigning Previous Client"
+        message={
+          pendingSaveConflict
+            ? `${pendingSaveConflict.message} Proceed to unassign active assignment(s) under ${pendingSaveConflict.existingClientName} and save?`
+            : ''
+        }
+        confirmText="Proceed & Unassign"
+        cancelText="Cancel"
+        variant="warning"
+        isLoading={isSaving}
+      />
     </AssignmentBottomSheet>
   );
 };

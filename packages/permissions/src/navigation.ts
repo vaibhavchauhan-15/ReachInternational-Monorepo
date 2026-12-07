@@ -12,6 +12,7 @@ export type NavKey =
   | "payroll"
   | "attendance"
   | "hiring"
+  | "marketing"
   | "hr"
   | "settings"
   | "profile"
@@ -210,6 +211,19 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
+    key: "marketing",
+    label: "Marketing",
+    href: "/marketing/equipment",
+    icon: "globe",
+    match: ["/marketing"],
+    roles: [
+      "super_admin",
+      "admin",
+      "manager",
+      "marketing",
+    ],
+  },
+  {
     key: "settings",
     label: "Settings",
     href: "/settings",
@@ -276,6 +290,7 @@ export const ACTIVE_PROTECTED_ROUTES: readonly string[] = [
   "/payroll",
   "/attendance",
   "/hiring",
+  "/marketing",
   "/audit",
   "/settings",
   "/profile",
@@ -379,7 +394,7 @@ export const PRIMARY: Record<UserRole, NavKey[]> = {
   admin: ["home", "operations", "machines", "users"],
   super_admin: ["home", "operations", "machines", "users"],
   sales: ["home", "rfq", "clients"],
-  marketing: ["home"],
+  marketing: ["home", "marketing"],
 };
 
 // ─── Runtime helpers ────────────────────────────────────────────

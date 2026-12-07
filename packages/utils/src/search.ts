@@ -8,6 +8,82 @@
  * - Framework-agnostic text segmentation for match highlighting on Web and Mobile
  */
 
+/**
+ * Canonical server-search contract for machine hour logs.
+ *
+ * ONE rule set for Web, Native, and exports:
+ * - Fields: location, remarks, shift, shift_code, plus the resolved operators,
+ *   machines, and clients of the active view (matched by id).
+ * - AND/OR: a single term is OR-ed across every field. Whitespace runs collapse
+ *   to one space, so "  volvo   xc90 " matches the phrase "volvo xc90".
+ * - Case: case-insensitive (SQL ILIKE); diacritics are NOT folded (Postgres
+ *   ILIKE does not normalise them) — document as literal byte-wise matching.
+ * - Minimum length: 2 characters after normalisation. Shorter or blank input is
+ *   a no-op (no filter), never a 1-character full scan.
+ * - Escaping: PostgREST structure characters (, ) " \ and SQL LIKE wildcards
+ *   % _ * are replaced with spaces, and control characters/newlines collapse to
+ *   spaces. User input can therefore never open a new filter group or act as a
+ *   wildcard.
+ */
+export const OPERATIONS_SEARCH_MIN_LENGTH = 2;
+
+/**
+ * Maximum number of resolved machine/operator/client ids embedded in one
+ * PostgREST `or` clause. Callers MUST surface truncation when a lookup returns
+ * exactly this many rows for the active term.
+ */
+export const OPERATIONS_SEARCH_CANDIDATE_LIMIT = 500;
+
+/** Normalises a raw search box value into the canonical search term, or null. */
+export function normalizeOperationsSearchTerm(
+  raw: string | null | undefined
+): string | null {
+  if (!raw) return null;
+  const cleaned = String(raw)
+    // Structural PostgREST characters and LIKE wildcards can never be matched literally.
+    .replace(/[,()"\\%_*]/g, " ")
+    // Newlines, tabs, and other control characters become plain spaces.
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length < OPERATIONS_SEARCH_MIN_LENGTH) return null;
+  return cleaned;
+}
+
+/** Builds the ILIKE pattern for an already-normalised term. */
+export function operationsSearchPattern(term: string): string {
+  return `%${term}%`;
+}
+
+/**
+ * Builds the PostgREST OR clause shared by Web and Native log search.
+ * Returns null for blank/too-short terms so callers apply no filter.
+ */
+export function buildOperationsSearchOrClause(input: {
+  term: string | null | undefined;
+  machineIds?: readonly string[];
+  operatorIds?: readonly string[];
+  clientIds?: readonly string[];
+}): string | null {
+  const term = normalizeOperationsSearchTerm(input.term ?? null);
+  if (!term) return null;
+  const pattern = operationsSearchPattern(term);
+  const parts: string[] = [
+    `remarks.ilike.${pattern}`,
+    `location.ilike.${pattern}`,
+    `shift.ilike.${pattern}`,
+    `shift_code.ilike.${pattern}`,
+  ];
+  const pushIds = (column: string, ids?: readonly string[]) => {
+    const unique = Array.from(new Set((ids || []).filter(Boolean)));
+    if (unique.length > 0) parts.push(`${column}.in.(${unique.join(",")})`);
+  };
+  pushIds("machine_id", input.machineIds);
+  pushIds("operator_id", input.operatorIds);
+  pushIds("client_id", input.clientIds);
+  return parts.join(",");
+}
+
 export interface IndexedItem<T> {
   item: T;
   blob: string;

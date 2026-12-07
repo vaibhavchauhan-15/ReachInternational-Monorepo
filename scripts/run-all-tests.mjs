@@ -87,6 +87,12 @@ const SUITES = [
     domain: 'Admin-Only Route Guards, Dual Auth, RLS & Composite Indexes',
   },
   {
+    name: 'Machine Hour Logs RLS Scope & InitPlan Suite',
+    cmd: 'node',
+    args: ['supabase/tests/test_machine_hour_logs_rls_scope_and_plans.mjs'],
+    domain: 'RLS Scope Semijoins, InitPlan Hoisting, Negative Authorization & Delete Denial',
+  },
+  {
     name: 'Bulk Approve All Engine & Document Invariants Suite',
     cmd: 'node',
     args: ['tests/approvals/test-approve-all-engine.mjs'],
@@ -97,6 +103,12 @@ const SUITES = [
     cmd: 'node',
     args: ['apps/mobile/test/run-tests.mjs'],
     domain: 'Native Mobile Components, Screens & Workflows (357 tests)',
+  },
+  {
+    name: 'Operations Streaming CSV Export Suite',
+    cmd: 'node',
+    args: ['apps/web/scripts/test-operations-export.mjs'],
+    domain: 'Streaming CSV Route, RLS Scope, Row-Count Truncation, Print Pagination & Web/Native Parity',
   },
   {
     name: 'Web CORS Security Verification',

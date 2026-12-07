@@ -1,5 +1,5 @@
 import "server-only";
-import { revalidateTag } from "next/cache";
+import { updateTag } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache";
@@ -75,6 +75,7 @@ export async function createClient(
       status: data.status || "active",
       maintenance_allowance_minutes: data.maintenanceAllowanceMinutes ?? 0,
       shift_type: data.shiftType || "fixed",
+      machine_type: data.machineType || "fixed",
     };
 
     const supabase = await createSupabaseServerClient();
@@ -174,12 +175,15 @@ export async function createClient(
       });
     }
 
-    // Targeted surgical cache invalidation:
-    // Only invalidate client lists and KPIs. Existing client details and unrelated domains remain untouched in cache.
-    revalidateTag(TAGS.clientsList, "max");
-    revalidateTag(TAGS.clientsKpis, "max");
+    // Targeted surgical immediate cache invalidation (read-your-own-writes)
+    updateTag(TAGS.clients);
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(TAGS.operationsFilters);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.dashboard);
     if (data.city) {
-      revalidateTag(TAGS.clientsLocations, "max");
+      updateTag(TAGS.clientsLocations);
     }
 
     const raw = createdClient as any;
@@ -190,6 +194,8 @@ export async function createClient(
       address: [resolvedStreet, raw.city, raw.district, raw.state, raw.pincode].filter(Boolean).join(", "),
       client_name: raw.company_name,
       maintenance_allowance_minutes: raw.maintenance_allowance_minutes ?? 0,
+      shift_type: raw.shift_type === "variable" ? "variable" : "fixed",
+      machine_type: raw.machine_type === "variable" ? "variable" : "fixed",
       status: raw.status ?? "active",
     };
 
@@ -257,6 +263,7 @@ export async function updateClient(
       status: data.status || "active",
       maintenance_allowance_minutes: data.maintenanceAllowanceMinutes ?? 0,
       ...(data.shiftType ? { shift_type: data.shiftType } : {}),
+      ...(data.machineType ? { machine_type: data.machineType } : {}),
       updated_at: new Date().toISOString(),
     };
 
@@ -276,6 +283,20 @@ export async function updateClient(
       };
     }
 
+    if (data.shiftType === "variable") {
+      await supabase.rpc("normalize_client_to_variable_shifts", {
+        p_client_id: data.id,
+      });
+      await supabase
+        .from("client_operator_assignments")
+        .update({
+          shift_code: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("client_id", data.id)
+        .eq("is_active", true);
+    }
+
     if (currentUserId) {
       await logAudit({
         user_id: currentUserId,
@@ -285,20 +306,28 @@ export async function updateClient(
         metadata: {
           company_name: data.companyName,
           gstin: data.gstin,
+          shift_type: data.shiftType,
+          machine_type: data.machineType,
         },
       });
     }
 
-    // Targeted surgical cache invalidation:
-    // 1. Invalidate ONLY this specific client's detail: clients:detail:{id}
-    revalidateTag(TAGS.clientDetail(data.id), "max");
-    // 2. Invalidate client list queries to reflect updated name/status/phone: clients:list:{filters}
-    revalidateTag(TAGS.clientsList, "max");
-    // 3. Invalidate KPIs
-    revalidateTag(TAGS.clientsKpis, "max");
-    // 4. Invalidate location metadata ONLY if city changed
+    // Immediate read-your-own-writes cache expiry across Client Detail, Lists, Operations & Fleet
+    updateTag(TAGS.clientDetail(data.id));
+    updateTag(TAGS.clientSites(data.id));
+    updateTag(TAGS.clientOperations(data.id));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(TAGS.operationsFilters);
+    updateTag(TAGS.todayShiftMonitor);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.machines);
+    updateTag(TAGS.machinesList);
+    updateTag(TAGS.assignments);
+    updateTag(TAGS.dashboard);
     if (data.city) {
-      revalidateTag(TAGS.clientsLocations, "max");
+      updateTag(TAGS.clientsLocations);
     }
 
     const raw = updatedClient as any;
@@ -309,6 +338,8 @@ export async function updateClient(
       address: [resolvedStreet, raw.city, raw.district, raw.state, raw.pincode].filter(Boolean).join(", "),
       client_name: raw.company_name,
       maintenance_allowance_minutes: raw.maintenance_allowance_minutes ?? 0,
+      shift_type: raw.shift_type === "variable" ? "variable" : "fixed",
+      machine_type: raw.machine_type === "variable" ? "variable" : "fixed",
       status: raw.status ?? "active",
     };
 
@@ -368,12 +399,12 @@ export async function deactivateClient(
       });
     }
 
-    // Targeted surgical cache invalidation:
-    // Invalidate ONLY this client's detail, list queries, and KPI counts.
-    // Unrelated client details and location metadata remain cached.
-    revalidateTag(TAGS.clientDetail(clientId), "max");
-    revalidateTag(TAGS.clientsList, "max");
-    revalidateTag(TAGS.clientsKpis, "max");
+    updateTag(TAGS.clientDetail(clientId));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.todayShiftMonitor);
 
     return { success: true };
   } catch (err: any) {
@@ -426,12 +457,12 @@ export async function restoreClient(
       });
     }
 
-    // Targeted surgical cache invalidation:
-    // Invalidate ONLY this client's detail, list queries, and KPI counts.
-    // Unrelated client details and location metadata remain cached.
-    revalidateTag(TAGS.clientDetail(clientId), "max");
-    revalidateTag(TAGS.clientsList, "max");
-    revalidateTag(TAGS.clientsKpis, "max");
+    updateTag(TAGS.clientDetail(clientId));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.clientsList);
+    updateTag(TAGS.clientsKpis);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.todayShiftMonitor);
 
     return { success: true };
   } catch (err: any) {

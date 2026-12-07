@@ -1,79 +1,77 @@
 /**
  * ReachInternational Mobile — Navigation Motion Presets
- * Centralized screenOptions presets for Expo Router, Tabs, and Native Stack.
- * Eliminates ad-hoc animation literals, configures predictive-back gestures,
- * and dynamically respects system reduced-motion accessibility preferences.
+ *
+ * UI-thread Reanimated 4 & Native Stack screenOptions presets for Expo Router.
+ * JS-thread core RN Animated tab interpolators were removed to eliminate frame drops.
  */
 
 import { useMemo } from 'react';
-import { Dimensions, Easing, type Animated } from 'react-native';
 import { DUR } from './tokens';
 import { isReducedMotionActive, useReducedMotion } from '../preferences/useReducedMotion';
 
-/**
- * Directional horizontal slide transition interpolator for Bottom Tabs.
- * - Navigating to a tab on the right (higher index): incoming enters from right (+width -> 0), outgoing exits to left (0 -> -width).
- * - Navigating to a tab on the left (lower index): incoming enters from left (-width -> 0), outgoing exits to right (0 -> +width).
- * - Background stability: screen remains 100% opaque during the entire slide to completely eradicate whole-screen ghosting.
- * - Inactive cutoff: drops opacity to 0 once fully settled off-screen (<= -1 or >= 1).
- */
-export function forTabDirectionalSlide({
-  current,
-}: {
-  current: { progress: Animated.Value };
-}) {
-  const { width } = Dimensions.get('window');
-
-  const translateX = current.progress.interpolate({
-    inputRange: [-1, 0, 1],
-    outputRange: [-width, 0, width],
-  });
-
-  const opacity = current.progress.interpolate({
-    inputRange: [-1, -0.99, 0, 0.99, 1],
-    outputRange: [0, 1, 1, 1, 0],
-    extrapolate: 'clamp',
-  });
-
-  return {
-    sceneStyle: {
-      transform: [{ translateX }],
-      opacity,
-    },
-  };
-}
+export type FastTransitionKind = 'tab' | 'push' | 'none';
 
 /**
- * Standard 240ms tab slide timing spec with smooth native deceleration curve
+ * UI-thread transition parameters consumed by `FastAppNavigator`.
  */
-export const tabSlideTransitionSpec = {
-  animation: 'timing' as const,
-  config: {
-    duration: 240, // 200–280 ms responsive range
-    easing: Easing.bezier(0.2, 0, 0, 1), // Native deceleration easing
-  },
-};
-
-/**
- * Instant tab transition spec for accessibility reduced motion
- */
-export const tabNoneTransitionSpec = {
-  animation: 'timing' as const,
-  config: {
-    duration: 0,
-  },
-};
+export const FAST_TRANSITION_SPEC = Object.freeze({
+  tab: Object.freeze({
+    durationMs: 145,
+    slideDistance: 16,
+    enterOpacity: 0.35,
+  }),
+  push: Object.freeze({
+    durationMs: 210,
+    enterRatio: 0.28,
+    parallaxRatio: 0.1,
+    backdropOpacity: 0.92,
+  }),
+  // Geist cubic-bezier(0.16, 1, 0.3, 1) — immediate velocity, clean deceleration
+  easing: [0.16, 1, 0.3, 1] as const,
+  gesturePopVelocityThreshold: 550,
+  gesturePopDistanceRatio: 0.32,
+  edgeHitWidth: 24,
+  maxWarmScenes: 8,
+});
 
 /**
  * Builds dynamic navigation presets respecting the reduced-motion preference.
  */
 export function getNavigationPresets(isReduced: boolean = isReducedMotionActive()) {
+  const appTab = {
+    transition: (isReduced ? 'none' : 'tab') as FastTransitionKind,
+    durationMs: isReduced ? 0 : FAST_TRANSITION_SPEC.tab.durationMs,
+    animation: isReduced ? ('none' as const) : ('fade' as const),
+    animationDuration: isReduced ? 0 : FAST_TRANSITION_SPEC.tab.durationMs,
+    lazy: true,
+    freezeOnBlur: true,
+  };
+
+  const appPush = {
+    transition: (isReduced ? 'none' : 'push') as FastTransitionKind,
+    durationMs: isReduced ? 0 : FAST_TRANSITION_SPEC.push.durationMs,
+    animation: isReduced ? ('none' as const) : ('shift' as const),
+    animationDuration: isReduced ? 0 : FAST_TRANSITION_SPEC.push.durationMs,
+    gestureEnabled: !isReduced,
+    lazy: true,
+    freezeOnBlur: true,
+  };
+
+  const appNone = {
+    transition: 'none' as FastTransitionKind,
+    durationMs: 0,
+    animation: 'none' as const,
+    animationDuration: 0,
+    gestureEnabled: false,
+    lazy: true,
+    freezeOnBlur: true,
+  };
+
   return {
     /**
-     * Default native-stack push/pop screen preset:
-     * - Forward navigation: smooth horizontal slide from right
-     * - Back navigation: smooth reverse slide to right
-     * - Android 14+ predictive back and iOS interactive swipe gestures enabled
+     * Native-stack push/pop screen preset for root & auth stacks:
+     * - Forward navigation: native horizontal slide from right
+     * - Back navigation: native reverse slide + interactive swipe gesture
      */
     stackDefault: {
       animation: isReduced ? ('none' as const) : ('slide_from_right' as const),
@@ -82,7 +80,7 @@ export function getNavigationPresets(isReduced: boolean = isReducedMotionActive(
     },
 
     /**
-     * Detail screens (e.g. machine details, user details, client details)
+     * Detail screens on native stacks
      */
     stackDetailScreen: {
       animation: isReduced ? ('none' as const) : ('slide_from_right' as const),
@@ -91,9 +89,7 @@ export function getNavigationPresets(isReduced: boolean = isReducedMotionActive(
     },
 
     /**
-     * Full modal sheet route:
-     * - Forward navigation: smooth vertical slide from bottom
-     * - Back / dismissal: smooth reverse vertical slide to bottom
+     * Full modal sheet route (vertical presentation)
      */
     stackModalSheet: {
       presentation: 'modal' as const,
@@ -103,8 +99,7 @@ export function getNavigationPresets(isReduced: boolean = isReducedMotionActive(
     },
 
     /**
-     * Transparent modal route:
-     * - Cross-fade transition
+     * Transparent modal route (cross-fade)
      */
     stackModalTransparent: {
       presentation: 'transparentModal' as const,
@@ -113,126 +108,44 @@ export function getNavigationPresets(isReduced: boolean = isReducedMotionActive(
     },
 
     /**
-     * Primary bottom tabs smooth directional slide preset:
-     * - Directional horizontal slide (left-to-right / right-to-left based on relative tab position)
-     * - Native 240ms duration with smooth cubic bezier easing
-     * - Solid, stable background with zero ghosting and zero whole-screen highlight
+     * Canonical UI-thread peer tab / top-level module transition
      */
-    tabsSlide: {
-      sceneStyleInterpolator: isReduced ? undefined : forTabDirectionalSlide,
-      transitionSpec: isReduced ? tabNoneTransitionSpec : tabSlideTransitionSpec,
-      freezeOnBlur: true,
-      lazy: true,
-    },
+    appTab,
 
     /**
-     * Top-level peer tabs preset (preserves backward compatibility with existing layout configs):
-     * - Uses directional horizontal slide when motion enabled
-     * - Inactive screens frozen and lazy mounted to conserve low-end device memory
+     * Canonical UI-thread hierarchical drill-down push/pop with swipe-back
      */
-    tabsFade: {
-      animation: isReduced ? ('none' as const) : ('fade' as const),
-      sceneStyleInterpolator: isReduced ? undefined : forTabDirectionalSlide,
-      transitionSpec: isReduced ? tabNoneTransitionSpec : tabSlideTransitionSpec,
-      animationDuration: isReduced ? 0 : 240,
-      freezeOnBlur: true,
-      lazy: true,
-    },
+    appPush,
 
     /**
-     * Sub-screen / detail shift inside bottom tabs:
-     * - Shared-axis horizontal shift with opacity interpolation on the native driver
-     * - Forward navigation shifts in from right; back navigation shifts out to right
+     * Instant zero-motion transition
      */
-    tabsShift: {
-      animation: isReduced ? ('none' as const) : ('shift' as const),
-      animationDuration: isReduced ? 0 : DUR.sm,
-      freezeOnBlur: true,
-      lazy: true,
-    },
+    appNone,
 
-    /**
-     * Instant tab switch when reduced motion is requested
-     */
-    tabsNone: {
-      animation: 'none' as const,
-      freezeOnBlur: true,
-      lazy: true,
-    },
+    // Canonical semantic aliases kept aligned to UI-thread presets
+    tabsSlide: appTab,
+    tabsFade: appTab,
+    tabsShift: appPush,
+    tabsNone: appNone,
   } as const;
 }
 
 /**
  * Static navigation presets for non-hook configuration blocks.
- * Dynamically queries system reduced motion state at evaluation time.
  */
-export const navigationPresets = {
-  stackDefault: {
-    animation: isReducedMotionActive() ? ('none' as const) : ('slide_from_right' as const),
-    animationDuration: isReducedMotionActive() ? 0 : DUR.md,
-    gestureEnabled: true,
-  } as const,
-
-  stackDetailScreen: {
-    animation: isReducedMotionActive() ? ('none' as const) : ('slide_from_right' as const),
-    animationDuration: isReducedMotionActive() ? 0 : DUR.md,
-    gestureEnabled: true,
-  } as const,
-
-  stackModalSheet: {
-    presentation: 'modal' as const,
-    animation: isReducedMotionActive() ? ('none' as const) : ('slide_from_bottom' as const),
-    animationDuration: isReducedMotionActive() ? 0 : DUR.md,
-    gestureEnabled: true,
-  } as const,
-
-  stackModalTransparent: {
-    presentation: 'transparentModal' as const,
-    animation: isReducedMotionActive() ? ('none' as const) : ('fade' as const),
-    animationDuration: isReducedMotionActive() ? 0 : DUR.sm,
-  } as const,
-
-  tabsSlide: {
-    sceneStyleInterpolator: isReducedMotionActive() ? undefined : forTabDirectionalSlide,
-    transitionSpec: isReducedMotionActive() ? tabNoneTransitionSpec : tabSlideTransitionSpec,
-    freezeOnBlur: true,
-    lazy: true,
-  } as const,
-
-  tabsFade: {
-    animation: isReducedMotionActive() ? ('none' as const) : ('fade' as const),
-    sceneStyleInterpolator: isReducedMotionActive() ? undefined : forTabDirectionalSlide,
-    transitionSpec: isReducedMotionActive() ? tabNoneTransitionSpec : tabSlideTransitionSpec,
-    animationDuration: isReducedMotionActive() ? 0 : 240,
-    freezeOnBlur: true,
-    lazy: true,
-  } as const,
-
-  tabsShift: {
-    animation: isReducedMotionActive() ? ('none' as const) : ('shift' as const),
-    animationDuration: isReducedMotionActive() ? 0 : DUR.sm,
-    freezeOnBlur: true,
-    lazy: true,
-  } as const,
-
-  tabsNone: {
-    animation: 'none' as const,
-    freezeOnBlur: true,
-    lazy: true,
-  } as const,
-} as const;
+export const navigationPresets = getNavigationPresets(isReducedMotionActive());
 
 /**
  * Canonical screen animation presets for Expo Router screens.
  */
 export const screenAnim = {
-  tab: navigationPresets.tabsSlide,
-  slide: navigationPresets.tabsSlide,
-  shift: navigationPresets.tabsShift,
-  detail: navigationPresets.tabsShift,
+  tab: navigationPresets.appTab,
+  slide: navigationPresets.appTab,
+  shift: navigationPresets.appPush,
+  detail: navigationPresets.appPush,
   modal: navigationPresets.stackModalSheet,
   stack: navigationPresets.stackDefault,
-  fade: navigationPresets.tabsFade,
+  fade: navigationPresets.appTab,
 } as const;
 
 /**

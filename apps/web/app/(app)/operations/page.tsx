@@ -1,78 +1,69 @@
-import { requirePermission, getCurrentUser } from "@/lib/dal";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { requirePermission, getCurrentUser } from "@/lib/dal";
 import { getOperatorEntryContext } from "@/lib/queries/operator-entry";
-import { getTodayShiftLogMonitor } from "@/lib/data/operations/today-shift-monitor";
-import { getActiveOperatorsForUser } from "@/lib/data/machines/machine-filters";
 import { OperationsClient } from "@/components/operations/OperationsClient";
 import { OperatorEntryClient } from "@/components/operations/entry/OperatorEntryClient";
-import type { Metadata } from "next";
+import { MonitorSection } from "@/components/operations/monitor/MonitorSection";
+import { MonitorSkeleton } from "@/components/operations/monitor/MonitorSkeleton";
+import {
+  monitorStateKey,
+  parseMonitorTab,
+  parseMonitorUrlState,
+  type MonitorSearchParams,
+} from "@/lib/operations/monitor-state";
 
 export const metadata: Metadata = {
   title: "Today's Shift Logs | Reach International",
-  description: "Real-time daily shift roster, operator submissions, and operational coverage monitor",
+  description:
+    "Real-time daily shift roster, operator submissions, and operational coverage monitor",
   robots: { index: false, follow: false },
 };
 
-export interface OperationsPageSearchParams {
-  tab?: string;
-  date?: string;
-  machine?: string;
-  shift?: string;
-}
-
 export default async function OperationsPage(props: {
-  searchParams?: Promise<OperationsPageSearchParams>;
+  searchParams?: Promise<MonitorSearchParams>;
 }) {
   await requirePermission("machine.view");
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login");
   }
+
   const searchParams = await props.searchParams;
-  const rawTab = searchParams?.tab;
-  const currentTab = typeof rawTab === "string" ? rawTab : Array.isArray(rawTab) ? rawTab[0] : undefined;
+  // URL is the single source of truth. Every value is validated here on the server;
+  // invalid date / UUID / sort / status / page values fall back to defaults instead of
+  // being forwarded to the RPC.
+  const state = parseMonitorUrlState(searchParams);
+  const tab = parseMonitorTab(searchParams);
 
-  const rawDate = searchParams?.date;
-  const parsedDate = typeof rawDate === "string" ? rawDate : Array.isArray(rawDate) ? rawDate[0] : undefined;
-  const currentDate = parsedDate && /^\d{4}-\d{2}-\d{2}$/.test(parsedDate) ? parsedDate : undefined;
-
-  const rawMachine = searchParams?.machine;
-  const machineCandidate = typeof rawMachine === "string" ? rawMachine : Array.isArray(rawMachine) ? rawMachine[0] : undefined;
-// Allowlist the deep-link machine param: anything that is not a UUID is dropped instead of
-// being forwarded to the entry-context query.
-const currentMachine =
-  machineCandidate && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(machineCandidate)
-    ? machineCandidate
-    : undefined;
-
-  // Fast Path: Operator Entry/History landing loads ONLY the lightweight entry context
-  if (user?.role === "operator") {
-    const entryContext = await getOperatorEntryContext(user.id, currentDate, currentMachine);
+  // Fast path: operators only ever render the lightweight entry/history surface.
+  if (user.role === "operator") {
+    const entryContext = await getOperatorEntryContext(
+      user.id,
+      state.date,
+      state.machine
+    );
     return (
       <OperatorEntryClient
         initialContext={entryContext}
         user={user}
-        initialTab={currentTab === "history" ? "history" : "entry"}
+        initialTab={tab === "history" ? "history" : "entry"}
       />
     );
   }
 
-  // Dedicated Shift Logs view for supervisors, managers, admins, and HR.
-  // The client filter options and counts are derived from the roster rows themselves,
-  // so the previous `getClients()` call (a full CRM client payload on every visit) is gone.
-  const [initialTodayRows, activeOperators] = await Promise.all([
-    getTodayShiftLogMonitor(user.id, currentDate),
-    getActiveOperatorsForUser(user.id, user.role),
-  ]);
-
+  // Supervisors+ stream the roster inside a Suspense boundary keyed by the DATE / FILTER
+  // tuple. `page` is deliberately excluded: a Load more keeps the mounted table, appends
+  // the next window and shows a loading-more row instead of blanking to the skeleton.
+  // The skeleton shares the loaded layout geometry, so date/filter swaps are CLS 0.
+  // Operators are NOT fetched eagerly: the assign dialog lazy-loads them on first open.
+  const suspenseKey = monitorStateKey({ ...state, page: 1 });
   return (
-    <OperationsClient
-      userRole={user?.role}
-      user={user!}
-      machines={[]}
-      operators={activeOperators}
-      initialTodayRows={initialTodayRows}
-      initialDate={currentDate}
-    />
+    <OperationsClient userRole={user.role}>
+      <Suspense key={suspenseKey} fallback={<MonitorSkeleton />}>
+        <MonitorSection user={user} userRole={user.role} state={state} />
+      </Suspense>
+    </OperationsClient>
   );
 }

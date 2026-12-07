@@ -6,12 +6,12 @@ export const CreateMachineSchema = z.object({
   serial_number: z.string().trim().min(1, "Serial number is required").max(100, "Serial number cannot exceed 100 characters"),
   year_of_mfg: z.string().trim().min(1, "Year of manufacture is required").max(10, "Year of MFG cannot exceed 10 characters"),
   manufacturer: z.string().trim().min(1, "Manufacturer is required").max(100, "Manufacturer cannot exceed 100 characters"),
-  current_supervisor_id: z.string().guid().optional().nullable(),
-  supervisor_ids: z.array(z.string().guid()).optional().default([]),
+  current_supervisor_id: z.guid().optional().nullable(),
+  supervisor_ids: z.array(z.guid()).optional().default([]),
   hour_meter: z.number().min(0).optional().default(0),
-  current_operator_id: z.string().guid().optional().nullable(),
-  operator_ids: z.array(z.string().guid()).optional().default([]),
-  client_id: z.string().guid().optional().nullable(),
+  current_operator_id: z.guid().optional().nullable(),
+  operator_ids: z.array(z.guid()).optional().default([]),
+  client_id: z.guid().optional().nullable(),
   health_status: z.enum(["active", "under_maintenance", "breakdown", "spare"]).optional().default("active"),
   status: z.enum(["available", "rented"]).optional().default("available"),
   // Backward compatibility fields during transition
@@ -26,7 +26,7 @@ export const CreateMachineSchema = z.object({
 });
 
 export const UpdateMachineSchema = CreateMachineSchema.partial().extend({
-  id: z.string().guid("Invalid Machine ID"),
+  id: z.guid("Invalid Machine ID"),
 });
 
 export const MachineCategorySchema = z.object({
@@ -55,8 +55,8 @@ export type ManufacturerInput = z.infer<typeof ManufacturerSchema>;
 const TIME_REGEX = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s*(?:AM|PM))?$/i;
 
 export const CreateAssignmentSchema = z.object({
-  machineId: z.string().guid("Invalid machine ID"),
-  operatorId: z.string().guid("Invalid operator ID"),
+  machineId: z.guid("Invalid machine ID"),
+  operatorId: z.guid("Invalid operator ID"),
   shiftCode: z.string().trim().max(20).optional().nullable(),
   shiftStartTime: z.string().trim().regex(TIME_REGEX, "Shift start time must be a valid time (e.g. 08:00 or 08:00 AM)"),
   shiftEndTime: z.string().trim().regex(TIME_REGEX, "Shift end time must be a valid time (e.g. 16:00 or 04:00 PM)"),
@@ -67,7 +67,7 @@ export const CreateAssignmentSchema = z.object({
 });
 
 export const UpdateAssignmentSchema = z.object({
-  assignmentId: z.string().guid("Invalid assignment ID"),
+  assignmentId: z.guid("Invalid assignment ID"),
   shiftCode: z.string().trim().max(20).optional().nullable(),
   shiftStartTime: z.string().trim().regex(TIME_REGEX, "Shift start time must be a valid time (e.g. 08:00 or 08:00 AM)"),
   shiftEndTime: z.string().trim().regex(TIME_REGEX, "Shift end time must be a valid time (e.g. 16:00 or 04:00 PM)"),
@@ -78,14 +78,14 @@ export const UpdateAssignmentSchema = z.object({
 });
 
 export const EndAssignmentSchema = z.object({
-  assignmentId: z.string().guid("Invalid assignment ID"),
+  assignmentId: z.guid("Invalid assignment ID"),
   endReason: z.enum(["reassigned", "removed", "shift_changed", "migrated"]).default("removed"),
   effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Effective date must be YYYY-MM-DD").optional().nullable(),
   notes: z.string().max(500, "Notes cannot exceed 500 characters").optional().nullable(),
 });
 
 export const ResolveConflictSchema = z.object({
-  logId: z.string().guid("Invalid log ID"),
+  logId: z.guid("Invalid log ID"),
   action: z.enum(["acknowledge", "adjust"]),
   adjustedEndTime: z.string().trim().regex(TIME_REGEX, "Adjusted end time must be a valid time").optional().nullable(),
   notes: z.string().max(500, "Notes cannot exceed 500 characters").optional().nullable(),
@@ -97,7 +97,7 @@ export type EndAssignmentInput = z.infer<typeof EndAssignmentSchema>;
 export type ResolveConflictInput = z.infer<typeof ResolveConflictSchema>;
 
 export const MachineOperatorAssignmentItemSchema = z.object({
-  operatorId: z.string().guid("Invalid operator ID"),
+  operatorId: z.guid("Invalid operator ID"),
   shiftCode: z.string().trim().max(20).optional().nullable(),
   shiftStartTime: z.string().trim().regex(TIME_REGEX, "Shift start time must be a valid time").optional().nullable(),
   shiftEndTime: z.string().trim().regex(TIME_REGEX, "Shift end time must be a valid time").optional().nullable(),

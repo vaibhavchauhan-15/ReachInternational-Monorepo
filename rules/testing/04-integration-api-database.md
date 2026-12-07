@@ -57,6 +57,10 @@ All API route handlers must be tested against 5 canonical response scenarios:
 - **Production Project (PROTECTED)**: `dhbbgfzbyatzvqafnsqp` (`Reach International Production`) — Read-only inspection permitted anytime; write operations require explicit user instruction
 - All integration tests, migration validations, and mutation test scripts MUST strictly target the Development project.
 
+### MANDATORY ANTI-FLOODING & POST-TEST CLEANUP CONTRACT
+- **Do Not Flood Test Users/Fixtures**: Reuse canonical seeded Dev users (`EMP-0001`..`EMP-0338`) whenever isolation permits. Create ephemeral users/clients/machines/shifts only when strictly required, using the minimum count per run under a deterministic marker/prefix and a self-healing pre-sweep on that prefix.
+- **Always Clean Up in `try { ... } finally { ... }` After Test & Verification**: Clean up all created rows immediately upon completion or failure in FK-safe order (`approval_decisions` → `approval_events` → `approval_outbox` → `approval_requests` → `push_tickets` → `notifications` → `push_devices` → `user_notification_preferences` → `machine_log_reviews` → `machine_hour_logs` → `machine_day_rollups` → `operator_shift_ranges` → `operator_machine_assignments` → `client_shift_codes` → `client_sites` → `machines` → `clients` → `user_documents` + Storage objects → `audit_logs` → `public.users` → `auth.admin.deleteUser(uid)`), **never swallow errors from `deleteUser()`**, and assert 0 test fixtures remain afterwards.
+
 ```text
 [ ARRANGE TEST USER SESSION ]
   ├── Obtain Supabase test auth token for specific role (e.g., operator or supervisor)
@@ -111,6 +115,7 @@ node apps/web/scripts/test-cors-security.mjs
 1. **Zero Data Leaks**: PostgREST queries by lower-privileged roles never return unauthorized tenant rows.
 2. **Seed Integrity**: `verify_seed.mjs` verifies all tables, foreign keys, and relations without broken links.
 3. **Graceful Error Sanitization**: Database error codes (e.g., `23505` duplicate key, `42501` RLS violation) are converted to safe, user-friendly messages via `sanitizeDatabaseError()`.
+4. **Zero Test Flooding & Complete Fixture Teardown**: Zero ephemeral test users (`auth.users`/`public.users`), test clients, test machines, assignments, logs, or rollups remain in Dev DB (`vlmxciuogczumumrwyot`) after test or verification completion (`verify_seed.mjs` passes with clean user/client/machine counts).
 
 ---
 

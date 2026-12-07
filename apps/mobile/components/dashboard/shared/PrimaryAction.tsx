@@ -10,6 +10,8 @@ import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
 import { Badge } from '../../ui/Badge';
 import { useTheme } from '../../ui/ThemeProvider';
+import { toneColors, withAlpha, type Tone } from '../../../lib/theming/tone';
+import { toHref } from '../../../lib/routing/dashboardRoutes';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { ArrowRight } from '../../ui/icon';
 
@@ -17,7 +19,7 @@ export interface PrimaryActionProps {
   title: string;
   description: string;
   href: string;
-  icon: React.ComponentType<{ size?: number; color?: string; style?: any }>;
+  icon: React.ComponentType<{ size?: number; color?: string; style?: object }>;
   variant?: 'primary' | 'secondary' | 'warning';
   badgeText?: string;
   style?: StyleProp<ViewStyle>;
@@ -26,8 +28,15 @@ export interface PrimaryActionProps {
 const resolveRoute = (href?: string): string => {
   if (!href) return '/dashboard';
   const cleanRoute = href.replace(/^\/\(app\)/, '');
-  if (cleanRoute.startsWith('/audit')) return '/dashboard';
+  // Audit routes open directly on mobile
   return cleanRoute;
+};
+
+/** Action tone: primary uses information blue, warnings amber, the rest neutral. */
+const variantTone: Record<'primary' | 'secondary' | 'warning', Tone> = {
+ primary: 'info',
+ secondary: 'neutral',
+ warning: 'warning',
 };
 
 export const PrimaryAction: React.FC<PrimaryActionProps> = ({
@@ -39,28 +48,18 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
   badgeText,
   style,
 }) => {
-  const { isDark } = useTheme();
+  const { theme } = useTheme();
   const router = useRouter();
 
   const handlePress = () => {
-    router.push(resolveRoute(href) as any);
+    router.push(toHref(resolveRoute(href)));
   };
 
   const isPrimary = variant === 'primary';
-  const isWarning = variant === 'warning';
-
-  const iconBg = isPrimary
-    ? (isDark ? 'rgba(56, 189, 248, 0.20)' : 'rgba(14, 165, 233, 0.14)')
-    : isWarning
-    ? (isDark ? 'rgba(251, 191, 36, 0.20)' : 'rgba(245, 158, 11, 0.14)')
-    : (isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)');
-
-  const iconColor = isPrimary
-    ? (isDark ? '#38bdf8' : '#0284c7')
-    : isWarning
-    ? (isDark ? '#fbbf24' : '#d97706')
-    : (isDark ? '#94a3b8' : '#64748b');
-
+ const isWarning = variant === 'warning';
+ const tone = toneColors(variantTone[variant], theme.colors);
+ const iconBg = withAlpha(tone.fg, 0.16);
+ const iconColor = tone.fg;
   return (
     <Card
       onPress={handlePress}
@@ -79,7 +78,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
               weight="semibold"
               style={[
                 styles.title,
-                { color: isDark ? '#f8fafc' : '#171717' },
+ { color: theme.colors.ink },
               ]}
               numberOfLines={1}
             >
@@ -97,7 +96,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
             variant="caption"
             style={[
               styles.description,
-              { color: isDark ? '#94a3b8' : '#64748b' },
+ { color: theme.colors.mute },
             ]}
             numberOfLines={2}
           >
@@ -107,7 +106,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
       </View>
 
       <View style={styles.arrowContainer}>
-        <ArrowRight size={16} color={isDark ? '#94a3b8' : '#64748b'} />
+        <ArrowRight size={16} color={theme.colors.mute} />
       </View>
     </Card>
   );

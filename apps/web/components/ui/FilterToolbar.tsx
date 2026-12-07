@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   AnimatedSearch,
   AnimatedSlidersHorizontal,
@@ -56,10 +56,35 @@ export function FilterToolbar({
     setPrevDefaultOpen(defaultOpen);
     setIsOpen(defaultOpen);
   }
-  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [allowOverflow, setAllowOverflow] = useState(defaultOpen);
   const panelRef = useRef<HTMLDivElement>(null);
+  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterIconRef = useRef<any>(null);
   const resetIconRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+
+    if (isOpen) {
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      transitionTimerRef.current = setTimeout(() => {
+        transitionTimerRef.current = null;
+        setAllowOverflow(true);
+      }, prefersReduced ? 0 : 300);
+    }
+
+    return () => {
+      if (transitionTimerRef.current) {
+        clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,8 +92,11 @@ export function FilterToolbar({
   };
 
   const toggleOpen = () => {
-    setIsTransitioning(true);
-    setIsOpen((prev) => !prev);
+    setIsOpen((prev) => {
+      const next = !prev;
+      if (!next) setAllowOverflow(false);
+      return next;
+    });
   };
 
   return (
@@ -185,29 +213,35 @@ export function FilterToolbar({
         )}
       </form>
 
-      {/* Expandable / Collapsible Filter Drawer with High-Performance CSS Grid Animation */}
+      {/* Lightweight GPU-accelerated Filter Panel Expand / Collapse */}
       {children && (
         <div
           ref={panelRef}
           id="filter-panel-content"
+          aria-hidden={!isOpen}
+          inert={!isOpen || undefined}
           onTransitionEnd={(e) => {
-            if (e.target === panelRef.current) {
-              setIsTransitioning(false);
+            if (e.target === panelRef.current && e.propertyName === "grid-template-rows" && isOpen) {
+              setAllowOverflow(true);
             }
           }}
-          className={`grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`grid will-change-[grid-template-rows] motion-reduce:transition-none ${
             isOpen
-              ? "grid-rows-[1fr] opacity-100 duration-200"
-              : "grid-rows-[0fr] opacity-0 duration-200 pointer-events-none"
+              ? "grid-rows-[1fr] transition-[grid-template-rows] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              : "grid-rows-[0fr] pointer-events-none transition-[grid-template-rows] duration-[200ms] ease-[cubic-bezier(0.4,0,0.2,1)]"
           }`}
         >
-          <div
-            className={`min-h-0 transition-opacity duration-200 ${
-              !isOpen || isTransitioning ? "overflow-hidden" : "overflow-visible"
-            }`}
-          >
-            <div className="pt-3.5 mt-3 border-t border-[var(--color-hairline)]">
-              {children}
+          <div className={`min-h-0 ${allowOverflow && isOpen ? "overflow-visible" : "overflow-hidden"}`}>
+            <div
+              className={`pt-3 transition-[transform,opacity] will-change-[transform,opacity] motion-reduce:transition-none motion-reduce:transform-none ${
+                isOpen
+                  ? "opacity-100 translate-y-0 duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] delay-[20ms]"
+                  : "opacity-0 -translate-y-1.5 duration-[160ms] ease-[cubic-bezier(0.4,0,1,1)]"
+              }`}
+            >
+              <div className="pt-3.5 border-t border-[var(--color-hairline)]">
+                {children}
+              </div>
             </div>
           </div>
         </div>

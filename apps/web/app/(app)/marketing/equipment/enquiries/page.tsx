@@ -20,7 +20,7 @@ export default async function EquipmentEnquiriesPage({ searchParams }: Enquiries
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const allowedRoles = ["super_admin", "admin", "manager"];
+  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
   if (!allowedRoles.includes(user.role)) {
     redirect("/dashboard");
   }

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidateTag, revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { requireRole } from "@/lib/dal";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { TAGS } from "@/lib/cache";
@@ -21,6 +21,15 @@ export interface ClientOperatorActionResult<T = unknown> {
   error?: string;
   code?: string;
   existingClientId?: string;
+  existingClientName?: string;
+  conflictingMachines?: Array<{
+    machine_id?: string;
+    machine_code?: string;
+    client_id?: string;
+    client_name?: string;
+    shift_code?: string | null;
+  }>;
+  conflicts?: any[];
 }
 
 export async function assignClientOperatorAction(payload: {
@@ -30,6 +39,7 @@ export async function assignClientOperatorAction(payload: {
   shiftStartTime?: string | null;
   shiftEndTime?: string | null;
   notes?: string | null;
+  unassignOtherClients?: boolean;
 }): Promise<ClientOperatorActionResult<ClientOperatorItem>> {
   try {
     const caller = await requireRole("super_admin", "admin", "manager");
@@ -54,14 +64,17 @@ export async function assignClientOperatorAction(payload: {
         p_shift_end_time: parsed.data.shiftEndTime || null,
         p_assigned_by: caller.id,
         p_notes: parsed.data.notes || null,
+        p_unassign_other_clients: Boolean(payload.unassignOtherClients),
       }
     );
 
     if (rpcError) {
+      const isClientConflict =
+        rpcError.code === "P0003" || rpcError.message?.includes("OPERATOR_OTHER_CLIENT_ASSIGNED");
       return {
         success: false,
         error: rpcError.message || "Failed to assign operator to client.",
-        code: rpcError.code,
+        code: isClientConflict ? "OPERATOR_OTHER_CLIENT_ASSIGNED" : rpcError.code,
       };
     }
 
@@ -71,13 +84,28 @@ export async function assignClientOperatorAction(payload: {
         error: rpcResult.error || "Failed to assign operator.",
         code: rpcResult.code,
         existingClientId: rpcResult.existing_client_id || undefined,
+        existingClientName: rpcResult.existing_client_name || undefined,
+        conflictingMachines: rpcResult.conflicting_machines || undefined,
+        conflicts: rpcResult.conflicts || undefined,
       };
     }
 
-    revalidateTag(TAGS.clientDetail(parsed.data.clientId), "max");
-    revalidateTag(TAGS.clients, "max");
-    revalidateTag(TAGS.machines, "max");
+    updateTag(TAGS.clientDetail(parsed.data.clientId));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.machines);
+    updateTag(TAGS.operations);
+    updateTag(TAGS.todayShiftMonitor);
+    const relievedClients = rpcResult?.relieved_other_clients?.relieved_clients || [];
+    const relievedMachines = rpcResult?.relieved_other_clients?.relieved_machines || [];
+    for (const rc of relievedClients) {
+      if (rc?.client_id) updateTag(TAGS.clientDetail(rc.client_id));
+    }
+    for (const rm of relievedMachines) {
+      if (rm?.client_id) updateTag(TAGS.clientDetail(rm.client_id));
+      if (rm?.machine_id) updateTag(TAGS.machineDetail(rm.machine_id));
+    }
     revalidatePath(`/clients/${parsed.data.clientId}`);
+    revalidatePath("/operations");
 
     const { data: userRecord } = await supabase
       .from("users")
@@ -155,9 +183,10 @@ export async function removeClientOperatorAction(payload: {
       };
     }
 
-    revalidateTag(TAGS.clientDetail(parsed.data.clientId), "max");
-    revalidateTag(TAGS.clients, "max");
-    revalidateTag(TAGS.machines, "max");
+    updateTag(TAGS.clientDetail(parsed.data.clientId));
+    updateTag(TAGS.clients);
+    updateTag(TAGS.machines);
+    updateTag(TAGS.assignments);
     revalidatePath(`/clients/${parsed.data.clientId}`);
 
     return { success: true, data: { success: true } };

@@ -217,7 +217,7 @@ export function UserSelect({
         type="button"
         disabled={disabled}
         onClick={handleOpenToggle}
-        className={`w-full px-3 sm:px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between transition-all shadow-2xs touch-manipulation select-none active:scale-[0.99] ${
+        className={`w-full px-3 sm:px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none ${
           compact ? "h-[40px] min-h-[40px] sm:h-[38px] sm:min-h-[38px] py-1.5" : "h-[46px] min-h-[46px] sm:h-[44px] sm:min-h-[44px]"
         } ${
           error

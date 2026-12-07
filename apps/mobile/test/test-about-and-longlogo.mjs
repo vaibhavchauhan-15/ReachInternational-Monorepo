@@ -109,12 +109,11 @@ assert(onboardingContent.includes('ReachLongLogo'), 'onboarding.tsx imports and 
 const privacyContent = fs.readFileSync(path.join(__dirname, 'app/privacy.tsx'), 'utf-8');
 assert(privacyContent.includes('ReachLongLogo'), 'privacy.tsx imports and uses ReachLongLogo');
 
-const profileSheetContent = fs.readFileSync(path.join(__dirname, 'components/navigation/MobileProfileSheet.tsx'), 'utf-8');
-assert(profileSheetContent.includes('ReachLongLogo'), 'MobileProfileSheet.tsx imports and uses ReachLongLogo');
+assert(aboutUsContent.includes('ReachLongLogo'), 'about-us.tsx imports and uses ReachLongLogo');
 
 const previewCardContent = fs.readFileSync(path.join(__dirname, 'components/ui/SharedLinkPreviewCard.tsx'), 'utf-8');
 assert(previewCardContent.includes('ReachLongLogo'), 'SharedLinkPreviewCard.tsx imports and uses ReachLongLogo');
-console.log('  ✓ Transparent LongLogo applied across login, onboarding, privacy, profile sheet & preview cards');
+console.log('  ✓ Transparent LongLogo applied across login, onboarding, privacy, about-us & preview cards');
 
 console.log('\n======================================================');
 console.log('🎉 ALL 24 ABOUT US & LONGLOGO VERIFICATION CHECKS PASSED (100%)!');

@@ -110,6 +110,12 @@ export const MobileClientCard = memo(function MobileClientCard({
                 <Highlight text={client.city} query={searchTerm} />
               </span>
             )}
+            <span className="font-mono text-xs px-1.5 py-0.5 rounded border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] font-semibold">
+              {client.machine_type === "variable" ? "Var M/C" : "Fixed M/C"}
+            </span>
+            <span className="font-mono text-xs px-1.5 py-0.5 rounded border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] font-semibold">
+              {client.shift_type === "variable" ? "Var Shift" : "Fixed Shift"}
+            </span>
             {client.gstin && (
               <span className="font-mono text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded border border-purple-500/20 font-semibold">
                 GST: <Highlight text={client.gstin} query={searchTerm} />

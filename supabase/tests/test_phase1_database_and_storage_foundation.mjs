@@ -36,6 +36,10 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
+import {
+  deleteEphemeralUsersByIds,
+  sweepStaleTestUsersByEmailPrefixes,
+} from '../../scripts/lib/dev-test-cleanup.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -215,30 +219,41 @@ async function runTests() {
     assert(verifiedAll10, 'phone_normalized correctly contains 10-digit normalized values');
   }
 
+  // Self-healing sweep before creating temporary phone-uniqueness test users
+  await sweepStaleTestUsersByEmailPrefixes(admin, ['phase1-u']);
+
   // Test duplicate rejection on phone_normalized via unique index
   const dummyRandomPhone = `98${Math.floor(10000000 + Math.random() * 90000000)}`;
-  const { data: tempUser1, error: createU1Err } = await admin.auth.admin.createUser({
-    email: `phase1-u1-${Date.now()}@reach.internal`,
-    password: 'Password123!',
-    user_metadata: { full_name: 'Phase1 Test User 1', phone: dummyRandomPhone, role: 'operator' },
-  });
+  const tempUserIds = [];
+  const u1Email = `phase1-u1-${Date.now()}@reach.internal`;
+  const u2Email = `phase1-u2-${Date.now()}@reach.internal`;
 
-  if (tempUser1?.user) {
-    // Attempt inserting second user with same 10-digit mobile number in formatted form "+91 "
-    const { error: createU2Err } = await admin.auth.admin.createUser({
-      email: `phase1-u2-${Date.now()}@reach.internal`,
+  try {
+    const { data: tempUser1 } = await admin.auth.admin.createUser({
+      email: u1Email,
       password: 'Password123!',
-      user_metadata: { full_name: 'Phase1 Test User 2', phone: `+91 ${dummyRandomPhone}`, role: 'operator' },
+      user_metadata: { full_name: 'Phase1 Test User 1', phone: dummyRandomPhone, role: 'operator' },
     });
 
-    // Check if second user creation failed or public.users trigger rejected duplicate
-    // Even if auth succeeds, public.users trigger or insert must fail on unique phone_normalized
-    const { data: u2InPublic } = await admin.from('users').select('id').eq('email', `phase1-u2-${Date.now()}@reach.internal`).maybeSingle();
-    assert(Boolean(createU2Err) || !u2InPublic, 'Database unique constraint prevents duplicate normalized mobile number');
+    if (tempUser1?.user?.id) {
+      tempUserIds.push(tempUser1.user.id);
+      // Attempt inserting second user with same 10-digit mobile number in formatted form "+91 "
+      const { data: tempUser2, error: createU2Err } = await admin.auth.admin.createUser({
+        email: u2Email,
+        password: 'Password123!',
+        user_metadata: { full_name: 'Phase1 Test User 2', phone: `+91 ${dummyRandomPhone}`, role: 'operator' },
+      });
+      if (tempUser2?.user?.id) tempUserIds.push(tempUser2.user.id);
 
-    // Clean up temporary test users
-    await admin.auth.admin.deleteUser(tempUser1.user.id).catch(() => {});
-    await admin.from('users').delete().eq('id', tempUser1.user.id).catch(() => {});
+      // Check if second user creation failed or public.users trigger rejected duplicate
+      // Even if auth succeeds, public.users trigger or insert must fail on unique phone_normalized
+      const { data: u2InPublic } = await admin.from('users').select('id').eq('email', u2Email).maybeSingle();
+      if (u2InPublic?.id) tempUserIds.push(u2InPublic.id);
+      assert(Boolean(createU2Err) || !u2InPublic, 'Database unique constraint prevents duplicate normalized mobile number');
+    }
+  } finally {
+    await deleteEphemeralUsersByIds(admin, tempUserIds);
+    await sweepStaleTestUsersByEmailPrefixes(admin, ['phase1-u']);
   }
 
   // 7. Cleanup Jobs & Vercel Configuration Verification

@@ -10,7 +10,7 @@
  * composite B-tree index scans on `(entity_id, log_date DESC)`.
  */
 
-import { getISTDateString } from "./date.ts";
+import { addDaysToDateStr, getISTDateString } from "./date.ts";
 
 export interface OperationsDateRangeInput {
   month?: string | null;
@@ -155,11 +155,52 @@ export function resolveOperationsDateRange(
     };
   }
 
+  // 3b. Named relative presets (shared across Web & Native export / filter tabs)
+  if (params.month === "today") {
+    const today = getISTDateString();
+    return {
+      startDate: today,
+      endDate: today,
+      endDateInclusive: today,
+      endOperator: "lte",
+      month: "today",
+      isCustom: false,
+      isAll: false,
+    };
+  }
+
+  if (params.month === "yesterday") {
+    const yesterday = addDaysToDateStr(getISTDateString(), -1);
+    return {
+      startDate: yesterday,
+      endDate: yesterday,
+      endDateInclusive: yesterday,
+      endOperator: "lte",
+      month: "yesterday",
+      isCustom: false,
+      isAll: false,
+    };
+  }
+
+  if (params.month === "week") {
+    const today = getISTDateString();
+    const weekStart = addDaysToDateStr(today, -7);
+    return {
+      startDate: weekStart,
+      endDate: today,
+      endDateInclusive: today,
+      endOperator: "lte",
+      month: "week",
+      isCustom: false,
+      isAll: false,
+    };
+  }
+
   // 4. Month selection (e.g. September 2026 -> query only 2026-09-01 -> 2026-10-01)
   let targetMonthNum = currentISTMonth;
   let targetMonthStr = String(currentISTMonth).padStart(2, "0");
 
-  if (params.month && params.month !== "current") {
+  if (params.month && params.month !== "current" && params.month !== "month") {
     const parsed = parseInt(params.month, 10);
     if (!isNaN(parsed) && parsed >= 1 && parsed <= 12) {
       targetMonthNum = parsed;

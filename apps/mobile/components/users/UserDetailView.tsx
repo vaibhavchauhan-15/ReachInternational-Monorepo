@@ -33,6 +33,10 @@ import {
   SearchInput,
   showToast,
 } from '../ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../navigation';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   formatDate,
@@ -276,7 +280,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   user: initialUser,
   userId: initialUserId,
   onBack,
-  currentUserRole = 'super_admin',
+  // Deny-by-default: an unspecified role must never inherit super admin powers.
+  currentUserRole = '',
   currentUserId,
   onUserUpdated,
   onUserDeleted,
@@ -285,6 +290,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
 }) => {
   const { theme, isDark } = useTheme();
   const router = useRouter();
+  const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth >= 641 && windowWidth <= 1023;
   const isDesktop = windowWidth >= 1024;
@@ -310,11 +316,12 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   });
 
   const handleTabChange = useCallback((newTab: string) => {
+    chrome.reset();
     const tabKey = newTab as UserDetailTabKey;
     setActiveTab(tabKey);
     setTabSearch('');
     setVisitedTabs((prev) => ({ ...prev, [tabKey]: true }));
-  }, []);
+  }, [chrome]);
 
   const handleToggleAadhaar = useCallback(async () => {
     const next = !showFullAadhaar;
@@ -1073,13 +1080,22 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   if (!user) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader
-          showBack={true}
-          onPressBack={onBack}
-          title="User Profile"
-          subtitle="Loading profile..."
-        />
-        <ScrollView style={styles.scrollArea} contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 }]}>
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            showBack={true}
+            onPressBack={onBack}
+            title="User Profile"
+            subtitle="Loading profile..."
+          />
+        </CollapsibleTopChrome>
+        <ScrollView
+          {...chrome.scrollProps}
+          style={styles.scrollArea}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingTop: chrome.topInset + 16, paddingBottom: 120 },
+          ]}
+        >
           <UserMachinesSkeleton count={3} />
         </ScrollView>
       </View>
@@ -1096,19 +1112,29 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {/* ─── 1. TOP MOBILE HEADER WITH EMPLOYEE ID ─── */}
-      <MobileHeader
-        showBack={true}
-        onPressBack={onBack}
-        title={user.full_name}
-        subtitle={user.employee_id || `ID: ${user.id.slice(0, 8)}`}
-        actions={headerActions}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          showBack={true}
+          onPressBack={onBack}
+          title={user.full_name}
+          subtitle={user.employee_id || `ID: ${user.id.slice(0, 8)}`}
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         style={styles.scrollArea}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: chrome.topInset + 16, paddingBottom: 120 },
+        ]}
         refreshControl={
-          <AppRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <AppRefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            progressViewOffset={chrome.topInset}
+          />
         }
       >
         {/* ─── 2. MASTER HERO BANNER CARD ─── */}

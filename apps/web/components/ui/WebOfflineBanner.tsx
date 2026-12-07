@@ -57,7 +57,7 @@ export function WebOfflineBanner() {
               type="button"
               onClick={handleCheckConnection}
               disabled={isChecking}
-              className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-semibold cursor-pointer active:scale-95 transition-all"
+              className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-semibold cursor-pointer motion-press"
             >
               <RefreshCw className={`h-3 w-3 ${isChecking ? "animate-spin" : ""}`} />
               <span>{isChecking ? "Checking..." : "Retry"}</span>

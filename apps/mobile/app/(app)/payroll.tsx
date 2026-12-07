@@ -20,9 +20,18 @@ import {
   Text,
   AppModal,
   Input,
-  SearchInput,
   useToast,
+  FilterToolbar,
+  FilterSidebar,
+  FilterCategoryCard,
+  FilterOptionGroup,
+  type ActiveFilterChip,
+  type FilterOption,
 } from '../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../components/navigation';
 import { PayrollSkeleton, OperatorPayrollCard } from '../../components/payroll';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
@@ -43,23 +52,41 @@ import type { HRPayrollOperator } from '@reachinternational/types';
 
 const ALLOWED_ROLES = ['super_admin', 'admin', 'hr'];
 
+// Payout status dictionary surfaced through the canonical filter sidebar.
+const PAYOUT_FILTER_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Operators' },
+  { id: 'pending', label: 'Pending Balance', dotColor: '#f59e0b' },
+  { id: 'disbursed', label: 'Disbursed', dotColor: '#10b981' },
+  { id: 'with_ot', label: 'With Overtime', dotColor: '#0284c7' },
+  { id: 'with_deductions', label: 'With Deductions', dotColor: '#ef4444' },
+];
+
+const PAYROLL_SORT_OPTIONS: FilterOption[] = [
+  { id: 'sl_no', label: 'Default Serial Order' },
+  { id: 'name_asc', label: 'Name (A to Z)' },
+  { id: 'name_desc', label: 'Name (Z to A)' },
+  { id: 'highest_net', label: 'Highest Net Payable' },
+  { id: 'highest_balance', label: 'Highest Unpaid Balance' },
+  { id: 'highest_attended', label: 'Highest Attended Days' },
+  { id: 'highest_ot', label: 'Highest Overtime' },
+];
+
 export default function PayrollScreen() {
   const { theme } = useTheme();
   const { role } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-
-  // Guard access
   const normalizedRole = (role || '').toLowerCase();
   const isAllowed = ALLOWED_ROLES.includes(normalizedRole);
+  const chrome = useCollapsibleScrollChrome({ disabled: !isAllowed });
 
   const [statementError, setStatementError] = useState<string | null>(null);
 
   const now = new Date();
   const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-  // Persistent search and month filter state
+  // Persistent search, month, filter & sort state
   const {
     search: debouncedSearchQuery,
     inputValue: searchQuery,
@@ -69,12 +96,16 @@ export default function PayrollScreen() {
   } = usePersistentListState<{
     selectedMonth: string;
     payoutFilter: string;
+    stateFilter: string;
+    sortBy: string;
   }>({
     storageKey: 'reach_filters_payroll',
     defaultSearch: '',
     defaultFilters: {
       selectedMonth: defaultMonth,
       payoutFilter: 'all',
+      stateFilter: 'all',
+      sortBy: 'sl_no',
     },
     debounceMs: 250,
   });
@@ -83,12 +114,31 @@ export default function PayrollScreen() {
   const setSelectedMonth = useCallback((m: string) => setFilter('selectedMonth', m), [setFilter]);
   const payoutFilter = filters.payoutFilter || 'all';
   const setPayoutFilter = useCallback((p: string) => setFilter('payoutFilter', p), [setFilter]);
+  const stateFilter = filters.stateFilter || 'all';
+  const setStateFilter = useCallback((s: string) => setFilter('stateFilter', s), [setFilter]);
+  const sortBy = filters.sortBy || 'sl_no';
+  const setSortBy = useCallback((s: string) => setFilter('sortBy', s), [setFilter]);
+
+  // Filter drawer visibility (mounted lazily by FilterSidebar).
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const activeFilterCount =
+    (payoutFilter !== 'all' ? 1 : 0) +
+    (stateFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'sl_no' ? 1 : 0);
+
+  const handleResetAllFilters = useCallback(() => {
+    setSearchQuery('', true);
+    setPayoutFilter('all');
+    setStateFilter('all');
+    setSortBy('sl_no');
+  }, [setSearchQuery, setPayoutFilter, setStateFilter, setSortBy]);
 
   // Delegated domain coordinator hook (TanStack Query + domain business logic)
   const {
     payrollData,
     operators,
     rawOperators,
+    availableStates,
     summaryKpis,
     isLoading: loading,
     error: fetchError,
@@ -100,8 +150,47 @@ export default function PayrollScreen() {
     month: selectedMonth,
     searchQuery: debouncedSearchQuery,
     payoutFilter,
+    stateFilter,
+    sortBy,
     enabled: isAllowed,
   });
+
+  const stateOptions: FilterOption[] = useMemo(
+    () => [
+      { id: 'all', label: 'All States' },
+      ...availableStates.map((st) => ({ id: st, label: st })),
+    ],
+    [availableStates]
+  );
+
+  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (payoutFilter !== 'all') {
+      const opt = PAYOUT_FILTER_OPTIONS.find((o) => o.id === payoutFilter);
+      chips.push({
+        id: 'payout',
+        label: opt?.label || payoutFilter,
+        dotColor: opt?.dotColor,
+        onClear: () => setPayoutFilter('all'),
+      });
+    }
+    if (stateFilter !== 'all') {
+      chips.push({
+        id: 'state',
+        label: `State: ${stateFilter}`,
+        onClear: () => setStateFilter('all'),
+      });
+    }
+    if (sortBy !== 'sl_no') {
+      const opt = PAYROLL_SORT_OPTIONS.find((o) => o.id === sortBy);
+      chips.push({
+        id: 'sort',
+        label: `Sort: ${opt?.label || sortBy}`,
+        onClear: () => setSortBy('sl_no'),
+      });
+    }
+    return chips;
+  }, [payoutFilter, stateFilter, sortBy, setPayoutFilter, setStateFilter, setSortBy]);
 
   // Expanded card tracking
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -238,38 +327,49 @@ export default function PayrollScreen() {
   if (!isAllowed) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader
-          title="Salary Statement"
-          showBack={true}
-          backRoute="/dashboard"
-        />
-        <PermissionDeniedView
-          featureName="Workforce Payroll"
-          currentRole={role}
-          requiredRoles={ALLOWED_ROLES}
-        />
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            title="Salary Statement"
+            showBack={true}
+            backRoute="/dashboard"
+          />
+        </CollapsibleTopChrome>
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          <PermissionDeniedView
+            featureName="Workforce Payroll"
+            currentRole={role}
+            requiredRoles={ALLOWED_ROLES}
+          />
+        </View>
       </View>
     );
   }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="Salary Statement"
-        showBack={true}
-        backRoute="/dashboard"
-        actions={headerActions}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Salary Statement"
+          showBack={true}
+          backRoute="/dashboard"
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 100 },
+          {
+            paddingTop: chrome.topInset + spacingNumeric.md,
+            paddingBottom: insets.bottom + 100,
+          },
         ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={chrome.topInset}
             tintColor={theme.colors.ink}
           />
         }
@@ -376,63 +476,77 @@ export default function PayrollScreen() {
               />
             </KPIGrid>
 
-            {/* Search Bar Container */}
-            <View style={styles.searchContainer}>
-              <SearchInput
-                placeholder="Search operator, phone, city, IFSC..."
-                placeholderTextColor={theme.colors.mute}
-                value={searchQuery}
-                onChangeText={(t) => setSearchQuery(t)}
-                onClear={() => setSearchQuery('', true)}
-              />
-            </View>
+            {/* ── Canonical filter toolbar: search + Filters trigger ── */}
+            <FilterToolbar
+              searchQuery={searchQuery}
+              onSearchChange={(t) => setSearchQuery(t)}
+              placeholder="Search operator, phone, city, IFSC..."
+              activeFilterCount={activeFilterCount}
+              activeFilters={activeFilterChips}
+              onResetFilters={handleResetAllFilters}
+              showFilterToggle
+              isFilterOpen={filterPanelOpen}
+              onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
+            />
 
-            {/* Payout Filter Strip */}
-            <ScrollView
-              horizontal
-              style={styles.filterStripContainer}
-              contentContainerStyle={styles.filterStrip}
+            {/* ── Canonical filter sidebar: one category-per-row right drawer ── */}
+            <FilterSidebar
+              visible={filterPanelOpen}
+              onClose={() => setFilterPanelOpen(false)}
+              title="Filters & Sorting"
+              activeFilterCount={activeFilterCount}
+              onResetAll={handleResetAllFilters}
+              onApply={() => setFilterPanelOpen(false)}
+              applyText={`Show ${operators.length} Operator${operators.length === 1 ? '' : 's'}`}
+              testID="payroll-filter-sidebar"
             >
-              {([
-                { id: 'all', label: 'All' },
-                { id: 'pending', label: 'Pending Bal' },
-                { id: 'disbursed', label: 'Disbursed' },
-                { id: 'with_ot', label: 'With OT' },
-                { id: 'with_deductions', label: 'With Deductions' },
-              ] as const).map((filter) => {
-                const active = payoutFilter === filter.id;
-                return (
-                  <Pressable
-                    key={filter.id}
-                    variant="chip"
-                    haptic="select"
-                    hitSlopToMin48
-                    onPress={() => setPayoutFilter(filter.id)}
-                    style={[
-                      styles.filterChip,
-                      {
-                        backgroundColor: active
-                          ? theme.colors.ink
-                          : theme.colors.canvasElevated,
-                        borderColor: active
-                          ? theme.colors.ink
-                          : theme.colors.hairline,
-                      },
-                    ]}
-                  >
-                    <Text
-                      variant="caption"
-                      weight={active ? 'semibold' : 'medium'}
-                      style={{
-                        color: active ? theme.colors.canvas : theme.colors.ink,
-                      }}
-                    >
-                      {filter.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              <FilterCategoryCard
+                title="Payout Status"
+                isFiltered={payoutFilter !== 'all'}
+                testID="category-payout"
+              >
+                <FilterOptionGroup
+                  label="Payout Status"
+                  mode="chips"
+                  value={payoutFilter}
+                  options={PAYOUT_FILTER_OPTIONS}
+                  onChange={setPayoutFilter}
+                />
+              </FilterCategoryCard>
+
+              {stateOptions.length > 1 && (
+                <FilterCategoryCard
+                  title="State / Region"
+                  isFiltered={stateFilter !== 'all'}
+                  testID="category-payroll-state"
+                >
+                  <FilterOptionGroup
+                    label="State"
+                    mode="accordion"
+                    searchable
+                    searchPlaceholder="Search state..."
+                    value={stateFilter}
+                    options={stateOptions}
+                    onChange={setStateFilter}
+                  />
+                </FilterCategoryCard>
+              )}
+
+              <FilterCategoryCard
+                title="Sort By"
+                isFiltered={sortBy !== 'sl_no'}
+                last
+                testID="category-payroll-sort"
+              >
+                <FilterOptionGroup
+                  label="Sort By"
+                  mode="list"
+                  value={sortBy}
+                  options={PAYROLL_SORT_OPTIONS}
+                  onChange={setSortBy}
+                />
+              </FilterCategoryCard>
+            </FilterSidebar>
 
             {/* Results Count Row */}
             <View style={styles.resultsCountRow}>
@@ -446,7 +560,7 @@ export default function PayrollScreen() {
                   {rawOperators.length}
                 </Text>{' '}
                 operators
-                {debouncedSearchQuery.trim() || payoutFilter !== 'all' ? ' (filtered)' : ''}
+                {debouncedSearchQuery.trim() || activeFilterCount > 0 ? ' (filtered)' : ''}
               </Text>
             </View>
 

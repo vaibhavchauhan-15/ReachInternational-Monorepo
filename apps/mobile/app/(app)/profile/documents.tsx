@@ -29,6 +29,10 @@ import {
   Text,
   useToast,
 } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { Pressable } from '../../../components/ui/touch/Pressable';
 import {
   Building,
@@ -89,6 +93,7 @@ export default function MyDocumentsScreen() {
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useTheme();
   const { toast } = useToast();
+  const chrome = useCollapsibleScrollChrome();
 
   const {
     documents,
@@ -186,19 +191,25 @@ export default function MyDocumentsScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="My Documents"
-        showBack={true}
-        onPressBack={() => {
-          haptics.select();
-          router.back();
-        }}
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="My Documents"
+          showBack={true}
+          onPressBack={() => {
+            haptics.select();
+            router.back();
+          }}
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
+        {...chrome.scrollProps}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 32 },
+          {
+            paddingTop: chrome.topInset + 16,
+            paddingBottom: insets.bottom + 96,
+          },
         ]}
         refreshControl={
           <RefreshControl
@@ -207,6 +218,7 @@ export default function MyDocumentsScreen() {
               haptics.threshold();
               refetch();
             }}
+            progressViewOffset={chrome.topInset}
             tintColor={theme.colors.mute}
           />
         }

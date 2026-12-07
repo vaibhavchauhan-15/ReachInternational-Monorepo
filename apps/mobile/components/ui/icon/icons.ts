@@ -23,6 +23,7 @@ export const Building2 = createIconComponent('building2');
 export const Calendar = createIconComponent('calendar');
 export const CalendarCheck = createIconComponent('calendar-check');
 export const Check = createIconComponent('check');
+export const CheckCheck = createIconComponent('check-check');
 export const CheckCircle = createIconComponent('check-circle');
 export const CheckCircle2 = createIconComponent('check-circle2');
 export const CheckSquare = createIconComponent('check-square');

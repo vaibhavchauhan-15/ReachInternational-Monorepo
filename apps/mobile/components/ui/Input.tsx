@@ -186,7 +186,7 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
 
       return [baseStyle, bodyStyle, style];
     }, [
-      inputBackgroundColor,
+      effectiveInputBg,
       inputTextColor,
       effectiveBorderColor,
       leftIcon,

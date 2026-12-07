@@ -14,6 +14,10 @@ import {
   MobileHeader,
   Text,
 } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   Trash2,
@@ -28,17 +32,24 @@ import {
 export default function AccountDeletionGuideScreen() {
   const router = useRouter();
   const { theme, isDark } = useTheme();
+  const chrome = useCollapsibleScrollChrome();
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      <MobileHeader
-        title="Account Deletion Guide"
-        showBack={true}
-        backRoute="/account-deletion"
-      />
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Account Deletion Guide"
+          showBack={true}
+          backRoute="/account-deletion"
+        />
+      </CollapsibleTopChrome>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        {...chrome.scrollProps}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: chrome.topInset + spacingNumeric.md, paddingBottom: 110 },
+        ]}
       >
         {/* Policy Overview Card */}
         <Card variant="elevated" style={styles.card}>

@@ -545,20 +545,20 @@ async function runTests() {
         'Pending slot contains work_date, shift_code, and deadline_at attributes');
     }
 
-    // =========================================================================
-    // Clean up test fixtures
-    // =========================================================================
-    console.log('\n🧹 Cleaning Up Test Artifacts...');
-    await supabase.from('notifications').delete().like('dedupe_key', 'test_%');
-    await supabase.from('push_devices').delete().eq('token', sharedToken);
-    await supabase.from('user_notification_preferences').delete().eq('user_id', testUserIdB);
-    if (testMachineId) {
-      await supabase.from('machines').delete().eq('id', testMachineId);
-    }
-
   } catch (err) {
     console.error('💥 Test execution error:', err);
     failedCount++;
+  } finally {
+    // Clean up test fixtures even if assertions/tests fail
+    console.log('\n🧹 Cleaning Up Test Artifacts...');
+    await supabase.from('notifications').delete().like('dedupe_key', 'test_%');
+    await supabase.from('push_devices').delete().like('token', 'ExponentPushToken%').eq('user_id', testUserIdB);
+    if (testUserIdB) {
+      await supabase.from('user_notification_preferences').delete().eq('user_id', testUserIdB);
+    }
+    if (testMachineId) {
+      await supabase.from('machines').delete().eq('id', testMachineId);
+    }
   }
 
   console.log('\n================================================================');

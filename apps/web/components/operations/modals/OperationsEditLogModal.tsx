@@ -1,19 +1,28 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Modal, Button } from "@/components/ui";
+import { MachineSelect, type MachineSelectItem } from "@/components/ui/MachineSelect";
 import { useToast } from "@/components/ui/Toast";
-import { Trash2 } from "lucide-react";
+import { Trash2, AlertTriangle, Truck } from "lucide-react";
 import type { MachineHourLog } from "@/lib/types/database";
+import { isAdminRole } from "@reachinternational/permissions";
 import {
   formatTo12Hour,
+  formatDate,
+  addDaysToDateStr,
   computeShiftTiming,
   computeBreakdownDuration,
   parseBreakdownString,
+  checkCandidateMachineShiftOverlap,
+  parseOperationalErrorMessage,
+  type ShiftLogOverlapCandidate,
 } from "@reachinternational/utils";
 import { updateOperatorHourLogAction } from "@/app/actions/operators";
+import { getAssignableMachinesAction } from "@/app/actions/assignments";
 import { getClientShiftCodesAction } from "@/app/actions/clients";
 import { getCachedClientShifts, setCachedClientShifts } from "@/lib/cache/client-shifts-cache";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ClientShiftCode } from "@reachinternational/types";
 
 import { HMRInputs } from "../entry/HMRInputs";
@@ -27,6 +36,8 @@ export interface OperationsEditLogModalProps {
   onSuccess: (updatedLog: MachineHourLog) => void;
   onRequestDelete?: (log: MachineHourLog) => void;
   canDelete?: boolean;
+  userRole?: string;
+  isAdmin?: boolean;
 }
 
 export function OperationsEditLogModal({
@@ -36,8 +47,11 @@ export function OperationsEditLogModal({
   onSuccess,
   onRequestDelete,
   canDelete = false,
+  userRole,
+  isAdmin: isAdminProp,
 }: OperationsEditLogModalProps) {
   const { toast } = useToast();
+  const isAdmin = isAdminProp ?? isAdminRole(userRole);
 
   const rawLogDate = log.log_date ? log.log_date.split("T")[0] : "";
   const initialStartTime = formatTo12Hour(log.start_time) || "06:00 AM";
@@ -65,6 +79,22 @@ export function OperationsEditLogModal({
     .trim();
 
   // Form states
+  const [selectedMachineId, setSelectedMachineId] = useState<string>(log.machine_id || "");
+  const [fleetMachines, setFleetMachines] = useState<Array<{
+    id: string;
+    machine_id: string;
+    model: string;
+    serial_number: string | null;
+    status: string;
+    health_status: string;
+    client_id: string | null;
+    client_name: string | null;
+    client_shift_type?: "fixed" | "variable";
+  }>>([]);
+  const [loadingFleet, setLoadingFleet] = useState<boolean>(false);
+  const [overlapMachineLogs, setOverlapMachineLogs] = useState<ShiftLogOverlapCandidate[]>([]);
+  const [overlapOperatorLogs, setOverlapOperatorLogs] = useState<ShiftLogOverlapCandidate[]>([]);
+
   const [logDate, setLogDate] = useState<string>(rawLogDate);
   const [startMeter, setStartMeter] = useState<string>(
     String(log.start_meter ?? 0)
@@ -86,20 +116,127 @@ export function OperationsEditLogModal({
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
   const [clientShifts, setClientShifts] = useState<ClientShiftCode[]>([]);
+  const [clientShiftType, setClientShiftType] = useState<"fixed" | "variable">("fixed");
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>(
     log.shift_code || (log.shift ? log.shift.replace(/^shift\s*/i, "").trim() : "S1")
   );
 
-  React.useEffect(() => {
-    if (!isOpen || !log.client_id) return;
+  const activeMachineId = selectedMachineId || log.machine_id;
+  const selectedFleetMachine = useMemo(
+    () => fleetMachines.find((m) => m.id === activeMachineId) || null,
+    [fleetMachines, activeMachineId]
+  );
+  const activeClientId = selectedFleetMachine?.client_id ?? log.client_id ?? null;
+  const activeMachineCode = selectedFleetMachine?.machine_id || log.machine?.machine_code || "";
+  const isVariableShift = selectedFleetMachine?.client_shift_type
+    ? selectedFleetMachine.client_shift_type === "variable"
+    : clientShiftType === "variable";
 
-    const cached = getCachedClientShifts(log.client_id);
-    if (cached && cached.length > 0) {
-      setClientShifts(cached);
+  useEffect(() => {
+    if (!isOpen || !isAdmin) return;
+    let active = true;
+    setLoadingFleet(true);
+    getAssignableMachinesAction()
+      .then((res) => {
+        if (active && res.success && Array.isArray(res.machines)) {
+          setFleetMachines(res.machines);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingFleet(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isAdmin]);
+
+  useEffect(() => {
+    if (!isOpen || !activeMachineId || !logDate) {
+      setOverlapMachineLogs([]);
+      setOverlapOperatorLogs([]);
+      return;
+    }
+    let cancelled = false;
+    const prevDate = addDaysToDateStr(logDate, -1);
+    const nextDate = addDaysToDateStr(logDate, 1);
+    const supabase = createSupabaseBrowserClient();
+
+    Promise.all([
+      supabase
+        .from("machine_hour_logs")
+        .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date")
+        .eq("machine_id", activeMachineId)
+        .gte("log_date", prevDate)
+        .lte("log_date", nextDate),
+      log.operator_id
+        ? supabase
+            .from("machine_hour_logs")
+            .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, machine:machines(machine_id)")
+            .eq("operator_id", log.operator_id)
+            .neq("machine_id", activeMachineId)
+            .gte("log_date", prevDate)
+            .lte("log_date", nextDate)
+        : Promise.resolve({ data: [] }),
+    ])
+      .then(async ([mRes, opRes]) => {
+        if (cancelled) return;
+        const mRows = (mRes.data || []) as any[];
+        const opRows = (opRes.data || []) as any[];
+        const ids = Array.from(new Set([...mRows.map((d) => d.id), ...opRows.map((o) => o.id)]));
+        let rejectedIds = new Set<string>();
+        let replacedIds = new Set<string>();
+        if (ids.length > 0) {
+          const [revRes, repRes] = await Promise.all([
+            supabase.from("machine_log_reviews").select("log_id").in("log_id", ids).eq("status", "rejected"),
+            supabase.from("machine_hour_logs").select("replaces_log_id").in("replaces_log_id", ids),
+          ]);
+          rejectedIds = new Set((revRes.data || []).map((r: any) => r.log_id));
+          replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
+        }
+        if (cancelled) return;
+        setOverlapMachineLogs(mRows.filter((d) => d.id !== log.id && !rejectedIds.has(d.id) && !replacedIds.has(d.id)));
+        setOverlapOperatorLogs(
+          opRows
+            .filter((o) => o.id !== log.id && !rejectedIds.has(o.id) && !replacedIds.has(o.id))
+            .map((o) => ({
+              ...o,
+              machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
+            }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOverlapMachineLogs([]);
+          setOverlapOperatorLogs([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeMachineId, logDate, log.id, log.operator_id]);
+
+  React.useEffect(() => {
+    if (!isOpen || !activeClientId) {
+      setClientShifts([]);
       return;
     }
 
-    getClientShiftCodesAction(log.client_id).then((res) => {
+    const cached = getCachedClientShifts(activeClientId);
+    if (cached && cached.length > 0 && !selectedFleetMachine?.client_shift_type) {
+      setClientShifts(cached);
+      setClientShiftType("fixed");
+      return;
+    }
+
+    getClientShiftCodesAction(activeClientId).then((res) => {
+      const resolvedType = res.shiftType === "variable" ? "variable" : "fixed";
+      setClientShiftType(resolvedType);
+      if (resolvedType === "variable") {
+        setClientShifts([]);
+        return;
+      }
       if (res.success && res.data && res.data.length > 0) {
         const formatted: ClientShiftCode[] = res.data
           .filter((s: any) => s.is_active !== false)
@@ -110,11 +247,13 @@ export function OperationsEditLogModal({
             start_time: formatTo12Hour(s.start_time) || s.start_time,
             end_time: formatTo12Hour(s.end_time) || s.end_time,
           }));
-        setCachedClientShifts(log.client_id!, formatted);
+        setCachedClientShifts(activeClientId, formatted);
         setClientShifts(formatted);
+      } else {
+        setClientShifts([]);
       }
     });
-  }, [isOpen, log.client_id]);
+  }, [isOpen, activeClientId, selectedFleetMachine?.client_shift_type]);
 
   // Meter calculation
   const startMtrNum = parseFloat(startMeter) || 0;
@@ -143,38 +282,102 @@ export function OperationsEditLogModal({
     return computeBreakdownDuration(breakdownStartTime, breakdownEndTime);
   }, [isBreakdown, breakdownStartTime, breakdownEndTime]);
 
+  const machineOverlapCheck = useMemo(() => {
+    if (!activeMachineId || !logDate) return { hasOverlap: false as const };
+    return checkCandidateMachineShiftOverlap({
+      machineLogs: overlapMachineLogs,
+      operatorLogs: overlapOperatorLogs,
+      targetMachineId: activeMachineId,
+      targetMachineCode: activeMachineCode,
+      excludeLogId: log.id,
+      startDate: logDate,
+      startTime,
+      endDate: shiftStats.resolvedEndDate || logDate,
+      endTime,
+      shiftCode: isVariableShift ? null : selectedShiftCode,
+      isVariableShift,
+    });
+  }, [
+    activeMachineId,
+    activeMachineCode,
+    overlapMachineLogs,
+    overlapOperatorLogs,
+    log.id,
+    logDate,
+    startTime,
+    endTime,
+    shiftStats.resolvedEndDate,
+    isVariableShift,
+    selectedShiftCode,
+  ]);
+
+  const machineSelectItems: MachineSelectItem[] = useMemo(() => {
+    const list: MachineSelectItem[] = fleetMachines.map((m) => ({
+      id: m.id,
+      machine_id: m.machine_id,
+      machine_code: m.machine_id,
+      machine_name: m.model || m.machine_id,
+      model: m.model,
+      serial_number: m.serial_number,
+      status: m.status,
+      health_status: m.health_status,
+      client_name: m.client_name,
+    }));
+    if (log.machine_id && !list.some((m) => m.id === log.machine_id)) {
+      list.unshift({
+        id: log.machine_id,
+        machine_id: log.machine?.machine_code || "",
+        machine_code: log.machine?.machine_code || "",
+        machine_name: log.machine?.model || log.machine?.machine_code || "",
+        model: log.machine?.model || "",
+        serial_number: log.machine?.serial_number || "",
+      });
+    }
+    return list;
+  }, [fleetMachines, log]);
+
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
 
-      if (!logDate) {
-        toast("error", "Validation Error", "Log date is required.");
+      if (!isAdmin) {
+        toast("error", "Admin Access Required", "Only admins can edit submitted shift logs.");
         return;
       }
 
-      // Check date within allowed 7-day range
-      const rawDate = logDate.trim().split("T")[0];
-      const parts = rawDate.split("-").map(Number);
-      if (parts.length >= 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-        const now = new Date();
-        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        const parsedMidnight = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
-        const diffDays = Math.floor((todayMidnight - parsedMidnight) / (1000 * 60 * 60 * 24));
-        if (diffDays < 0) {
-          toast("error", "Invalid Date", "Cannot set machine log to a future date.");
-          return;
-        }
-        if (diffDays > 7) {
-          toast("error", "Invalid Date", "You can only update logs within the previous 7 days.");
-          return;
-        }
+      if (!logDate) {
+        toast("error", "Invalid Shift Date", "Select a valid date for this shift.");
+        return;
+      }
+
+      if (!shiftStats.isValid) {
+        const parsedTime = parseOperationalErrorMessage(
+          new Error(shiftStats.errorMessage || "End time must be after start time."),
+          { logDate, startTime, endTime, machineCode: activeMachineCode }
+        );
+        toast("error", parsedTime.title, parsedTime.message);
+        return;
+      }
+
+      if (shiftStats.endDateTime && shiftStats.endDateTime.getTime() > Date.now() + 60 * 1000) {
+        toast(
+          "error",
+          "Shift In Progress",
+          `Shift ends at ${formatTo12Hour(endTime) || endTime}. Save after it finishes.`
+        );
+        return;
+      }
+
+      if (machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage) {
+        toast("error", "Shift Overlap Detected", machineOverlapCheck.errorMessage);
+        return;
       }
 
       if (isDecreasedMeter) {
         toast(
           "error",
-          "Invalid Hour Meter",
-          "Ending hour meter reading cannot be less than starting hour meter reading."
+          "Meter Reading Error",
+          `End meter cannot be lower than start meter (${startMtrNum.toFixed(1)}).`
         );
         return;
       }
@@ -182,20 +385,27 @@ export function OperationsEditLogModal({
       if (liveRunningHours > 24) {
         toast(
           "error",
-          "Invalid Hour Meter",
-          "Machine running hours cannot exceed 24 hours in a single log."
+          "Too Many Hours",
+          "A single shift cannot exceed 24 hours."
         );
         return;
       }
 
       if (isBreakdown && breakdownStats && !breakdownStats.isValid) {
-        toast(
-          "error",
-          "Invalid Breakdown Timings",
-          breakdownStats.errorMessage ||
-            "Please verify the breakdown start and end times."
+        const parsedBkd = parseOperationalErrorMessage(
+          new Error(breakdownStats.errorMessage || "Enter both breakdown start and end times."),
+          { logDate, startTime, endTime, machineCode: activeMachineCode }
         );
+        toast("error", parsedBkd.title, parsedBkd.message);
         return;
+      }
+
+      if (isBreakdown && breakdownStats?.isValid) {
+        const maxShiftHours = shiftStats.durationHours > 0 ? shiftStats.durationHours : 24;
+        if (breakdownStats.durationDecimalHours > maxShiftHours) {
+          toast("error", "Breakdown Too Long", "Breakdown time cannot exceed the shift duration.");
+          return;
+        }
       }
 
       setIsSaving(true);
@@ -209,20 +419,21 @@ export function OperationsEditLogModal({
             ? breakdownStats.durationDecimalHours
             : 0;
 
-        // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
-        const finalRemarks = breakdownReason.trim();
+        // User remarks remain clean; breakdown remarks live solely in breakdown section
+        const finalRemarks = isBreakdown ? breakdownReason.trim() : "";
 
         const res = await updateOperatorHourLogAction({
           logId: log.id,
-          clientId: log.client_id || undefined,
+          machineId: activeMachineId,
+          clientId: activeClientId || undefined,
           startDate: shiftStats.resolvedStartDate || logDate,
           endDate: shiftStats.resolvedEndDate || logDate,
           startMeter: startMtrNum,
           endMeter: endMtrNum,
           startTime,
           endTime,
-          shiftCode: selectedShiftCode || undefined,
-          shift: selectedShiftCode ? `Shift ${selectedShiftCode.replace(/^shift\s*/i, "")}` : undefined,
+          shiftCode: isVariableShift ? undefined : (selectedShiftCode || undefined),
+          shift: isVariableShift ? undefined : (selectedShiftCode ? `Shift ${selectedShiftCode.replace(/^shift\s*/i, "")}` : undefined),
           overtimeHours: parseFloat(overtimeHours) || 0,
           isBreakdown,
           breakdownStartTime: isBreakdown ? breakdownStartTime : undefined,
@@ -238,11 +449,15 @@ export function OperationsEditLogModal({
           toast(
             "success",
             "Log Updated",
-            "The daily running hour log has been successfully updated."
+            activeMachineId !== log.machine_id
+              ? `Shift entry moved to ${activeMachineCode || "selected machine"} and updated.`
+              : "The daily running hour log has been successfully updated."
           );
           const updatedRecord: MachineHourLog = {
             ...log,
             ...(res.data || {}),
+            machine_id: activeMachineId,
+            client_id: activeClientId,
             log_date: shiftStats.resolvedStartDate || logDate,
             end_date: shiftStats.resolvedEndDate || logDate,
             start_meter: startMtrNum,
@@ -250,8 +465,8 @@ export function OperationsEditLogModal({
             running_hours: liveRunningHours,
             start_time: startTime,
             end_time: endTime,
-            shift_code: selectedShiftCode || log.shift_code || null,
-            shift: selectedShiftCode ? `Shift ${selectedShiftCode.replace(/^shift\s*/i, "")}` : log.shift || null,
+            shift_code: isVariableShift ? null : (selectedShiftCode || log.shift_code || null),
+            shift: isVariableShift ? null : (selectedShiftCode ? `Shift ${selectedShiftCode.replace(/^shift\s*/i, "")}` : log.shift || null),
             overtime_hours: parseFloat(overtimeHours) || 0,
             is_breakdown: isBreakdown,
             breakdown_start_time: isBreakdown ? breakdownStartTime : null,
@@ -259,7 +474,7 @@ export function OperationsEditLogModal({
             breakdown_duration: bkdDurationStr || null,
             breakdown_hours: bkdDecimalHours,
             machine_condition: isBreakdown ? "breakdown" : "good",
-            location: log.location || null,
+            location: res.data?.location ?? log.location ?? null,
             remarks: finalRemarks || null,
           };
           onSuccess(updatedRecord);
@@ -267,19 +482,33 @@ export function OperationsEditLogModal({
         } else {
           toast(
             "error",
-            "Update Failed",
-            res.error || "Could not update log entry."
+            res.errorTitle || "Update Failed",
+            res.error || "Unable to update this shift right now."
           );
         }
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "An unexpected error occurred while saving.";
-        toast("error", "Update Error", msg);
+        const parsed = parseOperationalErrorMessage(err, {
+          logDate: shiftStats.resolvedStartDate || logDate,
+          startTime,
+          endTime,
+          shiftCode: isVariableShift ? undefined : selectedShiftCode,
+          machineCode: activeMachineCode,
+          startMeter: startMtrNum,
+          endMeter: endMtrNum,
+        });
+        toast("error", parsed.title, parsed.message);
       } finally {
         setIsSaving(false);
       }
     },
     [
+      isAdmin,
       log,
+      activeMachineId,
+      activeClientId,
+      activeMachineCode,
+      isVariableShift,
+      machineOverlapCheck,
       logDate,
       isDecreasedMeter,
       isBreakdown,
@@ -360,6 +589,36 @@ export function OperationsEditLogModal({
         onSubmit={handleSubmit}
         className="space-y-3.5 sm:space-y-4"
       >
+        {/* Admin-Only Machine Change Selector */}
+        {isAdmin && (
+          <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2">
+            <MachineSelect
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  <Truck size={13} className="text-sky-500" />
+                  <span>Machine (Admin Edit)</span>
+                </span>
+              }
+              machines={machineSelectItems}
+              value={activeMachineId}
+              onChange={(machineId) => {
+                if (machineId) setSelectedMachineId(machineId);
+              }}
+              placeholder={loadingFleet ? "Loading operational machines..." : "Search or select machine..."}
+              error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}
+              compact
+            />
+            {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
+              <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
+                  {machineOverlapCheck.errorMessage}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Section 1: HMR Meter Inputs (Reused from Log Entry) */}
         <HMRInputs
           startMeter={startMeter}
@@ -371,7 +630,7 @@ export function OperationsEditLogModal({
           onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
         />
 
-        {/* Section 2: Shift Timings & Overtime (Reused from Log Entry, strictly 7-day window) */}
+        {/* Section 2: Shift Timings & Overtime (Reused from Log Entry) */}
         <ShiftInputs
           logDate={logDate}
           onLogDateChange={setLogDate}
@@ -382,9 +641,11 @@ export function OperationsEditLogModal({
           overtimeHours={overtimeHours}
           onOvertimeChange={setOvertimeHours}
           shiftDurationHours={shiftStats.durationHours}
-          shiftCodes={clientShifts.length > 0 ? clientShifts : undefined}
-          selectedShiftCode={selectedShiftCode}
+          isVariableShift={isVariableShift}
+          shiftCodes={isVariableShift ? [] : (clientShifts.length > 0 ? clientShifts : undefined)}
+          selectedShiftCode={isVariableShift ? "" : selectedShiftCode}
           onSelectShiftCode={setSelectedShiftCode}
+          allowAnyPast={isAdmin}
         />
 
         {/* Section 3: Machine Breakdown (Reused from Log Entry) */}

@@ -27,7 +27,7 @@ export interface PaginatedClientsResponse {
  * Excludes heavy billing addresses, audit history, relational equipment, and machine logs.
  */
 export const CLIENT_LIST_COLUMNS =
-  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, client_sites(id, site_code, site_name, city, status)";
+  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, shift_type, machine_type, client_sites(id, site_code, site_name, city, status)";
 
 const ALLOWED_SORT_COLUMNS: Record<string, string> = {
   company_name: "company_name",
@@ -78,6 +78,8 @@ function formatClientRecords(records: any[]): CRMClient[] {
       open_complaints: 0,
       client_sites: sites,
       site_count: sites.length,
+      shift_type: client.shift_type === "variable" ? "variable" : "fixed",
+      machine_type: client.machine_type === "variable" ? "variable" : "fixed",
       status: client.status ?? "active",
     };
   });
@@ -123,6 +125,19 @@ function getCachedClientList(filter?: ClientDirectoryFilter) {
       // City Filter (Uses idx_clients_city)
       if (filter?.city && filter.city !== "all") {
         query = query.eq("city", filter.city);
+      }
+
+      // Operating Model Filters (Uses idx_clients_operating_model)
+      if (filter?.shiftType === "variable") {
+        query = query.eq("shift_type", "variable");
+      } else if (filter?.shiftType === "fixed") {
+        query = query.or("shift_type.eq.fixed,shift_type.is.null");
+      }
+
+      if (filter?.machineType === "variable") {
+        query = query.eq("machine_type", "variable");
+      } else if (filter?.machineType === "fixed") {
+        query = query.or("machine_type.eq.fixed,machine_type.is.null");
       }
 
       // Full-Text Search (Accelerated by PostgreSQL GIN Trigram indexes)

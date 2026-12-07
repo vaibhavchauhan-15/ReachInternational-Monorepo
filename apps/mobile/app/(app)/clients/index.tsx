@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { View, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { Pressable } from '../../../components/ui/touch/Pressable';
 import {
   Badge,
@@ -16,10 +17,15 @@ import {
   ConfirmDialog,
   FilterSidebar,
   FilterCategoryCard,
-  DropdownFilterSelector,
+  FilterOptionGroup,
   ScrollAreaFlatList,
+  useToast,
   type FilterOption,
 } from '../../../components/ui';
+import {
+  CollapsibleTopChrome,
+  useCollapsibleScrollChrome,
+} from '../../../components/navigation';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   Building2,
@@ -66,6 +72,18 @@ const CLIENT_STATUS_FILTER_OPTIONS: FilterOption[] = [
   { id: 'inactive', label: 'Inactive', dotColor: '#f59e0b' },
 ];
 
+const CLIENT_MACHINE_MODE_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Machine Modes' },
+  { id: 'fixed', label: 'Fixed Machine', dotColor: '#525252' },
+  { id: 'variable', label: 'Variable Machine', dotColor: '#0284c7' },
+];
+
+const CLIENT_SHIFT_MODE_OPTIONS: FilterOption[] = [
+  { id: 'all', label: 'All Shift Modes' },
+  { id: 'fixed', label: 'Fixed Shift', dotColor: '#10b981' },
+  { id: 'variable', label: 'Variable Shift', dotColor: '#f59e0b' },
+];
+
 const CLIENT_SORT_OPTIONS: FilterOption[] = [
   { id: 'company_name_asc', label: 'Company (A → Z)' },
   { id: 'company_name_desc', label: 'Company (Z → A)' },
@@ -101,6 +119,7 @@ interface ClientItem {
   billing_pincode?: string;
   maintenance_allowance_minutes?: number;
   shift_type?: 'fixed' | 'variable';
+  machine_type?: 'fixed' | 'variable';
   status: 'active' | 'inactive';
   deleted_at?: string | null;
   client_sites?: { id: string; site_code: string; site_name: string; city: string; status: string }[];
@@ -113,22 +132,30 @@ interface MobileQueryCacheEntry {
   timestamp: number;
 }
 
+export type ModeFilter = 'all' | 'fixed' | 'variable';
+
 const DEFAULT_CLIENTS_FILTERS = {
   activeFilter: 'all' as StatusFilter,
+  machineTypeFilter: 'all' as ModeFilter,
+  shiftTypeFilter: 'all' as ModeFilter,
   sortBy: 'company_name_asc' as ClientSortOptionType,
 };
 
 export default function ClientsScreen() {
   const { theme, isDark } = useTheme();
+  const { toast } = useToast();
   const { role } = useAuth();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const chrome = useCollapsibleScrollChrome();
 
   const normalizedRole = (role || '').toLowerCase();
-  const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor'].includes(normalizedRole);
+  const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor', 'sales'].includes(normalizedRole);
   const canManageClients = ['super_admin', 'admin', 'manager'].includes(normalizedRole);
 
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
+  const totalCountRef = useRef<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isFetchingNextPage, setIsFetchingNextPage] = useState<boolean>(false);
@@ -145,9 +172,12 @@ export default function ClientsScreen() {
     filters,
     setFilter,
     resetFilters: resetListFilters,
+    isHydrated: isFiltersHydrated,
     isDebouncing: isSearching,
   } = usePersistentListState<{
     activeFilter: StatusFilter;
+    machineTypeFilter: ModeFilter;
+    shiftTypeFilter: ModeFilter;
     sortBy: ClientSortOptionType;
   }>({
     storageKey: 'reach_filters_clients',
@@ -157,11 +187,29 @@ export default function ClientsScreen() {
   });
 
   const activeFilter = filters.activeFilter;
+  const machineTypeFilter = filters.machineTypeFilter ?? 'all';
+  const shiftTypeFilter = filters.shiftTypeFilter ?? 'all';
   const sortBy = filters.sortBy;
 
   const setActiveFilter = useCallback(
     (val: StatusFilter) => {
       setFilter('activeFilter', val);
+      setCurrentPage(1);
+    },
+    [setFilter]
+  );
+
+  const setMachineTypeFilter = useCallback(
+    (val: ModeFilter) => {
+      setFilter('machineTypeFilter', val);
+      setCurrentPage(1);
+    },
+    [setFilter]
+  );
+
+  const setShiftTypeFilter = useCallback(
+    (val: ModeFilter) => {
+      setFilter('shiftTypeFilter', val);
       setCurrentPage(1);
     },
     [setFilter]
@@ -183,10 +231,12 @@ export default function ClientsScreen() {
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (activeFilter !== 'all') count++;
+    if (machineTypeFilter !== 'all') count++;
+    if (shiftTypeFilter !== 'all') count++;
     if (debouncedSearch.trim() !== '') count++;
     if (sortBy !== 'company_name_asc') count++;
     return count;
-  }, [activeFilter, debouncedSearch, sortBy]);
+  }, [activeFilter, machineTypeFilter, shiftTypeFilter, debouncedSearch, sortBy]);
 
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
@@ -217,6 +267,7 @@ export default function ClientsScreen() {
   const [allowanceHours, setAllowanceHours] = useState('0');
   const [allowanceMinutes, setAllowanceMinutes] = useState('0');
   const [shiftType, setShiftType] = useState<'fixed' | 'variable'>('fixed');
+  const [machineType, setMachineType] = useState<'fixed' | 'variable'>('fixed');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(DEFAULT_CLIENT_SHIFT_PRESET_ID);
 
   // Site Modal Form State
@@ -245,12 +296,21 @@ export default function ClientsScreen() {
   });
 
   const getMobileCacheKey = useCallback(
-    (status: StatusFilter, query: string, sortOption: ClientSortOptionType, pageNum: number, sizeNum: number = PAGE_SIZE) =>
-      `status=${status}&search=${(query || '').trim().toLowerCase()}&sort=${sortOption}&page=${pageNum}&pageSize=${sizeNum}`,
+    (
+      status: StatusFilter,
+      query: string,
+      sortOption: ClientSortOptionType,
+      pageNum: number,
+      sizeNum: number = PAGE_SIZE,
+      mMode: ModeFilter = 'all',
+      sMode: ModeFilter = 'all'
+    ) =>
+      `status=${status}&mType=${mMode}&sType=${sMode}&search=${(query || '').trim().toLowerCase()}&sort=${sortOption}&page=${pageNum}&pageSize=${sizeNum}`,
     []
   );
 
   const fetchKPIs = useCallback(async () => {
+    if (!canAccessClients) return;
     try {
       const { data, error } = await supabase.rpc('get_clients_directory_summary');
       if (!error && data) {
@@ -265,7 +325,7 @@ export default function ClientsScreen() {
     } catch (err) {
       console.warn('Failed to fetch client directory KPI summary on mobile:', err);
     }
-  }, []);
+  }, [canAccessClients]);
 
   const fetchClients = useCallback(
     async (
@@ -273,16 +333,25 @@ export default function ClientsScreen() {
       statusFilter: StatusFilter,
       sortOption: ClientSortOptionType,
       pageNum: number,
-      isNextPage: boolean = false
+      isNextPage: boolean = false,
+      mMode: ModeFilter = 'all',
+      sMode: ModeFilter = 'all'
     ) => {
+      if (!canAccessClients) {
+        setIsLoading(false);
+        setIsFetchingNextPage(false);
+        setRefreshing(false);
+        return;
+      }
       const sizeNum = PAGE_SIZE;
-      const cacheKey = getMobileCacheKey(statusFilter, searchQuery, sortOption, pageNum, sizeNum);
+      const cacheKey = getMobileCacheKey(statusFilter, searchQuery, sortOption, pageNum, sizeNum, mMode, sMode);
 
       // Check in-memory cache for page 1
       if (!isNextPage) {
         const cached = mobileQueryCacheRef.current.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < 60000) {
           setClients(cached.clients);
+          totalCountRef.current = cached.total;
           setTotalCount(cached.total);
           setIsLoading(false);
           setRefreshing(false);
@@ -299,19 +368,32 @@ export default function ClientsScreen() {
           setFetchError(null);
         }
 
-        // Lean projection: strictly returns CODE, COMPANY & TAX, CONTACT PERSON, PHONE, SITE LOCATION, STATUS
+        // Lean projection: returns CODE, COMPANY & MODEL, CONTACT PERSON, PHONE, SITE LOCATION, STATUS
         const CLIENT_PROJECTION =
-          'id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, shift_type, client_sites(id, site_code, site_name, city, status)';
+          'id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, status, deleted_at, maintenance_allowance_minutes, shift_type, machine_type, client_sites(id, site_code, site_name, city, status)';
 
         let dbQuery = supabase
           .from('clients')
-          .select(CLIENT_PROJECTION, { count: 'exact' });
+          .select(CLIENT_PROJECTION, { count: isNextPage ? undefined : 'exact' });
 
         // Status filter
         if (statusFilter === 'active') {
           dbQuery = dbQuery.eq('status', 'active').is('deleted_at', null);
         } else if (statusFilter === 'inactive') {
           dbQuery = dbQuery.or('status.eq.inactive,deleted_at.not.is.null');
+        }
+
+        // Operating Model Filters (Uses idx_clients_operating_model)
+        if (mMode === 'variable') {
+          dbQuery = dbQuery.eq('machine_type', 'variable');
+        } else if (mMode === 'fixed') {
+          dbQuery = dbQuery.or('machine_type.eq.fixed,machine_type.is.null');
+        }
+
+        if (sMode === 'variable') {
+          dbQuery = dbQuery.eq('shift_type', 'variable');
+        } else if (sMode === 'fixed') {
+          dbQuery = dbQuery.or('shift_type.eq.fixed,shift_type.is.null');
         }
 
         // Server-side full-text search across all indexed dimensions
@@ -345,7 +427,7 @@ export default function ClientsScreen() {
           ascending = true;
         }
 
-        dbQuery = dbQuery.order(orderCol, { ascending }).range(from, to);
+        dbQuery = dbQuery.order(orderCol, { ascending }).order('id', { ascending: true }).range(from, to);
 
         const { data, count, error } = await dbQuery;
 
@@ -369,7 +451,7 @@ export default function ClientsScreen() {
           }
         }
 
-        const finalCount = count ?? (isNextPage ? totalCount : clientData.length);
+        const finalCount = count ?? (isNextPage ? totalCountRef.current : clientData.length);
 
         if (isNextPage) {
           setClients((prev) => {
@@ -385,6 +467,10 @@ export default function ClientsScreen() {
           });
           setCurrentPage(pageNum);
         } else {
+          if (mobileQueryCacheRef.current.size >= 30) {
+            const oldestKey = mobileQueryCacheRef.current.keys().next().value;
+            if (oldestKey) mobileQueryCacheRef.current.delete(oldestKey);
+          }
           mobileQueryCacheRef.current.set(cacheKey, {
             clients: clientData,
             total: finalCount,
@@ -393,6 +479,7 @@ export default function ClientsScreen() {
           setClients(clientData);
           setCurrentPage(1);
         }
+        totalCountRef.current = finalCount;
         setTotalCount(finalCount);
       } catch (err: any) {
         if (seq !== querySeqRef.current) return;
@@ -400,6 +487,7 @@ export default function ClientsScreen() {
         setFetchError(err instanceof Error ? err : new Error(err?.message || 'Failed to fetch client records.'));
         if (!isNextPage) {
           setClients([]);
+          totalCountRef.current = 0;
           setTotalCount(0);
         }
       } finally {
@@ -410,7 +498,7 @@ export default function ClientsScreen() {
         }
       }
     },
-    [getMobileCacheKey, totalCount]
+    [canAccessClients, getMobileCacheKey]
   );
 
   useEffect(() => {
@@ -418,17 +506,18 @@ export default function ClientsScreen() {
   }, [fetchKPIs]);
 
   useEffect(() => {
+    if (!isFiltersHydrated) return;
     setCurrentPage(1);
-    fetchClients(debouncedSearch, activeFilter, sortBy, 1, false);
-  }, [debouncedSearch, activeFilter, sortBy, fetchClients]);
+    fetchClients(debouncedSearch, activeFilter, sortBy, 1, false, machineTypeFilter, shiftTypeFilter);
+  }, [isFiltersHydrated, debouncedSearch, activeFilter, sortBy, machineTypeFilter, shiftTypeFilter, fetchClients]);
 
   const onRefresh = useCallback(() => {
     mobileQueryCacheRef.current.clear();
     setRefreshing(true);
     fetchKPIs();
     setCurrentPage(1);
-    fetchClients(debouncedSearch, activeFilter, sortBy, 1, false);
-  }, [fetchKPIs, fetchClients, debouncedSearch, activeFilter, sortBy]);
+    fetchClients(debouncedSearch, activeFilter, sortBy, 1, false, machineTypeFilter, shiftTypeFilter);
+  }, [fetchKPIs, fetchClients, debouncedSearch, activeFilter, sortBy, machineTypeFilter, shiftTypeFilter]);
 
   const handleSearchChange = (text: string) => {
     setSearch(text);
@@ -461,7 +550,7 @@ export default function ClientsScreen() {
     }
     onEndReachedCalledDuringMomentum.current = true;
     const nextPage = currentPage + 1;
-    fetchClients(debouncedSearch, activeFilter, sortBy, nextPage, true);
+    fetchClients(debouncedSearch, activeFilter, sortBy, nextPage, true, machineTypeFilter, shiftTypeFilter);
   }, [
     hasNextPage,
     isFetchingNextPage,
@@ -471,6 +560,8 @@ export default function ClientsScreen() {
     debouncedSearch,
     activeFilter,
     sortBy,
+    machineTypeFilter,
+    shiftTypeFilter,
     fetchClients,
   ]);
 
@@ -495,6 +586,7 @@ export default function ClientsScreen() {
     setAllowanceHours('0');
     setAllowanceMinutes('0');
     setShiftType('fixed');
+    setMachineType('fixed');
     setSelectedPresetId(DEFAULT_CLIENT_SHIFT_PRESET_ID);
     setModalVisible(true);
   };
@@ -521,11 +613,15 @@ export default function ClientsScreen() {
     setAllowanceHours(String(Math.floor(totalMin / 60)));
     setAllowanceMinutes(String(totalMin % 60));
     setShiftType(client.shift_type === 'variable' ? 'variable' : 'fixed');
+    setMachineType(client.machine_type === 'variable' ? 'variable' : 'fixed');
+    setSelectedPresetId(client.shift_type === 'variable' ? DEFAULT_CLIENT_SHIFT_PRESET_ID : 'none');
     setModalVisible(true);
   }, []);
 
   const handleSave = () => {
     if (!companyName.trim()) {
+      haptics.reject();
+      toast('warning', 'Validation Error', 'Company name is required.');
       return;
     }
 
@@ -534,10 +630,14 @@ export default function ClientsScreen() {
       (c) => c.company_name.trim().toLowerCase() === normEntered && (!editingClient || c.id !== editingClient.id)
     );
     if (isDuplicate) {
+      haptics.reject();
+      toast('warning', 'Duplicate Client', 'Another client with this company name already exists.');
       return;
     }
 
     if (!address.trim() || !city.trim() || !stateName.trim()) {
+      haptics.reject();
+      toast('warning', 'Validation Error', 'Street address, city, and state are required.');
       return;
     }
 
@@ -571,6 +671,7 @@ export default function ClientsScreen() {
         billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : undefined,
         maintenance_allowance_minutes: parsedAllowanceMin,
         shift_type: shiftType,
+        machine_type: machineType,
       };
       setClients((prev) => prev.map((c) => (c.id === editingClient.id ? updatedClient : c)));
       mobileQueryCacheRef.current.clear();
@@ -597,12 +698,68 @@ export default function ClientsScreen() {
             billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : null,
             maintenance_allowance_minutes: parsedAllowanceMin,
             shift_type: shiftType,
+            machine_type: machineType,
             updated_at: new Date().toISOString(),
           };
           const { error } = await supabase.from('clients').update(updatePayload).eq('id', editingClient.id);
           if (error) throw error;
+          if (shiftType === 'variable') {
+            await supabase.rpc('normalize_client_to_variable_shifts', {
+              p_client_id: editingClient.id,
+            });
+            await supabase
+              .from('client_operator_assignments')
+              .update({
+                shift_code: null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('client_id', editingClient.id)
+              .eq('is_active', true);
+          } else if (editingClient.shift_type === 'variable' && shiftType === 'fixed') {
+            const { count: activeShiftCount } = await supabase
+              .from('client_shift_codes')
+              .select('id', { count: 'exact', head: true })
+              .eq('client_id', editingClient.id)
+              .eq('is_active', true);
+
+            if ((activeShiftCount ?? 0) === 0) {
+              const resolvedPresetId =
+                selectedPresetId && selectedPresetId !== 'none'
+                  ? selectedPresetId
+                  : DEFAULT_CLIENT_SHIFT_PRESET_ID;
+              const preset = getClientShiftPresetById(resolvedPresetId);
+              if (preset && preset.shifts.length > 0) {
+                const shiftRecords = preset.shifts.map((s) => ({
+                  client_id: editingClient.id,
+                  code: s.code,
+                  name: s.name,
+                  start_time: s.startTime,
+                  end_time: s.endTime,
+                  scheduled_minutes: s.scheduledMinutes,
+                  normal_minutes: s.normalMinutes,
+                  crosses_midnight: s.crossesMidnight,
+                  display_order: s.displayOrder,
+                  is_active: true,
+                  updated_at: new Date().toISOString(),
+                }));
+                await supabase
+                  .from('client_shift_codes')
+                  .upsert(shiftRecords, { onConflict: 'client_id,code' });
+              }
+            }
+          }
+          queryClient.invalidateQueries({ queryKey: ['clients'] });
+          queryClient.invalidateQueries({ queryKey: ['clientDetail', editingClient.id] });
+          queryClient.invalidateQueries({ queryKey: ['operations'] });
+          queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+          queryClient.invalidateQueries({ queryKey: ['machines'] });
+          queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] });
+          haptics.confirm();
+          toast('success', 'Client Updated', `${companyName.trim()} updated successfully.`);
         } catch (err: any) {
+          haptics.reject();
           setClients(prevClients);
+          toast('error', 'Update Failed', sanitizeDatabaseError(err, 'Unable to update client details.').error);
         }
       })();
     } else {
@@ -632,6 +789,7 @@ export default function ClientsScreen() {
         billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : undefined,
         maintenance_allowance_minutes: parsedAllowanceMin,
         shift_type: shiftType,
+        machine_type: machineType,
         status: 'active',
       };
       setClients([newClient, ...clients]);
@@ -660,6 +818,7 @@ export default function ClientsScreen() {
             billing_pincode: isBillingAddressDifferent ? billingPincode.trim() : null,
             maintenance_allowance_minutes: parsedAllowanceMin,
             shift_type: shiftType,
+            machine_type: machineType,
           };
           const { data, error } = await supabase.from('clients').insert(insertPayload).select().single();
           if (error) throw error;
@@ -685,8 +844,12 @@ export default function ClientsScreen() {
               }
             }
           }
+          haptics.confirm();
+          toast('success', 'Client Added', `${companyName.trim()} registered.`);
         } catch (err: any) {
+          haptics.reject();
           setClients((current) => removeTempRow(current, tempId));
+          toast('error', 'Save Failed', sanitizeDatabaseError(err, 'Unable to create client.').error);
         }
       })();
     }
@@ -956,6 +1119,24 @@ export default function ClientsScreen() {
                 />
               )}
 
+              {machineTypeFilter !== 'all' && (
+                <Badge
+                  variant="info"
+                  size="md"
+                  label={`Machine: ${machineTypeFilter === 'variable' ? 'Variable' : 'Fixed'}`}
+                  onRemove={() => setMachineTypeFilter('all')}
+                />
+              )}
+
+              {shiftTypeFilter !== 'all' && (
+                <Badge
+                  variant="warning"
+                  size="md"
+                  label={`Shift: ${shiftTypeFilter === 'variable' ? 'Variable' : 'Fixed'}`}
+                  onRemove={() => setShiftTypeFilter('all')}
+                />
+              )}
+
               {sortBy !== 'company_name_asc' && (
                 <Badge
                   variant="outline"
@@ -999,12 +1180,42 @@ export default function ClientsScreen() {
             isFiltered={activeFilter !== 'all'}
             testID="category-client-status"
           >
-            <DropdownFilterSelector
+            <FilterOptionGroup
               label="Client Status"
+              mode="chips"
               value={activeFilter}
               options={CLIENT_STATUS_FILTER_OPTIONS}
-              onChange={(val: any) => handleFilterChange(val as StatusFilter)}
-              minMenuWidth={280}
+              onChange={(val) => handleFilterChange(val as StatusFilter)}
+            />
+          </FilterCategoryCard>
+
+          {/* Category 1b: Machine Allocation Mode */}
+          <FilterCategoryCard
+            title="Machine Allocation"
+            isFiltered={machineTypeFilter !== 'all'}
+            testID="category-client-machine-mode"
+          >
+            <FilterOptionGroup
+              label="Machine Allocation"
+              mode="chips"
+              value={machineTypeFilter}
+              options={CLIENT_MACHINE_MODE_OPTIONS}
+              onChange={(val) => setMachineTypeFilter(val as ModeFilter)}
+            />
+          </FilterCategoryCard>
+
+          {/* Category 1c: Shift Timing Mode */}
+          <FilterCategoryCard
+            title="Shift Timing"
+            isFiltered={shiftTypeFilter !== 'all'}
+            testID="category-client-shift-mode"
+          >
+            <FilterOptionGroup
+              label="Shift Timing"
+              mode="chips"
+              value={shiftTypeFilter}
+              options={CLIENT_SHIFT_MODE_OPTIONS}
+              onChange={(val) => setShiftTypeFilter(val as ModeFilter)}
             />
           </FilterCategoryCard>
 
@@ -1013,16 +1224,17 @@ export default function ClientsScreen() {
             title="Sort By"
             isFiltered={sortBy !== 'company_name_asc'}
             badgeLabel="Custom"
+            last
             testID="category-client-sorting"
           >
-            <DropdownFilterSelector
+            <FilterOptionGroup
               label="Sort By"
+              mode="list"
               value={sortBy}
               options={CLIENT_SORT_OPTIONS}
-              onChange={(val: any) => {
+              onChange={(val) => {
                 setSortBy(val as ClientSortOptionType);
               }}
-              minMenuWidth={280}
             />
           </FilterCategoryCard>
         </FilterSidebar>
@@ -1053,6 +1265,8 @@ export default function ClientsScreen() {
       activeFilterCount,
       debouncedSearch,
       sortBy,
+      machineTypeFilter,
+      shiftTypeFilter,
       totalFiltered,
       clients.length,
       theme.colors.hairline,
@@ -1062,6 +1276,8 @@ export default function ClientsScreen() {
       handleSearchChange,
       handleResetAllFilters,
       handleFilterChange,
+      setMachineTypeFilter,
+      setShiftTypeFilter,
       setSortBy,
     ]
   );
@@ -1189,7 +1405,7 @@ export default function ClientsScreen() {
         <PermissionDeniedView
           featureName="Client Management"
           currentRole={role}
-          requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
+          requiredRoles={['super_admin', 'admin', 'manager', 'supervisor', 'sales']}
         />
       </View>
     );
@@ -1197,16 +1413,19 @@ export default function ClientsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-      {/* Top Standardized Mobile Header: [Logo] + [Page Title] + [3-Dot Actions] */}
-      <MobileHeader
-        title="Client Directory"
-        showBack={true}
-        backRoute="/dashboard"
-        actions={headerActions}
-      />
+      {/* Top Standardized Mobile Header with scroll-driven hide/reveal */}
+      <CollapsibleTopChrome chrome={chrome}>
+        <MobileHeader
+          title="Client Directory"
+          showBack={true}
+          backRoute="/dashboard"
+          actions={headerActions}
+        />
+      </CollapsibleTopChrome>
 
       {/* Virtualized Production FlatList with 0ms Static Header & Infinite Scroll */}
       <ScrollAreaFlatList
+        chrome={chrome}
         data={isLoading && clients.length === 0 ? [] : clients}
         renderItem={renderClientItem}
         keyExtractor={(item) => item.id}
@@ -1220,11 +1439,12 @@ export default function ClientsScreen() {
         maxToRenderPerBatch={8}
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: chrome.topInset + spacingNumeric.sm }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={chrome.topInset}
             tintColor={theme.colors.link}
           />
         }
@@ -1273,6 +1493,8 @@ export default function ClientsScreen() {
         setAllowanceMinutes={setAllowanceMinutes}
         shiftType={shiftType}
         setShiftType={setShiftType}
+        machineType={machineType}
+        setMachineType={setMachineType}
         selectedPresetId={selectedPresetId}
         setSelectedPresetId={setSelectedPresetId}
         onSave={handleSave}

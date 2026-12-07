@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useReducedMotion } from 'framer-motion'
 import { liquidMetalFragmentShader, ShaderMount } from '@paper-design/shaders'
 import { cn } from '@/lib/utils'
 
@@ -21,6 +22,8 @@ export interface LiquidMetalButtonProps {
   'aria-label'?: string
 }
 
+const PRESS_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
+
 export function LiquidMetalButton({
   label = 'Get Started',
   href,
@@ -36,12 +39,12 @@ export function LiquidMetalButton({
 }: LiquidMetalButtonProps) {
   const [isHovered, setIsHovered] = useState(false)
   const [isPressed, setIsPressed] = useState(false)
-  const [ripples, setRipples] = useState<Array<{ x: number; y: number; id: number }>>([])
+  const shouldReduceMotion = useReducedMotion()
   const shaderRef = useRef<HTMLDivElement>(null)
   // biome-ignore lint/suspicious/noExplicitAny: ShaderMount from @paper-design/shaders
   const shaderMount = useRef<any>(null)
   const interactiveRef = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null)
-  const rippleId = useRef(0)
+  const speedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Compute ergonomic dimensions based on content
   const dimensions = useMemo(() => {
@@ -95,16 +98,6 @@ export function LiquidMetalButton({
           border-radius: 100px !important;
           pointer-events: none !important;
         }
-        @keyframes liquid-metal-ripple {
-          0% {
-            transform: translate(-50%, -50%) scale(0);
-            opacity: 0.6;
-          }
-          100% {
-            transform: translate(-50%, -50%) scale(4);
-            opacity: 0;
-          }
-        }
       `
       document.head.appendChild(style)
     }
@@ -147,6 +140,10 @@ export function LiquidMetalButton({
 
     return () => {
       isMounted = false
+      if (speedResetTimerRef.current) {
+        clearTimeout(speedResetTimerRef.current)
+        speedResetTimerRef.current = null
+      }
       if (shaderMount.current?.destroy) {
         shaderMount.current.destroy()
         shaderMount.current = null
@@ -175,25 +172,16 @@ export function LiquidMetalButton({
 
       if (shaderMount.current?.setSpeed) {
         shaderMount.current.setSpeed(2.2)
-        setTimeout(() => {
+        if (speedResetTimerRef.current) {
+          clearTimeout(speedResetTimerRef.current)
+        }
+        speedResetTimerRef.current = setTimeout(() => {
           if (isHovered) {
             shaderMount.current?.setSpeed?.(1.1)
           } else {
             shaderMount.current?.setSpeed?.(0.5)
           }
         }, 320)
-      }
-
-      if (interactiveRef.current) {
-        const rect = interactiveRef.current.getBoundingClientRect()
-        const x = e.clientX - rect.left
-        const y = e.clientY - rect.top
-        const ripple = { x, y, id: rippleId.current++ }
-
-        setRipples((prev) => [...prev, ripple])
-        setTimeout(() => {
-          setRipples((prev) => prev.filter((r) => r.id !== ripple.id))
-        }, 600)
       }
 
       onClick?.(e)
@@ -212,7 +200,7 @@ export function LiquidMetalButton({
     : '1px solid rgba(255, 255, 255, 0.12)'
 
   const innerShadow = isPressed
-    ? 'inset 0px 2px 4px rgba(0, 0, 0, 0.6), inset 0px 1px 2px rgba(0, 0, 0, 0.5)'
+    ? 'inset 0px 2px 4px rgba(0, 0, 0, 0.55), inset 0px 1px 2px rgba(0, 0, 0, 0.45)'
     : isBrand
       ? 'inset 0px 1px 1px rgba(255, 255, 255, 0.35), 0px 2px 8px rgba(2, 132, 199, 0.3)'
       : 'inset 0px 1px 1px rgba(255, 255, 255, 0.16), 0px 2px 6px rgba(0, 0, 0, 0.4)'
@@ -226,6 +214,12 @@ export function LiquidMetalButton({
       : isBrand
         ? '0px 0px 0px 1px rgba(2, 132, 199, 0.3), 0px 6px 16px -2px rgba(2, 132, 199, 0.3), 0px 2px 4px 0px rgba(0, 0, 0, 0.25)'
         : '0px 0px 0px 1px rgba(255, 255, 255, 0.1), 0px 6px 16px -2px rgba(0, 0, 0, 0.4), 0px 2px 4px 0px rgba(0, 0, 0, 0.2)'
+
+  const pressTransform =
+    isPressed && !shouldReduceMotion ? 'scale(0.98)' : 'scale(1)'
+  const pressTransition = shouldReduceMotion
+    ? 'none'
+    : `transform 100ms ${PRESS_EASE}, opacity 100ms ${PRESS_EASE}`
 
   // Interactive Layer Props
   const interactiveStyle: React.CSSProperties = {
@@ -241,9 +235,10 @@ export function LiquidMetalButton({
     zIndex: 40,
     transformStyle: 'preserve-3d',
     transform: 'translateZ(25px)',
-    transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
     overflow: 'hidden',
     borderRadius: '100px',
+    WebkitTapHighlightColor: 'transparent',
+    touchAction: 'manipulation',
   }
 
   const effectiveAriaLabel = ariaLabel || (viewMode === 'text' ? label : 'Action button')
@@ -268,8 +263,9 @@ export function LiquidMetalButton({
             width: `${dimensions.width}px`,
             height: `${dimensions.height}px`,
             transformStyle: 'preserve-3d',
-            transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
-            transform: 'none',
+            transition: pressTransition,
+            transform: pressTransform,
+            opacity: isPressed ? 0.92 : 1,
           }}
         >
           {/* Layer 1: Typography & Icon Foreground (Luminous High-End White) */}
@@ -285,7 +281,6 @@ export function LiquidMetalButton({
               justifyContent: 'center',
               gap: '7px',
               transformStyle: 'preserve-3d',
-              transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
               transform: 'translateZ(20px)',
               zIndex: 30,
               pointerEvents: 'none',
@@ -301,8 +296,8 @@ export function LiquidMetalButton({
                   justifyContent: 'center',
                   color: '#ffffff',
                   filter: 'drop-shadow(0px 1px 2px rgba(0, 0, 0, 0.7))',
-                  transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  transform: isHovered ? 'scale(1.08)' : 'scale(1)',
+                  transition: shouldReduceMotion ? 'none' : `transform 150ms ${PRESS_EASE}`,
+                  transform: isHovered && !shouldReduceMotion ? 'scale(1.06)' : 'scale(1)',
                 }}
               >
                 {icon || <Sparkles size={16} />}
@@ -318,7 +313,6 @@ export function LiquidMetalButton({
                     fontWeight: 600,
                     letterSpacing: '-0.01em',
                     textShadow: '0px 1px 2px rgba(0, 0, 0, 0.8), 0px 0px 12px rgba(255, 255, 255, 0.2)',
-                    transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
                     whiteSpace: 'nowrap',
                   }}
                 >
@@ -332,8 +326,8 @@ export function LiquidMetalButton({
                       justifyContent: 'center',
                       color: '#ffffff',
                       filter: 'drop-shadow(0px 1px 2px rgba(0, 0, 0, 0.7))',
-                      transition: 'transform 0.3s ease',
-                      transform: isHovered ? 'translateX(2px)' : 'translateX(0)',
+                      transition: shouldReduceMotion ? 'none' : `transform 150ms ${PRESS_EASE}`,
+                      transform: isHovered && !shouldReduceMotion ? 'translateX(2px)' : 'translateX(0)',
                     }}
                   >
                     {icon}
@@ -352,8 +346,7 @@ export function LiquidMetalButton({
               width: `${dimensions.width}px`,
               height: `${dimensions.height}px`,
               transformStyle: 'preserve-3d',
-              transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              transform: `translateZ(10px) ${isPressed ? 'translateY(1px) scale(0.98)' : 'translateY(0) scale(1)'}`,
+              transform: 'translateZ(10px)',
               zIndex: 20,
             }}
           >
@@ -366,7 +359,7 @@ export function LiquidMetalButton({
                 background: innerGradient,
                 border: innerBorder,
                 boxShadow: innerShadow,
-                transition: 'all 0.4s ease, box-shadow 0.2s ease',
+                transition: shouldReduceMotion ? 'none' : `box-shadow 140ms ${PRESS_EASE}`,
               }}
             />
           </div>
@@ -380,8 +373,7 @@ export function LiquidMetalButton({
               width: `${dimensions.width}px`,
               height: `${dimensions.height}px`,
               transformStyle: 'preserve-3d',
-              transition: 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              transform: `translateZ(0px) ${isPressed ? 'translateY(1px) scale(0.98)' : 'translateY(0) scale(1)'}`,
+              transform: 'translateZ(0px)',
               zIndex: 10,
             }}
           >
@@ -391,7 +383,7 @@ export function LiquidMetalButton({
                 width: `${dimensions.width}px`,
                 borderRadius: '100px',
                 boxShadow: containerShadow,
-                transition: 'all 0.4s ease, box-shadow 0.25s ease',
+                transition: shouldReduceMotion ? 'none' : `box-shadow 160ms ${PRESS_EASE}`,
                 background: 'transparent',
               }}
             >
@@ -405,7 +397,6 @@ export function LiquidMetalButton({
                   width: `${dimensions.shaderWidth}px`,
                   maxWidth: `${dimensions.shaderWidth}px`,
                   height: `${dimensions.shaderHeight}px`,
-                  transition: 'width 0.4s ease, height 0.4s ease',
                 }}
               />
             </div>
@@ -419,29 +410,13 @@ export function LiquidMetalButton({
               onClick={triggerClickEffects}
               onMouseEnter={handleMouseEnter}
               onMouseLeave={handleMouseLeave}
-              onMouseDown={() => setIsPressed(true)}
-              onMouseUp={() => setIsPressed(false)}
+              onPointerDown={() => !disabled && setIsPressed(true)}
+              onPointerUp={() => setIsPressed(false)}
+              onPointerCancel={() => setIsPressed(false)}
+              onBlur={() => setIsPressed(false)}
               style={interactiveStyle}
               aria-label={effectiveAriaLabel}
-            >
-              {ripples.map((ripple) => (
-                <span
-                  key={ripple.id}
-                  style={{
-                    position: 'absolute',
-                    left: `${ripple.x}px`,
-                    top: `${ripple.y}px`,
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    background:
-                      'radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 70%)',
-                    pointerEvents: 'none',
-                    animation: 'liquid-metal-ripple 0.6s ease-out',
-                  }}
-                />
-              ))}
-            </Link>
+            />
           ) : (
             <button
               ref={interactiveRef as React.Ref<HTMLButtonElement>}
@@ -449,30 +424,14 @@ export function LiquidMetalButton({
               onClick={triggerClickEffects}
               onMouseEnter={handleMouseEnter}
               onMouseLeave={handleMouseLeave}
-              onMouseDown={() => setIsPressed(true)}
-              onMouseUp={() => setIsPressed(false)}
+              onPointerDown={() => !disabled && setIsPressed(true)}
+              onPointerUp={() => setIsPressed(false)}
+              onPointerCancel={() => setIsPressed(false)}
+              onBlur={() => setIsPressed(false)}
               disabled={disabled}
               style={interactiveStyle}
               aria-label={effectiveAriaLabel}
-            >
-              {ripples.map((ripple) => (
-                <span
-                  key={ripple.id}
-                  style={{
-                    position: 'absolute',
-                    left: `${ripple.x}px`,
-                    top: `${ripple.y}px`,
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    background:
-                      'radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 70%)',
-                    pointerEvents: 'none',
-                    animation: 'liquid-metal-ripple 0.6s ease-out',
-                  }}
-                />
-              ))}
-            </button>
+            />
           )}
         </div>
       </div>

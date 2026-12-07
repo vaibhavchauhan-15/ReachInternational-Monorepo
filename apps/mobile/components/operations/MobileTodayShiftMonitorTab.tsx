@@ -33,10 +33,12 @@ import {
   KPICard,
   KPIGrid,
   Skeleton,
-  DropdownFilterSelector,
   CustomDatePicker,
+  FilterToolbar,
   FilterSidebar,
   FilterCategoryCard,
+  FilterOptionGroup,
+  type ActiveFilterChip,
   type FilterOption,
   Text,
   ConfirmDialog,
@@ -46,8 +48,11 @@ import {
   SlowNetworkBanner,
   Badge,
 } from '../ui';
-import { SearchInput } from '../ui/SearchInput';
-import { TodayShiftMonitorKPIStrip } from './TodayShiftMonitorKPIStrip';
+import {
+  TodayShiftMonitorKPIStrip,
+  type TodayShiftKPIStatus,
+  type TodayShiftSummary,
+} from './TodayShiftMonitorKPIStrip';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import {
   useTodayShiftMonitor,
@@ -73,12 +78,15 @@ import {
 } from '../ui/icon';
 import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
 import { MobileTodayShiftCard } from './MobileTodayShiftCard';
-import { isManagerOrAbove, isSupervisorOrAbove } from '@reachinternational/permissions';
+import { isAdminRole, isManagerOrAbove, isSupervisorOrAbove } from '@reachinternational/permissions';
 import {
   getISTDateString,
   formatDate,
   addDaysToDateStr,
   dedupeShiftMonitorRows,
+  filterRoster,
+  summarizeRoster,
+  toTodayShiftSummary,
   parseTimeToMinutes,
   buildCallUrl,
   buildWhatsAppUrl,
@@ -90,8 +98,11 @@ import { useAuth } from '../../lib/auth/useAuth';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
 import { PRESS } from '../../lib/motion/tokens';
+import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
 export interface MobileTodayShiftMonitorTabProps {
+  /** False while the roster surface is inactive: stops polling and tears down the realtime channel. */
+  isActive?: boolean;
   actorId?: string;
   userRole?: string;
   initialDate?: string;
@@ -100,6 +111,7 @@ export interface MobileTodayShiftMonitorTabProps {
   refreshing?: boolean;
   isAssignModalOpen?: boolean;
   onCloseAssignModal?: () => void;
+  chrome?: CollapsibleScrollChrome;
 }
 
 const STATUS_FILTER_OPTIONS: FilterOption[] = [
@@ -128,6 +140,7 @@ const SORT_FILTER_OPTIONS: FilterOption[] = [
 const ROSTER_RECONCILE_DEBOUNCE_MS = 1200;
 
 const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> = ({
+  isActive = true,
   actorId,
   userRole,
   initialDate,
@@ -136,12 +149,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   refreshing = false,
   isAssignModalOpen: isAssignModalOpenProp,
   onCloseAssignModal,
+  chrome,
 }) => {
   const { theme, isDark } = useTheme();
   const queryClient = useQueryClient();
   const { role: authRole, userProfile } = useAuth();
   const effectiveRole = (userRole || authRole || userProfile?.role || '').toLowerCase().replace(/[\s-]/g, '_');
   const canEnterLog = isSupervisorOrAbove(effectiveRole) || ['super_admin', 'admin', 'manager', 'supervisor'].includes(effectiveRole);
+  const isAdmin = isAdminRole(effectiveRole);
 
   const todayStr = useMemo(() => getISTDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || getISTDateString());
@@ -153,7 +168,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   }, [initialDate]);
 
   // Search & Filter State
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'entered' | 'unassigned' | 'breakdown' | 'maintenance'>('all');
+  const [statusFilter, setStatusFilter] = useState<TodayShiftKPIStatus>('all');
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [shiftFilter, setShiftFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('time_asc');
@@ -172,7 +187,6 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const [menuRow, setMenuRow] = useState<TodayShiftMonitorRow | null>(null);
 
   // Filter Drawer state
-  const isWeb = Platform.OS === 'web';
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
   const [internalAssignModalOpen, setInternalAssignModalOpen] = useState(false);
@@ -201,7 +215,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     isError,
     error,
     refetch: refetchMonitor,
-  } = useTodayShiftMonitor(actorId, selectedDate, true);
+  } = useTodayShiftMonitor(actorId, selectedDate, isActive);
 
   const flatRows = useMemo(() => dedupeShiftMonitorRows(rawRows || []), [rawRows]);
   const rows = flatRows;
@@ -249,6 +263,8 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   useFocusEffect(
     useCallback(() => {
+      // Hold zero realtime subscriptions while the roster surface is inactive.
+      if (!isActive) return;
       const rosterChannel = supabase.channel('operations-roster');
 
       const handleLogEntered = (eventPayload: any) => {
@@ -274,23 +290,18 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         broadcastDebounceRef.current = null;
         supabase.removeChannel(rosterChannel);
       };
-    }, [queryClient, scheduleRosterReconcile])
+    }, [queryClient, scheduleRosterReconcile, isActive])
   );
 
-  // Active KPI Summary computed in-memory directly from authoritative rows
-  const summary = useMemo(() => {
-    const total = rows.length;
-    const entered = rows.filter((r) => r.status === 'entered').length;
-    const pending = rows.filter((r) => r.status === 'pending').length;
-    const unassigned = rows.filter((r) => r.status === 'unassigned').length;
-    const breakdown = rows.filter((r) => r.machine_health_status === 'breakdown').length;
-    const maintenance = rows.filter(
-      (r) =>
-        r.machine_health_status === 'under_maintenance' ||
-        r.machine_status === 'under_maintenance'
-    ).length;
-    return { total, entered, pending, unassigned, breakdown, maintenance };
-  }, [rows]);
+  // Day-wide + client-scoped KPI Summary using shared @reachinternational/utils rules (100% Web parity)
+  const summary = useMemo<TodayShiftSummary>(() => {
+    const scopedRows = filterRoster(rows, { clientId: clientFilter });
+    return toTodayShiftSummary(summarizeRoster(scopedRows));
+  }, [rows, clientFilter]);
+
+  const handleKpiStatusSelect = useCallback((nextStatus: TodayShiftKPIStatus) => {
+    setStatusFilter(nextStatus);
+  }, []);
 
   // Dynamic Shift filter options derived from loaded rows with exact counts
   const shiftOptions = useMemo<FilterOption[]>(() => {
@@ -585,92 +596,60 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     [selectedDate, refetchMonitor]
   );
 
-  const renderActiveFilterBadges = () => {
-    if (activeFilterCount === 0 && searchQuery.trim() === '') return null;
-    return (
-      <View style={[styles.activeBadgesRow, { borderTopColor: theme.colors.hairline }]}>
-        <Text variant="caption" weight="medium" style={[styles.activeBadgesHeader, { color: theme.colors.mute }]}>
-          Active Filters:
-        </Text>
-
-        {clientFilter !== 'all' && (
-          <Badge
-            variant="info"
-            size="sm"
-            solid={false}
-            label={`Client: ${currentClientLabel}`}
-            onRemove={() => setClientFilter('all')}
-          />
-        )}
-
-        {searchQuery.trim() !== '' && (
-          <Badge
-            variant="outline"
-            size="sm"
-            solid={false}
-            label={`Search: "${searchQuery}"`}
-            onRemove={() => {
-              setSearchQuery('');
-              setDebouncedSearchQuery('');
-            }}
-          />
-        )}
-
-        {selectedDate !== todayStr && (
-          <Badge
-            variant="info"
-            size="sm"
-            solid={false}
-            label={`Date: ${selectedDateLabel}`}
-            onRemove={() => setSelectedDate(todayStr)}
-          />
-        )}
-
-        {statusFilter !== 'all' && (
-          <Badge
-            variant={statusFilter === 'entered' ? 'success' : 'warning'}
-            size="sm"
-            solid={false}
-            label={`Status: ${currentStatusLabel}`}
-            onRemove={() => setStatusFilter('all')}
-          />
-        )}
-
-        {shiftFilter !== 'all' && (
-          <Badge
-            variant="info"
-            size="sm"
-            solid={false}
-            label={`Shift: ${currentShiftLabel}`}
-            onRemove={() => setShiftFilter('all')}
-          />
-        )}
-
-        {sortBy !== 'time_asc' && (
-          <Badge
-            variant="outline"
-            size="sm"
-            solid={false}
-            label={`Sort: ${currentSortLabel}`}
-            onRemove={() => setSortBy('time_asc')}
-          />
-        )}
-
-        <Pressable
-          variant="ghost"
-          haptic="tap"
-          hitSlopToMin48
-          onPress={handleResetAllFilters}
-          style={styles.resetAllLink}
-        >
-          <RotateCcw size={11} color={theme.colors.link} />
-          <Text variant="caption" weight="semibold" style={[styles.resetAllLinkText, { color: theme.colors.link }]}>
-            Reset all
-          </Text>
-        </Pressable>
-      </View>
-    );
-  };
+  const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (selectedDate !== todayStr) {
+      chips.push({
+        id: 'date',
+        label: `Date: ${selectedDateLabel}`,
+        onClear: () => setSelectedDate(todayStr),
+      });
+    }
+    if (statusFilter !== 'all') {
+      const opt = statusOptions.find((o) => o.id === statusFilter);
+      chips.push({
+        id: 'status',
+        label: currentStatusLabel,
+        dotColor: opt?.dotColor,
+        onClear: () => setStatusFilter('all'),
+      });
+    }
+    if (clientFilter !== 'all') {
+      chips.push({
+        id: 'client',
+        label: `Client: ${currentClientLabel}`,
+        onClear: () => setClientFilter('all'),
+      });
+    }
+    if (shiftFilter !== 'all') {
+      chips.push({
+        id: 'shift',
+        label: `Shift: ${currentShiftLabel}`,
+        onClear: () => setShiftFilter('all'),
+      });
+    }
+    if (sortBy !== 'time_asc') {
+      chips.push({
+        id: 'sort',
+        label: `Sort: ${currentSortLabel}`,
+        onClear: () => setSortBy('time_asc'),
+      });
+    }
+    return chips;
+  }, [
+    selectedDate,
+    todayStr,
+    selectedDateLabel,
+    statusFilter,
+    statusOptions,
+    currentStatusLabel,
+    clientFilter,
+    currentClientLabel,
+    shiftFilter,
+    currentShiftLabel,
+    sortBy,
+    currentSortLabel,
+  ]);
 
   // ListHeaderComponent renders static UI immediately on frame 0 (no blocking skeletons)
   const renderHeader = useCallback(
@@ -773,135 +752,24 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         {/* 1. KPI COUNTER SUMMARY CARDS — 100% Web Parity */}
         <TodayShiftMonitorKPIStrip
           summary={summary}
+          activeStatus={statusFilter}
+          onSelectStatus={handleKpiStatusSelect}
           isLoading={isLoading && flatRows.length === 0}
         />
 
-        {/* 2. SEARCH & FILTER TOOLBAR */}
-        <View style={styles.toolbarContainer}>
-          {/* Top Search & Filter Action Row */}
-          <View style={styles.toolbarTopRow}>
-            {/* Search Input Bar with 280ms debounced server query */}
-            <View style={styles.searchContainer}>
-              <SearchInput
-                ref={searchInputRef}
-                placeholder="Search operator, machine, client..."
-                placeholderTextColor={theme.colors.mute}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onClear={() => {
-                  setSearchQuery('');
-                  setDebouncedSearchQuery('');
-                }}
-                isLoading={isFetching && debouncedSearchQuery !== searchQuery}
-                size="md"
-                returnKeyType="search"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            </View>
-
-            {/* Filter Toggle Button */}
-            <Pressable
-              variant="outline"
-              haptic="select"
-              hitSlopToMin48
-              onPress={() => setFilterPanelOpen((prev) => !prev)}
-              style={[
-                styles.filterToggleBtn,
-                {
-                  backgroundColor:
-                    filterPanelOpen || activeFilterCount > 0
-                      ? '#0284c7'
-                      : theme.colors.canvasElevated,
-                  borderColor:
-                    filterPanelOpen || activeFilterCount > 0
-                      ? '#0284c7'
-                      : theme.colors.hairline,
-                },
-                isWeb && ({
-                  transition: 'background-color 180ms ease, border-color 180ms ease',
-                } as any),
-              ]}
-              accessibilityLabel="Toggle filter selectors"
-            >
-              <SlidersHorizontal
-                size={13}
-                color={
-                  filterPanelOpen || activeFilterCount > 0
-                    ? '#ffffff'
-                    : theme.colors.ink
-                }
-              />
-              <Text
-                variant="caption"
-                weight="semibold"
-                style={[
-                  styles.filterToggleBtnText,
-                  {
-                    color:
-                      filterPanelOpen || activeFilterCount > 0
-                        ? '#ffffff'
-                        : theme.colors.ink,
-                  },
-                ]}
-              >
-                Filter
-              </Text>
-              {activeFilterCount > 0 && (
-                <View
-                  style={[
-                    styles.activeCountBadge,
-                    {
-                      backgroundColor:
-                        filterPanelOpen || activeFilterCount > 0
-                          ? '#ffffff'
-                          : '#0284c7',
-                    },
-                  ]}
-                >
-                  <Text
-                    variant="micro"
-                    weight="bold"
-                    style={[
-                      styles.activeCountBadgeText,
-                      {
-                        color:
-                          filterPanelOpen || activeFilterCount > 0
-                            ? '#0284c7'
-                            : '#ffffff',
-                      },
-                    ]}
-                  >
-                    {activeFilterCount}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-
-            {/* Quick Reset Filters Button */}
-            {(activeFilterCount > 0 || searchQuery.length > 0) && (
-              <Pressable
-                variant="outline"
-                haptic="tap"
-                hitSlopToMin48
-                onPress={handleResetAllFilters}
-                style={[
-                  styles.quickResetBtn,
-                  {
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
-                  },
-                ]}
-                accessibilityLabel="Reset all filters"
-              >
-                <RotateCcw size={13} color={theme.colors.mute} />
-                <Text variant="caption" weight="semibold" style={[styles.quickResetBtnText, { color: theme.colors.mute }]}>
-                  Reset
-                </Text>
-              </Pressable>
-            )}
-          </View>
-
+        {/* 2. CANONICAL SEARCH & FILTER TOOLBAR */}
+        <FilterToolbar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          placeholder="Search operator, machine, client..."
+          isLoading={isFetching && debouncedSearchQuery !== searchQuery}
+          activeFilterCount={activeFilterCount}
+          activeFilters={activeFilterChips}
+          onResetFilters={handleResetAllFilters}
+          showFilterToggle
+          isFilterOpen={filterPanelOpen}
+          onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
+        >
           {/* Quick Horizontal Status Filter Strip — 1-tap filtering with live counts */}
           <ScrollView
             horizontal
@@ -979,10 +847,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
               );
             })}
           </ScrollView>
-
-          {/* Active Filter Badges */}
-          {renderActiveFilterBadges()}
-        </View>
+        </FilterToolbar>
 
         {/* 3. RESULTS COUNT LINE (100% Web & Machines Page Parity) */}
         <View style={styles.resultsCountRow}>
@@ -1024,24 +889,17 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       selectedDate,
       todayStr,
       summary,
+      statusFilter,
+      handleKpiStatusSelect,
       quickStatusTabs,
       searchQuery,
       debouncedSearchQuery,
       isFetching,
       filterPanelOpen,
       activeFilterCount,
+      activeFilterChips,
       theme,
-      isWeb,
       handleResetAllFilters,
-      clientFilter,
-      currentClientLabel,
-      selectedDateLabel,
-      statusFilter,
-      currentStatusLabel,
-      shiftFilter,
-      currentShiftLabel,
-      sortBy,
-      currentSortLabel,
     ]
   );
 
@@ -1136,13 +994,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         index={index}
         searchQuery={debouncedSearchQuery}
         canEnterLog={canEnterLog}
+        isAdmin={isAdmin}
         onInitiateAssign={handleInitiateAssign}
         onEnterLog={handleCardEnterLog}
         onOpenMenu={handleOpenRowMenu}
         selectedDate={selectedDate}
       />
     ),
-    [debouncedSearchQuery, canEnterLog, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
+    [debouncedSearchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
   );
 
   const keyExtractor = useCallback(
@@ -1154,6 +1013,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   return (
     <View style={styles.container}>
       <FlatList
+        {...(chrome?.scrollProps ?? {})}
         data={filtered}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
@@ -1169,11 +1029,15 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           <RefreshControl
             refreshing={refreshing || isManualRefreshing}
             onRefresh={handleRefresh}
+            progressViewOffset={chrome?.topInset}
             tintColor={theme.colors.link}
           />
         }
         style={styles.flatList}
-        contentContainerStyle={styles.flatListContent}
+        contentContainerStyle={[
+          styles.flatListContent,
+          chrome ? { paddingTop: chrome.topInset + spacingNumeric.md } : null,
+        ]}
       />
 
       {/* 4. ASSIGN PERSONNEL MODAL */}
@@ -1390,10 +1254,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
                   </View>
                   <View style={styles.sheetActionTextCol}>
                     <Text variant="body" weight="semibold" style={{ color: isDark ? '#7dd3fc' : '#0284c7' }}>
-                      Edit Shift Log
+                      {isAdmin ? 'Edit Shift' : 'Add Shift'}
                     </Text>
                     <Text variant="caption" style={{ color: theme.colors.mute }}>
-                      Update HMR meter readings or shift notes
+                      {isAdmin
+                        ? 'Update HMR readings, machine, or shift timings'
+                        : 'Add another shift log for this equipment'}
                     </Text>
                   </View>
                 </Pressable>
@@ -1454,13 +1320,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
       {/* FILTER & SORTING REUSABLE SIDEBAR */}
       <FilterSidebar
-        isOpen={filterPanelOpen}
+        visible={filterPanelOpen}
         onClose={() => setFilterPanelOpen(false)}
         title="Filters & Sorting"
-        badgeCount={activeFilterCount}
-        onReset={handleResetAllFilters}
+        activeFilterCount={activeFilterCount}
+        onResetAll={handleResetAllFilters}
         onApply={() => setFilterPanelOpen(false)}
-        applyLabel={`Show ${totalCount} Shift${totalCount === 1 ? '' : 's'}`}
+        applyText={`Show ${totalCount} Shift${totalCount === 1 ? '' : 's'}`}
         testID="operations-shift-filter-sidebar"
       >
         <FilterCategoryCard
@@ -1471,6 +1337,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           <CustomDatePicker
             label="Date"
             showPrefix={false}
+            presentation="inline"
             value={selectedDate}
             onChange={(newDate) => {
               setSelectedDate(newDate);
@@ -1484,13 +1351,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           isFiltered={statusFilter !== 'all'}
           testID="category-entry-status"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Entry Status"
-            selectedId={statusFilter}
+            mode="chips"
+            value={statusFilter}
             options={statusOptions}
-            onSelect={(id: string) => setStatusFilter(id as any)}
-            placeholder="Select Status"
-            minMenuWidth={280}
+            onChange={(id) => setStatusFilter(id as any)}
           />
         </FilterCategoryCard>
 
@@ -1499,15 +1365,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           isFiltered={clientFilter !== 'all'}
           testID="category-client-allocation"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Client Allocation"
-            selectedId={clientFilter}
-            options={clientOptions}
-            onSelect={(id: string) => setClientFilter(id)}
+            mode={clientOptions.length > 5 ? 'accordion' : 'chips'}
             searchable={clientOptions.length > 5}
             searchPlaceholder="Search clients..."
-            placeholder="Select Client"
-            minMenuWidth={280}
+            value={clientFilter}
+            options={clientOptions}
+            onChange={setClientFilter}
           />
         </FilterCategoryCard>
 
@@ -1516,15 +1381,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           isFiltered={shiftFilter !== 'all'}
           testID="category-shift-preset"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Shift Preset"
-            selectedId={shiftFilter}
-            options={shiftOptions}
-            onSelect={(id: string) => setShiftFilter(id)}
+            mode={shiftOptions.length > 5 ? 'accordion' : 'chips'}
             searchable={shiftOptions.length > 5}
             searchPlaceholder="Search shifts..."
-            placeholder="Select Shift"
-            minMenuWidth={280}
+            value={shiftFilter}
+            options={shiftOptions}
+            onChange={setShiftFilter}
           />
         </FilterCategoryCard>
 
@@ -1532,15 +1396,15 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           title="Sort By"
           isFiltered={sortBy !== 'time_asc'}
           badgeLabel="Custom"
+          last
           testID="category-sorting-order"
         >
-          <DropdownFilterSelector
+          <FilterOptionGroup
             label="Sort By"
-            selectedId={sortBy}
+            mode="list"
+            value={sortBy}
             options={SORT_FILTER_OPTIONS}
-            onSelect={(id: string) => setSortBy(id)}
-            placeholder="Select Sort"
-            minMenuWidth={280}
+            onChange={setSortBy}
           />
         </FilterCategoryCard>
       </FilterSidebar>

@@ -1192,8 +1192,8 @@ export default function OnboardingScreen() {
                     borderColor: cardBorder,
                   },
                 ]}
-                onPress={() => {
-                  setMode(isDark ? 'light' : 'dark');
+                onPress={(e) => {
+                  setMode(isDark ? 'light' : 'dark', e);
                 }}
                 accessibilityLabel="Toggle Theme"
                 hitSlopToMin48={true}

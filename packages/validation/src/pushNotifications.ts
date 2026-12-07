@@ -16,7 +16,7 @@ const relativeAllowlistedPath = z
   .refine(isAllowedPushDeepLink, 'Push link route is not in the allowlist');
 
 /** Opaque non-enumerable reference (random UUID) — never sequential, never a credential. */
-const opaqueReference = z.string().guid();
+const opaqueReference = z.guid();
 
 export const pushTapDataSchema = z.object({
   nid: opaqueReference,

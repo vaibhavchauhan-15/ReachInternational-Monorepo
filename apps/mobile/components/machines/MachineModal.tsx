@@ -8,12 +8,21 @@ import {
   ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
-import { Input, useTheme, SearchableSelect, ShiftCardSelector, SearchInput, Text, type SelectOption, AppModal, showToast } from '../ui';
+import { Input, useTheme, SearchableSelect, ShiftCardSelector, SearchInput, Text, type SelectOption, AppModal, ConfirmDialog, showToast } from '../ui';
 import { supabase } from '../../lib/supabase';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
-import { formatTo12Hour, parseTimeToMinutes, sanitizeDatabaseError, getISTDateString } from '@reachinternational/utils';
+import {
+  formatTo12Hour,
+  parseTimeToMinutes,
+  sanitizeDatabaseError,
+  getISTDateString,
+  findOperatorOtherClientConflicts,
+  formatOperatorClientConflictMessage,
+  type OperatorOtherClientConflict,
+  type OperatorClientAssignmentRef,
+} from '@reachinternational/utils';
 import { X, ChevronDown, AlertCircle, Check, Clock, Search, Phone, Plus, ShieldCheck } from '../ui/icon';
 import { type SelectableUser } from './MultiUserSelectModal';
 import { type SelectableClient } from './ClientSelectModal';
@@ -52,6 +61,15 @@ export interface MobileActiveAssignment {
   shift_start_time: string | null;
   shift_end_time: string | null;
   machine_code?: string;
+  client_id?: string | null;
+  client_name?: string | null;
+}
+
+export interface MobileClientAssignmentRef {
+  operator_id: string;
+  client_id: string;
+  shift_code?: string | null;
+  client_name?: string | null;
 }
 
 function shiftToMinuteRanges(startStr?: string | null, endStr?: string | null): Array<[number, number]> {
@@ -80,6 +98,7 @@ interface MobileModalOptionsCache {
   operators: SelectableUser[];
   clients: SelectableClient[];
   activeAssignments: MobileActiveAssignment[];
+  clientAssignments: MobileClientAssignmentRef[];
   timestamp: number;
 }
 let mobileModalOptionsCache: MobileModalOptionsCache | null = null;
@@ -137,6 +156,16 @@ export const MachineModal: React.FC<MachineModalProps> = ({
   const [operatorsList, setOperatorsList] = useState<SelectableUser[]>([]);
   const [clientsList, setClientsList] = useState<SelectableClient[]>([]);
   const [activeAssignmentsList, setActiveAssignmentsList] = useState<MobileActiveAssignment[]>([]);
+  const [clientAssignmentsList, setClientAssignmentsList] = useState<MobileClientAssignmentRef[]>([]);
+  const [unassignOtherClientsConfirmed, setUnassignOtherClientsConfirmed] = useState(false);
+  const [pendingCandidateConflict, setPendingCandidateConflict] = useState<{
+    conflict: OperatorOtherClientConflict;
+    operator: SelectableUser;
+  } | null>(null);
+  const [pendingSaveConflict, setPendingSaveConflict] = useState<{
+    message: string;
+    existingClientName: string;
+  } | null>(null);
 
   // Dropdown popover states
   const [isSupervisorDropdownOpen, setIsSupervisorDropdownOpen] = useState(false);
@@ -267,6 +296,9 @@ export const MachineModal: React.FC<MachineModalProps> = ({
       setIsOperatorDropdownOpen(false);
       setSupervisorSearchQuery('');
       setOperatorSearchQuery('');
+      setUnassignOtherClientsConfirmed(false);
+      setPendingCandidateConflict(null);
+      setPendingSaveConflict(null);
       fetchDropdownOptions();
     }
   }, [visible, machineToEdit]);
@@ -418,10 +450,11 @@ export const MachineModal: React.FC<MachineModalProps> = ({
       setOperatorsList(mobileModalOptionsCache.operators);
       setClientsList(mobileModalOptionsCache.clients);
       setActiveAssignmentsList(mobileModalOptionsCache.activeAssignments || []);
+      setClientAssignmentsList(mobileModalOptionsCache.clientAssignments || []);
       return;
     }
     try {
-      const [supsRes, opsRes, clientsRes, assignmentsRes] = await Promise.all([
+      const [supsRes, opsRes, clientsRes, assignmentsRes, clientAssRes] = await Promise.all([
         supabase
           .from('users')
           .select('id, full_name, phone, email, role, shift_start_time, shift_end_time')
@@ -450,9 +483,15 @@ export const MachineModal: React.FC<MachineModalProps> = ({
             is_active,
             machines!operator_machine_assignments_machine_id_fkey (
               id,
-              machine_id
+              machine_id,
+              client_id,
+              client:clients(id, company_name)
             )
           `)
+          .eq('is_active', true),
+        supabase
+          .from('client_operator_assignments')
+          .select('operator_id, client_id, shift_code, client:clients(id, company_name)')
           .eq('is_active', true),
       ]);
 
@@ -466,20 +505,36 @@ export const MachineModal: React.FC<MachineModalProps> = ({
       const sups = (supsRes.data || []).map(formatUserShift);
       const ops = (opsRes.data || []).map(formatUserShift);
       const cls = clientsRes.data || [];
-      const activeAssignments: MobileActiveAssignment[] = (assignmentsRes.data || []).map((a: any) => ({
-        operator_id: a.operator_id,
-        machine_id: a.machine_id,
-        shift_code: a.shift_code,
-        shift_start_time: a.shift_start_time,
-        shift_end_time: a.shift_end_time,
-        machine_code: a.machines?.machine_id || 'Other M/C',
-      }));
+      const activeAssignments: MobileActiveAssignment[] = (assignmentsRes.data || []).map((a: any) => {
+        const mClientRaw = a.machines?.client;
+        const mClient = Array.isArray(mClientRaw) ? mClientRaw[0] : mClientRaw;
+        return {
+          operator_id: a.operator_id,
+          machine_id: a.machine_id,
+          shift_code: a.shift_code,
+          shift_start_time: a.shift_start_time,
+          shift_end_time: a.shift_end_time,
+          machine_code: a.machines?.machine_id || 'Other M/C',
+          client_id: a.machines?.client_id || mClient?.id || null,
+          client_name: mClient?.company_name || null,
+        };
+      });
+      const clientAss: MobileClientAssignmentRef[] = (clientAssRes.data || []).map((row: any) => {
+        const clObj = Array.isArray(row.client) ? row.client[0] : row.client;
+        return {
+          operator_id: row.operator_id,
+          client_id: row.client_id,
+          shift_code: row.shift_code || null,
+          client_name: clObj?.company_name || null,
+        };
+      });
 
       mobileModalOptionsCache = {
         supervisors: sups,
         operators: ops,
         clients: cls,
         activeAssignments,
+        clientAssignments: clientAss,
         timestamp: Date.now(),
       };
 
@@ -487,6 +542,7 @@ export const MachineModal: React.FC<MachineModalProps> = ({
       setOperatorsList(ops);
       setClientsList(cls);
       setActiveAssignmentsList(activeAssignments);
+      setClientAssignmentsList(clientAss);
     } catch (e) {
       console.warn('Error fetching machine dropdown options:', e);
     }
@@ -502,8 +558,12 @@ export const MachineModal: React.FC<MachineModalProps> = ({
     const currentRanges = shiftToMinuteRanges(shiftObj.start_time, shiftObj.end_time);
     if (currentRanges.length === 0) return null;
 
+    const targetClientId = selectedClient?.id || machineToEdit?.client_id || null;
     const otherAssignments = activeAssignmentsList.filter(
-      (a) => a.operator_id === opId && a.machine_id !== machineToEdit?.id
+      (a) =>
+        a.operator_id === opId &&
+        a.machine_id !== machineToEdit?.id &&
+        !(targetClientId && a.client_id && a.client_id !== targetClientId)
     );
 
     for (const other of otherAssignments) {
@@ -559,12 +619,32 @@ export const MachineModal: React.FC<MachineModalProps> = ({
     return unused || clientShifts[operatorIds.length % clientShifts.length] || clientShifts[0];
   };
 
-  const handleAddOperator = (op: SelectableUser) => {
-    if (operatorIds.includes(op.id)) {
-      handleRemoveOperator(op.id);
-      return;
+  const combinedClientRefs = useMemo<OperatorClientAssignmentRef[]>(() => {
+    const refs: OperatorClientAssignmentRef[] = [];
+    for (const a of activeAssignmentsList) {
+      refs.push({
+        operatorId: a.operator_id,
+        clientId: a.client_id ?? null,
+        clientName: a.client_name ?? null,
+        machineId: a.machine_id,
+        machineCode: a.machine_code ?? null,
+        shiftCode: a.shift_code ?? null,
+        source: 'machine',
+      });
     }
-    if (operatorIds.length >= maxMobileShifts) return;
+    for (const ca of clientAssignmentsList) {
+      refs.push({
+        operatorId: ca.operator_id,
+        clientId: ca.client_id,
+        clientName: ca.client_name ?? null,
+        shiftCode: ca.shift_code ?? null,
+        source: 'client',
+      });
+    }
+    return refs;
+  }, [activeAssignmentsList, clientAssignmentsList]);
+
+  const appendSelectedOperator = (op: SelectableUser) => {
     haptics.select();
     const nextShift = getNextAvailableShift();
     setOperatorIds((prev) => [...prev, op.id]);
@@ -575,6 +655,34 @@ export const MachineModal: React.FC<MachineModalProps> = ({
     if (operatorIds.length + 1 >= maxMobileShifts) {
       setIsOperatorDropdownOpen(false);
     }
+  };
+
+  const handleAddOperator = (op: SelectableUser) => {
+    if (operatorIds.includes(op.id)) {
+      handleRemoveOperator(op.id);
+      return;
+    }
+    if (operatorIds.length >= maxMobileShifts) return;
+
+    const targetClientId = selectedClient?.id || machineToEdit?.client_id || null;
+    if (targetClientId) {
+      const clientConflict = findOperatorOtherClientConflicts({
+        operatorIds: [op.id],
+        targetClientId,
+        activeAssignments: combinedClientRefs,
+        excludeMachineIds: machineToEdit?.id ? [machineToEdit.id] : [],
+      })[0];
+
+      if (clientConflict) {
+        setPendingCandidateConflict({
+          conflict: { ...clientConflict, operatorName: op.full_name || clientConflict.operatorName },
+          operator: op,
+        });
+        return;
+      }
+    }
+
+    appendSelectedOperator(op);
   };
 
   const handleRemoveOperator = (id: string) => {
@@ -689,8 +797,12 @@ export const MachineModal: React.FC<MachineModalProps> = ({
 
   const isSaveDisabled = isSaving || (Boolean(isEdit) && !isDirty);
 
-  const handleSave = async () => {
+  const handleSave = async (overrideUnassignOtherClients?: boolean) => {
     if (isSaveDisabled) return;
+    const effectiveUnassignOtherClients =
+      typeof overrideUnassignOtherClients === 'boolean'
+        ? overrideUnassignOtherClients
+        : unassignOtherClientsConfirmed;
     setFieldErrors({});
     setFormError('');
 
@@ -804,6 +916,7 @@ export const MachineModal: React.FC<MachineModalProps> = ({
           p_supervisor_ids: null,
           p_activate_machine: false,
           p_assignment_date: todayIst,
+          p_unassign_other_clients: effectiveUnassignOtherClients,
         });
 
         if (rosterErr) {
@@ -814,7 +927,16 @@ export const MachineModal: React.FC<MachineModalProps> = ({
           throw new Error(msg);
         }
         if (rosterRes && (rosterRes as any).success === false) {
-          let msg = (rosterRes as any).error || 'Failed to sync machine personnel.';
+          const rRes = rosterRes as any;
+          if (rRes.code === 'OPERATOR_OTHER_CLIENT_ASSIGNED' && !effectiveUnassignOtherClients) {
+            setPendingSaveConflict({
+              message: rRes.error || 'Operator is currently assigned to another client.',
+              existingClientName: rRes.existing_client_name || 'another client',
+            });
+            setIsSaving(false);
+            return;
+          }
+          let msg = rRes.error || 'Failed to sync machine personnel.';
           if (msg.includes('MAX_OPERATOR_SHIFTS_REACHED') || msg.includes('active shifts')) {
             msg = 'Operator is already assigned to the maximum limit of 3 active shifts (24h) across the fleet.';
           }
@@ -1952,7 +2074,7 @@ export const MachineModal: React.FC<MachineModalProps> = ({
               <Pressable
                 variant="primary"
                 haptic="none"
-                onPress={handleSave}
+                onPress={() => handleSave()}
                 disabled={isSaveDisabled}
                 style={[
                   styles.primaryActionBtn,
@@ -1979,6 +2101,55 @@ export const MachineModal: React.FC<MachineModalProps> = ({
 
           {/* Sub-Modals */}
         </View>
+
+      <ConfirmDialog
+        visible={Boolean(pendingCandidateConflict)}
+        onClose={() => setPendingCandidateConflict(null)}
+        onConfirm={() => {
+          if (!pendingCandidateConflict) return;
+          const { operator, conflict } = pendingCandidateConflict;
+          setUnassignOtherClientsConfirmed(true);
+          setActiveAssignmentsList((prev) =>
+            prev.filter((a) => !(a.operator_id === operator.id && a.client_id === conflict.existingClientId))
+          );
+          setClientAssignmentsList((prev) =>
+            prev.filter((a) => !(a.operator_id === operator.id && a.client_id === conflict.existingClientId))
+          );
+          setPendingCandidateConflict(null);
+          appendSelectedOperator(operator);
+        }}
+        title="Reassign Operator From Current Client?"
+        message={
+          pendingCandidateConflict
+            ? formatOperatorClientConflictMessage(pendingCandidateConflict.conflict, selectedClient?.company_name || null)
+            : ''
+        }
+        confirmText="Proceed & Unassign"
+        cancelText="Cancel"
+        variant="warning"
+      />
+
+      <ConfirmDialog
+        visible={Boolean(pendingSaveConflict)}
+        onClose={() => {
+          if (!isSaving) setPendingSaveConflict(null);
+        }}
+        onConfirm={async () => {
+          setPendingSaveConflict(null);
+          setUnassignOtherClientsConfirmed(true);
+          await handleSave(true);
+        }}
+        title="Confirm Unassigning Previous Client"
+        message={
+          pendingSaveConflict
+            ? `${pendingSaveConflict.message} Proceed to unassign the conflicting assignment(s) under ${pendingSaveConflict.existingClientName} and save?`
+            : ''
+        }
+        confirmText="Proceed & Unassign"
+        cancelText="Cancel"
+        variant="warning"
+        isLoading={isSaving}
+      />
     </AppModal>
   );
 };

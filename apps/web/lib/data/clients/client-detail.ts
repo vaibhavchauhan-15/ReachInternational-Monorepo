@@ -18,11 +18,21 @@ export interface ClientSummaryData {
   phone: string | null;
   gstin: string | null;
   pan_number: string | null;
+  shift_type?: "fixed" | "variable";
+  machine_type?: "fixed" | "variable";
   status: string;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
   machine_count: number;
+  rented_machine_count?: number;
+  active_machine_count?: number;
+  site_count?: number;
+  log_count?: number;
+  total_running_hours?: number;
+  active_assignment_count?: number;
+  client_operator_count?: number;
+  supervisor_count?: number;
   maintenance_allowance_minutes?: number;
 }
 
@@ -129,7 +139,7 @@ export interface ClientDetailResponse {
 }
 
 export const CLIENT_DETAIL_COLUMNS =
-  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode, status, deleted_at, created_at, updated_at, maintenance_allowance_minutes";
+  "id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode, status, deleted_at, created_at, updated_at, maintenance_allowance_minutes, shift_type, machine_type";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -153,130 +163,182 @@ export async function resolveClientId(idOrCode: string): Promise<string | null> 
   return data?.id || null;
 }
 
+export interface ClientDetailOverviewPayload {
+  client: Record<string, any>;
+  counts: {
+    machine_count: number;
+    rented_machine_count: number;
+    active_machine_count: number;
+    site_count: number;
+    log_count: number;
+    total_running_hours: number;
+    active_assignment_count: number;
+    client_operator_count: number;
+    supervisor_count: number;
+  };
+}
+
+/**
+ * Single-roundtrip client detail + counts overview backed by PostgreSQL RPC `get_client_detail_overview`.
+ * Eliminates redundant queries across summary, location, and detail sections on initial render.
+ */
+export const getClientDetailOverview = cache(
+  async (id: string): Promise<ClientDetailOverviewPayload | null> => {
+    if (!isValidUuid(id)) return null;
+
+    return unstable_cache(
+      async (): Promise<ClientDetailOverviewPayload | null> => {
+        const supabase = createSupabaseAdminClient();
+        const { data, error } = await supabase.rpc("get_client_detail_overview", {
+          p_client_id: id,
+        });
+
+        if (!error && data && typeof data === "object" && (data as any).client) {
+          const payload = data as ClientDetailOverviewPayload;
+          return {
+            client: payload.client,
+            counts: {
+              machine_count: Number(payload.counts?.machine_count ?? 0),
+              rented_machine_count: Number(payload.counts?.rented_machine_count ?? 0),
+              active_machine_count: Number(payload.counts?.active_machine_count ?? 0),
+              site_count: Number(payload.counts?.site_count ?? 0),
+              log_count: Number(payload.counts?.log_count ?? 0),
+              total_running_hours: Number(payload.counts?.total_running_hours ?? 0),
+              active_assignment_count: Number(payload.counts?.active_assignment_count ?? 0),
+              client_operator_count: Number(payload.counts?.client_operator_count ?? 0),
+              supervisor_count: Number(payload.counts?.supervisor_count ?? 0),
+            },
+          };
+        }
+
+        const [clientRes, countRes] = await Promise.all([
+          supabase.from("clients").select(CLIENT_DETAIL_COLUMNS).eq("id", id).single(),
+          supabase.from("machines").select("id", { count: "exact", head: true }).eq("client_id", id),
+        ]);
+
+        if (clientRes.error || !clientRes.data) {
+          if (clientRes.error) {
+            console.error("Error in getClientDetailOverview:", clientRes.error.message);
+          }
+          return null;
+        }
+
+        return {
+          client: clientRes.data,
+          counts: {
+            machine_count: countRes.count ?? 0,
+            rented_machine_count: 0,
+            active_machine_count: 0,
+            site_count: 0,
+            log_count: 0,
+            total_running_hours: 0,
+            active_assignment_count: 0,
+            client_operator_count: 0,
+            supervisor_count: 0,
+          },
+        };
+      },
+      [CLIENT_KEYS.detailSummary(id), "overview"],
+      {
+        revalidate: CACHE_TIERS.CLASS_B_FLEET,
+        tags: [TAGS.clientDetail(id), TAGS.clients, TAGS.machines],
+      }
+    )();
+  }
+);
+
 // ─── 1. Client Summary (Immediate) ───────────────────────────────────────────
 
 export function getCachedClientSummary(id: string) {
-  return unstable_cache(
-    async (): Promise<ClientSummaryData | null> => {
-      if (!isValidUuid(id)) return null;
+  return async (): Promise<ClientSummaryData | null> => {
+    const overview = await getClientDetailOverview(id);
+    if (!overview) return null;
 
-      const supabase = createSupabaseAdminClient();
-      const [clientRes, countRes] = await Promise.all([
-        supabase
-          .from("clients")
-          .select("id, client_id, code, company_name, contact_person, phone, gstin, pan_number, status, deleted_at, created_at, updated_at, maintenance_allowance_minutes")
-          .eq("id", id)
-          .single(),
-        supabase
-          .from("machines")
-          .select("id", { count: "exact", head: true })
-          .eq("client_id", id),
-      ]);
-
-      if (clientRes.error || !clientRes.data) {
-        console.error("Error in getClientSummary:", clientRes.error?.message || clientRes.error);
-        return null;
-      }
-
-      const raw = clientRes.data;
-      return {
-        id: raw.id,
-        client_id: raw.client_id || raw.code,
-        code: raw.code,
-        company_name: raw.company_name,
-        contact_person: raw.contact_person,
-        phone: raw.phone,
-        gstin: raw.gstin,
-        pan_number: raw.pan_number,
-        status: raw.status ?? "active",
-        deleted_at: raw.deleted_at,
-        created_at: raw.created_at,
-        updated_at: raw.updated_at,
-        machine_count: countRes.count ?? 0,
-        maintenance_allowance_minutes: raw.maintenance_allowance_minutes ?? 0,
-      };
-    },
-    [CLIENT_KEYS.detailSummary(id)],
-    {
-      revalidate: CACHE_TIERS.CLASS_B_FLEET,
-      tags: [TAGS.clientDetail(id), TAGS.clients],
-    }
-  )();
+    const raw = overview.client;
+    const c = overview.counts;
+    return {
+      id: raw.id,
+      client_id: raw.client_id || raw.code,
+      code: raw.code,
+      company_name: raw.company_name,
+      contact_person: raw.contact_person,
+      phone: raw.phone,
+      gstin: raw.gstin,
+      pan_number: raw.pan_number,
+      shift_type: raw.shift_type === "variable" ? "variable" : "fixed",
+      machine_type: raw.machine_type === "variable" ? "variable" : "fixed",
+      status: raw.status ?? "active",
+      deleted_at: raw.deleted_at,
+      created_at: raw.created_at,
+      updated_at: raw.updated_at,
+      machine_count: c.machine_count,
+      rented_machine_count: c.rented_machine_count,
+      active_machine_count: c.active_machine_count,
+      site_count: c.site_count,
+      log_count: c.log_count,
+      total_running_hours: c.total_running_hours,
+      active_assignment_count: c.active_assignment_count,
+      client_operator_count: c.client_operator_count,
+      supervisor_count: c.supervisor_count,
+      maintenance_allowance_minutes: raw.maintenance_allowance_minutes ?? 0,
+    };
+  };
 }
 
 export const getClientSummary = cache(async (id: string): Promise<ClientSummaryData | null> => {
-  return getCachedClientSummary(id);
+  return getCachedClientSummary(id)();
 });
 
 // ─── 2. Client Location (On Demand) ──────────────────────────────────────────
 
 export function getCachedClientDetailLocation(id: string) {
-  return unstable_cache(
-    async (): Promise<ClientLocationData | null> => {
-      if (!isValidUuid(id)) return null;
+  return async (): Promise<ClientLocationData | null> => {
+    const overview = await getClientDetailOverview(id);
+    if (!overview) return null;
 
-      const supabase = createSupabaseAdminClient();
-      const { data, error } = await supabase
-        .from("clients")
-        .select(
-          "id, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode"
-        )
-        .eq("id", id)
-        .single();
+    const data = overview.client;
+    const street = (data.street || "").trim();
+    const siteAddress = [street, data.city, data.district, data.state, data.pincode]
+      .filter(Boolean)
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .join(", ");
 
-      if (error || !data) {
-        console.error("Error in getClientDetailLocation:", error?.message || error);
-        return null;
-      }
+    const formattedBilling = data.is_billing_address_different
+      ? [
+          data.billing_address,
+          data.billing_city,
+          data.billing_district,
+          data.billing_state,
+          data.billing_pincode,
+        ]
+          .filter(Boolean)
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .join(", ")
+      : siteAddress;
 
-      const street = (data.street || "").trim();
-      const siteAddress = [street, data.city, data.district, data.state, data.pincode]
-        .filter(Boolean)
-        .map((s) => String(s).trim())
-        .filter(Boolean)
-        .join(", ");
-
-      const formattedBilling = data.is_billing_address_different
-        ? [
-            data.billing_address,
-            data.billing_city,
-            data.billing_district,
-            data.billing_state,
-            data.billing_pincode,
-          ]
-            .filter(Boolean)
-            .map((s) => String(s).trim())
-            .filter(Boolean)
-            .join(", ")
-        : siteAddress;
-
-      return {
-        id: data.id,
-        street,
-        city: data.city,
-        district: data.district,
-        state: data.state,
-        pincode: data.pincode,
-        site_address: siteAddress || "—",
-        is_billing_address_different: !!data.is_billing_address_different,
-        billing_address: data.billing_address,
-        billing_city: data.billing_city,
-        billing_district: data.billing_district,
-        billing_state: data.billing_state,
-        billing_pincode: data.billing_pincode,
-        formatted_billing_address: formattedBilling || "Same as site location",
-      };
-    },
-    [CLIENT_KEYS.detailLocation(id)],
-    {
-      revalidate: CACHE_TIERS.CLASS_B_FLEET,
-      tags: [TAGS.clientDetail(id), TAGS.clients],
-    }
-  )();
+    return {
+      id: data.id,
+      street,
+      city: data.city,
+      district: data.district,
+      state: data.state,
+      pincode: data.pincode,
+      site_address: siteAddress || "—",
+      is_billing_address_different: !!data.is_billing_address_different,
+      billing_address: data.billing_address,
+      billing_city: data.billing_city,
+      billing_district: data.billing_district,
+      billing_state: data.billing_state,
+      billing_pincode: data.billing_pincode,
+      formatted_billing_address: formattedBilling || "Same as site location",
+    };
+  };
 }
 
 export const getClientDetailLocation = cache(async (id: string): Promise<ClientLocationData | null> => {
-  return getCachedClientDetailLocation(id);
+  return getCachedClientDetailLocation(id)();
 });
 
 // ─── 3. Client Machines (On Tab) ─────────────────────────────────────────────
@@ -606,6 +668,34 @@ function getCachedClientDetailById(id: string, includeMachines: boolean = true) 
         return { client: null, assignedMachines: [], totalMachines: 0 };
       }
 
+      const overview = !includeMachines ? await getClientDetailOverview(id) : null;
+      if (!includeMachines && overview) {
+        const raw = overview.client;
+        const street = (raw.street || "").trim();
+        const fullAddress = [street, raw.city, raw.district, raw.state, raw.pincode]
+          .filter(Boolean)
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .join(", ");
+        const totalMachines = overview.counts.machine_count;
+        return {
+          client: {
+            ...(raw as CRMClient),
+            client_id: raw.client_id || raw.code,
+            street,
+            address: fullAddress,
+            client_name: raw.company_name,
+            shift_type: raw.shift_type === "variable" ? "variable" : "fixed",
+            machine_type: raw.machine_type === "variable" ? "variable" : "fixed",
+            machine_count: totalMachines,
+            open_complaints: 0,
+            status: raw.status ?? "active",
+          },
+          assignedMachines: [],
+          totalMachines,
+        };
+      }
+
       const supabase = createSupabaseAdminClient();
 
       const clientPromise = supabase
@@ -643,6 +733,8 @@ function getCachedClientDetailById(id: string, includeMachines: boolean = true) 
         street,
         address: fullAddress,
         client_name: raw.company_name,
+        shift_type: raw.shift_type === "variable" ? "variable" : "fixed",
+        machine_type: raw.machine_type === "variable" ? "variable" : "fixed",
         machine_count: machines.length,
         open_complaints: 0,
         status: raw.status ?? "active",

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Moon } from "lucide-react";
+import { Lock, Moon } from "lucide-react";
 import type { ClientShiftCode } from "@reachinternational/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,8 @@ export interface ShiftCardSelectorProps {
     end_meter: number;
     running_hours: number;
   }>;
+  allowedCodes?: string[];
+  isLocked?: boolean;
 }
 
 /**
@@ -52,6 +54,9 @@ export function ShiftCardSelector({
   onSelect,
   className,
   todayLoggedShiftCodes = [],
+  todayLogs = [],
+  allowedCodes,
+  isLocked = false,
 }: ShiftCardSelectorProps) {
   if (!shiftCodes || shiftCodes.length === 0) {
     return null;
@@ -68,8 +73,19 @@ export function ShiftCardSelector({
     >
       {shiftCodes.map((sc) => {
         const isSelected = isShiftCodeEqual(selectedCode, sc.code);
-        const compactRange = formatCompactShiftRange(sc.start_time, sc.end_time);
-        const isLoggedToday = todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code));
+        const compactRange = formatCompactShiftRange(
+          sc.start_time || sc.raw_start_time,
+          sc.end_time || sc.raw_end_time
+        );
+        const hasLogData = todayLogs.some((l) => isShiftCodeEqual(l.shift_code, sc.code));
+        const isLoggedToday =
+          hasLogData || todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code));
+        const isDisallowed = Boolean(
+          isLocked &&
+            allowedCodes &&
+            allowedCodes.length > 0 &&
+            !allowedCodes.some((c) => isShiftCodeEqual(c, sc.code))
+        );
 
         return (
           <button
@@ -77,13 +93,19 @@ export function ShiftCardSelector({
             type="button"
             role="radio"
             aria-checked={isSelected}
-            onClick={() => onSelect(sc)}
+            disabled={isDisallowed}
+            onClick={() => {
+              if (!isDisallowed) onSelect(sc);
+            }}
             className={cn(
-              "relative flex flex-col justify-center rounded-xl border text-left cursor-pointer select-none",
+              "relative flex flex-col justify-center rounded-xl border text-left select-none",
               "transition-all duration-200 ease-out outline-none min-h-[44px] h-[44px] px-2 sm:px-3 py-1.5 min-w-0",
+              isDisallowed ? "cursor-not-allowed opacity-45" : "cursor-pointer",
               // Grow & shrink behavior: selected card grows (flex-[1.5] on mobile, flex-[1.3] on desktop), unselected shrink (flex-1), fitting 360px seamlessly
               isSelected
                 ? "flex-[1.5] sm:flex-[1.3] shadow-xs"
+                : isDisallowed
+                ? "flex-1 bg-[var(--color-canvas)]"
                 : "flex-1 hover:bg-[var(--color-hairline-soft-surface)]",
               // Color styling:
               // - Submitted shift -> Green (emerald)
@@ -97,7 +119,11 @@ export function ShiftCardSelector({
                 ? "bg-sky-600 dark:bg-sky-500 text-white border-sky-600 dark:border-sky-500 ring-1 ring-sky-500/30"
                 : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] border-[var(--color-hairline)] hover:border-sky-500/40"
             )}
-            title={`${getShiftDisplayTitle(sc)}${compactRange ? `: ${compactRange}` : ""}${isLoggedToday ? " (Logged Today)" : ""}`}
+            title={
+              isDisallowed
+                ? `Locked: assigned to Shift ${allowedCodes?.join(", ")}`
+                : `${getShiftDisplayTitle(sc)}${compactRange ? `: ${compactRange}` : ""}${isLoggedToday ? " (Logged Today)" : ""}`
+            }
           >
             {isSelected ? (
               /* EXPANDED (SELECTED) STATE: Exactly TWO lines (Name and Shift Time) */
@@ -113,6 +139,13 @@ export function ShiftCardSelector({
                       aria-label="Night Shift"
                     />
                   )}
+                  {isLocked && (
+                    <Lock
+                      size={10}
+                      className="h-2.5 w-2.5 shrink-0 text-white/80 ml-auto"
+                      aria-label="Assigned shift locked"
+                    />
+                  )}
                 </div>
                 {compactRange ? (
                   <span className="text-[8.5px] sm:text-[10px] font-mono font-medium text-white/70 leading-tight mt-0.5 whitespace-nowrap truncate tracking-tighter sm:tracking-tight">
@@ -125,10 +158,11 @@ export function ShiftCardSelector({
               <div className="flex flex-col justify-center items-center sm:items-start leading-tight min-w-0 w-full select-none">
                 <span
                   className={cn(
-                    "font-bold text-[11px] sm:text-xs leading-tight truncate",
+                    "font-bold text-[11px] sm:text-xs leading-tight truncate inline-flex items-center gap-1",
                     isLoggedToday ? "text-emerald-800 dark:text-emerald-300" : "text-[var(--color-ink)]"
                   )}
                 >
+                  {isDisallowed && <Lock size={10} className="h-2.5 w-2.5 shrink-0 text-[var(--color-mute)]" />}
                   {isLoggedToday ? `✓ ${getShiftDisplayTitle(sc)}` : getShiftDisplayTitle(sc)}
                 </span>
               </div>

@@ -129,9 +129,9 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
     }
   };
 
-  const handleToggleTheme = () => {
+  const handleToggleTheme = (origin?: Parameters<typeof setMode>[1]) => {
     const nextMode = isDark ? 'light' : 'dark';
-    setMode(nextMode);
+    setMode(nextMode, origin);
     haptics.toggle(nextMode === 'dark');
     toast('info', nextMode === 'dark' ? 'Switched to Dark Theme' : 'Switched to Light Theme');
     onClose();
@@ -160,10 +160,10 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
     }
   };
 
-  const handleExecuteItem = (item: QuickAccessDestination) => {
+  const handleExecuteItem = (item: QuickAccessDestination, event?: unknown) => {
     haptics.select();
     if (item.actionId === 'toggle-theme') {
-      handleToggleTheme();
+      handleToggleTheme(event as Parameters<typeof setMode>[1]);
     } else if (item.actionId === 'toggle-haptics') {
       handleToggleHaptics();
     } else if (item.actionId === 'logout') {
@@ -373,7 +373,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                           <Touchable
                             preset="row"
                             key={item.id}
-                            onPress={() => handleExecuteItem(item)}
+                            onPress={(e) => handleExecuteItem(item, e)}
                             style={[
                               styles.itemRow,
                               isSelected && {

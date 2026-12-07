@@ -12,7 +12,7 @@ export default function ClientDetailScreen() {
   const { role } = useAuth();
 
   const normalizedRole = (role || '').toLowerCase();
-  const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor'].includes(normalizedRole);
+  const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor', 'sales'].includes(normalizedRole);
   const canManageClients = ['super_admin', 'admin', 'manager'].includes(normalizedRole);
 
   const handleBack = () => {
@@ -34,7 +34,7 @@ export default function ClientDetailScreen() {
         <PermissionDeniedView
           featureName="Client Profile"
           currentRole={role}
-          requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
+          requiredRoles={['super_admin', 'admin', 'manager', 'supervisor', 'sales']}
         />
       </View>
     );

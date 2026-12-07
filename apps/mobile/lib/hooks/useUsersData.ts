@@ -623,40 +623,22 @@ export function useUsersInfiniteQuery({
  * 4. Central Approvals Count Query (Integrated with Unified Approval Engine)
  */
 export function useCentralApprovalCounts({ enabled = true }: { enabled?: boolean } = {}) {
+  // Single source of truth: the approval_counts RPC (security definer, RLS-scoped).
+  // The old exact-count fallback on approval_requests doubled server cost per paint and
+  // could disagree with the RPC, so a failure now surfaces as `isError` instead of a
+  // silently different number.
   return useQuery({
     queryKey: ['approvals', 'counts'],
     enabled,
     staleTime: 30 * 1000,
     queryFn: async () => {
-      try {
-        const { data, error } = await supabase.rpc('approval_counts');
-        if (!error && data) {
-          return {
-            total: Number(data.total || 0),
-            by_type: (data.by_type || {}) as Record<string, number>,
-          };
-        }
-      } catch {
-        // Fallback to table count if RPC cache is updating
-      }
-
-      try {
-        const { count, error } = await supabase
-          .from('approval_requests')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'pending');
-
-        if (!error && count !== null) {
-          return {
-            total: count,
-            by_type: {},
-          };
-        }
-      } catch {
-        // Table not ready
-      }
-
-      return { total: 0, by_type: {} };
+      const { data, error } = await supabase.rpc('approval_counts');
+      if (error) throw error;
+      const payload = (data ?? {}) as { total?: number; by_type?: Record<string, number> };
+      return {
+        total: Number(payload.total || 0),
+        by_type: (payload.by_type || {}) as Record<string, number>,
+      };
     },
   });
 }
@@ -665,7 +647,7 @@ export function useCentralApprovalCounts({ enabled = true }: { enabled?: boolean
  * Backwards-compatibility wrapper for legacy pending approval calls.
  */
 export function usePendingApprovalRequests({ enabled = true }: { enabled?: boolean } = {}) {
-  const { data: countsData, refetch } = useCentralApprovalCounts({ enabled });
+  const { data: countsData, refetch, isLoading } = useCentralApprovalCounts({ enabled });
 
   return {
     data: {
@@ -676,7 +658,7 @@ export function usePendingApprovalRequests({ enabled = true }: { enabled?: boole
       by_type: countsData?.by_type || {},
     },
     refetch,
-    isLoading: false,
+    isLoading,
   };
 }
 

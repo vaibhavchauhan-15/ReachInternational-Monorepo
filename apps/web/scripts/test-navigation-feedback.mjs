@@ -70,6 +70,24 @@ if (!navCode.includes('<LiquidMetalButton') || !navCode.includes('label="Request
 }
 console.log('  ✓ Feedback 3: LiquidMetalButton created with premium obsidian/brand finish, consistent color, and integrated for Request a Quote');
 
+// 4. Zero circular ripples & fast compositor press feedback across web UI
+const globalsPath = path.resolve('apps/web/app/globals.css');
+const globalsCode = fs.readFileSync(globalsPath, 'utf8');
+
+if (liquidBtnCode.includes('liquid-metal-ripple') || liquidBtnCode.includes("borderRadius: '50%'")) {
+  console.error('❌ FAIL: Circular white ripple effect still exists in liquid-metal-button.tsx');
+  process.exit(1);
+}
+if (!liquidBtnCode.includes('onPointerDown') || !liquidBtnCode.includes('useReducedMotion')) {
+  console.error('❌ FAIL: liquid-metal-button.tsx missing lightweight pointer press handlers or reduced motion');
+  process.exit(1);
+}
+if (!globalsCode.includes('.motion-press') || !globalsCode.includes('touch-action: manipulation')) {
+  console.error('❌ FAIL: globals.css missing GPU-composited .motion-press touch-action rules');
+  process.exit(1);
+}
+console.log('  ✓ Feedback 4: Circular ripple removed & lightweight compositor press feedback verified');
+
 console.log('================================================================');
 console.log('  ALL VERIFICATION CHECKS PASSED SUCCESSFULLY!');
 console.log('================================================================');

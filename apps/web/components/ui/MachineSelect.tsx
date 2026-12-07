@@ -206,7 +206,7 @@ export function MachineSelect({
         type="button"
         disabled={disabled}
         onClick={handleOpenToggle}
-        className={`w-full px-2.5 sm:px-3.5 rounded-lg border text-left text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between transition-all shadow-2xs touch-manipulation select-none active:scale-[0.99] ${
+        className={`w-full px-2.5 sm:px-3.5 rounded-lg border text-left text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none ${
           compact ? "min-h-[40px] sm:min-h-[38px] py-1.5" : "min-h-[44px] py-1.5"
         } ${
           error

@@ -639,6 +639,7 @@ if (!supabase) {
     const baselineActions = () =>
       restorePlan.map((r) => ({ operatorId: r.operator_id, shiftCode: r.shift_code }));
 
+    try {
     // --- Window -----------------------------------------------------------------
     await checkAsync('only today-7 .. tomorrow is writable (9 dates)', async () => {
       for (const [label, date, expectOk] of [
@@ -913,14 +914,16 @@ if (!supabase) {
     });
 
     // --- Cleanup ---------------------------------------------------------------
-    await checkAsync('cleans up test data and restores the original assignment ranges', async () => {
-      const { data: createdRows } = await supabase
-        .from('operator_machine_assignments')
-        .select('id')
-        .eq('machine_id', testMachine.id)
-        .gte('created_at', testStartedAt);
-      for (const row of createdRows || []) {
-        await supabase.from('operator_machine_assignments').delete().eq('id', row.id);
+    } finally {
+      if (testMachine?.id) {
+        const { data: createdRows } = await supabase
+          .from('operator_machine_assignments')
+          .select('id')
+          .eq('machine_id', testMachine.id)
+          .gte('created_at', testStartedAt);
+        for (const row of createdRows || []) {
+          await supabase.from('operator_machine_assignments').delete().eq('id', row.id);
+        }
       }
       for (const original of restorePlan) {
         await supabase
@@ -932,6 +935,8 @@ if (!supabase) {
           })
           .eq('id', original.id);
       }
+    }
+    await checkAsync('cleans up test data and restores the original assignment ranges', async () => {
       const today = await readRoster(testMachine.id, TODAY);
       assert.equal(today.operators.length, restorePlan.length);
     });

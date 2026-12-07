@@ -37,30 +37,28 @@ assert(
   'running-logs.tsx centers content containers on wide viewports'
 );
 
-// 2. Verify RunningLogFilterPanel (RunningLogFilterPanel.tsx)
-const filterPanelPath = path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx');
-const filterPanelContent = fs.readFileSync(filterPanelPath, 'utf8');
+// 2. Verify running-logs.tsx canonical filter sidebar
+assert(
+  runningLogsContent.includes('<FilterSidebar'),
+  'running-logs.tsx mounts the canonical FilterSidebar'
+);
+assert(
+  !runningLogsContent.includes('RunningLogFilterPanel'),
+  'running-logs.tsx eradicates the legacy RunningLogFilterPanel'
+);
+assert(
+  runningLogsContent.includes('title="Client"') && runningLogsContent.includes('title="Month"'),
+  'running-logs.tsx exposes clean Client and Month categories'
+);
+assert(
+  runningLogsContent.includes('<CustomDatePicker') && runningLogsContent.includes('label="Start Date"') && runningLogsContent.includes('label="End Date"'),
+  'running-logs.tsx reuses canonical CustomDatePicker with separate Start and End dates'
+);
+assert(
+  !fs.existsSync(path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx')),
+  'Legacy RunningLogFilterPanel component is deleted'
+);
 
-assert(
-  filterPanelContent.includes('useWindowDimensions'),
-  'RunningLogFilterPanel.tsx uses useWindowDimensions for responsive column reflow'
-);
-assert(
-  filterPanelContent.includes('isTablet') && filterPanelContent.includes('isDesktop'),
-  'RunningLogFilterPanel.tsx calculates isTablet and isDesktop viewport tiers'
-);
-assert(
-  filterPanelContent.includes('grid4Cols') && filterPanelContent.includes('grid2Cols'),
-  'RunningLogFilterPanel.tsx defines 4-column desktop and 2-column tablet grid styles'
-);
-assert(
-  filterPanelContent.includes('colQuarter') && filterPanelContent.includes('colHalf'),
-  'RunningLogFilterPanel.tsx defines responsive column widths'
-);
-assert(
-  filterPanelContent.includes('new Date().getFullYear()'),
-  'RunningLogFilterPanel.tsx dynamically computes the current year label'
-);
 
 // 3. Verify RunningLogSummaryCard (RunningLogSummaryCard.tsx)
 const summaryCardPath = path.join(__dirname, 'components/operations/RunningLogSummaryCard.tsx');

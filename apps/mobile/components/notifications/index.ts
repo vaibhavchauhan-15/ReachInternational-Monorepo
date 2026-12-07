@@ -1,2 +1,2 @@
-export * from './PostNotificationBanner';
-export * from './PostNotificationFeedModal';
+export * from './MobileNotificationBell';
+export * from './MobileSwipeToDelete';

@@ -1,37 +1,20 @@
 /**
- * Reusable Mobile User Touch Card Component
- * Extracted from users.tsx for clean presentation-logic separation.
+ * ReachInternational Mobile — Geist Design System User Card
+ * Clean, high-contrast hairline list card engineered for fast scannability
+ * and zero UI-thread re-render overhead across Android, iOS, and Web.
  */
 
-import React, { useRef } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import React, { useCallback, useMemo } from 'react';
+import { View, StyleSheet, type GestureResponderEvent } from 'react-native';
 import { Badge, Text, HighlightText, useTheme } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
-import { getUserInitials, maskAadhaar, formatLicenseNumber } from '@reachinternational/utils';
-import {
-  User,
-  Phone,
-  MapPin,
-  Mail,
-  Clock,
-  Wrench,
-  ShieldCheck,
-  CheckSquare,
-  Square,
-  MoreVertical,
-} from '../ui/icon';
+import { formatUserLocation, getUserInitials } from '@reachinternational/utils';
+import { Check, Mail, MapPin, MoreVertical, Phone } from '../ui/icon';
 import type { UserRecord } from './UserDetailModal';
 
-export interface AnchorCoords {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export function formatRoleName(role: string): string {
-  switch (role) {
+  switch (role?.toLowerCase()) {
     case 'super_admin':
       return 'Super Admin';
     case 'admin':
@@ -45,54 +28,25 @@ export function formatRoleName(role: string): string {
     case 'operator':
       return 'Operator';
     default:
-      return role ? role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'User';
+      return role || 'Operator';
   }
-}
-
-export function getRoleAccentColor(role: string): string {
-  switch (role) {
-    case 'super_admin':
-      return '#ef4444';
-    case 'admin':
-      return '#f59e0b';
-    case 'manager':
-      return '#6366f1';
-    case 'supervisor':
-      return '#0d9488';
-    case 'hr':
-      return '#059669';
-    case 'operator':
-      return '#d97706';
-    default:
-      return '#64748b';
-  }
-}
-
-function truncateText(str?: string | null, maxChars: number = 22): string {
-  if (!str) return '';
-  return str.length > maxChars ? `${str.slice(0, maxChars)}…` : str;
 }
 
 export interface UserTouchCardProps {
   user: UserRecord;
   isSelected: boolean;
   isSelectMode: boolean;
-  theme: any;
+  searchTerm?: string;
   onPress: (user: UserRecord) => void;
   onLongPress: (user: UserRecord) => void;
-  searchTerm?: string;
   onViewDetails: (user: UserRecord) => void;
-  onEdit?: (user: UserRecord) => void;
-  onDelete?: (user: UserRecord) => void;
-  onAssignSupervisor?: (user: UserRecord) => void;
-  onAssignMachine?: (user: UserRecord) => void;
-  onResetPassword?: (user: UserRecord) => void;
-  onOpenMoreActions?: (user: UserRecord, anchor?: AnchorCoords | null) => void;
+  onOpenMoreActions?: (user: UserRecord) => void;
   canEdit?: boolean;
   canDelete?: boolean;
   canAssignSupervisor?: boolean;
   canAssignMachine?: boolean;
   canResetPwd?: boolean;
+  theme?: any;
 }
 
 function areUserTouchCardPropsEqual(prev: UserTouchCardProps, next: UserTouchCardProps): boolean {
@@ -103,25 +57,25 @@ function areUserTouchCardPropsEqual(prev: UserTouchCardProps, next: UserTouchCar
     prev.user.full_name === next.user.full_name &&
     prev.user.email === next.user.email &&
     prev.user.phone === next.user.phone &&
-    prev.user.shift_time === next.user.shift_time &&
+    prev.user.employee_id === next.user.employee_id &&
     prev.user.city === next.user.city &&
     prev.user.district === next.user.district &&
     prev.user.state === next.user.state &&
-    prev.user.machine_category === next.user.machine_category &&
-    prev.user.aadhaar_number === next.user.aadhaar_number &&
-    prev.user.license_number === next.user.license_number &&
-    prev.user.supervisor_id === next.user.supervisor_id &&
-    prev.user.supervisor?.full_name === next.user.supervisor?.full_name &&
-    (prev.user.assigned_machines?.length ?? 0) === (next.user.assigned_machines?.length ?? 0) &&
+    prev.user.complete_profile === next.user.complete_profile &&
     prev.isSelected === next.isSelected &&
     prev.isSelectMode === next.isSelectMode &&
     prev.searchTerm === next.searchTerm &&
+    prev.onPress === next.onPress &&
+    prev.onLongPress === next.onLongPress &&
+    prev.onViewDetails === next.onViewDetails &&
+    prev.onOpenMoreActions === next.onOpenMoreActions &&
     prev.canEdit === next.canEdit &&
     prev.canDelete === next.canDelete &&
     prev.canAssignSupervisor === next.canAssignSupervisor &&
     prev.canAssignMachine === next.canAssignMachine &&
     prev.canResetPwd === next.canResetPwd &&
-    prev.theme?.dark === next.theme?.dark
+    prev.theme === next.theme &&
+    prev.theme?.isDark === next.theme?.isDark
   );
 }
 
@@ -129,343 +83,188 @@ function BaseUserTouchCard({
   user: u,
   isSelected,
   isSelectMode,
-  theme,
+  searchTerm,
   onPress,
   onLongPress,
-  searchTerm,
   onViewDetails,
-  onAssignSupervisor,
-  onAssignMachine,
   onOpenMoreActions,
-  canAssignSupervisor = false,
-  canAssignMachine = false,
+  theme: propTheme,
 }: UserTouchCardProps) {
-  const { isDark } = useTheme();
-  const accentColor = getRoleAccentColor(u.role);
-  const moreBtnRef = useRef<any>(null);
+  const { theme: ctxTheme, isDark } = useTheme();
+  const theme = propTheme && propTheme.isDark === isDark ? propTheme : ctxTheme;
 
-  const handleMorePress = (e?: any) => {
-    e?.stopPropagation?.();
-    if (Platform.OS === 'web' && moreBtnRef.current) {
-      const rect = (moreBtnRef.current as any)?.getBoundingClientRect?.();
-      if (rect) {
-        onOpenMoreActions?.(u, {
-          x: rect.left,
-          y: rect.top,
-          width: rect.width,
-          height: rect.height,
-        });
-        return;
-      }
-    }
-    if (moreBtnRef.current?.measureInWindow) {
-      moreBtnRef.current.measureInWindow((x: any, y: any, width: any, height: any) => {
-        onOpenMoreActions?.(u, { x, y, width, height });
-      });
-    } else {
-      onOpenMoreActions?.(u, null);
-    }
-  };
-
-  const hasMeta = Boolean(
-    u.employee_id ||
-    u.email ||
-    u.phone ||
-    u.city ||
-    u.district ||
-    u.state ||
-    (u.supervisors && u.supervisors.length > 0) ||
-    u.supervisor?.full_name ||
-    u.machine_category ||
-    u.aadhaar_number ||
-    u.license_number ||
-    (u.assigned_machines && u.assigned_machines.length > 0) ||
-    u.shift_time
+  const initials = useMemo(() => getUserInitials(u.full_name), [u.full_name]);
+  const hasPhone = Boolean(u.phone && u.phone.trim());
+  const contactLine = u.phone?.trim() || u.email?.trim() || '';
+  const locationLine = useMemo(
+    () => formatUserLocation(u.city, u.district, u.state),
+    [u.city, u.district, u.state]
   );
+
+  const handleCardPress = useCallback(() => {
+    if (isSelectMode) {
+      onPress(u);
+    } else {
+      onViewDetails(u);
+    }
+  }, [isSelectMode, onPress, onViewDetails, u]);
+
+  const handleCardLongPress = useCallback(() => {
+    onLongPress(u);
+  }, [onLongPress, u]);
+
+  const handleOpenMore = useCallback(
+    (e?: GestureResponderEvent) => {
+      e?.stopPropagation?.();
+      onOpenMoreActions?.(u);
+    },
+    [onOpenMoreActions, u]
+  );
+
+  const avatarSurface =
+    isSelectMode && isSelected
+      ? { backgroundColor: theme.colors.link, borderColor: theme.colors.link }
+      : isSelectMode
+      ? { backgroundColor: theme.colors.canvas, borderColor: theme.colors.ink }
+      : { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline };
+
+  const cardSurface = isSelected && isSelectMode
+    ? {
+        backgroundColor: isDark ? '#082f49' : '#f0f9ff',
+        borderColor: theme.colors.link,
+      }
+    : {
+        backgroundColor: theme.colors.canvasElevated,
+        borderColor: theme.colors.hairline,
+      };
+
+  const incompletePillColors = isDark
+    ? { backgroundColor: '#451a03', borderColor: '#78350f', text: '#fbbf24' }
+    : { backgroundColor: '#fffbeb', borderColor: '#fde68a', text: '#b45309' };
 
   return (
     <Pressable
       variant="card"
       haptic={false}
-      onPress={() => (isSelectMode ? onPress(u) : onViewDetails(u))}
-      onLongPress={() => onLongPress(u)}
+      onPress={handleCardPress}
+      onLongPress={handleCardLongPress}
       accessibilityRole="button"
-      accessibilityLabel={`User ${u.full_name || 'Profile'}, role ${formatRoleName(u.role)}`}
-      style={(state) => [
-        styles.userCard,
-        {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
-          borderLeftColor: accentColor,
-          borderLeftWidth: 4,
-        },
-        isSelectMode && isSelected && {
-          borderColor: theme.colors.link,
-          borderWidth: 1.5,
-          borderLeftWidth: 4,
-          backgroundColor: theme.colors.canvas,
-        },
-        state.pressed && {
-          backgroundColor: isDark
-            ? 'rgba(255, 255, 255, 0.04)'
-            : 'rgba(0, 0, 0, 0.02)',
-        },
-        Platform.OS === 'web' && ({
-          cursor: 'pointer',
-          transition: 'background-color 150ms ease, opacity 150ms ease',
-        } as any),
-      ]}
+      accessibilityLabel={`${u.full_name || 'User'}, ${formatRoleName(u.role)}, ${u.status}`}
+      accessibilityState={{ selected: isSelected }}
+      style={[styles.card, cardSurface]}
     >
-      {/* Card Header: Avatar & Name */}
-      <View style={styles.userCardHeader}>
-          <View style={styles.userAvatarRow}>
-            {isSelectMode ? (
-              <View style={{ marginRight: 6 }}>
-                {isSelected ? (
-                  <CheckSquare size={20} color={theme.colors.link} />
-                ) : (
-                  <Square size={20} color={theme.colors.mute} />
-                )}
-              </View>
-            ) : (
-              <View style={[styles.avatarCircle, { backgroundColor: isDark ? '#ffffff' : '#171717' }]}>
-                <Text variant="caption" weight="bold" style={[styles.avatarLetter, { color: isDark ? '#171717' : '#ffffff' }]}>
-                  {getUserInitials(u.full_name)}
+      {/* Left: Crisp tonal Geist avatar or multi-select check */}
+      <View style={[styles.avatar, avatarSurface]}>
+        {isSelectMode && isSelected ? (
+          <Check size={16} color="#ffffff" />
+        ) : (
+          <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+            {initials}
+          </Text>
+        )}
+      </View>
+
+      {/* Main Content */}
+      <View style={styles.content}>
+        {/* Row 1: Name + incomplete indicator + compact overflow trigger */}
+        <View style={styles.topRow}>
+          <View style={styles.nameCluster}>
+            <HighlightText
+              text={u.full_name || 'Unnamed User'}
+              query={searchTerm}
+              variant="small"
+              weight="semibold"
+              numberOfLines={1}
+              style={{ color: theme.colors.ink, flexShrink: 1 }}
+            />
+            {u.complete_profile === false ? (
+              <View
+                style={[
+                  styles.incompleteTag,
+                  {
+                    backgroundColor: incompletePillColors.backgroundColor,
+                    borderColor: incompletePillColors.borderColor,
+                  },
+                ]}
+              >
+                <Text variant="micro" weight="medium" style={{ color: incompletePillColors.text }}>
+                  Incomplete
                 </Text>
               </View>
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <HighlightText
-                text={truncateText(u.full_name, 32)}
-                query={searchTerm}
-                variant="subheading"
-                weight="semibold"
-                style={[styles.userName, { color: theme.colors.ink, flexShrink: 1 }]}
-                numberOfLines={1}
-              />
-            </View>
+            ) : null}
           </View>
-        </View>
 
-        {/* Identity chips: employee ID left, status + role pushed to the right */}
-        <View style={styles.identityChipsRow}>
-          {u.employee_id ? (
-            <Text
-              variant="micro"
-              weight="medium"
-              style={{ color: theme.colors.mute, flexShrink: 0 }}
-              numberOfLines={1}
+          {isSelectMode ? null : (
+            <Pressable
+              variant="plain"
+              hitSlopToMin48
+              onPress={handleOpenMore}
+              accessibilityRole="button"
+              accessibilityLabel={`More actions for ${u.full_name || 'user'}`}
+              style={[
+                styles.moreBtn,
+                {
+                  backgroundColor: theme.colors.canvas,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
             >
-              {u.employee_id}
-            </Text>
-          ) : (
-            <View />
+              <MoreVertical size={15} color={theme.colors.mute} />
+            </Pressable>
           )}
-
-          <View style={styles.identityChipsRight}>
-            {/* Status Badge (centralized Badge with status dot) */}
-            <Badge
-              status={u.status}
-              dot
-              label={u.status === 'active' ? 'Active' : (u.status ? u.status.charAt(0).toUpperCase() + u.status.slice(1).toLowerCase() : 'Inactive')}
-              size="sm"
-            />
-
-            {/* Role Badge (centralized Badge with theme tokens) */}
-            <Badge
-              role={u.role}
-              label={formatRoleName(u.role)}
-              size="sm"
-            />
-          </View>
         </View>
 
-        {/* Card Metadata Section */}
-        {hasMeta && (
-          <View style={[styles.cardMetaBox, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
-            {u.email ? (
-              <View style={styles.metaChipRow}>
-                <Mail size={12} color={theme.colors.mute} />
+        {/* Row 2: Role pill + non-active status badge + Employee ID */}
+        <View style={styles.badgeRow}>
+          <Badge role={u.role} size="sm" />
+          {u.status !== 'active' ? (
+            <Badge status={u.status} dot size="sm" />
+          ) : null}
+          {u.employee_id ? (
+            <HighlightText
+              text={u.employee_id}
+              query={searchTerm}
+              variant="mono"
+              numberOfLines={1}
+              style={{ color: theme.colors.mute }}
+            />
+          ) : null}
+        </View>
+
+        {/* Row 3: Concise single-line contact & deduplicated location metadata */}
+        {contactLine || locationLine ? (
+          <View style={styles.metaRow}>
+            {contactLine ? (
+              <View style={styles.metaItemContact}>
+                {hasPhone ? (
+                  <Phone size={12} color={theme.colors.mute} />
+                ) : (
+                  <Mail size={12} color={theme.colors.mute} />
+                )}
                 <HighlightText
-                  text={u.email}
+                  text={contactLine}
                   query={searchTerm}
                   variant="caption"
-                  weight="medium"
-                  style={[styles.metaChipText, { color: theme.colors.ink }]}
                   numberOfLines={1}
+                  style={{ color: theme.colors.body }}
                 />
               </View>
             ) : null}
 
-            {u.phone ? (
-              <View style={styles.metaChipRow}>
-                <Phone size={12} color={theme.colors.mute} />
-                <HighlightText
-                  text={u.phone}
-                  query={searchTerm}
-                  variant="mono"
-                  weight="medium"
-                  style={[styles.metaChipText, { color: theme.colors.ink }]}
-                />
-              </View>
-            ) : null}
-
-            {Boolean(u.city || u.district || u.state) && (
-              <View style={styles.metaChipRow}>
+            {locationLine ? (
+              <View style={styles.metaItemLocation}>
                 <MapPin size={12} color={theme.colors.mute} />
-                <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                    {u.city || u.district || '—'}
-                  </Text>
-                  {u.state && u.state !== (u.city || u.district) ? (
-                    <Text variant="caption" style={{ color: theme.colors.mute }}>
-                      {`, ${u.state}`}
-                    </Text>
-                  ) : null}
-                </Text>
+                <HighlightText
+                  text={locationLine}
+                  query={searchTerm}
+                  variant="caption"
+                  numberOfLines={1}
+                  style={{ color: theme.colors.mute, flexShrink: 1 }}
+                />
               </View>
-            )}
-
-            {Boolean((u.supervisors && u.supervisors.length > 0) || u.supervisor?.full_name) && (
-              <View style={styles.metaChipRow}>
-                <User size={12} color="#0d9488" />
-                <Text variant="caption" weight="medium" style={[styles.metaChipText, { color: theme.colors.ink }]} numberOfLines={1}>
-                  {u.supervisors && u.supervisors.length > 0
-                    ? u.supervisors.map((s: any) => s.full_name).join(', ')
-                    : u.supervisor?.full_name}
-                </Text>
-              </View>
-            )}
-
-            {Boolean(u.machine_category) && (
-              <View style={styles.metaChipRow}>
-                <Wrench size={12} color="#d97706" />
-                <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>Machine: </Text>
-                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                    {u.machine_category}
-                  </Text>
-                </Text>
-              </View>
-            )}
-
-            {Boolean(u.assigned_machines && u.assigned_machines.length > 0) && (
-              <View style={styles.metaChipRow}>
-                <Wrench size={12} color="#d97706" />
-                <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>Machines: </Text>
-                  <Text variant="mono" weight="medium" style={{ color: theme.colors.ink }}>
-                    {u.assigned_machines?.map((m) => m.machine_id).join(', ')}
-                  </Text>
-                </Text>
-              </View>
-            )}
-
-            {Boolean(u.aadhaar_number || u.license_number) && (
-              <View style={[styles.metaChipRow, { flexWrap: 'wrap', gap: 6 }]}>
-                {u.aadhaar_number ? (
-                  <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                    <Text variant="caption" style={{ color: theme.colors.mute }}>Aadhaar: </Text>
-                    <Text variant="mono" weight="medium" style={{ color: theme.colors.ink }}>
-                      {maskAadhaar(u.aadhaar_number)}
-                    </Text>
-                  </Text>
-                ) : null}
-                {u.license_number ? (
-                  <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                    <Text variant="caption" style={{ color: theme.colors.mute }}>DL: </Text>
-                    <Text variant="mono" weight="medium" style={{ color: theme.colors.ink }}>
-                      {formatLicenseNumber(u.license_number)}
-                    </Text>
-                  </Text>
-                ) : null}
-              </View>
-            )}
-
-            {Boolean(u.shift_time) && (
-              <View style={styles.metaChipRow}>
-                <Clock size={12} color={theme.colors.mute} />
-                <Text variant="caption" style={styles.metaChipText} numberOfLines={1}>
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>Shift: </Text>
-                  <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
-                    {u.shift_time}
-                  </Text>
-                </Text>
-              </View>
-            )}
+            ) : null}
           </View>
-        )}
-
-      {/* Action Buttons Toolbar at bottom: STRICTLY 3 actions (3-dot More, Assign Machine, Supervisor) */}
-      <View style={[styles.cardActionsContainer, { borderTopColor: theme.colors.hairline }]}>
-        {/* 1. 3-Dot More Actions Button */}
-        <View ref={moreBtnRef} collapsable={false}>
-          <Pressable
-            variant="buttonOutline"
-            hitSlopToMin48
-            onPress={handleMorePress}
-            style={[
-              styles.actionPillBtn,
-              {
-                borderColor: isDark ? '#383838' : theme.colors.hairline,
-                backgroundColor: isDark ? '#262626' : '#ffffff',
-              },
-            ]}
-          >
-            <MoreVertical size={13} color={theme.colors.ink} />
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
-              More
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* 2. Assign Machine */}
-        {canAssignMachine && onAssignMachine && (
-          <Pressable
-            variant="buttonOutline"
-            hitSlopToMin48
-            onPress={(e?: any) => {
-              e?.stopPropagation?.();
-              onAssignMachine(u);
-            }}
-            style={[
-              styles.actionPillBtn,
-              {
-                borderColor: isDark ? '#383838' : theme.colors.hairline,
-                backgroundColor: isDark ? '#262626' : '#ffffff',
-              },
-            ]}
-          >
-            <Wrench size={12} color={theme.colors.ink} />
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
-              Assign Machine
-            </Text>
-          </Pressable>
-        )}
-
-        {/* 3. Assign Supervisor */}
-        {canAssignSupervisor && onAssignSupervisor && (
-          <Pressable
-            variant="buttonOutline"
-            hitSlopToMin48
-            onPress={(e?: any) => {
-              e?.stopPropagation?.();
-              onAssignSupervisor(u);
-            }}
-            style={[
-              styles.actionPillBtn,
-              {
-                borderColor: isDark ? '#383838' : theme.colors.hairline,
-                backgroundColor: isDark ? '#262626' : '#ffffff',
-              },
-            ]}
-          >
-            <ShieldCheck size={12} color={theme.colors.ink} />
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
-              Supervisor
-            </Text>
-          </Pressable>
-        )}
+        ) : null}
       </View>
     </Pressable>
   );
@@ -474,82 +273,83 @@ function BaseUserTouchCard({
 export const UserTouchCard = React.memo(BaseUserTouchCard, areUserTouchCardPropsEqual);
 
 const styles = StyleSheet.create({
-  userCard: {
-    padding: spacingNumeric.md,
+  card: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    marginBottom: spacingNumeric.sm,
-    gap: spacingNumeric.sm,
+    paddingHorizontal: spacingNumeric.md + 2,
+    paddingVertical: spacingNumeric.md,
+    gap: spacingNumeric.md,
   },
-  userCardHeader: {
-    flexDirection: 'row',
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacingNumeric.xs,
+    justifyContent: 'center',
+    flexShrink: 0,
+    marginTop: 2,
   },
-  identityChipsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  identityChipsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginLeft: 'auto',
-  },
-  userAvatarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacingNumeric.sm,
+  content: {
     flex: 1,
     minWidth: 0,
   },
-  avatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingNumeric.sm,
+  },
+  nameCluster: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  incompleteTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radiusNumeric.full,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  moreBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  avatarLetter: {
-    textAlign: 'center',
-  },
-  userName: {
-    flexShrink: 1,
-  },
-  cardMetaBox: {
-    padding: spacingNumeric.sm,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    marginTop: spacingNumeric.xs,
-    gap: 6,
-  },
-  metaChipRow: {
+  badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
+    marginTop: 4,
   },
-  metaChipText: {
-    flexShrink: 1,
-  },
-  cardActionsContainer: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacingNumeric.sm,
-    paddingTop: spacingNumeric.sm,
-    borderTopWidth: 1,
+    gap: 12,
+    marginTop: 7,
+    minWidth: 0,
   },
-  actionPillBtn: {
+  metaItemContact: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    height: 36,
-    minHeight: 36,
-    borderRadius: radiusNumeric.pill,
-    borderWidth: 1,
+    flexShrink: 0,
+  },
+  metaItemLocation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+    minWidth: 0,
   },
 });

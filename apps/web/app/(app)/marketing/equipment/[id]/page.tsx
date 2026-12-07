@@ -14,7 +14,7 @@ export default async function EditEquipmentPage({ params }: EditEquipmentPagePro
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const allowedRoles = ["super_admin", "admin", "manager"];
+  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
   if (!allowedRoles.includes(user.role)) {
     redirect("/dashboard");
   }

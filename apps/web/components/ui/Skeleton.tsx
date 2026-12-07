@@ -554,4 +554,60 @@ export function AttendanceSkeleton() {
   );
 }
 
+export function SettingsSkeleton() {
+  return (
+    <div className="max-w-4xl mx-auto flex flex-col gap-5 pb-24 md:pb-8" aria-label="Loading settings...">
+      <SkeletonHeader hasEyebrow={false} hasSubtitle />
+      <Card padding="md" className="flex items-center gap-3.5">
+        <Skeleton className="h-12 w-12 rounded-full shrink-0" />
+        <div className="flex-1 flex flex-col gap-2">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3.5 w-52" />
+        </div>
+      </Card>
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i} padding="md" className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-9 w-9 rounded-[var(--radius-sm)] shrink-0" />
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3 w-48" />
+              </div>
+            </div>
+            <Skeleton className="h-4 w-4 rounded-full" />
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DetailPageSkeleton({
+  kpiCount = 4,
+  rows = 6,
+}: {
+  kpiCount?: number;
+  rows?: number;
+}) {
+  return (
+    <div className="max-w-7xl mx-auto flex flex-col gap-5 pb-24 md:pb-8" aria-label="Loading page details...">
+      <SkeletonHeader hasEyebrow hasSubtitle hasAction />
+      {kpiCount > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <SkeletonKPI count={kpiCount} />
+        </div>
+      )}
+      <Card padding="md" className="flex flex-col gap-4">
+        <div className="flex items-center justify-between pb-3 border-b border-[var(--color-hairline)]">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-5 w-24 rounded-full" />
+        </div>
+        <SkeletonTable columns={4} rows={rows} />
+      </Card>
+    </div>
+  );
+}
+
+
 

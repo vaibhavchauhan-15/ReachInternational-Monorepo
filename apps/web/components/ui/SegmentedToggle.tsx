@@ -20,7 +20,7 @@ export type SegmentedToggleSize = "xs" | "sm" | "md" | "lg";
 export interface SegmentedToggleProps<T extends string = string> {
   items: SegmentedToggleItem<T>[];
   value: T;
-  onChange: (value: T) => void;
+  onChange: (value: T, event?: React.MouseEvent<HTMLButtonElement>) => void;
   /** Optional layoutId prefix for Framer Motion spring transition */
   layoutIdPrefix?: string;
   size?: SegmentedToggleSize;
@@ -33,6 +33,8 @@ export interface SegmentedToggleProps<T extends string = string> {
   className?: string;
   itemClassName?: string;
   ariaLabel?: string;
+  /** Marks the segmented control and its buttons as theme triggers excluded from transition freeze */
+  dataThemeToggle?: boolean;
 }
 
 const sizeStyles: Record<
@@ -87,6 +89,7 @@ export function SegmentedToggle<T extends string = string>({
   className = "",
   itemClassName = "",
   ariaLabel,
+  dataThemeToggle = false,
 }: SegmentedToggleProps<T>) {
   const autoId = useId();
   const shouldReduceMotion = useReducedMotion();
@@ -118,6 +121,7 @@ export function SegmentedToggle<T extends string = string>({
     <div
       role="tablist"
       aria-label={ariaLabel || "Segmented navigation toggle"}
+      data-theme-toggle={dataThemeToggle ? "true" : undefined}
       className={cn(
         "relative self-start bg-neutral-100 dark:bg-neutral-900/90 border border-neutral-200/80 dark:border-neutral-800 shadow-inner select-none transition-colors",
         config.container,
@@ -134,14 +138,15 @@ export function SegmentedToggle<T extends string = string>({
             role="tab"
             aria-selected={isActive}
             aria-disabled={item.disabled}
+            data-theme-toggle={dataThemeToggle ? "true" : undefined}
             type="button"
             disabled={item.disabled}
             title={item.title}
             whileTap={item.disabled || shouldReduceMotion ? undefined : { scale: 0.98 }}
-            onClick={() => {
+            onClick={(e) => {
               if (!item.disabled && item.id !== value) {
                 haptics.select();
-                onChange(item.id);
+                onChange(item.id, e);
               }
             }}
             className={cn(

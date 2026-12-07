@@ -64,6 +64,8 @@ import * as Clipboard from 'expo-clipboard';
 
 export interface UserRecord {
   id: string;
+  /** Present on the lean directory projection; absent on fully hydrated records. */
+  complete_profile?: boolean | null;
   employee_id?: string | null;
   email?: string | null;
   full_name: string;
@@ -84,9 +86,12 @@ export interface UserRecord {
   location?: string | null;
   aadhaar_number?: string | null;
   license_number?: string | null;
+  has_aadhaar?: boolean;
+  has_license?: boolean;
   bank_account_number?: string | null;
   bank_ifsc_code?: string | null;
   supervisor_id?: string | null;
+  supervisor_name?: string | null;
   supervisor_ids?: string[] | null;
   supervisor?: {
     id: string;
@@ -511,23 +516,13 @@ export const UserDetailModal: React.FC<UserDetailModalProps> = ({
     setIsUpdating(true);
     setActionErrorMessage(null);
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({
-          supervisor_id: newSupervisorId || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', user.id);
+      const { data: rpcRes, error } = await supabase.rpc('assign_user_supervisor_atomic', {
+        p_target_user_id: user.id,
+        p_supervisor_ids: newSupervisorId ? [newSupervisorId] : [],
+      });
       if (error) throw error;
-
-      if (newSupervisorId) {
-        try {
-          await supabase
-            .from('user_supervisors')
-            .upsert({ user_id: user.id, supervisor_id: newSupervisorId }, { onConflict: 'user_id,supervisor_id' });
-        } catch {
-          // ignore junction fallback
-        }
+      if (!rpcRes?.success) {
+        throw new Error(rpcRes?.error || 'Failed to update reporting supervisor.');
       }
 
       const assignedSup = newSupervisorId ? activeSupervisors.find((s: { id: string }) => s.id === newSupervisorId) : null;

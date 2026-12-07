@@ -34,6 +34,7 @@ export interface CandidateOperatorItem {
   /** Client the operator is currently assigned to, if any (one-client-at-a-time rule). */
   assigned_client_id?: string | null;
   assigned_client_name?: string | null;
+  assigned_machines?: string[];
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -114,11 +115,12 @@ export const getClientOperators = cache(async (clientId: string): Promise<Client
 
 /**
  * Returns active operators eligible for client-level assignment.
- * Strict one-client-at-a-time rule: operators already rostered to any client
- * (including this one) are excluded, so reassignment is always explicit.
+ * Annotates operators currently assigned on ANY other client (via client roster or machine roster)
+ * so the caller can warn the user and unassign them cleanly on confirmation.
  */
-export async function getAvailableOperators(_clientId?: string): Promise<CandidateOperatorItem[]> {
+export async function getAvailableOperators(clientId?: string): Promise<CandidateOperatorItem[]> {
   const supabase = createSupabaseAdminClient();
+  const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
   const { data: operators, error } = await supabase
     .from("users")
@@ -132,28 +134,65 @@ export async function getAvailableOperators(_clientId?: string): Promise<Candida
     return [];
   }
 
-  const { data: activeAssignments } = await supabase
-    .from("client_operator_assignments")
-    .select("operator_id, client_id, client:clients!client_operator_assignments_client_id_fkey(company_name)")
-    .eq("is_active", true);
+  const [{ data: activeCoa }, { data: activeOma }] = await Promise.all([
+    supabase
+      .from("client_operator_assignments")
+      .select("operator_id, client_id, client:clients!client_operator_assignments_client_id_fkey(company_name)")
+      .eq("is_active", true),
+    supabase
+      .from("operator_machine_assignments")
+      .select("operator_id, machine:machines!inner(id, machine_id, client_id, client:clients(company_name))")
+      .eq("is_active", true)
+      .not("machine.client_id", "is", null)
+      .or(`valid_to.is.null,valid_to.gte.${todayIst}`),
+  ]);
 
-  const assignedByOperator = new Map<string, { clientId: string; clientName: string | null }>();
-  for (const row of activeAssignments || []) {
+  const activeOnTargetClientCoa = new Set<string>();
+  const assignedByOperator = new Map<
+    string,
+    { clientId: string; clientName: string | null; machines: Set<string> }
+  >();
+
+  for (const row of activeOma || []) {
+    const m = Array.isArray((row as any).machine) ? (row as any).machine[0] : (row as any).machine;
+    if (!m?.client_id) continue;
+    const client = Array.isArray(m.client) ? m.client[0] : m.client;
+    const prev = assignedByOperator.get((row as any).operator_id);
+    if (!prev) {
+      assignedByOperator.set((row as any).operator_id, {
+        clientId: m.client_id,
+        clientName: client?.company_name || null,
+        machines: new Set(m.machine_id ? [m.machine_id] : []),
+      });
+    } else if (prev.clientId === m.client_id && m.machine_id) {
+      prev.machines.add(m.machine_id);
+    }
+  }
+
+  for (const row of activeCoa || []) {
+    if (clientId && (row as any).client_id === clientId) {
+      activeOnTargetClientCoa.add((row as any).operator_id);
+    }
     const client = Array.isArray((row as any).client) ? (row as any).client[0] : (row as any).client;
-    assignedByOperator.set((row as any).operator_id, {
-      clientId: (row as any).client_id,
-      clientName: client?.company_name || null,
-    });
+    if (!assignedByOperator.has((row as any).operator_id)) {
+      assignedByOperator.set((row as any).operator_id, {
+        clientId: (row as any).client_id,
+        clientName: client?.company_name || null,
+        machines: new Set(),
+      });
+    }
   }
 
   return operators
-    .filter((operator) => !assignedByOperator.has(operator.id))
+    .filter((operator) => !activeOnTargetClientCoa.has(operator.id))
     .map((operator) => {
       const assigned = assignedByOperator.get(operator.id);
+      const isSameTargetClient = Boolean(clientId && assigned?.clientId === clientId);
       return {
         ...operator,
-        assigned_client_id: assigned?.clientId || null,
-        assigned_client_name: assigned?.clientName || null,
+        assigned_client_id: isSameTargetClient ? null : (assigned?.clientId || null),
+        assigned_client_name: isSameTargetClient ? null : (assigned?.clientName || null),
+        assigned_machines: isSameTargetClient || !assigned ? [] : Array.from(assigned.machines),
       };
     });
 }

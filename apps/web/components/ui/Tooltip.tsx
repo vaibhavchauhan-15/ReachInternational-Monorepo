@@ -169,27 +169,35 @@ export function MetricTooltip({
 }
 
 /**
- * SidebarTooltip for collapsed navigation items
+ * SidebarTooltip for collapsed navigation items.
+ * Keeps a stable Tooltip + TooltipTrigger fiber tree across collapsed/expanded toggles
+ * so child controls, icons, and NotificationBell never unmount or drop CSS transitions.
  */
 export function SidebarTooltip({
   content,
   children,
   enabled = true,
-  delayMs = 150,
+  delayMs = 120,
 }: {
   content: React.ReactNode;
   children: React.ReactNode;
   enabled?: boolean;
   delayMs?: number;
 }) {
-  if (!content || !enabled) return <>{children}</>;
+  if (!content) return <>{children}</>;
 
   return (
-    <Tooltip delayDuration={delayMs}>
+    <Tooltip delayDuration={delayMs} open={enabled ? undefined : false}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right" sideOffset={12} className="font-semibold text-xs py-1.5 px-3">
-        {content}
-      </TooltipContent>
+      {enabled ? (
+        <TooltipContent
+          side="right"
+          sideOffset={10}
+          className="font-medium text-xs py-1.5 px-2.5 tracking-tight"
+        >
+          {content}
+        </TooltipContent>
+      ) : null}
     </Tooltip>
   );
 }

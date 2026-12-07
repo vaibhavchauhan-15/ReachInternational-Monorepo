@@ -12,9 +12,14 @@ import {
   OPERATIONS_QUERY_KEYS,
   OPERATIONS_CACHE_TTLS,
   isAbortError,
+ isNetworkError,
   formatTo12Hour,
   getISTDateString,
   addDaysToDateStr,
+  OPERATIONS_SEARCH_CANDIDATE_LIMIT,
+  normalizeOperationsSearchTerm,
+  operationsSearchPattern,
+  buildOperationsSearchOrClause,
 } from '@reachinternational/utils';
 import type {
   OperatorEntryContext,
@@ -27,6 +32,38 @@ import type { QueuedMutation, MutationStatus } from '../offline/types';
 import { supabase } from '../supabase';
 
 /**
+ * Transport failures (offline device, DNS resolution failure, refused socket) are expected
+ * runtime conditions on mobile, not defects: a device that cannot resolve the Supabase host
+ * rejects every fetch with a native "UnknownHostException". Surfacing those through
+ * console.error paints the red LogBox overlay on every retry/poll even though the screen
+ * already renders ErrorState with a retry affordance.
+ *
+ * Transport failures are therefore reported once per distinct message as a warning, while
+ * genuine RPC/authorization failures keep the loud console.error treatment. The error is
+ * always re-thrown by the callers so TanStack Query keeps its failure state (zero masking).
+ */
+const reportedTransportFailures = new Set<string>();
+
+function reportRpcFailure(scope: string, error: unknown): void {
+ if (!__DEV__) return;
+
+ if (isNetworkError(error)) {
+ const message =
+ typeof error === 'string' ? error : String((error as any)?.message || error);
+ const key = `${scope}:${message}`;
+ if (reportedTransportFailures.has(key)) return;
+ reportedTransportFailures.add(key);
+ console.warn(
+ `[${scope}] Device cannot reach the backend (offline or DNS failure). Requests resume automatically when connectivity returns:`,
+ message
+ );
+ return;
+ }
+
+ console.error(`[${scope}] RPC Error:`, error);
+}
+
+/**
  * Live operations surfaces (Today's Shift Monitor + roster counters).
  * Realtime broadcast events patch the cache instantly, so these TTLs only act as a
  * safety net: a 20s freshness window prevents refetch-on-focus storms, and the
@@ -34,6 +71,39 @@ import { supabase } from '../supabase';
  */
 export const OPERATIONS_LIVE_TTL_MS = 20_000;
 export const OPERATIONS_LIVE_POLL_MS = 60_000;
+/** Hard ceiling for the live poll backoff so a struggling backend is still retried. */
+export const OPERATIONS_LIVE_POLL_MAX_MS = 300_000;
+
+/**
+ * Poll backoff for the live operations surfaces.
+ *
+ * A healthy query polls every OPERATIONS_LIVE_POLL_MS. Each consecutive failed fetch doubles the
+ * interval (60s -> 2m -> 4m) up to OPERATIONS_LIVE_POLL_MAX_MS, so a backend incident cannot turn
+ * into a client-driven retry storm, and the first success snaps straight back to the base interval.
+ */
+export function operationsLivePollInterval(query: {
+  state: { fetchFailureCount?: number; status?: string };
+}): number {
+  const failures = query.state.fetchFailureCount ?? 0;
+  if (failures <= 0) return OPERATIONS_LIVE_POLL_MS;
+  return Math.min(OPERATIONS_LIVE_POLL_MS * 2 ** Math.min(failures, 3), OPERATIONS_LIVE_POLL_MAX_MS);
+}
+
+/**
+ * Roster single-flight gate — mobile equivalent of the canonical web
+ * `apps/web/components/operations/TodayShiftMonitorTab` `requestSeqRef` guard.
+ *
+ * Only one roster read may own the surface at a time. Each started read takes a monotonically
+ * increasing sequence; a response that is no longer the newest read is treated as superseded
+ * (the caller resolves it from cache instead of overwriting the visible roster) and the shared
+ * AbortSignal cancels the underlying request whenever React Query abandons it.
+ */
+let rosterRequestSeq = 0;
+
+function beginRosterRequest(): { isLatest: () => boolean } {
+  const requestId = ++rosterRequestSeq;
+  return { isLatest: () => requestId === rosterRequestSeq };
+}
 
 export interface ActiveShiftAssignment {
   id: string;
@@ -433,7 +503,7 @@ export function useOperatorEntryContext(
 
       if (error) {
         if (isAbortError(error)) return null;
-        console.error('[useOperatorEntryContext] RPC Error:', error);
+        reportRpcFailure('useOperatorEntryContext', error);
         throw error;
       }
 
@@ -442,13 +512,24 @@ export function useOperatorEntryContext(
         res?.client_shift_type === 'variable' || res?.client?.shift_type === 'variable'
           ? 'variable'
           : 'fixed';
+      const machineType: 'fixed' | 'variable' =
+        res?.client_machine_type === 'variable' || res?.client?.machine_type === 'variable'
+          ? 'variable'
+          : 'fixed';
       return {
         assignment_id: res?.assignment_id || null,
         operator: res?.operator || null,
         machine: res?.machine || null,
         assigned_machine: res?.assigned_machine || null,
-        client: res?.client || null,
+        client: res?.client
+          ? {
+              ...res.client,
+              shift_type: res.client.shift_type === 'variable' ? 'variable' : shiftType,
+              machine_type: res.client.machine_type === 'variable' ? 'variable' : machineType,
+            }
+          : null,
         client_shift_type: shiftType,
+        client_machine_type: machineType,
         last_hmr: typeof res?.last_hmr === 'number' ? res.last_hmr : Number(res?.last_hmr) || 0,
         last_log: res?.last_log || null,
         shift_codes: shiftType === 'variable' ? [] : res?.shift_codes || [],
@@ -460,6 +541,7 @@ export function useOperatorEntryContext(
             ? res.assigned_shift_codes
             : [],
         assigned_shifts: Array.isArray(res?.assigned_shifts) ? res.assigned_shifts : [],
+        assigned_machines: Array.isArray(res?.assigned_machines) ? res.assigned_machines : [],
         today_logged_shift_codes:
           shiftType === 'variable'
             ? []
@@ -543,7 +625,7 @@ export function useShiftTasks(
             rows: [],
           };
         }
-        console.error('[useShiftTasks] RPC Error:', error);
+        reportRpcFailure('useShiftTasks', error);
         throw error;
       }
 
@@ -559,7 +641,7 @@ export function useShiftTasks(
     },
     placeholderData: keepPreviousData,
     staleTime: 15_000,
-    refetchInterval: 30_000,
+ refetchInterval: operationsLivePollInterval,
   });
 }
 
@@ -574,28 +656,44 @@ export function useTodayShiftMonitor(
   clientId?: string
 ) {
   const effectiveDate = logDate || getISTDateString();
+  const queryClient = useQueryClient();
+  const queryKey = ['operations', 'today-shift-monitor', actorId, effectiveDate, clientId || 'all'] as const;
+
   return useQuery<TodayShiftMonitorRow[]>({
-    queryKey: ['operations', 'today-shift-monitor', actorId, effectiveDate, clientId || 'all'],
+    queryKey,
     enabled: Boolean(actorId) && enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!actorId) return [];
-      const { data, error } = await supabase.rpc('get_today_shift_log_monitor', {
-        p_actor_id: actorId,
-        p_log_date: effectiveDate,
-        ...(clientId ? { p_client_id: clientId } : {}),
-      });
+      const gate = beginRosterRequest();
+      const { data, error } = await supabase
+        .rpc('get_today_shift_log_monitor', {
+          p_actor_id: actorId,
+          p_log_date: effectiveDate,
+          ...(clientId ? { p_client_id: clientId } : {}),
+        })
+        // Cancelling the abandoned request keeps at most one roster read on the wire when the
+        // operator flips dates/filters faster than the network can answer.
+        .abortSignal(signal);
 
       if (error) {
-        if (isAbortError(error)) return [];
-        console.error('[useTodayShiftMonitor] RPC Error:', error);
+        if (isAbortError(error, signal)) return [];
+        reportRpcFailure('useTodayShiftMonitor', error);
         throw error;
+      }
+
+      if (!gate.isLatest()) {
+        // A newer roster read took over. Resolve with this key's cached roster so a late
+        // response can never overwrite the active one out of order; when the key has never
+        // resolved we still return the payload (writing [] would render a false empty state).
+        const cached = queryClient.getQueryData<TodayShiftMonitorRow[]>(queryKey);
+        if (cached !== undefined) return cached;
       }
 
       return (data as TodayShiftMonitorRow[]) || [];
     },
     placeholderData: keepPreviousData,
     staleTime: OPERATIONS_LIVE_TTL_MS,
-    refetchInterval: OPERATIONS_LIVE_POLL_MS,
+    refetchInterval: operationsLivePollInterval,
     refetchIntervalInBackground: false,
   });
 }
@@ -605,6 +703,29 @@ export interface TodayShiftSummaryData {
   entered: number;
   pending: number;
   unassigned: number;
+  breakdown: number;
+  maintenance: number;
+}
+
+const EMPTY_TODAY_SHIFT_SUMMARY_DATA: TodayShiftSummaryData = {
+  total: 0,
+  entered: 0,
+  pending: 0,
+  unassigned: 0,
+  breakdown: 0,
+  maintenance: 0,
+};
+
+function normalizeTodayShiftSummaryData(raw?: Partial<TodayShiftSummaryData> | null): TodayShiftSummaryData {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    total: n(raw?.total),
+    entered: n(raw?.entered),
+    pending: n(raw?.pending),
+    unassigned: n(raw?.unassigned),
+    breakdown: n(raw?.breakdown),
+    maintenance: n(raw?.maintenance),
+  };
 }
 
 export interface TodayShiftMonitorPaginatedPage {
@@ -647,7 +768,7 @@ export function useTodayShiftSummary(
     queryKey: ['operations', 'today-shift-summary', actorId, effectiveDate, clientId || 'all'],
     enabled: Boolean(actorId) && enabled,
     queryFn: async () => {
-      if (!actorId) return { total: 0, entered: 0, pending: 0, unassigned: 0 };
+      if (!actorId) return EMPTY_TODAY_SHIFT_SUMMARY_DATA;
       const { data, error } = await supabase.rpc('get_today_shift_monitor_summary', {
         p_actor_id: actorId,
         p_log_date: effectiveDate,
@@ -655,15 +776,15 @@ export function useTodayShiftSummary(
       });
 
       if (error) {
-        if (isAbortError(error)) return { total: 0, entered: 0, pending: 0, unassigned: 0 };
+        if (isAbortError(error)) return EMPTY_TODAY_SHIFT_SUMMARY_DATA;
         throw error;
       }
 
-      return (data as TodayShiftSummaryData) || { total: 0, entered: 0, pending: 0, unassigned: 0 };
+      return normalizeTodayShiftSummaryData(data as Partial<TodayShiftSummaryData> | null);
     },
     placeholderData: keepPreviousData,
     staleTime: OPERATIONS_LIVE_TTL_MS,
-    refetchInterval: OPERATIONS_LIVE_POLL_MS,
+    refetchInterval: operationsLivePollInterval,
     refetchIntervalInBackground: false,
   });
 }
@@ -686,26 +807,28 @@ export function useTodayShiftMonitorInfiniteQuery({
 }: TodayShiftMonitorInfiniteFilters) {
   const trimmedSearch = (searchQuery || '').trim();
   const effectiveClientId = clientId === 'all' || !clientId ? undefined : (clientId.startsWith('name:') ? undefined : clientId);
+  const queryClient = useQueryClient();
+  const queryKey = [
+    'operations',
+    'today-shift-monitor-infinite',
+    actorId,
+    {
+      logDate: logDate || 'today',
+      clientId: clientId || 'all',
+      search: trimmedSearch,
+      statusFilter,
+      shiftFilter,
+      sortBy,
+      pageSize,
+    },
+  ] as const;
 
   return useInfiniteQuery<TodayShiftMonitorPaginatedPage, Error>({
-    queryKey: [
-      'operations',
-      'today-shift-monitor-infinite',
-      actorId,
-      {
-        logDate: logDate || 'today',
-        clientId: clientId || 'all',
-        search: trimmedSearch,
-        statusFilter,
-        shiftFilter,
-        sortBy,
-        pageSize,
-      },
-    ],
+    queryKey,
     enabled: Boolean(actorId) && enabled,
     initialPageParam: 1,
     staleTime: OPERATIONS_LIVE_TTL_MS,
-    refetchInterval: OPERATIONS_LIVE_POLL_MS,
+    refetchInterval: operationsLivePollInterval,
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
     getNextPageParam: (lastPage) => {
@@ -713,18 +836,21 @@ export function useTodayShiftMonitorInfiniteQuery({
     },
     queryFn: async ({ pageParam = 1, signal }) => {
       const page = typeof pageParam === 'number' ? pageParam : 1;
+      const gate = beginRosterRequest();
       try {
-        const { data, error } = await supabase.rpc('get_today_shift_log_monitor_paginated', {
-          p_actor_id: actorId,
-          p_log_date: logDate || getISTDateString(),
-          p_search: trimmedSearch || null,
-          p_status: statusFilter,
-          p_client_id: effectiveClientId || null,
-          p_shift_code: shiftFilter === 'all' ? null : shiftFilter,
-          p_sort: sortBy,
-          p_page: page,
-          p_page_size: pageSize,
-        });
+        const { data, error } = await supabase
+          .rpc('get_today_shift_log_monitor_paginated', {
+            p_actor_id: actorId,
+            p_log_date: logDate || getISTDateString(),
+            p_search: trimmedSearch || null,
+            p_status: statusFilter,
+            p_client_id: effectiveClientId || null,
+            p_shift_code: shiftFilter === 'all' ? null : shiftFilter,
+            p_sort: sortBy,
+            p_page: page,
+            p_page_size: pageSize,
+          })
+          .abortSignal(signal);
 
         if (error) {
           if (isAbortError(error, signal)) {
@@ -733,7 +859,7 @@ export function useTodayShiftMonitorInfiniteQuery({
               pageSize,
               totalCount: 0,
               hasMore: false,
-              summary: { total: 0, entered: 0, pending: 0, unassigned: 0 },
+              summary: EMPTY_TODAY_SHIFT_SUMMARY_DATA,
               shiftOptions: [],
               clientOptions: [],
               rows: [],
@@ -742,13 +868,23 @@ export function useTodayShiftMonitorInfiniteQuery({
           throw error;
         }
 
+        if (!gate.isLatest()) {
+          // Superseded by a newer roster page read: resolve from this key's cache when one
+          // exists so an out-of-order page can never replace the visible roster.
+          const cached = queryClient.getQueryData<{ pages: TodayShiftMonitorPaginatedPage[] }>(
+            queryKey
+          );
+          const cachedPage = cached?.pages.find((p) => p.page === page);
+          if (cachedPage) return cachedPage;
+        }
+
         const res = data as any;
         return {
           page: res?.page || page,
           pageSize: res?.pageSize || pageSize,
           totalCount: typeof res?.totalCount === 'number' ? res.totalCount : (res?.rows?.length || 0),
           hasMore: Boolean(res?.hasMore),
-          summary: res?.summary || { total: 0, entered: 0, pending: 0, unassigned: 0 },
+          summary: normalizeTodayShiftSummaryData(res?.summary),
           shiftOptions: Array.isArray(res?.shiftOptions) ? res.shiftOptions : [],
           clientOptions: Array.isArray(res?.clientOptions) ? res.clientOptions : [],
           rows: Array.isArray(res?.rows) ? (res.rows as TodayShiftMonitorRow[]) : [],
@@ -760,7 +896,7 @@ export function useTodayShiftMonitorInfiniteQuery({
             pageSize,
             totalCount: 0,
             hasMore: false,
-            summary: { total: 0, entered: 0, pending: 0, unassigned: 0 },
+            summary: EMPTY_TODAY_SHIFT_SUMMARY_DATA,
             shiftOptions: [],
             clientOptions: [],
             rows: [],
@@ -786,6 +922,12 @@ export function useTodayShiftMonitorInfiniteQuery({
             entered: all.filter((r) => r.status === 'entered').length,
             pending: all.filter((r) => r.status === 'pending').length,
             unassigned: all.filter((r) => r.status === 'unassigned').length,
+            breakdown: all.filter((r) => r.machine_health_status === 'breakdown').length,
+            maintenance: all.filter(
+              (r) =>
+                r.machine_health_status === 'under_maintenance' ||
+                r.machine_status === 'under_maintenance'
+            ).length,
           },
           shiftOptions: [],
           clientOptions: [],
@@ -925,6 +1067,79 @@ export interface OperatorHistoryPageChunk {
 
 const OPERATOR_HISTORY_PAGE_SIZE = 12;
 
+const HISTORY_SEARCH_MONTHS: Record<string, string> = {
+  jan: '01', january: '01',
+  feb: '02', february: '02',
+  mar: '03', march: '03',
+  apr: '04', april: '04',
+  may: '05',
+  jun: '06', june: '06',
+  jul: '07', july: '07',
+  aug: '08', august: '08',
+  sep: '09', sept: '09', september: '09',
+  oct: '10', october: '10',
+  nov: '11', november: '11',
+  dec: '12', december: '12',
+};
+
+/**
+ * Resolves natural/friendly date queries ("today", "yesterday", "19 Sep", "19 Sep 2026",
+ * "19-09-2026", "2026-09-19", or month names like "Sep"/"September") into exact log_date filters.
+ */
+function parseSearchDateQuery(rawQuery: string): { exactDate?: string; monthRange?: { start: string; end: string }; monthDay?: { month: string; day: string } } | null {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return null;
+
+  if (q === 'today') return { exactDate: getISTDateString() };
+  if (q === 'yesterday') return { exactDate: addDaysToDateStr(getISTDateString(), -1) };
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(q)) {
+    return { exactDate: q };
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmy = q.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmy) {
+    const [, d, m, y] = dmy;
+    return { exactDate: `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` };
+  }
+
+  // "19 Sep 2026" or "19 Sep" or "Sep 19" or "Sep 19, 2026"
+  const tokens = q.replace(/,/g, '').split(/\s+/);
+  if (tokens.length >= 2 && tokens.length <= 3) {
+    let dayTok: string | undefined;
+    let monthCode: string | undefined;
+    let yearTok: string | undefined;
+    for (const tok of tokens) {
+      if (HISTORY_SEARCH_MONTHS[tok]) {
+        monthCode = HISTORY_SEARCH_MONTHS[tok];
+      } else if (/^\d{4}$/.test(tok)) {
+        yearTok = tok;
+      } else if (/^\d{1,2}$/.test(tok)) {
+        dayTok = tok.padStart(2, '0');
+      }
+    }
+    if (monthCode && dayTok) {
+      if (yearTok) {
+        return { exactDate: `${yearTok}-${monthCode}-${dayTok}` };
+      }
+      return { monthDay: { month: monthCode, day: dayTok } };
+    }
+    if (monthCode && yearTok && !dayTok) {
+      return { monthRange: { start: `${yearTok}-${monthCode}-01`, end: `${yearTok}-${monthCode}-31` } };
+    }
+  }
+
+  // Single month keyword like "Sep" or "September"
+  if (tokens.length === 1 && HISTORY_SEARCH_MONTHS[tokens[0]]) {
+    const curYear = new Date().getFullYear();
+    const m = HISTORY_SEARCH_MONTHS[tokens[0]];
+    return { monthRange: { start: `${curYear}-${m}-01`, end: `${curYear}-${m}-31` } };
+  }
+
+  return null;
+}
+
 /**
  * Server-side virtualized infinite query for Operator Log History.
  * Loads small pages on demand (12 items) with server-side date, condition, search, and sorting.
@@ -968,6 +1183,42 @@ export function useOperatorHistoryInfiniteQuery({
       const to = from + pageSize - 1;
 
       try {
+        // Canonical cross-field search (same rule set as Web): resolve entities
+        // once, then OR the term over text columns and the resolved ids.
+        let searchClause: string | null = null;
+        if (trimmedSearch) {
+          const normalized = normalizeOperationsSearchTerm(trimmedSearch);
+          if (normalized) {
+            const like = operationsSearchPattern(normalized);
+            const [machineRes, operatorRes, clientRes] = await Promise.all([
+              supabase
+                .from('machines')
+                .select('id')
+                .or(`machine_id.ilike.${like},machine_name.ilike.${like},model.ilike.${like},serial_number.ilike.${like},manufacturer.ilike.${like}`)
+                .limit(OPERATIONS_SEARCH_CANDIDATE_LIMIT)
+                .abortSignal(signal),
+              supabase
+                .from('users')
+                .select('id')
+                .or(`full_name.ilike.${like},phone.ilike.${like}`)
+                .limit(OPERATIONS_SEARCH_CANDIDATE_LIMIT)
+                .abortSignal(signal),
+              supabase
+                .from('clients')
+                .select('id')
+                .or(`company_name.ilike.${like},code.ilike.${like}`)
+                .limit(OPERATIONS_SEARCH_CANDIDATE_LIMIT)
+                .abortSignal(signal),
+            ]);
+            searchClause = buildOperationsSearchOrClause({
+              term: normalized,
+              machineIds: (machineRes.data || []).map((row: any) => row.id),
+              operatorIds: (operatorRes.data || []).map((row: any) => row.id),
+              clientIds: (clientRes.data || []).map((row: any) => row.id),
+            });
+          }
+        }
+
         let query = supabase
           .from('machine_hour_logs')
           .select(`
@@ -1028,15 +1279,23 @@ export function useOperatorHistoryInfiniteQuery({
           query = query.eq('is_breakdown', false);
         }
 
-        // Server-Side Search Filter (Handles Date & Text)
+        // Server-Side Search Filter (Handles Natural Dates, ISO Dates & Text)
         if (trimmedSearch) {
-          const isDatePattern = /^\d{4}-\d{2}-\d{2}$/.test(trimmedSearch);
-          if (isDatePattern) {
-            query = query.eq('log_date', trimmedSearch);
-          } else {
-            query = query.or(
-              `remarks.ilike.%${trimmedSearch}%,location.ilike.%${trimmedSearch}%,shift.ilike.%${trimmedSearch}%,shift_code.ilike.%${trimmedSearch}%`
+          const parsedDate = parseSearchDateQuery(trimmedSearch);
+          if (parsedDate?.exactDate) {
+            query = query.eq('log_date', parsedDate.exactDate);
+          } else if (parsedDate?.monthRange) {
+            query = query
+              .gte('log_date', parsedDate.monthRange.start)
+              .lte('log_date', parsedDate.monthRange.end);
+          } else if (parsedDate?.monthDay) {
+            const curYear = new Date().getFullYear();
+            const candidates = [curYear - 1, curYear, curYear + 1].map(
+              (yr) => `${yr}-${parsedDate.monthDay!.month}-${parsedDate.monthDay!.day}`
             );
+            query = query.in('log_date', candidates);
+          } else if (searchClause) {
+            query = query.or(searchClause);
           }
         }
 
@@ -1102,6 +1361,30 @@ export function useOperatorHistoryInfiniteQuery({
           fallbackQuery = fallbackQuery.eq('is_breakdown', true);
         } else if (conditionFilter === 'normal') {
           fallbackQuery = fallbackQuery.eq('is_breakdown', false);
+        }
+
+        if (trimmedSearch) {
+          const parsedDate = parseSearchDateQuery(trimmedSearch);
+          if (parsedDate?.exactDate) {
+            fallbackQuery = fallbackQuery.eq('log_date', parsedDate.exactDate);
+          } else if (parsedDate?.monthRange) {
+            fallbackQuery = fallbackQuery
+              .gte('log_date', parsedDate.monthRange.start)
+              .lte('log_date', parsedDate.monthRange.end);
+          } else if (parsedDate?.monthDay) {
+            const curYear = new Date().getFullYear();
+            fallbackQuery = fallbackQuery.in(
+              'log_date',
+              [curYear - 1, curYear, curYear + 1].map((yr) => `${yr}-${parsedDate.monthDay!.month}-${parsedDate.monthDay!.day}`)
+            );
+          } else {
+            const safeSearch = trimmedSearch.replace(/[,()\\"]/g, '');
+            if (safeSearch) {
+              fallbackQuery = fallbackQuery.or(
+                `remarks.ilike.%${safeSearch}%,location.ilike.%${safeSearch}%,shift.ilike.%${safeSearch}%,shift_code.ilike.%${safeSearch}%`
+              );
+            }
+          }
         }
 
         fallbackQuery = fallbackQuery.order('log_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to);

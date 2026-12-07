@@ -175,7 +175,7 @@ assert(
 
 // 12. FlatList Virtualization & 60fps Scrolling Ergonomics
 assert(
-  machinesScreenContent.includes('<FlatList') &&
+  (machinesScreenContent.includes('<FlatList') || machinesScreenContent.includes('<ScrollAreaFlatList')) &&
   machinesScreenContent.includes('renderItem={renderMachineItem}') &&
   machinesScreenContent.includes('initialNumToRender={10}') &&
   machinesScreenContent.includes('maxToRenderPerBatch={10}') &&

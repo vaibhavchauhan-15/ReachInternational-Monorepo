@@ -53,7 +53,7 @@ runAssertion('clients/index.tsx has completely eradicated <Pagination> component
 runAssertion('clients/index.tsx implements FlatList with onEndReached for infinite scroll', () => {
   const filePath = path.join(mobileRoot, 'app', '(app)', 'clients', 'index.tsx');
   const content = fs.readFileSync(filePath, 'utf8');
-  assert.ok(content.includes('<FlatList'), 'clients/index.tsx must render FlatList');
+  assert.ok(content.includes('<FlatList') || content.includes('<ScrollAreaFlatList'), 'clients/index.tsx must render FlatList or ScrollAreaFlatList');
   assert.ok(content.includes('onEndReached={handleLoadMore}'), 'FlatList must wire onEndReached');
   assert.ok(content.includes('onEndReachedThreshold={0.4}'), 'FlatList must define onEndReachedThreshold');
   assert.ok(content.includes('ListFooterComponent={renderListFooter}'), 'FlatList must render loading/end-of-list footer');
