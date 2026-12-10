@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import {
   getSegmentBySlug,
   getCategoryBySlug,
@@ -68,6 +68,11 @@ const CATEGORY_FAQS: Record<string, Array<{ q: string; a: string }>> = {
   ],
 };
 
+const LEGACY_CATEGORY_REDIRECTS: Record<string, string> = {
+  scaffolding: "/equipment/other/aluminium-scaffolding",
+  "spider-lifts": "/equipment/awp",
+};
+
 // ============================================================================
 // Dynamic SEO Metadata Generation
 // ============================================================================
@@ -79,7 +84,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return { title: "Equipment Catalogue | Reach International" };
   }
 
-  // Case 1: Segment Route (e.g. /equipment/awp)
+  // Case 1: Segment Route (e.g. /equipment/awp) or 1-segment category fallback
   if (slug.length === 1) {
     const segment = await getSegmentBySlug(slug[0]);
     if (segment) {
@@ -97,6 +102,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
           locale: "en_IN",
           type: "website",
         },
+      };
+    }
+
+    const category = await getCategoryBySlug(slug[0]);
+    if (category) {
+      return {
+        title: `${category.name} — Technical Specs, Rental & Purchase Across India | Reach International`,
+        description:
+          category.description ||
+          `Browse certified ${category.name} from leading OEMs including JLG, Genie, JCB, and Toyota. Flexible rental agreements and direct purchase.`,
+        alternates: { canonical: `${baseUrl}/equipment/${category.segment.slug}/${category.slug}` },
       };
     }
   }
@@ -195,11 +211,20 @@ export default async function EquipmentCatchAllPage({
   const pageParam = typeof rawSearchParams.page === "string" ? parseInt(rawSearchParams.page, 10) : 1;
 
   // --------------------------------------------------------------------------
-  // ROUTE RESOLVER: Case 1: /equipment/[segment]
+  // ROUTE RESOLVER: Case 1: /equipment/[segment] or legacy 1-segment category redirect
   // --------------------------------------------------------------------------
   if (slug.length === 1) {
-    const segment = await getSegmentBySlug(slug[0]);
+    const singleSlug = slug[0];
+    const segment = await getSegmentBySlug(singleSlug);
     if (!segment) {
+      const legacyTarget = LEGACY_CATEGORY_REDIRECTS[singleSlug];
+      if (legacyTarget) {
+        permanentRedirect(legacyTarget);
+      }
+      const singleCategory = await getCategoryBySlug(singleSlug);
+      if (singleCategory) {
+        permanentRedirect(`/equipment/${singleCategory.segment.slug}/${singleCategory.slug}`);
+      }
       notFound();
     }
 

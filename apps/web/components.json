@@ -23,6 +23,7 @@
   "menuAccent": "subtle",
   "registries": {
     "@supabase": "https://supabase.com/ui/r/{name}.json",
-    "@lucide-animated": "https://lucide-animated.com/r/{name}.json"
+    "@lucide-animated": "https://lucide-animated.com/r/{name}.json",
+    "@spectrumui": "https://ui.spectrumhq.in/r/{name}.json"
   }
 }

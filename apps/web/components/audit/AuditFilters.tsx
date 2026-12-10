@@ -71,14 +71,46 @@ export function AuditFilters({
     };
   }, []);
 
-  const [showAdvanced, setShowAdvanced] = useState(
-    Boolean(
-      currentParams.role ||
-        currentParams.dateRange === "custom" ||
-        currentParams.startDate ||
-        currentParams.endDate
-    )
+  const initialAdvanced = Boolean(
+    currentParams.role ||
+      currentParams.dateRange === "custom" ||
+      currentParams.startDate ||
+      currentParams.endDate
   );
+  const [showAdvanced, setShowAdvanced] = useState(initialAdvanced);
+  const [allowAdvancedOverflow, setAllowAdvancedOverflow] = useState(initialAdvanced);
+  const advancedPanelRef = useRef<HTMLDivElement>(null);
+  const advancedOverflowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (advancedOverflowTimerRef.current) {
+      clearTimeout(advancedOverflowTimerRef.current);
+      advancedOverflowTimerRef.current = null;
+    }
+    if (showAdvanced) {
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      advancedOverflowTimerRef.current = setTimeout(() => {
+        advancedOverflowTimerRef.current = null;
+        setAllowAdvancedOverflow(true);
+      }, prefersReduced ? 0 : 400);
+    }
+    return () => {
+      if (advancedOverflowTimerRef.current) {
+        clearTimeout(advancedOverflowTimerRef.current);
+        advancedOverflowTimerRef.current = null;
+      }
+    };
+  }, [showAdvanced]);
+
+  const toggleAdvanced = () => {
+    setShowAdvanced((prev) => {
+      const next = !prev;
+      if (!next) setAllowAdvancedOverflow(false);
+      return next;
+    });
+  };
 
   const hasActiveFilters = Boolean(
     currentParams.search ||
@@ -236,7 +268,8 @@ export function AuditFilters({
           type="button"
           variant={showAdvanced ? "secondary" : "outline"}
           size="sm"
-          onClick={() => setShowAdvanced(!showAdvanced)}
+          onClick={toggleAdvanced}
+          aria-expanded={showAdvanced}
           className="h-9 gap-1.5 text-xs"
         >
           <AnimatedSlidersHorizontal className="w-3.5 h-3.5" />
@@ -271,51 +304,93 @@ export function AuditFilters({
         )}
       </div>
 
-      {/* Advanced Filter Row (Expandable) */}
-      {showAdvanced && (
-        <div className="flex flex-wrap items-center gap-3 p-3 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-[var(--radius-sm)] text-xs">
-          {/* Actor Role Filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-[var(--color-subtle)] font-medium">Actor Role:</span>
-            <div className="w-40">
-              <Select
-                value={currentParams.role || "all"}
-                onChange={(e) =>
-                  onFilterChange({
-                    role: e.target.value === "all" ? undefined : e.target.value,
-                  })
-                }
-                options={ROLE_OPTIONS}
-                className="h-8 text-xs bg-[var(--color-canvas)]"
-              />
+      {/* Advanced Filter Row (Smooth GPU-accelerated Grid Expand/Collapse) */}
+      <div
+        ref={advancedPanelRef}
+        aria-hidden={!showAdvanced}
+        inert={!showAdvanced || undefined}
+        onTransitionEnd={(e) => {
+          if (
+            e.target === advancedPanelRef.current &&
+            e.propertyName === "grid-template-rows" &&
+            showAdvanced
+          ) {
+            setAllowAdvancedOverflow(true);
+          }
+        }}
+        className={`grid will-change-[grid-template-rows] motion-reduce:transition-none ${
+          showAdvanced
+            ? "grid-rows-[1fr] transition-[grid-template-rows] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
+            : "grid-rows-[0fr] pointer-events-none transition-[grid-template-rows] duration-[300ms] ease-[cubic-bezier(0.32,0.72,0,1)] delay-[40ms]"
+        }`}
+      >
+        <div
+          className={`min-h-0 ${
+            allowAdvancedOverflow && showAdvanced ? "overflow-visible" : "overflow-hidden"
+          }`}
+        >
+          <div
+            className={`origin-top transition-[translate,scale,opacity] will-change-[translate,scale,opacity] motion-reduce:transition-none motion-reduce:translate-none motion-reduce:scale-100 ${
+              showAdvanced
+                ? "opacity-100 translate-y-0 scale-100 duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] delay-[50ms]"
+                : "opacity-0 -translate-y-1.5 scale-[0.985] duration-[220ms] ease-[cubic-bezier(0.4,0,1,1)]"
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-3 p-3 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-[var(--radius-sm)] text-xs">
+              {/* Actor Role Filter */}
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--color-subtle)] font-medium">Actor Role:</span>
+                <div className="w-40">
+                  <Select
+                    value={currentParams.role || "all"}
+                    onChange={(e) =>
+                      onFilterChange({
+                        role: e.target.value === "all" ? undefined : e.target.value,
+                      })
+                    }
+                    options={ROLE_OPTIONS}
+                    className="h-8 text-xs bg-[var(--color-canvas)]"
+                  />
+                </div>
+              </div>
+
+              {/* Custom Date Inputs if custom range selected */}
+              <div
+                aria-hidden={currentParams.dateRange !== "custom"}
+                inert={currentParams.dateRange !== "custom" || undefined}
+                className={`grid transition-[grid-template-columns,opacity] duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+                  currentParams.dateRange === "custom"
+                    ? "grid-cols-[1fr] opacity-100"
+                    : "grid-cols-[0fr] opacity-0 pointer-events-none"
+                }`}
+              >
+                <div className="min-w-0 overflow-hidden">
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="text-[var(--color-subtle)] font-medium">From:</span>
+                    <Input
+                      type="date"
+                      value={currentParams.startDate || ""}
+                      onChange={(e) =>
+                        onFilterChange({ startDate: e.target.value || undefined })
+                      }
+                      className="h-8 text-xs w-36 bg-[var(--color-canvas)]"
+                    />
+                    <span className="text-[var(--color-subtle)] font-medium">To:</span>
+                    <Input
+                      type="date"
+                      value={currentParams.endDate || ""}
+                      onChange={(e) =>
+                        onFilterChange({ endDate: e.target.value || undefined })
+                      }
+                      className="h-8 text-xs w-36 bg-[var(--color-canvas)]"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* Custom Date Inputs if custom range selected */}
-          {currentParams.dateRange === "custom" && (
-            <div className="flex items-center gap-2">
-              <span className="text-[var(--color-subtle)] font-medium">From:</span>
-              <Input
-                type="date"
-                value={currentParams.startDate || ""}
-                onChange={(e) =>
-                  onFilterChange({ startDate: e.target.value || undefined })
-                }
-                className="h-8 text-xs w-36 bg-[var(--color-canvas)]"
-              />
-              <span className="text-[var(--color-subtle)] font-medium">To:</span>
-              <Input
-                type="date"
-                value={currentParams.endDate || ""}
-                onChange={(e) =>
-                  onFilterChange({ endDate: e.target.value || undefined })
-                }
-                className="h-8 text-xs w-36 bg-[var(--color-canvas)]"
-              />
-            </div>
-          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

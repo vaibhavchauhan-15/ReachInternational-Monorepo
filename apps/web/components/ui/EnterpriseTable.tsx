@@ -355,6 +355,7 @@ export function EnterpriseTable<T extends { id: string | number }>({
                 <th className={`w-10 ${densityPadding[density]}`}>
                   <input
                     type="checkbox"
+                    aria-label="Select all rows"
                     checked={allSelected}
                     ref={(el) => {
                       if (el) el.indeterminate = someSelected;
@@ -463,6 +464,7 @@ export function EnterpriseTable<T extends { id: string | number }>({
                       >
                         <input
                           type="checkbox"
+                          aria-label={`Select row ${String((row as Record<string, unknown>).machine_id || (row as Record<string, unknown>).full_name || (row as Record<string, unknown>).company_name || row.id)}`}
                           checked={isSelected}
                           onChange={() => {}}
                           className="rounded text-[var(--color-ink)] focus:ring-0 cursor-pointer"

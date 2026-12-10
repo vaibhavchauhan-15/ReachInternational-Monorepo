@@ -56,7 +56,7 @@ export const TooltipContent = React.forwardRef<
       ref={ref}
       side={side}
       sideOffset={sideOffset}
-      className={`z-50 overflow-hidden rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 border border-zinc-800 dark:border-zinc-200 shadow-md animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 ${className}`}
+      className={`z-50 overflow-hidden rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 border border-zinc-800 dark:border-zinc-200 shadow-md animate-in fade-in-0 zoom-in-95 duration-200 ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-150 data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 ${className}`}
       {...props}
     >
       {children}
@@ -189,15 +189,13 @@ export function SidebarTooltip({
   return (
     <Tooltip delayDuration={delayMs} open={enabled ? undefined : false}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      {enabled ? (
-        <TooltipContent
-          side="right"
-          sideOffset={10}
-          className="font-medium text-xs py-1.5 px-2.5 tracking-tight"
-        >
-          {content}
-        </TooltipContent>
-      ) : null}
+      <TooltipContent
+        side="right"
+        sideOffset={10}
+        className="font-medium text-xs py-1.5 px-2.5 tracking-tight"
+      >
+        {content}
+      </TooltipContent>
     </Tooltip>
   );
 }

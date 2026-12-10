@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { AlertCircle, RotateCcw, Home } from "lucide-react";
 import { Button } from "@/components/ui";
+import {
+  attemptChunkErrorReload,
+  isStaleChunkError,
+} from "@/lib/chunk-error-recovery";
 
 export default function AppError({
   error,
@@ -12,14 +17,20 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const staleChunk = isStaleChunkError(error);
+
   useEffect(() => {
+    if (staleChunk && attemptChunkErrorReload()) {
+      return;
+    }
+    Sentry.captureException(error);
     // Log safe diagnostics to client console without leaking secrets to the DOM
     console.error("[AppError] Captured unhandled error boundary exception:", {
       message: error.message,
       digest: error.digest,
       timestamp: new Date().toISOString(),
     });
-  }, [error]);
+  }, [error, staleChunk]);
 
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-4 sm:p-6">
@@ -46,7 +57,7 @@ export default function AppError({
           <Button
             variant="primary"
             icon={<RotateCcw className="h-4 w-4" />}
-            onClick={() => reset()}
+            onClick={() => (staleChunk ? window.location.reload() : reset())}
             className="w-full sm:w-auto min-h-[44px] justify-center"
           >
             Try again

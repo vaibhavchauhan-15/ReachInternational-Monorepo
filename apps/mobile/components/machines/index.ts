@@ -9,7 +9,6 @@ export * from './DeleteMachineDialog';
 export * from './MachineImportModal';
 export * from './ClientSelectModal';
 export * from './MultiUserSelectModal';
-export * from './MachineCategoryModal';
 export * from './MachineExportModal';
 export * from './MobileMachineCardSkeleton';
 export * from './MachineHMRSkeleton';

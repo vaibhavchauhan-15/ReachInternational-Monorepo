@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getCurrentUser, isProfileIncomplete } from "@/lib/dal";
 import { AppShellClient } from "@/components/layout/AppShellClient";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -49,4 +54,3 @@ export default async function AppLayout({
     </TooltipProvider>
   );
 }
-

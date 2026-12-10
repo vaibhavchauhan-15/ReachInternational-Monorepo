@@ -103,13 +103,20 @@ check("StatusCard: elevated canvas, font-mono technical eyebrow, and focus ring"
 });
 
 // 8. OperatorDashboardView
-check("OperatorDashboardView: high-contrast Reach Sky Blue CTA button (no dark mode white-on-white bug)", () => {
+check("OperatorDashboardView: single assigned-shifts card, zero AlertWidget/StatusCard/machine/client/status strip, high-contrast CTA", () => {
   const content = fs.readFileSync(path.join(webRoot, "components/dashboard/operator/OperatorDashboardView.tsx"), "utf8");
   assert.match(content, /bg-\[var\(--color-primary\)\] text-white/);
   assert.doesNotMatch(content, /bg-\[var\(--color-ink\)\] text-white/);
   assert.match(content, /min-h-\[44px\]/);
   assert.match(content, /font-mono/);
   assert.match(content, /bg-\[var\(--color-canvas-elevated\)\]/);
+  assert.doesNotMatch(content, /<AlertWidget/);
+  assert.doesNotMatch(content, /<StatusCard/);
+  assert.doesNotMatch(content, /ASSIGNED MACHINE/);
+  assert.doesNotMatch(content, /CLIENT &amp; WORKSITE/);
+  assert.doesNotMatch(content, /Pending Submission/);
+  assert.match(content, /operator-shift-overview-card/);
+  assert.match(content, /Today&apos;s Assigned Shifts/);
 });
 
 // 9. All Other Role Dashboard Views (Super Admin, Admin, Manager, Supervisor, HR)
@@ -124,7 +131,7 @@ check("Role Views: font-mono technical eyebrows and standardized grid gaps", () 
 
   for (const view of views) {
     const content = fs.readFileSync(path.join(webRoot, view), "utf8");
-    assert.match(content, /font-mono text-\[var\(--color-mute\)\] uppercase tracking-wider/, `Missing font-mono technical eyebrow in ${view}`);
+    assert.match(content, /font-mono text-\[var\(--color-(?:mute|body)\)\] uppercase tracking-wider/, `Missing font-mono technical eyebrow in ${view}`);
     assert.match(content, /gap-3 sm:gap-3\.5 lg:gap-4/, `Missing standard gap spacing in ${view}`);
   }
 });

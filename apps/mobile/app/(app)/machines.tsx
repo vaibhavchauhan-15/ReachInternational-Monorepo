@@ -39,7 +39,6 @@ import {
   MachineImportModal,
   MachineExportModal,
   DeleteMachineDialog,
-  MachineCategoryModal,
   MobileMachineListSkeleton,
   MachineKPIStrip,
 } from '../../components/machines';
@@ -66,7 +65,6 @@ import {
   FileSpreadsheet,
   AlertCircle,
   RefreshCw,
-  FolderTree,
 } from '../../components/ui/icon';
 import {
   useMachinesData,
@@ -291,8 +289,6 @@ export default function MachinesScreen() {
   const [importModalMounted, setImportModalMounted] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportModalMounted, setExportModalMounted] = useState(false);
-  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [categoryModalMounted, setCategoryModalMounted] = useState(false);
   const [meterMachine, setMeterMachine] = useState<any | null>(null);
 
   const anyOverlayOpen =
@@ -301,7 +297,6 @@ export default function MachinesScreen() {
     Boolean(deleteMachineTarget) ||
     importModalOpen ||
     exportModalOpen ||
-    categoryModalOpen ||
     Boolean(meterMachine);
 
   // Dynamic Supervisor Options for Filter Sidebar
@@ -474,18 +469,6 @@ export default function MachinesScreen() {
       });
     }
 
-    if (canEditSpecs) {
-      list.push({
-        id: 'manage-categories',
-        label: 'Manage Categories',
-        icon: <FolderTree size={16} color={theme.colors.ink} />,
-        onPress: () => {
-          setCategoryModalMounted(true);
-          setCategoryModalOpen(true);
-        },
-      });
-    }
-
     list.push({
       id: 'refresh-fleet',
       label: operatorView ? 'Refresh Machine' : 'Refresh Fleet',
@@ -529,7 +512,6 @@ export default function MachinesScreen() {
     return list;
   }, [
     canCreate,
-    canEditSpecs,
     canExport,
     canImport,
     canViewFleet,
@@ -1073,14 +1055,6 @@ export default function MachinesScreen() {
               isDeletingRef.current = false;
             }
           }}
-        />
-      )}
-
-      {/* Machine Categories Management Modal (EDIT_SPECS capability) */}
-      {categoryModalMounted && canEditSpecs && (
-        <MachineCategoryModal
-          visible={categoryModalOpen}
-          onClose={() => setCategoryModalOpen(false)}
         />
       )}
 

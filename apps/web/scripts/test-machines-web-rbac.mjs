@@ -222,7 +222,7 @@ check(
   "supervisor assignment reads must be limited to supervised machines"
 );
 check(
-  filtersDal.includes('"active-operator-machine-assignments-v4"'),
+  filtersDal.includes('"active-operator-machine-assignments-v5"'),
   "assignment cache key must be bumped when scoping changes"
 );
 check(

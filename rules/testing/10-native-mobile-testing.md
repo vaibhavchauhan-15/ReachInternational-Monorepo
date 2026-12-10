@@ -1,13 +1,13 @@
 # Native Mobile Application Testing Standards
 
-> **VERIFICATION STANDARDS FOR EXPO SDK 57, REACT NATIVE, ANDROID & IOS APPS**  
+> **VERIFICATION STANDARDS FOR EXPO SDK 58, REACT NATIVE 0.88, ANDROID & IOS APPS**  
 > *Cross-references [`apps/mobile/AGENTS.md`](../../apps/mobile/AGENTS.md) and the agent skill [`.agents/skills/native-backend-architecture/SKILL.md`](../../.agents/skills/native-backend-architecture/SKILL.md). Mobile testing requires physical touch and platform-specific device validation.*
 
 ---
 
 ## 1. Purpose
 
-The purpose of ReachInternational's Native Mobile Testing standards is to ensure the **Expo SDK 57 / React Native 0.86 application operates with rock-solid stability, zero unhandled red-screen exceptions, proper hardware keystore token encryption, and dependable offline resilience** across both Android and iOS devices.
+The purpose of ReachInternational's Native Mobile Testing standards is to ensure the **Expo SDK 58 / React Native 0.88 application operates with rock-solid stability, zero unhandled red-screen exceptions, proper hardware keystore token encryption, and dependable offline resilience** across both Android and iOS devices.
 
 ---
 
@@ -78,7 +78,8 @@ The purpose of ReachInternational's Native Mobile Testing standards is to ensure
 
 ## 5. Recommended Tools
 
-- **Mobile Test Suite**: Node-based component and workflow invariant runners (`run-tests.mjs`)
+- **Maestro Native Mobile E2E**: `apps/mobile/.maestro/` (`01-auth-login.yaml`, `02-navigation-and-theme.yaml`, `03-operations-and-sheets.yaml`, `04-offline-and-sync.yaml`) executed via `pnpm qa:maestro` or `.github/workflows/qa-release.yml`
+- **Mobile Test Suite**: Node-based component and workflow invariant runners (`apps/mobile/test/run-tests.mjs` — 377+ assertions)
 - **Expo Tools**: `expo start`, `expo run:android`, `expo run:ios`
 - **Typography & Ergonomics Linters**: `check-typography.mjs`, `test-touch-haptics.mjs`
 
@@ -87,16 +88,19 @@ The purpose of ReachInternational's Native Mobile Testing standards is to ensure
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Complete mobile test suite (357 scenarios)
+# 1. Complete mobile unit & invariant test suite (377+ scenarios)
 node apps/mobile/test/run-tests.mjs
 
-# 2. Verify zero raw typography properties in StyleSheet.create
+# 2. Maestro native mobile E2E flows (validates YAML statically if device/CLI absent)
+pnpm qa:maestro
+
+# 3. Verify zero raw typography properties in StyleSheet.create
 node scripts/check-typography.mjs
 
-# 3. Verify touch ergonomics and haptics
+# 4. Verify touch ergonomics and haptics
 node scripts/test-touch-haptics.mjs
 
-# 4. Run targeted workflow tests
+# 5. Run targeted workflow tests
 node apps/mobile/test/test-auth-workflows.mjs
 node apps/mobile/test/test-shift-workflows.mjs
 node apps/mobile/test/test-machines-workflows.mjs
@@ -104,7 +108,7 @@ node apps/mobile/test/test-settings-workflows.mjs
 node apps/mobile/test/test-client-details-workflows.mjs
 node apps/mobile/test/test-document-viewer-workflows.mjs
 
-# 5. Typecheck mobile application
+# 6. Typecheck mobile application
 pnpm --filter @reachinternational/mobile typecheck
 ```
 

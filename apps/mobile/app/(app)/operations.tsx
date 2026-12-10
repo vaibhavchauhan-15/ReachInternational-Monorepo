@@ -54,6 +54,8 @@ import {
   isAdminRole,
   isManagerOrAbove,
   isSupervisorOrAbove,
+  isRouteAllowedForRole,
+  getMobileRoleHomeRoute,
 } from '@reachinternational/permissions';
 
 export type OpsTab = 'entry' | 'history' | 'today';
@@ -99,6 +101,14 @@ export default function OperationsScreen() {
   const { theme, isDark } = useTheme();
   const { role, user, userProfile } = useAuth();
   const router = useRouter();
+  const isAuthorizedForScreen = !role || isRouteAllowedForRole('/operations', role as any);
+
+  useEffect(() => {
+    if (role && !isAuthorizedForScreen) {
+      router.replace(getMobileRoleHomeRoute(role) as any);
+    }
+  }, [role, isAuthorizedForScreen, router]);
+
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -414,6 +424,10 @@ export default function OperationsScreen() {
     },
     [router, chrome]
   );
+
+  if (role && !isAuthorizedForScreen) {
+    return null;
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>

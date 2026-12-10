@@ -854,7 +854,7 @@ export async function deleteUser(userId: string): Promise<UserFormState> {
     // Get user details before deletion
     const { data: targetUser, error: fetchError } = await supabase
       .from("users")
-      .select("*")
+      .select("id, full_name, email, role, machine_category, monthly_salary")
       .eq("id", userId)
       .single();
 
@@ -917,7 +917,7 @@ export async function editUser(userId: string, formData: FormData): Promise<User
     // Get user details
     const { data: targetUser, error: fetchError } = await supabase
       .from("users")
-      .select("*")
+      .select("id, full_name, email, role, machine_category, monthly_salary")
       .eq("id", userId)
       .single();
 
@@ -995,23 +995,7 @@ export async function editUser(userId: string, formData: FormData): Promise<User
 
     const adminSupabase = createSupabaseAdminClient();
 
-    // Indexed O(1) duplicate mobile check for other user accounts (id != userId)
-    const normalizedPhone = extractNormalizedPhone10(phone) || digitsOnly;
-    const { data: existingPhoneUser } = normalizedPhone
-      ? await adminSupabase
-          .from("users")
-          .select("id")
-          .neq("id", userId)
-          .eq("phone_normalized", normalizedPhone)
-          .limit(1)
-          .maybeSingle()
-      : { data: null };
-
-    if (existingPhoneUser) {
-      return { error: "Another user account with this mobile number already exists." };
-    }
-
-    // Validate Aadhaar & Licence
+    // Validate Aadhaar & Licence format synchronously, then run duplicate checks + state resolution in parallel
     let cleanAadhaar: string | null = null;
     if (aadhaarNumber) {
       const aadhaarResult = validateAadhaarNumber(aadhaarNumber);
@@ -1019,22 +1003,10 @@ export async function editUser(userId: string, formData: FormData): Promise<User
         return { error: aadhaarResult.error || "Please enter a valid 12-digit Aadhaar number." };
       }
       cleanAadhaar = aadhaarResult.clean || null;
-
-      if (cleanAadhaar) {
-        const { data: existingAadhaar } = await adminSupabase
-          .from("users")
-          .select("id")
-          .neq("id", userId)
-          .eq("aadhaar_number", cleanAadhaar)
-          .maybeSingle();
-
-        if (existingAadhaar) {
-          return { error: "Another user account with this Aadhaar number already exists." };
-        }
-      }
     }
 
     let formattedLicense: string | null = null;
+    let licenseLookupValue: string | null = null;
     if (role === "operator" && !licenseNumber) {
       return { error: "Driving licence number is required for operator accounts." };
     }
@@ -1044,43 +1016,65 @@ export async function editUser(userId: string, formData: FormData): Promise<User
         return { error: licResult.error || "Please enter a valid driving licence number." };
       }
       formattedLicense = licResult.formatted || licenseNumber.trim().toUpperCase();
-
-      const { data: existingLic } = await adminSupabase
-        .from("users")
-        .select("id")
-        .neq("id", userId)
-        .ilike("license_number", licResult.clean || licenseNumber.trim())
-        .maybeSingle();
-
-      if (existingLic) {
-        return { error: "Another user account with this driving licence number already exists." };
-      }
+      licenseLookupValue = licResult.clean || licenseNumber.trim();
     }
-    
-    // Resolve state_id and normalized state name from states table
-    const stateInfo = await resolveStateInfo(adminSupabase, state, formData.get("state_id") as string);
 
-    // Update auth user metadata
+    const normalizedPhone = extractNormalizedPhone10(phone) || digitsOnly;
+    const [phoneDupRes, aadhaarDupRes, licDupRes, stateInfo] = await Promise.all([
+      normalizedPhone
+        ? adminSupabase
+            .from("users")
+            .select("id")
+            .neq("id", userId)
+            .eq("phone_normalized", normalizedPhone)
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      cleanAadhaar
+        ? adminSupabase
+            .from("users")
+            .select("id")
+            .neq("id", userId)
+            .eq("aadhaar_number", cleanAadhaar)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      licenseLookupValue
+        ? adminSupabase
+            .from("users")
+            .select("id")
+            .neq("id", userId)
+            .ilike("license_number", licenseLookupValue)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      resolveStateInfo(adminSupabase, state, formData.get("state_id") as string),
+    ]);
+
+    if (phoneDupRes.data) {
+      return { error: "Another user account with this mobile number already exists." };
+    }
+    if (aadhaarDupRes.data) {
+      return { error: "Another user account with this Aadhaar number already exists." };
+    }
+    if (licDupRes.data) {
+      return { error: "Another user account with this driving licence number already exists." };
+    }
+
+    // Update auth user metadata (omit Aadhaar, driving licence, and salary PII from JWT user_metadata; sync server-only app_metadata.role)
+    const canAssignRequestedRole = Boolean(role && (currentUser.role === "super_admin" || role !== "super_admin"));
     const { error: authError } = await adminSupabase.auth.admin.updateUserById(userId, {
-      user_metadata: { 
-        full_name: fullName, 
+      user_metadata: {
+        full_name: fullName,
         phone: phone || null,
-        street: street || null,
-        address: street || null,
-        shift_start_time: shiftStartTime,
-        shift_end_time: shiftEndTime,
-        monthly_salary: monthlySalary,
         city,
         district,
         state: stateInfo.state,
         state_id: stateInfo.state_id,
         location: `${city}, ${district}, ${stateInfo.state}`,
-        aadhaar_number: cleanAadhaar,
-        license_number: formattedLicense,
         supervisor_id: supervisorId,
         machine_category: machineCategory,
-        ...(role && (currentUser.role === "super_admin" || role !== "super_admin") ? { role } : {}),
-      }
+        ...(canAssignRequestedRole ? { role } : {}),
+      },
+      ...(canAssignRequestedRole ? { app_metadata: { role } } : {}),
     });
     
     if (authError) {
@@ -1428,6 +1422,9 @@ import { getUserList, type UserListParams } from "@/lib/queries/users";
 export async function exportUsersFilteredAction(params: Omit<UserListParams, "page" | "pageSize"> = {}) {
   const currentUser = await getCurrentUser();
   if (!currentUser) throw new Error("Unauthorized");
+  if (!["super_admin", "admin", "manager", "hr", "supervisor"].includes(currentUser.role)) {
+    throw new Error("Forbidden: Insufficient permissions to export users");
+  }
 
   const result = await getUserList({ ...params, page: 1, pageSize: 10000 });
 
@@ -1461,6 +1458,9 @@ export async function searchUsersServerAction(
 ): Promise<{ users: User[]; total: number; totalPages: number }> {
   const currentUser = await getCurrentUser();
   if (!currentUser) throw new Error("Unauthorized");
+  if (!["super_admin", "admin", "manager", "hr", "supervisor"].includes(currentUser.role)) {
+    throw new Error("Forbidden: Insufficient permissions to search users");
+  }
 
   const trimmed = query.trim();
   if (!trimmed) {
@@ -1646,6 +1646,12 @@ export async function getUserAssignedMachinesAction(
   role?: string
 ): Promise<{ machines: UserMachineItem[]; error?: string }> {
   try {
+    const currentUser = await getCurrentUser();
+    if (!currentUser) return { machines: [], error: "Unauthorized" };
+    const isStaff = ["super_admin", "admin", "manager", "hr", "supervisor"].includes(currentUser.role);
+    if (!isStaff && currentUser.id !== userId) {
+      return { machines: [], error: "Forbidden" };
+    }
     const machines = await getUserAssignedMachines(userId, role);
     return { machines };
   } catch (err: any) {
@@ -1660,6 +1666,12 @@ export async function getUserSupervisedOperatorsAction(
   supervisorId: string
 ): Promise<{ operators: SupervisedOperatorItem[]; error?: string }> {
   try {
+    const currentUser = await getCurrentUser();
+    if (!currentUser) return { operators: [], error: "Unauthorized" };
+    const isManagement = ["super_admin", "admin", "manager", "hr"].includes(currentUser.role);
+    if (!isManagement && !(currentUser.role === "supervisor" && currentUser.id === supervisorId)) {
+      return { operators: [], error: "Forbidden" };
+    }
     const operators = await getUserSupervisedOperators(supervisorId);
     return { operators };
   } catch (err: any) {
@@ -1675,6 +1687,12 @@ export async function getUserAssignmentsAction(
   userId: string
 ): Promise<{ assignments: UserAssignmentItem[]; error?: string }> {
   try {
+    const currentUser = await getCurrentUser();
+    if (!currentUser) return { assignments: [], error: "Unauthorized" };
+    const isStaff = ["super_admin", "admin", "manager", "hr", "supervisor"].includes(currentUser.role);
+    if (!isStaff && currentUser.id !== userId) {
+      return { assignments: [], error: "Forbidden" };
+    }
     const assignments = await getUserAssignments(userId);
     return { assignments };
   } catch (err: any) {

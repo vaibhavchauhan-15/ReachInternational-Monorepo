@@ -12,10 +12,83 @@ concurrency:
 
 jobs:
   validate:
-    name: Validation, Lint, Test & Build Suite
+    name: Level 1 & Unit/DB Validation
     runs-on: ubuntu-latest
-    # Live-DB suites (Dev Supabase project) need the service-role key. They run
-    # only when the secret is configured; forks without secrets skip them safely.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+      UPLOAD_SESSION_SECRET: ${{ secrets.UPLOAD_SESSION_SECRET }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+
+      - name: Install Monorepo Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Static Secret & Client-Boundary Scan
+        run: pnpm qa:secrets
+
+      - name: Workspace Typecheck Validation
+        run: pnpm typecheck
+
+      - name: Workspace Lint Validation
+        run: pnpm lint
+
+      - name: Typography & Touch Ergonomics Guards
+        run: |
+          pnpm check:type
+          node scripts/test-touch-haptics.mjs
+
+      - name: Parity Rules, Skills & Security Links Validation
+        run: |
+          node scripts/verify-security-links.mjs
+          node scripts/test-parity-rules-and-skills.mjs
+
+      - name: Shared Packages Unit Tests
+        run: |
+          pnpm --filter @reachinternational/design-tokens test
+          pnpm --filter @reachinternational/permissions test
+          pnpm --filter @reachinternational/validation test
+          pnpm --filter @reachinternational/utils test
+
+      - name: Run Mobile Test Suite & Maestro Static Validation
+        run: |
+          node apps/mobile/test/run-tests.mjs
+          node scripts/qa-maestro.mjs
+
+      # Full monorepo acceptance battery (static + live Dev DB suites).
+      - name: Full Monorepo Test Suite
+        if: ${{ env.SUPABASE_SECRET_KEY != '' }}
+        run: pnpm test
+
+      # Supply-chain gate: fail on high/critical advisories only.
+      - name: Dependency Vulnerability Audit
+        run: pnpm audit --audit-level=high
+
+      - name: Web Application Build Validation
+        run: pnpm --filter @reachinternational/web build
+
+  web-e2e-qa:
+    name: Web E2E, RBAC, Responsive, Axe-core & Security Headers (Chromium)
+    needs: validate
+    runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -43,34 +116,19 @@ jobs:
       - name: Install Monorepo Dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Workspace Typecheck Validation
-        run: pnpm typecheck
+      - name: Install Playwright Chromium
+        run: pnpm --filter @reachinternational/web exec playwright install --with-deps chromium
 
-      - name: Workspace Lint Validation
-        run: pnpm lint
-
-      - name: Typography Guard Validation
-        run: pnpm check:type
-
-      - name: Design Tokens Invariant Test Suite
-        run: pnpm --filter @reachinternational/design-tokens test
-
-      - name: Run Mobile Test Suite
-        run: node apps/mobile/run-tests.mjs
-
-      - name: Run Permissions RBAC Test Suite
-        run: pnpm --filter @reachinternational/permissions test
-
-      # Full monorepo acceptance battery (static + live Dev DB suites).
-      - name: Full Monorepo Test Suite
-        if: ${{ env.SUPABASE_SECRET_KEY != '' }}
-        run: pnpm test
-
-      # Supply-chain gate: fail on high/critical advisories only. Moderate
-      # advisories currently gate nothing reachable at runtime (build tooling).
-      - name: Dependency Vulnerability Audit
-        run: pnpm audit --audit-level=high
-
-      - name: Web Application Build Validation
+      - name: Build Web Application for E2E
         run: pnpm --filter @reachinternational/web build
 
+      - name: Run Playwright E2E, RBAC, Responsive, A11y & Security Suites
+        run: pnpm --filter @reachinternational/web exec playwright test e2e/01-public-and-seo.spec.ts e2e/02-auth-and-rbac.spec.ts e2e/03-critical-workflows.spec.ts e2e/04-responsive-and-themes.spec.ts e2e/05-accessibility-axe.spec.ts e2e/06-security-headers-and-api.spec.ts --project=chromium
+
+      - name: Upload Playwright Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-chromium
+          path: apps/web/playwright-report/
+          retention-days: 14

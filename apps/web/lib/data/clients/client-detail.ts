@@ -633,7 +633,7 @@ export function getCachedClientShiftCodes(id: string) {
       const supabase = createSupabaseAdminClient();
       const { data, error } = await supabase
         .from("client_shift_codes")
-        .select("*")
+        .select("id, client_id, code, name, start_time, end_time, crosses_midnight, scheduled_minutes, normal_minutes, display_order, is_active, created_at, updated_at")
         .eq("client_id", id)
         .order("display_order", { ascending: true })
         .order("code", { ascending: true });

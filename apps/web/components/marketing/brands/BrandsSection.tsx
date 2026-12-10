@@ -218,7 +218,7 @@ export function BrandsSection() {
           </span>
           <Link
             href="/#awp-section"
-            className="inline-flex items-center gap-1 font-semibold text-[var(--brand-blue,#008CFC)] hover:underline group"
+            className="inline-flex items-center gap-1 font-semibold text-[var(--text-link,#005aa3)] hover:underline group"
           >
             <span>Explore Certified Fleet</span>
             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />

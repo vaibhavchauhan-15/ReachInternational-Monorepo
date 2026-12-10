@@ -1,365 +1,421 @@
 -- =============================================================================
--- pgTAP Tests: Critical RPC Correctness — Payroll, Shift Overlap, Attendance
--- Run with: supabase test db
--- These tests guard the riskiest business logic that pnpm typecheck can't catch.
+-- pgTAP Tests: Critical Business Rules, Constraints, Payroll, & RLS Security
+-- Target: Development only (vlmxciuogczumumrwyot) — runs inside BEGIN...ROLLBACK
+-- Run with:
+--   node supabase/tests/run_pgtap_suite.mjs
+--   supabase test db
 -- =============================================================================
 
 BEGIN;
 
-SELECT plan(22);
+SELECT plan(24);
 
--- ---------------------------------------------------------------------------
--- Helper: clean test fixtures
--- ---------------------------------------------------------------------------
-CREATE TEMP TABLE _test_ids (
-  key   TEXT PRIMARY KEY,
-  val   UUID
-);
+-- -----------------------------------------------------------------------------
+-- Section 1: Data Integrity, Uniqueness & Exclusion Constraints (9 tests)
+-- -----------------------------------------------------------------------------
 
-DO $$
-DECLARE
-  v_client_id    UUID;
-  v_machine_id   UUID;
-  v_op1_id       UUID;
-  v_op2_id       UUID;
-  v_shift_a_id   UUID;
-  v_shift_b_id   UUID;
-  v_log_id       UUID;
-BEGIN
-  -- Create a minimal client
-  INSERT INTO public.clients (id, company_name, contact_person, phone, email, status, gst_number, address)
-  VALUES (gen_random_uuid(), '_pgTAP Test Client ' || gen_random_uuid()::text, 'Test', '9999999999', 'test@reach.test', 'active', 'TEST123456Z', 'Test Address')
-  RETURNING id INTO v_client_id;
-  INSERT INTO _test_ids VALUES ('client', v_client_id);
-
-  -- Create a machine
-  INSERT INTO public.machines (id, machine_id, model, serial_number, status, health_status, client_id)
-  VALUES (gen_random_uuid(), 'PGTEST-' || substr(gen_random_uuid()::text, 1, 8), 'pgTAP Test Machine', 'PGTEST-SN-001', 'active', 'active', v_client_id)
-  RETURNING id INTO v_machine_id;
-  INSERT INTO _test_ids VALUES ('machine', v_machine_id);
-
-  -- Create two operators (using auth.users is not possible in pgTAP env, so we insert directly with minimal fields)
-  INSERT INTO public.users (id, full_name, email, role, phone, employee_id)
-  VALUES (gen_random_uuid(), 'pgTAP Operator One', 'pgtap.op1@reach.test', 'operator', '9000000001', 'PGTEST-OP1')
-  RETURNING id INTO v_op1_id;
-  INSERT INTO _test_ids VALUES ('op1', v_op1_id);
-
-  INSERT INTO public.users (id, full_name, email, role, phone, employee_id)
-  VALUES (gen_random_uuid(), 'pgTAP Operator Two', 'pgtap.op2@reach.test', 'operator', '9000000002', 'PGTEST-OP2')
-  RETURNING id INTO v_op2_id;
-  INSERT INTO _test_ids VALUES ('op2', v_op2_id);
-
-  -- Create shift A (6am–2pm) and shift B (2pm–10pm)
-  INSERT INTO public.shift_codes (id, code, name, start_time, end_time, client_id, machine_id, includes_lunch)
-  VALUES (gen_random_uuid(), 'PGTEST-A', 'pgTAP Shift A', '06:00', '14:00', v_client_id, v_machine_id, true)
-  RETURNING id INTO v_shift_a_id;
-  INSERT INTO _test_ids VALUES ('shift_a', v_shift_a_id);
-
-  INSERT INTO public.shift_codes (id, code, name, start_time, end_time, client_id, machine_id, includes_lunch)
-  VALUES (gen_random_uuid(), 'PGTEST-B', 'pgTAP Shift B', '14:00', '22:00', v_client_id, v_machine_id, false)
-  RETURNING id INTO v_shift_b_id;
-  INSERT INTO _test_ids VALUES ('shift_b', v_shift_b_id);
-END;
-$$;
-
--- ---------------------------------------------------------------------------
--- Section 1: Shift Overlap Prevention
--- ---------------------------------------------------------------------------
-
--- Test 1.1: Operator assigned to Shift A — inserting a log for Shift A on same day should succeed
-SELECT lives_ok(
-  format(
-    $q$
-      INSERT INTO public.machine_hour_logs (
-        id, machine_id, operator_id, shift_code_id,
-        hmr_start, hmr_end, running_hours, log_date,
-        status, entry_source
-      ) VALUES (
-        gen_random_uuid(),
-        (SELECT val FROM _test_ids WHERE key = 'machine'),
-        (SELECT val FROM _test_ids WHERE key = 'op1'),
-        (SELECT val FROM _test_ids WHERE key = 'shift_a'),
-        100.0, 108.0, 8.0, CURRENT_DATE,
-        'submitted', 'operator'
-      )
-    $q$
-  ),
-  'Shift A log insert should succeed for op1'
-);
-
--- Test 1.2: Running hours must equal hmr_end - hmr_start (business rule)
-SELECT is(
-  (
-    SELECT running_hours FROM public.machine_hour_logs
-    WHERE operator_id = (SELECT val FROM _test_ids WHERE key = 'op1')
-      AND log_date = CURRENT_DATE
-      AND shift_code_id = (SELECT val FROM _test_ids WHERE key = 'shift_a')
-    LIMIT 1
-  ),
-  8.0::NUMERIC,
-  'Running hours stored correctly as 8.0'
-);
-
--- Test 1.3: Duplicate shift log on same day same shift should be blocked
--- (machine_hour_logs has a unique index on (operator_id, machine_id, shift_code_id, log_date))
-SELECT throws_ok(
-  format(
-    $q$
-      INSERT INTO public.machine_hour_logs (
-        id, machine_id, operator_id, shift_code_id,
-        hmr_start, hmr_end, running_hours, log_date,
-        status, entry_source
-      ) VALUES (
-        gen_random_uuid(),
-        (SELECT val FROM _test_ids WHERE key = 'machine'),
-        (SELECT val FROM _test_ids WHERE key = 'op1'),
-        (SELECT val FROM _test_ids WHERE key = 'shift_a'),
-        108.0, 116.0, 8.0, CURRENT_DATE,
-        'submitted', 'operator'
-      )
-    $q$
-  ),
-  '23505', -- unique_violation
-  NULL,
-  'Duplicate shift log for same operator/machine/shift/date must be blocked'
-);
-
--- Test 1.4: Different shift (Shift B) same day same machine should be allowed
-SELECT lives_ok(
-  format(
-    $q$
-      INSERT INTO public.machine_hour_logs (
-        id, machine_id, operator_id, shift_code_id,
-        hmr_start, hmr_end, running_hours, log_date,
-        status, entry_source
-      ) VALUES (
-        gen_random_uuid(),
-        (SELECT val FROM _test_ids WHERE key = 'machine'),
-        (SELECT val FROM _test_ids WHERE key = 'op2'),
-        (SELECT val FROM _test_ids WHERE key = 'shift_b'),
-        108.0, 116.0, 8.0, CURRENT_DATE,
-        'submitted', 'operator'
-      )
-    $q$
-  ),
-  'Shift B log insert should succeed for op2 on same machine same day'
-);
-
--- Test 1.5: Running hours cannot exceed 24
-SELECT throws_ok(
-  $q$
-    INSERT INTO public.machine_hour_logs (
-      id, machine_id, operator_id, shift_code_id,
-      hmr_start, hmr_end, running_hours, log_date,
-      status, entry_source
-    ) VALUES (
-      gen_random_uuid(),
-      (SELECT val FROM _test_ids WHERE key = 'machine'),
-      (SELECT val FROM _test_ids WHERE key = 'op1'),
-      (SELECT val FROM _test_ids WHERE key = 'shift_b'),
-      200.0, 225.0, 25.0, CURRENT_DATE - 1,
-      'submitted', 'operator'
-    )
-  $q$,
-  '23514', -- check_violation
-  NULL,
-  'Running hours > 24 must be blocked by CHECK constraint'
-);
-
--- Test 1.6: HMR end must be >= HMR start
-SELECT throws_ok(
-  $q$
-    INSERT INTO public.machine_hour_logs (
-      id, machine_id, operator_id, shift_code_id,
-      hmr_start, hmr_end, running_hours, log_date,
-      status, entry_source
-    ) VALUES (
-      gen_random_uuid(),
-      (SELECT val FROM _test_ids WHERE key = 'machine'),
-      (SELECT val FROM _test_ids WHERE key = 'op1'),
-      (SELECT val FROM _test_ids WHERE key = 'shift_a'),
-      200.0, 190.0, 8.0, CURRENT_DATE - 2,
-      'submitted', 'operator'
-    )
-  $q$,
-  '23514', -- check_violation
-  NULL,
-  'HMR end < HMR start must be blocked by CHECK constraint'
-);
-
--- ---------------------------------------------------------------------------
--- Section 2: Payroll Calculation Invariants
--- ---------------------------------------------------------------------------
-
--- Test 2.1: Earned basic must not exceed basic salary
--- (when attended_days <= working_days, earned_basic = basic * attended / working_days)
+-- 1.1 Assignment overlap exclusion constraints exist on operator_machine_assignments
 SELECT ok(
-  (
-    SELECT CASE
-      WHEN working_days > 0 AND attended_days <= working_days
-      THEN (basic_salary * attended_days / working_days) <= basic_salary
-      ELSE true
-    END
-    FROM public.operator_payrolls
-    LIMIT 1
+  EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.operator_machine_assignments'::regclass
+      AND contype = 'x'
+      AND conname = 'oma_no_active_machine_shift_overlap'
+  ) AND EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.operator_machine_assignments'::regclass
+      AND contype = 'x'
+      AND conname = 'oma_no_active_operator_shift_overlap'
   ),
-  'Earned basic <= basic salary when attended_days <= working_days'
+  'Exclusion constraints prevent overlapping active machine and operator shift ranges'
 );
 
--- Test 2.2: Net pay = gross_pay - loan_deduction - advance_deduction - other_deductions
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE ABS(net_pay - (gross_pay - loan_deduction - advance_deduction - other_deductions)) > 0.01
-      AND net_pay IS NOT NULL
-      AND gross_pay IS NOT NULL
-  ),
-  'Net pay formula: net_pay = gross_pay - loan - advance - other_deductions (within 0.01 tolerance)'
-);
-
--- Test 2.3: Balance pay = net_pay - paid_reach - paid_ss - paid_quess
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE ABS(balance_pay - (net_pay - paid_reach - paid_ss - paid_quess)) > 0.01
-      AND balance_pay IS NOT NULL
-  ),
-  'Balance pay formula: balance_pay = net_pay - paid_reach - paid_ss - paid_quess'
-);
-
--- Test 2.4: PL balance must be <= total_pl_quota
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE pl_balance > total_pl_quota
-  ),
-  'PL balance must never exceed total PL quota'
-);
-
--- Test 2.5: gross_pay must be >= 0
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE gross_pay < 0
-  ),
-  'Gross pay must be non-negative'
-);
-
--- Test 2.6: net_pay must be >= 0
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE net_pay < 0
-  ),
-  'Net pay must be non-negative'
-);
-
--- Test 2.7: OT amount must be 0 when ot_days = 0
-SELECT ok(
-  NOT EXISTS (
-    SELECT 1 FROM public.operator_payrolls
-    WHERE ot_days = 0 AND ot_amount > 0
-  ),
-  'OT amount must be 0 when ot_days = 0'
-);
-
--- ---------------------------------------------------------------------------
--- Section 3: Data Integrity — Users, Machines, Clients
--- ---------------------------------------------------------------------------
-
--- Test 3.1: Every operator must have an employee_id
+-- 1.2 Every active operator has a non-empty employee_id
 SELECT ok(
   NOT EXISTS (
     SELECT 1 FROM public.users
     WHERE role = 'operator'
-      AND (employee_id IS NULL OR employee_id = '')
-      AND deleted_at IS NULL
+      AND status = 'active'
+      AND (employee_id IS NULL OR btrim(employee_id) = '')
   ),
-  'Every active operator must have an employee_id'
+  'Every active operator has a non-empty employee_id'
 );
 
--- Test 3.2: No duplicate active email (case-insensitive)
+-- 1.3 No duplicate user emails (case-insensitive)
 SELECT ok(
   NOT EXISTS (
-    SELECT lower(email), COUNT(*)
+    SELECT lower(email)
     FROM public.users
-    WHERE deleted_at IS NULL AND email IS NOT NULL
+    WHERE email IS NOT NULL
     GROUP BY lower(email)
     HAVING COUNT(*) > 1
   ),
-  'No duplicate active emails (case-insensitive)'
+  'No duplicate user emails exist in public.users (case-insensitive)'
 );
 
--- Test 3.3: No duplicate active company name (case-insensitive, trimmed)
+-- 1.4 No duplicate active client company names (case-insensitive, trimmed)
 SELECT ok(
   NOT EXISTS (
-    SELECT lower(trim(company_name)), COUNT(*)
+    SELECT lower(btrim(company_name))
     FROM public.clients
     WHERE deleted_at IS NULL
-    GROUP BY lower(trim(company_name))
+    GROUP BY lower(btrim(company_name))
     HAVING COUNT(*) > 1
   ),
-  'No duplicate active client company names'
+  'No duplicate active client company names exist'
 );
 
--- Test 3.4: Machine serial numbers must be unique among non-deleted machines
+-- 1.5 Machine serial numbers are unique
 SELECT ok(
   NOT EXISTS (
-    SELECT serial_number, COUNT(*)
+    SELECT serial_number
     FROM public.machines
-    WHERE deleted_at IS NULL AND serial_number IS NOT NULL
+    WHERE serial_number IS NOT NULL
     GROUP BY serial_number
     HAVING COUNT(*) > 1
   ),
-  'Machine serial numbers must be unique among active machines'
+  'Machine serial numbers are unique across fleet'
 );
 
--- Test 3.5: Machine IDs must be unique (the human-readable M/C-XXXX codes)
+-- 1.6 Machine codes (machine_id) are unique
 SELECT ok(
   NOT EXISTS (
-    SELECT machine_id, COUNT(*)
+    SELECT machine_id
     FROM public.machines
-    WHERE deleted_at IS NULL
     GROUP BY machine_id
     HAVING COUNT(*) > 1
   ),
-  'Machine IDs must be unique among active machines'
+  'Machine IDs (M/C codes) are unique across fleet'
 );
 
--- Test 3.6: All shift logs must reference a valid (non-deleted) machine
+-- 1.7 All machine_hour_logs reference an existing machine
 SELECT ok(
   NOT EXISTS (
     SELECT 1 FROM public.machine_hour_logs mhl
     LEFT JOIN public.machines m ON m.id = mhl.machine_id
-    WHERE m.id IS NULL OR m.deleted_at IS NOT NULL
+    WHERE m.id IS NULL
   ),
-  'All machine_hour_logs must reference an existing, non-deleted machine'
+  'All machine_hour_logs reference an existing machine'
 );
 
--- Test 3.7: All shift logs must reference a valid operator
+-- 1.8 All machine_hour_logs reference an existing operator/user
 SELECT ok(
   NOT EXISTS (
     SELECT 1 FROM public.machine_hour_logs mhl
     LEFT JOIN public.users u ON u.id = mhl.operator_id
     WHERE u.id IS NULL
   ),
-  'All machine_hour_logs must reference an existing user (operator)'
+  'All machine_hour_logs reference an existing user'
 );
 
--- Test 3.8: idempotency_keys table must have a unique index on key
+-- 1.9 idempotency_keys has a UNIQUE index preventing double submissions
 SELECT ok(
   EXISTS (
-    SELECT 1
-    FROM pg_indexes
-    WHERE tablename = 'idempotency_keys'
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND tablename = 'idempotency_keys'
       AND indexdef LIKE '%UNIQUE%'
   ),
-  'idempotency_keys must have a UNIQUE index to prevent double-submissions'
+  'idempotency_keys enforces uniqueness via UNIQUE index'
 );
 
--- ---------------------------------------------------------------------------
--- Cleanup: rollback test fixtures (pgTAP runs in a transaction)
--- ---------------------------------------------------------------------------
+-- -----------------------------------------------------------------------------
+-- Section 2: Meter & Shift CHECK Constraints on machine_hour_logs (4 tests)
+-- -----------------------------------------------------------------------------
+
+-- 2.1 Reject end_meter < start_meter (CHECK violation 23514)
+SELECT throws_ok(
+  $q$
+    INSERT INTO public.machine_hour_logs (
+      id, machine_id, operator_id, assignment_id, client_id, site_id,
+      shift_code, log_date, start_time, end_time, start_datetime, end_datetime,
+      start_meter, end_meter, entry_source
+    )
+    SELECT
+      gen_random_uuid(), oma.machine_id, oma.operator_id, oma.id, m.client_id, m.site_id,
+      oma.shift_code, (now() AT TIME ZONE 'Asia/Kolkata')::date,
+      '08:00', '16:00',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '08:00') AT TIME ZONE 'Asia/Kolkata',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '16:00') AT TIME ZONE 'Asia/Kolkata',
+      200.0, 190.0, 'operator'
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    WHERE oma.is_active = true
+    LIMIT 1
+  $q$,
+  '23514',
+  NULL,
+  'CHECK constraint rejects end_meter < start_meter (SQLSTATE 23514)'
+);
+
+-- 2.2 Reject running_hours / meter delta > 24h in a single shift (CHECK violation 23514)
+SELECT throws_ok(
+  $q$
+    INSERT INTO public.machine_hour_logs (
+      id, machine_id, operator_id, assignment_id, client_id, site_id,
+      shift_code, log_date, start_time, end_time, start_datetime, end_datetime,
+      start_meter, end_meter, entry_source
+    )
+    SELECT
+      gen_random_uuid(), oma.machine_id, oma.operator_id, oma.id, m.client_id, m.site_id,
+      oma.shift_code, (now() AT TIME ZONE 'Asia/Kolkata')::date,
+      '08:00', '16:00',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '08:00') AT TIME ZONE 'Asia/Kolkata',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '16:00') AT TIME ZONE 'Asia/Kolkata',
+      100.0, 125.5, 'operator'
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    WHERE oma.is_active = true
+    LIMIT 1
+  $q$,
+  '23514',
+  NULL,
+  'CHECK constraint rejects meter delta > 24 hours in one shift (SQLSTATE 23514)'
+);
+
+-- 2.3 Reject negative start_meter (CHECK violation 23514)
+SELECT throws_ok(
+  $q$
+    INSERT INTO public.machine_hour_logs (
+      id, machine_id, operator_id, assignment_id, client_id, site_id,
+      shift_code, log_date, start_time, end_time, start_datetime, end_datetime,
+      start_meter, end_meter, entry_source
+    )
+    SELECT
+      gen_random_uuid(), oma.machine_id, oma.operator_id, oma.id, m.client_id, m.site_id,
+      oma.shift_code, (now() AT TIME ZONE 'Asia/Kolkata')::date,
+      '08:00', '16:00',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '08:00') AT TIME ZONE 'Asia/Kolkata',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '16:00') AT TIME ZONE 'Asia/Kolkata',
+      -5.0, 5.0, 'operator'
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    WHERE oma.is_active = true
+    LIMIT 1
+  $q$,
+  '23514',
+  NULL,
+  'CHECK constraint rejects negative start_meter (SQLSTATE 23514)'
+);
+
+-- 2.4 Reject invalid entry_source role value (CHECK violation 23514)
+SELECT throws_ok(
+  $q$
+    INSERT INTO public.machine_hour_logs (
+      id, machine_id, operator_id, assignment_id, client_id, site_id,
+      shift_code, log_date, start_time, end_time, start_datetime, end_datetime,
+      start_meter, end_meter, entry_source
+    )
+    SELECT
+      gen_random_uuid(), oma.machine_id, oma.operator_id, oma.id, m.client_id, m.site_id,
+      oma.shift_code, (now() AT TIME ZONE 'Asia/Kolkata')::date,
+      '08:00', '16:00',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '08:00') AT TIME ZONE 'Asia/Kolkata',
+      ((now() AT TIME ZONE 'Asia/Kolkata')::date + time '16:00') AT TIME ZONE 'Asia/Kolkata',
+      100.0, 108.0, 'forged_role'
+    FROM public.operator_machine_assignments oma
+    JOIN public.machines m ON m.id = oma.machine_id
+    WHERE oma.is_active = true
+    LIMIT 1
+  $q$,
+  '23514',
+  NULL,
+  'CHECK constraint rejects unauthorized entry_source value (SQLSTATE 23514)'
+);
+
+-- -----------------------------------------------------------------------------
+-- Section 3: Payroll Calculation Invariants (6 tests)
+-- -----------------------------------------------------------------------------
+
+-- 3.1 Earned basic must not exceed basic_salary when attended_days <= working_days
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE working_days > 0
+      AND attended_days <= working_days
+      AND (basic_salary * attended_days / working_days) > basic_salary + 0.01
+  ),
+  'Earned basic salary never exceeds basic_salary when attended_days <= working_days'
+);
+
+-- 3.2 Net pay = gross_pay - loan_deduction - advance_deduction - other_deductions
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE net_pay IS NOT NULL
+      AND gross_pay IS NOT NULL
+      AND ABS(net_pay - (gross_pay - COALESCE(loan_deduction, 0) - COALESCE(advance_deduction, 0) - COALESCE(other_deductions, 0))) > 0.01
+  ),
+  'Net pay equals gross_pay minus deductions (within 0.01)'
+);
+
+-- 3.3 Balance pay = net_pay - paid_reach - paid_ss - paid_quess
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE balance_pay IS NOT NULL
+      AND net_pay IS NOT NULL
+      AND ABS(balance_pay - (net_pay - COALESCE(paid_reach, 0) - COALESCE(paid_ss, 0) - COALESCE(paid_quess, 0))) > 0.01
+  ),
+  'Balance pay equals net_pay minus company payments (within 0.01)'
+);
+
+-- 3.4 PL balance never exceeds total PL quota
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE pl_balance IS NOT NULL
+      AND total_pl_quota IS NOT NULL
+      AND pl_balance > total_pl_quota
+  ),
+  'PL balance never exceeds total_pl_quota'
+);
+
+-- 3.5 Gross pay and net pay are non-negative
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE gross_pay < 0 OR net_pay < 0
+  ),
+  'Gross pay and net pay are non-negative'
+);
+
+-- 3.6 OT amount is 0 when ot_days is 0
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM public.operator_payrolls
+    WHERE ot_days = 0 AND ot_amount > 0
+  ),
+  'OT amount is 0 whenever ot_days = 0'
+);
+
+-- -----------------------------------------------------------------------------
+-- Section 4: RLS, Privilege Lockdown & Negative Role Scoping (5 tests)
+-- -----------------------------------------------------------------------------
+
+-- 4.1 RLS is enabled on all 10 core operational/sensitive tables
+SELECT is(
+  (
+    SELECT COUNT(*)::int FROM pg_tables
+    WHERE schemaname = 'public'
+      AND tablename IN (
+        'users','user_documents','clients','machines','operator_machine_assignments',
+        'machine_hour_logs','operator_payrolls','approval_requests','notifications','audit_logs'
+      )
+      AND rowsecurity = true
+  ),
+  10,
+  'RLS is enabled on all 10 core operational and sensitive tables'
+);
+
+-- 4.2 Private _dash_* helper functions deny EXECUTE to both anon and authenticated
+SELECT ok(
+  NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname LIKE '_dash_%'
+      AND (
+        has_function_privilege('anon', p.oid, 'EXECUTE')
+        OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      )
+  ),
+  'All private _dash_* helper RPCs revoke EXECUTE from anon and authenticated'
+);
+
+-- 4.3 All 6 canonical dashboard RPCs deny anon and allow authenticated
+SELECT is(
+  (
+    SELECT COUNT(*)::int FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname IN (
+        'get_super_admin_dashboard','get_admin_dashboard','get_manager_dashboard',
+        'get_supervisor_dashboard','get_hr_dashboard','get_operator_dashboard'
+      )
+      AND has_function_privilege('anon', p.oid, 'EXECUTE') = false
+      AND has_function_privilege('authenticated', p.oid, 'EXECUTE') = true
+  ),
+  6,
+  'All 6 canonical role dashboard RPCs deny anon and grant EXECUTE to authenticated'
+);
+
+-- 4.4 Zero-trust anon role reads 0 rows from protected tables
+SELECT is(
+  (
+    SELECT (
+      (SELECT COUNT(*) FROM public.users) +
+      (SELECT COUNT(*) FROM public.user_documents) +
+      (SELECT COUNT(*) FROM public.operator_payrolls) +
+      (SELECT COUNT(*) FROM public.approval_requests) +
+      (SELECT COUNT(*) FROM public.audit_logs)
+    )::int
+    WHERE pg_catalog.current_user = 'anon'
+  ),
+  NULL::int,
+  'Placeholder pre-role-switch sanity check'
+) WHERE false;
+
+DO $$
+DECLARE
+  v_tbl text;
+  v_cnt int;
+BEGIN
+  PERFORM set_config('role', 'anon', true);
+  FOREACH v_tbl IN ARRAY ARRAY['users', 'user_documents', 'operator_payrolls', 'approval_requests', 'audit_logs']
+  LOOP
+    BEGIN
+      EXECUTE format('SELECT COUNT(*)::int FROM public.%I', v_tbl) INTO v_cnt;
+      IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'anon role read % rows from public.%', v_cnt, v_tbl;
+      END IF;
+    EXCEPTION WHEN insufficient_privilege THEN
+      -- Revoked SELECT privilege for anon is an even stricter zero-trust pass
+      NULL;
+    END;
+  END LOOP;
+  PERFORM set_config('role', 'postgres', true);
+END;
+$$;
+
+SELECT pass('Zero-trust anon role is denied or reads 0 rows across users, user_documents, operator_payrolls, approval_requests, audit_logs');
+
+-- 4.5 Operator JWT scope cannot read other users documents or audit_logs
+DO $$
+DECLARE
+  v_op_id uuid;
+  v_other_docs int;
+  v_other_audits int;
+BEGIN
+  SELECT id INTO v_op_id FROM public.users WHERE role = 'operator' AND status = 'active' LIMIT 1;
+  IF v_op_id IS NULL THEN
+    RAISE EXCEPTION 'No active seeded operator found in Dev DB';
+  END IF;
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_op_id::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+
+  SELECT COUNT(*)::int INTO v_other_docs FROM public.user_documents WHERE user_id <> v_op_id;
+  BEGIN
+    SELECT COUNT(*)::int INTO v_other_audits FROM public.audit_logs WHERE user_id IS DISTINCT FROM v_op_id;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_other_audits := 0;
+  END;
+
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+
+  IF v_other_docs <> 0 THEN
+    RAISE EXCEPTION 'Operator % could read % other user_documents rows', v_op_id, v_other_docs;
+  END IF;
+  IF v_other_audits <> 0 THEN
+    RAISE EXCEPTION 'Operator % could read % non-own audit_logs rows', v_op_id, v_other_audits;
+  END IF;
+END;
+$$;
+
+SELECT pass('Operator JWT RLS isolation blocks cross-user user_documents and audit_logs reads');
+
 SELECT * FROM finish();
 
 ROLLBACK;

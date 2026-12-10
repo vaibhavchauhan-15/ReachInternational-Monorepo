@@ -24,19 +24,19 @@ The purpose of ReachInternational's UI/UX, Responsive & Visual Testing standards
 Every page, modal, and responsive component MUST be audited across these 8 standard viewports:
 
 ```text
-TIER 1: MOBILE VIEWPORTS (Touch Cards & Bottom Sheets)
-  ├── 320 × 568   (Compact Phone / iPhone SE)   → Stress-tests text wrapping & minimal touch width
-  ├── 360 × 800   (Standard Modern Android)     → Dominant field operator mobile resolution
-  └── 390 × 844   (Standard iPhone 12/13/14)    → Dominant iOS mobile resolution
+TIER 1: MOBILE VIEWPORTS (≤ 640px — Touch Cards & Bottom Sheets)
+  ├── 320 × 568   (Small Mobile / iPhone SE)   → Stress-tests text wrapping & minimal touch width
+  ├── 375 × 812   (Standard Mobile / iPhone)    → Dominant field mobile viewport
+  └── 430 × 932   (Large Mobile / Max)        → Large-screen touch layout verification
 
-TIER 2: TABLET VIEWPORTS (2-Column Adaptive Grids)
-  ├── 768 × 1024  (iPad Portrait / Tablet)      → Tests sidebar drawer collapse & 2-column card flow
-  └── 1024 × 768  (iPad Landscape / Small Desk) → Tests navigation transition & split table views
+TIER 2: TABLET VIEWPORTS (641–1023px — 2-Column Adaptive Grids)
+  ├── 768 × 1024  (Tablet Portrait / iPad)      → Tests sidebar drawer collapse & 2-column card flow
+  └── 1024 × 768  (Tablet Landscape / Small Desk) → Tests navigation transition & split table views
 
-TIER 3: DESKTOP VIEWPORTS (High-Density Tables & Panels)
-  ├── 1280 × 800  (Standard Laptop Screen)      → Standard management and dispatch desktop resolution
-  ├── 1440 × 900  (MacBook / Widescreen Laptop) → Baseline reference desktop canvas
-  └── 1920 × 1080 (Full HD Monitor)             → High-density enterprise fleet monitoring canvas
+TIER 3: DESKTOP VIEWPORTS (≥ 1024px — High-Density Tables & Panels)
+  ├── 1366 × 768  (Standard Laptop Screen)      → Standard management and dispatch desktop resolution
+  ├── 1440 × 900  (Desktop / Widescreen Laptop) → Baseline reference desktop canvas
+  └── 1920 × 1080 (Large Desktop / Full HD)     → High-density enterprise fleet monitoring canvas
 ```
 
 ---
@@ -100,7 +100,7 @@ Data tables in `apps/web` (`/machines`, `/operations`, `/service`, `/finance`, `
 
 ## 7. Recommended Tools
 
-- **Browser DevTools Device Mode**: Responsive emulation across iPhone SE, iPhone 14, iPad, and 1080p.
+- **Playwright Responsive & Visual Suites**: `apps/web/e2e/04-responsive-and-themes.spec.ts` (all 8 viewports × Light/Dark themes) & `apps/web/e2e/07-visual-regression.spec.ts` (`@visual`, never modify approved baselines to hide regressions).
 - **Node-based Style & Typography Audits**: `node scripts/check-typography.mjs` and `node scripts/test-touch-haptics.mjs`.
 
 ---
@@ -108,16 +108,22 @@ Data tables in `apps/web` (`/machines`, `/operations`, `/service`, `/finance`, `
 ## 8. Actual Project Commands
 
 ```bash
-# 1. Audit mobile typography properties for strict design-token adherence
+# 1. Automated 8-viewport × Light/Dark responsive sweep (Playwright)
+pnpm qa:responsive
+
+# 2. Automated visual regression baseline comparison (@visual)
+pnpm qa:visual
+
+# 3. Audit mobile typography properties for strict design-token adherence
 node scripts/check-typography.mjs
 
-# 2. Verify touch target ergonomics and haptic rate limiting
+# 4. Verify touch target ergonomics and haptic rate limiting
 node scripts/test-touch-haptics.mjs
 
-# 3. Verify Web/Mobile visual and token parity
+# 5. Verify Web/Mobile visual and token parity
 node scripts/test-parity-rules-and-skills.mjs
 
-# 4. Mobile UI and badge component regression test
+# 6. Mobile UI and badge component regression test
 node apps/mobile/test/test-badge-component.mjs
 ```
 

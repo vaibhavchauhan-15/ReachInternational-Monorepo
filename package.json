@@ -22,6 +22,20 @@
     "check:type": "node scripts/check-typography.mjs",
     "test": "node scripts/run-all-tests.mjs",
     "test:all": "node scripts/run-all-tests.mjs && turbo run typecheck",
+    "qa:l1": "node scripts/qa-pipeline.mjs --level=1",
+    "qa:l2": "node scripts/qa-pipeline.mjs --level=2",
+    "qa:l3": "node scripts/qa-pipeline.mjs --level=3",
+    "qa:e2e": "pnpm --filter @reachinternational/web exec playwright test --project=chromium",
+    "qa:e2e:all-browsers": "pnpm --filter @reachinternational/web exec playwright test",
+    "qa:responsive": "pnpm --filter @reachinternational/web exec playwright test e2e/04-responsive-and-themes.spec.ts --project=chromium",
+    "qa:a11y": "pnpm --filter @reachinternational/web exec playwright test e2e/05-accessibility-axe.spec.ts --project=chromium",
+    "qa:security": "pnpm --filter @reachinternational/web exec playwright test e2e/06-security-headers-and-api.spec.ts --project=chromium",
+    "qa:visual": "pnpm --filter @reachinternational/web exec cross-env QA_RUN_VISUAL=1 playwright test e2e/07-visual-regression.spec.ts --project=chromium",
+    "qa:pgtap": "node supabase/tests/run_pgtap_suite.mjs",
+    "qa:maestro": "node scripts/qa-maestro.mjs",
+    "qa:lighthouse": "node scripts/qa-lighthouse.mjs",
+    "qa:zap": "node scripts/qa-zap.mjs",
+    "qa:secrets": "node scripts/qa-secret-scan.mjs",
     "seed": "node supabase/seed.mjs",
     "verify:seed": "node supabase/verify_seed.mjs",
     "agentation:mcp": "npx -y agentation-mcp server",
@@ -44,7 +58,8 @@
     "@babel/generator": "^7.29.8",
     "sharp": ">=0.35.5",
     "cross-spawn": ">=7.1.0 <8",
-    "node-forge": ">=1.4.3"
+    "node-forge": ">=1.4.3",
+    "unzipper": ">=0.12.5"
   },
   "packageManager": "pnpm@11.21.0"
 }

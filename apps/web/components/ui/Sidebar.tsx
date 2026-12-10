@@ -163,7 +163,7 @@ export function Sidebar({ className, style, children, ...props }: SidebarProps) 
       className={cn(
         "fixed top-0 left-0 bottom-0 z-40 hidden md:flex flex-col bg-[var(--color-canvas-elevated)] select-none overflow-hidden [contain:layout_style] print:hidden after:content-[''] after:absolute after:top-0 after:bottom-0 after:right-0 after:w-px after:bg-[var(--color-hairline)] after:pointer-events-none after:z-20",
         isInteractive
-          ? "transition-[width] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] motion-reduce:transition-none"
+          ? "transition-[width] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-[width] motion-reduce:transition-none"
           : "transition-none",
         className
       )}
@@ -194,11 +194,11 @@ export function SidebarContent({ className, children, ...props }: React.HTMLAttr
   return (
     <div
       className={cn(
-        "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 min-w-0",
+        "flex-1 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 min-w-0",
         isInteractive
-          ? "transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          ? "transition-[padding,gap] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
           : "transition-none",
-        collapsed ? "py-3 space-y-1.5" : "py-2.5 space-y-2",
+        collapsed ? "py-3 gap-1.5" : "py-2.5 gap-2",
         className
       )}
       {...props}
@@ -209,10 +209,15 @@ export function SidebarContent({ className, children, ...props }: React.HTMLAttr
 }
 
 export function SidebarFooter({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const { isInteractive } = useSidebar();
+
   return (
     <div
       className={cn(
         "px-3 py-2 border-t border-[var(--color-hairline)] shrink-0 overflow-hidden bg-[var(--color-canvas-elevated)]",
+        isInteractive
+          ? "transition-[padding] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+          : "transition-none",
         className
       )}
       {...props}
@@ -224,7 +229,7 @@ export function SidebarFooter({ className, children, ...props }: React.HTMLAttri
 
 export function SidebarGroup({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("space-y-0.5", className)} {...props}>
+    <div className={cn("space-y-0.5 shrink-0", className)} {...props}>
       {children}
     </div>
   );
@@ -243,7 +248,7 @@ export function SidebarGroupLabel({
       className={cn(
         "relative flex items-center select-none overflow-hidden",
         isInteractive
-          ? "transition-[height,margin,padding,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          ? "transition-[height,margin,padding,opacity] duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
           : "transition-none",
         collapsed
           ? hideDividerWhenCollapsed
@@ -258,11 +263,11 @@ export function SidebarGroupLabel({
         className={cn(
           "font-mono text-[10.5px] font-medium uppercase tracking-[0.07em] text-[var(--color-mute)] truncate whitespace-nowrap",
           isInteractive
-            ? "transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+            ? "transition-[opacity,translate] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
             : "transition-none",
           collapsed
-            ? "opacity-0 -translate-x-2 duration-100 delay-0 pointer-events-none"
-            : "opacity-100 translate-x-0 duration-200 delay-[55ms]"
+            ? "opacity-0 -translate-x-2 duration-[180ms] delay-0 pointer-events-none"
+            : "opacity-100 translate-x-0 duration-[260ms] delay-[80ms]"
         )}
       >
         {children}
@@ -273,9 +278,9 @@ export function SidebarGroupLabel({
           className={cn(
             "absolute left-1/2 -translate-x-1/2 w-5 h-px rounded-full bg-[var(--color-hairline)] pointer-events-none",
             isInteractive
-              ? "transition-opacity duration-150 ease-out motion-reduce:transition-none"
+              ? "transition-[opacity,scale] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
               : "transition-none",
-            collapsed ? "opacity-100 delay-[65ms]" : "opacity-0 delay-0"
+            collapsed ? "opacity-100 scale-x-100 delay-[90ms]" : "opacity-0 scale-x-50 delay-0"
           )}
         />
       ) : null}
@@ -329,12 +334,12 @@ export const SidebarMenuButton = React.forwardRef<HTMLElement, SidebarMenuButton
         className={cn(
           "group group/nav interactive-parent relative flex items-center w-full h-9 rounded-sm cursor-pointer select-none text-[13.5px] leading-5 overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
           isInteractive
-            ? "transition-[background-color,color,box-shadow,transform,padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            ? "transition-[background-color,color,box-shadow,scale,padding] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
             : "transition-none",
           collapsed ? "pr-0" : "pr-2.5",
           active
             ? cn(
-                "bg-[#0284c7]/[0.09] dark:bg-[#0ea5e9]/[0.15] text-[#0284c7] dark:text-[#0ea5e9] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[2.5px] before:rounded-r-full before:bg-[var(--color-primary)] before:transition-[height,opacity,transform] before:duration-150",
+                "bg-[#0284c7]/[0.09] dark:bg-[#0ea5e9]/[0.15] text-[#0369a1] dark:text-[#38bdf8] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[2.5px] before:rounded-r-full before:bg-[var(--color-primary)] before:transition-[height,opacity,scale] before:duration-[220ms] before:ease-[cubic-bezier(0.32,0.72,0,1)]",
                 collapsed
                   ? "before:h-0 before:opacity-0 before:scale-y-50"
                   : "before:h-4 hover:before:h-[18px] before:opacity-100 before:scale-y-100"
@@ -387,9 +392,9 @@ export const SidebarMenuSubButton = React.forwardRef<HTMLElement, SidebarMenuSub
         ref={ref}
         type={Component === "button" ? (type || "button") : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center gap-2 w-full h-8 px-2.5 rounded-sm text-[12.5px] leading-4 transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
+          "group group/nav interactive-parent relative flex items-center gap-2 w-full h-8 px-2.5 rounded-sm text-[12.5px] leading-4 transition-[background-color,color,translate,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
           active
-            ? "text-[#0284c7] dark:text-[#0ea5e9] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
+            ? "text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
             : "font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5",
           className
         )}
@@ -499,7 +504,7 @@ export function CollapsibleContent({
       aria-hidden={!open}
       inert={!open ? true : undefined}
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-[190ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        "grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
         open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none",
         className
       )}

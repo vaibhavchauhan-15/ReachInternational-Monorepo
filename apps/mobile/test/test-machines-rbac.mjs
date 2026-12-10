@@ -171,20 +171,20 @@ check('operator never mounts fleet KPIs or filters', () => {
 
 check('every header action is capability gated', () => {
   const actions = machinesScreen.split('const headerActions')[1].split('return list;')[0];
-  ['add-machine', 'manage-categories', 'export-fleet', 'import-excel', 'reset-filters'].forEach((id) => {
+  ['add-machine', 'export-fleet', 'import-excel', 'reset-filters'].forEach((id) => {
     const idx = actions.indexOf(`id: '${id}'`);
     assert(idx > -1, `Missing header action ${id}`);
     const prefix = actions.slice(0, idx);
     assert(/if \(can[A-Za-z]+\) \{\s*$/.test(prefix.split('\n').slice(-2).join('\n')) ||
       prefix.trimEnd().endsWith('{'), `${id} is not capability gated`);
   });
+  assert(!actions.includes("id: 'manage-categories'"), 'Dropped machine_categories modal action must not remain mounted');
 });
 
 check('modals and the filter drawer mount lazily after first authorized open', () => {
   [
     '{machineModalMounted && canOpenMachineEditor && (',
     '{deleteDialogMounted && canDelete && (',
-    '{categoryModalMounted && canEditSpecs && (',
     '{importModalMounted && canImport && (',
     '{exportModalMounted && canExport && (',
     '{canViewFleet && (\n        <FilterSidebar',

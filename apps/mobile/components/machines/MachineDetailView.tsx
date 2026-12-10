@@ -742,7 +742,7 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
           before_state,
           after_state,
           created_at,
-          user:users(id, full_name, role)
+          user:users!audit_logs_user_id_fkey(id, full_name, role)
         `)
         .or(orConditions.join(','))
         .order('created_at', { ascending: false })

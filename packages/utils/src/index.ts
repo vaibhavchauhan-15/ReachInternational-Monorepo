@@ -34,5 +34,7 @@ export * from './notifications.ts';
 
 // Canonical Shared Tiered Haptics Rate Limiter
 export * from './haptics-limiter.ts';
+export * from './dashboard-timeframe.ts';
+export * from './dashboard-charts.ts';
 
 export const UTILS_PACKAGE = "@reachinternational/utils";

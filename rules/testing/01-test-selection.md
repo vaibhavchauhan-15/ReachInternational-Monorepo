@@ -70,26 +70,44 @@ Before running tests, the AI agent must answer these four questions:
 ## 6. Actual Project Commands
 
 ```bash
+# Automated 3-level QA pipeline
+pnpm qa:l1                    # Level 1: Every code change (changed-file impact analysis)
+pnpm qa:l2                    # Level 2: Feature completion (Playwright, pgTAP, Maestro, full suites)
+pnpm qa:l3                    # Level 3: Pre-release (Cross-browser, Visual, Lighthouse, ZAP, Build)
+
 # Targeted package test execution
 pnpm --filter @reachinternational/permissions test
 pnpm --filter @reachinternational/utils test
+pnpm --filter @reachinternational/validation test
 pnpm --filter @reachinternational/design-tokens test
 
-# Targeted application typechecks
+# Targeted application typechecks & Playwright suites
 pnpm --filter @reachinternational/web typecheck
 pnpm --filter @reachinternational/mobile typecheck
+pnpm qa:e2e
+pnpm qa:responsive
+pnpm qa:a11y
+pnpm qa:security
 
-# Targeted mobile test execution
+# Targeted mobile & database verification
 node apps/mobile/test/run-tests.mjs
-node apps/mobile/test/test-auth-workflows.mjs
-node apps/mobile/test/test-shift-workflows.mjs
-node apps/mobile/test/test-machines-workflows.mjs
-
-# Targeted database test execution
+node scripts/check-typography.mjs
+pnpm qa:maestro
+pnpm qa:pgtap
 node supabase/verify_seed.mjs
 node supabase/tests/test_supervisor_assisted_shift_entry.mjs
 node supabase/tests/test_client_shifts_and_ot.mjs
 ```
+
+### Business-Critical ReachInternational Scenario Matrix
+When changes affect any of these modules, agents MUST verify the corresponding critical scenarios:
+- **Authentication**: Login, session expiry, logout, password reset (`02-auth-and-rbac.spec.ts`, `01-auth-login.yaml`)
+- **Permissions**: 6 canonical + 2 extended roles, unauthorized access, cross-user isolation (`02-auth-and-rbac.spec.ts`, `pnpm qa:pgtap`)
+- **Operations & Running Logs**: Roster assignment, replacement, shift conflicts, HMR validation, duplicate entries, immutability (`03-critical-workflows.spec.ts`, `pnpm qa:pgtap`, `pnpm test`)
+- **Machines**: CRUD, serial-number uniqueness, machine status (`03-critical-workflows.spec.ts`, `pnpm qa:pgtap`)
+- **Attendance & Payroll**: Correct calculations, overtime, deductions, and role access (`pnpm qa:pgtap`, `@reachinternational/utils test`)
+- **Approvals & Notifications**: Dual approval, self-approval prevention, concurrency, delivery, unread count, duplicate prevention (`pnpm test`)
+- **Documents & Offline Mobile**: Private storage, signed URLs, unauthorized access, queue persistence, reconnect, duplicate sync prevention (`06-security-headers-and-api.spec.ts`, `04-offline-and-sync.yaml`, `run-tests.mjs`)
 
 ---
 

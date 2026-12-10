@@ -114,6 +114,7 @@ export function buildQuickAccessDestinations(
       icon: Gauge,
       href: '/operations',
       keywords: ['operations', 'hub', 'duty', 'shifts', 'logs', 'meter'],
+      roles: ['super_admin', 'admin', 'manager', 'supervisor', 'operator'],
     },
     {
       id: 'nav-operations-today',
@@ -124,7 +125,7 @@ export function buildQuickAccessDestinations(
       icon: Clock,
       href: '/operations?tab=today',
       keywords: ['today', "today's shifts", 'shift roster', 'coverage', 'assisted log', 'active shifts', 'live shifts'],
-      roles: ['super_admin', 'admin', 'manager', 'supervisor', 'hr'],
+      roles: ['super_admin', 'admin', 'manager', 'supervisor'],
     },
     {
       id: 'nav-operations-entry',
@@ -157,7 +158,7 @@ export function buildQuickAccessDestinations(
       icon: Activity,
       href: '/operations?tab=logs',
       keywords: ['running hours', 'machine hours', 'meter breakdown', 'shift hours', 'overtime hours'],
-      roles: ['super_admin', 'admin', 'manager', 'supervisor', 'hr'],
+      roles: ['super_admin', 'admin', 'manager', 'supervisor'],
     },
     {
       id: 'nav-running-logs',

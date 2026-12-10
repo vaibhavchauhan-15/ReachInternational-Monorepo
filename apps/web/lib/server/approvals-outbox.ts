@@ -12,7 +12,7 @@ export async function processPendingApprovalOutboxItems(limit = 25): Promise<{ s
     // 1. Fetch pending outbox rows
     const { data: items, error: fetchErr } = await admin
       .from("approval_outbox")
-      .select("*")
+      .select("id, request_id, topic, payload, attempts, last_error, created_at, processed_at")
       .is("processed_at", null)
       .order("id", { ascending: true })
       .limit(limit);

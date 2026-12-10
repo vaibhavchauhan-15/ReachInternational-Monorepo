@@ -388,6 +388,7 @@ check("globals.css & sticky sub-headers sync --mobile-chrome-h and GPU keyboard 
 
 check("Legacy dead components & hooks are cleanly deleted from apps/web", () => {
   const removedFiles = [
+    "app/actions/categories.ts",
     "components/clients/ClientDetailModal.tsx",
     "components/clients/ClientsToolbar.tsx",
     "components/documents/DocumentUploadSection.tsx",
@@ -400,6 +401,8 @@ check("Legacy dead components & hooks are cleanly deleted from apps/web", () => 
     "components/spectrumui/notification-bell.tsx",
     "components/ui/empty-icons.tsx",
     "lib/hooks/useUrlListQuery.ts",
+    "lib/queries/categories.ts",
+    "lib/queries/dashboard.ts",
   ];
   for (const rel of removedFiles) {
     assert.equal(fs.existsSync(path.join(webRoot, rel)), false, `Expected ${rel} to remain deleted`);

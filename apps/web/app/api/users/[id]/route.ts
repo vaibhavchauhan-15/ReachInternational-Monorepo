@@ -16,36 +16,12 @@ import { getSupervisorsAction } from "@/app/actions/auth";
 import { generateUserFormattedPassword } from "@/app/actions/users";
 import { logAudit } from "@/lib/audit";
 import { maskAadhaar } from "@reachinternational/utils";
+import { buildCorsHeaders } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https?:\/\/localhost(:\d+)?$/,
-  /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
-  /^https:\/\/([a-z0-9-]+\.)?reachinternational\.co\.in$/,
-  /^https:\/\/([a-z0-9-]+\.)?vercel\.app$/,
-];
-
 function getCorsHeaders(request?: NextRequest | Request | null): Record<string, string> {
-  const origin = request?.headers.get("origin");
-  const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
-    "Vary": "Origin",
-  };
-
-  if (origin) {
-    const isAllowed =
-      (Boolean(process.env.NEXT_PUBLIC_APP_URL) && origin === process.env.NEXT_PUBLIC_APP_URL) ||
-      ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
-
-    if (isAllowed) {
-      headers["Access-Control-Allow-Origin"] = origin;
-      headers["Access-Control-Allow-Credentials"] = "true";
-    }
-  }
-
-  return headers;
+  return buildCorsHeaders(request, { methods: "GET, POST, OPTIONS" });
 }
 
 /**

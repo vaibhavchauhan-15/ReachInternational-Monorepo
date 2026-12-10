@@ -1,70 +1,105 @@
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isAllowedCorsOrigin, buildCorsHeaders } from '../lib/security/cors.ts';
 
-// Emulate the CORS logic from apps/web/app/api/users/[id]/route.ts
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https?:\/\/localhost(:\d+)?$/,
-  /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
-  /^https:\/\/([a-z0-9-]+\.)?reachinternational\.co\.in$/,
-  /^https:\/\/([a-z0-9-]+\.)?vercel\.app$/,
-];
-
-function getCorsHeaders(origin, appUrl) {
-  const headers = {
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
-    Vary: 'Origin',
-  };
-
-  if (origin) {
-    const isAllowed =
-      (Boolean(appUrl) && origin === appUrl) ||
-      ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
-
-    if (isAllowed) {
-      headers['Access-Control-Allow-Origin'] = origin;
-      headers['Access-Control-Allow-Credentials'] = 'true';
-    }
-  }
-
-  return headers;
-}
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 console.log('🔒 Testing API Route CORS & Origin Validation Security...\n');
 
-// 1. Untrusted third-party origins
-const untrusted1 = getCorsHeaders('https://attacker.evil.com');
-assert.strictEqual(untrusted1['Access-Control-Allow-Origin'], undefined, 'Must NOT reflect unauthorized origin');
-assert.strictEqual(untrusted1['Access-Control-Allow-Credentials'], undefined, 'Must NOT set credentials for untrusted origin');
-console.log('  ✓ Untrusted origin (https://attacker.evil.com) rejected with zero allow-origin headers');
+// 1. Untrusted third-party & arbitrary Vercel origins must be rejected
+assert.strictEqual(
+  isAllowedCorsOrigin('https://attacker.evil.com', { nodeEnv: 'production' }),
+  false,
+  'Must NOT allow arbitrary external domain'
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('https://reachinternational.co.in.evil.com', { nodeEnv: 'production' }),
+  false,
+  'Subdomain spoofing must NOT be allowed'
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('https://evil-attacker.vercel.app', { nodeEnv: 'production' }),
+  false,
+  'Arbitrary third-party *.vercel.app origins must NOT be allowed'
+);
 
-const untrusted2 = getCorsHeaders('https://reachinternational.co.in.evil.com');
-assert.strictEqual(untrusted2['Access-Control-Allow-Origin'], undefined, 'Subdomain spoofing must NOT be allowed');
-console.log('  ✓ Domain spoofing attempt (https://reachinternational.co.in.evil.com) rejected');
+const blockedHeaders = buildCorsHeaders(
+  new Request('https://www.reachinternational.co.in/api/users/1', {
+    headers: { origin: 'https://evil-attacker.vercel.app' },
+  })
+);
+assert.strictEqual(blockedHeaders['Access-Control-Allow-Origin'], undefined);
+assert.strictEqual(blockedHeaders['Access-Control-Allow-Credentials'], undefined);
+console.log('  ✓ Untrusted, spoofed & arbitrary *.vercel.app origins rejected cleanly');
 
-// 2. Trusted localhost / 127.0.0.1
-const localDev = getCorsHeaders('http://localhost:3000');
-assert.strictEqual(localDev['Access-Control-Allow-Origin'], 'http://localhost:3000');
-assert.strictEqual(localDev['Access-Control-Allow-Credentials'], 'true');
-console.log('  ✓ Localhost dev server (http://localhost:3000) allowed with credentialed access');
+// 2. Localhost gated strictly to non-production
+assert.strictEqual(
+  isAllowedCorsOrigin('http://localhost:3000', { nodeEnv: 'production' }),
+  false,
+  'localhost must be rejected when NODE_ENV=production'
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('http://127.0.0.1:8081', { nodeEnv: 'production' }),
+  false,
+  '127.0.0.1 must be rejected when NODE_ENV=production'
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('http://localhost:3000', { nodeEnv: 'development' }),
+  true,
+  'localhost allowed in development'
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('http://localhost:8081', { nodeEnv: 'development' }),
+  true,
+  'Metro bundler localhost:8081 allowed in development'
+);
+console.log('  ✓ Localhost origins blocked in production and allowed in development');
 
-const localMetro = getCorsHeaders('http://localhost:8081');
-assert.strictEqual(localMetro['Access-Control-Allow-Origin'], 'http://localhost:8081');
-console.log('  ✓ Metro bundler (http://localhost:8081) allowed');
+// 3. Trusted Production & Reach Vercel preview domains
+assert.strictEqual(
+  isAllowedCorsOrigin('https://www.reachinternational.co.in', { nodeEnv: 'production' }),
+  true
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('https://dashboard.reachinternational.co.in', { nodeEnv: 'production' }),
+  true
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('https://dashboard-reachinternational.vercel.app', { nodeEnv: 'production' }),
+  true
+);
+assert.strictEqual(
+  isAllowedCorsOrigin('https://dashboard-reachinternational-preview-abc123.vercel.app', { nodeEnv: 'production' }),
+  true
+);
+const prodReqHeaders = buildCorsHeaders(
+  new Request('https://www.reachinternational.co.in/api/users/1', {
+    headers: { origin: 'https://www.reachinternational.co.in' },
+  })
+);
+assert.strictEqual(prodReqHeaders['Access-Control-Allow-Origin'], 'https://www.reachinternational.co.in');
+assert.strictEqual(prodReqHeaders['Access-Control-Allow-Credentials'], 'true');
+console.log('  ✓ Production domain & Reach-owned Vercel previews allowed with credentials');
 
-// 3. Trusted Production & Preview domains
-const prodOrigin = getCorsHeaders('https://dashboard.reachinternational.co.in');
-assert.strictEqual(prodOrigin['Access-Control-Allow-Origin'], 'https://dashboard.reachinternational.co.in');
-assert.strictEqual(prodOrigin['Access-Control-Allow-Credentials'], 'true');
-console.log('  ✓ Production portal (https://dashboard.reachinternational.co.in) allowed with credentials');
-
-const vercelPreview = getCorsHeaders('https://reach-preview-abc123.vercel.app');
-assert.strictEqual(vercelPreview['Access-Control-Allow-Origin'], 'https://reach-preview-abc123.vercel.app');
-console.log('  ✓ Vercel preview deployment allowed');
-
-// 4. No Origin header (Native Mobile fetch or direct same-origin request)
-const noOrigin = getCorsHeaders(null);
+// 4. No Origin header (Native Mobile / direct SSR)
+const noOrigin = buildCorsHeaders(null);
 assert.strictEqual(noOrigin['Access-Control-Allow-Origin'], undefined);
 assert.strictEqual(noOrigin['Access-Control-Allow-Credentials'], undefined);
-console.log('  ✓ Direct same-origin / Native mobile requests without Origin header handled cleanly');
+console.log('  ✓ Requests without Origin header handled cleanly');
+
+// 5. Verify all API CORS consumers delegate to lib/security/cors.ts
+for (const rel of [
+  '../lib/api/users-auth.ts',
+  '../app/api/users/[id]/route.ts',
+  '../app/api/operations/export/route.ts',
+]) {
+  const src = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+  assert(src.includes('@/lib/security/cors'), `${rel} must import shared CORS helper`);
+  assert(!src.includes('vercel\\.app'), `${rel} must not inline permissive vercel.app wildcard regex`);
+}
+console.log('  ✓ All 3 API CORS consumers delegate to lib/security/cors.ts');
 
 console.log('\n🎉 ALL CORS & ORIGIN SECURITY CHECKS PASSED PERFECTLY!');

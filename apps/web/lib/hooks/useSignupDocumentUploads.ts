@@ -276,7 +276,6 @@ export function useSignupDocumentUploads() {
     }
 
     // Refresh needed
-    console.log("[UploadSlots] Session is older than 1.5 hours, refreshing staging URLs...");
     sessionTokenRef.current = null;
     sessionCreatedAtRef.current = null;
 

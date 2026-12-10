@@ -61,10 +61,15 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    staleTimes: {
-      dynamic: 60,
-      static: 180,
-    },
+    staleTimes: isDev
+      ? {
+          dynamic: 0,
+          static: 0,
+        }
+      : {
+          dynamic: 60,
+          static: 180,
+        },
     optimizePackageImports: [
       "lucide-react",
       "@supabase/supabase-js",
@@ -152,6 +157,19 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      ...(isDev
+        ? [
+            {
+              source: "/_next/static/:path*",
+              headers: [
+                {
+                  key: "Cache-Control",
+                  value: "no-store, no-cache, must-revalidate, max-age=0",
+                },
+              ],
+            },
+          ]
+        : []),
       {
         source: "/sw.js",
         headers: [
@@ -177,7 +195,7 @@ const nextConfig: NextConfig = {
       {
         // Enforce zero caching for all dynamic authenticated application pages & routes
         // to prevent Service Workers, PWA offline strategies, or proxies from caching redirect headers
-        source: "/:path((?:dashboard|users|machines|operations|clients|payroll|profile|settings|attendance|notifications|audit|onboarding).*)",
+        source: "/:path((?:dashboard|users|machines|operations|running-logs|clients|payroll|profile|settings|attendance|notifications|audit|onboarding|approvals|hiring|marketing|admin|rfq).*)",
         headers: [
           {
             key: "Cache-Control",
@@ -252,4 +270,4 @@ export default withSentryConfig(bundleAnalyzer(nextConfig), {
     autoInstrumentMiddleware: true,
     autoInstrumentAppDirectory: true,
   },
-});
+});

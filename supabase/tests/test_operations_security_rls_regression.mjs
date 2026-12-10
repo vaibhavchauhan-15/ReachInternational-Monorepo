@@ -49,6 +49,8 @@ function loadEnv(filePath) {
 }
 
 const rootDir = path.resolve(__dirname, '../..');
+loadEnv(path.resolve(rootDir, '.env.local'));
+loadEnv(path.resolve(rootDir, 'apps/web/.env.local'));
 loadEnv(path.resolve(rootDir, '.env'));
 loadEnv(path.resolve(rootDir, 'apps/web/.env'));
 
@@ -109,7 +111,9 @@ async function runSuite1() {
   assert(!policies.includes('admins_delete_logs'), 'Policy: "admins_delete_logs" is dropped (shift logs are strictly immutable)');
   assert(policies.includes('insert_machine_hour_logs'), 'Policy: "insert_machine_hour_logs" is active (blocks operator spoofing & unassigned machines)');
   assert(policies.includes('oma_select_policy'), 'Policy: "oma_select_policy" is active (protects operator assignments)');
-  assert(policies.includes('oma_manage_policy'), 'Policy: "oma_manage_policy" is active (restricts assignment management)');
+  assert(policies.includes('oma_insert_policy'), 'Policy: "oma_insert_policy" is active (restricts assignment creation)');
+  assert(policies.includes('oma_update_policy'), 'Policy: "oma_update_policy" is active (restricts assignment updates)');
+  assert(policies.includes('oma_delete_policy'), 'Policy: "oma_delete_policy" is active (restricts assignment deletion)');
   assert(policies.includes('machines_delete_authorized'), 'Policy: "machines_delete_authorized" is active (blocks non-admin machine deletion)');
 }
 
@@ -454,7 +458,7 @@ Phase 24 validates the security architecture, authorization boundaries, and Row 
 
 | Test Category | Invariant Checked | Assertions | Status |
 | :--- | :--- | :---: | :---: |
-| **Suite 1: RLS Table & Policy Integrity** | Active RLS on \`machine_hour_logs\`, \`operator_machine_assignments\`, \`machines\` | 11 / 11 | ✅ PASS |
+| **Suite 1: RLS Table & Policy Integrity** | Active RLS on \`machine_hour_logs\`, \`operator_machine_assignments\`, \`machines\` | 13 / 13 | ✅ PASS |
 | **Suite 2: Unauthenticated Perimeter** | Anonymous read/write blocked by RLS policies | 3 / 3 | ✅ PASS |
 | **Suite 3: Role-Scoped Authorization** | Operator/mechanic mutation prevention in assignments and logs | 8 / 8 | ✅ PASS |
 | **Suite 4: Function Hardening & Injection** | Parameterized query immunity & cursor fuzzing resilience | 12 / 12 | ✅ PASS |
@@ -498,7 +502,9 @@ async function main() {
     await runSuite5();
     await runSuite6();
 
-    generateReport();
+    if (process.argv.includes('--write-report')) {
+      generateReport();
+    }
 
     console.log('\n════════════════════════════════════════════════════════════════');
     if (failedCount === 0) {

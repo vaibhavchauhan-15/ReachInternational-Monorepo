@@ -269,12 +269,15 @@ export async function getSupervisorUserListAggregatesCached(
   return fetchScoped(supervisorId);
 }
 
+const SAFE_SHARED_USER_COLUMNS =
+  "id, employee_id, full_name, email, phone, role, status, city, district, state, state_id, street, shift_start_time, shift_end_time, supervisor_id, machine_category, complete_profile, created_at, updated_at";
+
 export const getAllUsersCached = unstable_cache(
   async (): Promise<User[]> => {
     const supabase = createSupabaseAdminClient();
     const [usersRes, userSupsRes] = await Promise.all([
-      supabase.from("users").select(USER_SELECT_COLUMNS).order("created_at", { ascending: false }),
-      supabase.from("user_supervisors").select("user_id, supervisor_id"),
+      supabase.from("users").select(SAFE_SHARED_USER_COLUMNS).order("created_at", { ascending: false }).limit(1000),
+      supabase.from("user_supervisors").select("user_id, supervisor_id").limit(3000),
     ]);
 
     if (usersRes.error) {

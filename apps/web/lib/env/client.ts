@@ -40,7 +40,7 @@ export function getAppUrl(): string {
   if (process.env.DEPLOY_URL?.trim()) {
     return process.env.DEPLOY_URL.trim().replace(/\/$/, "");
   }
-  return "https://reachinternational-monorepo.vaibhavchauhan.workers.dev";
+  return "https://www.reachinternational.co.in";
 }
 
 export function getSupabaseUrl(): string {

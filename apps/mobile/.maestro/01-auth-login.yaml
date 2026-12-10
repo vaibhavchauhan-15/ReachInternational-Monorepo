@@ -1,0 +1,28 @@
+appId: com.reachinternational.app
+name: "01 — Auth Login & Validation"
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Welcome back"
+    timeout: 15000
+
+# Verify empty submit keeps user on login screen with validation feedback
+- tapOn: "Sign in"
+- assertVisible: "Welcome back"
+
+# Sign in using environment-injected Dev credentials (never hardcode passwords)
+- tapOn: "Enter your email"
+- inputText: ${MAESTRO_EMAIL}
+- hideKeyboard
+- tapOn:
+    text: "••••••••••••"
+    optional: true
+- inputText: ${MAESTRO_PASSWORD}
+- hideKeyboard
+- tapOn: "Sign in"
+
+- extendedWaitUntil:
+    visible:
+      text: "Home|Operations|Shift|Machines"
+    timeout: 20000

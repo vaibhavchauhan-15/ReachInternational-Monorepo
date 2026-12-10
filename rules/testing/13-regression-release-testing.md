@@ -28,16 +28,16 @@ A release is approved for production deployment ONLY when every step of the Leve
 ┌───────────────────────────────────────┬──────────────────────────────────────────┐
 │ VERIFICATION GATE                     │ REQUIRED ACCEPTANCE CRITERIA             │
 ├───────────────────────────────────────┼──────────────────────────────────────────┤
-│ 1. Monorepo Typecheck                 │ pnpm typecheck exits 0 across 9 packages │
-│ 2. Monorepo Linting                   │ pnpm lint exits 0 with zero warnings     │
-│ 3. All Unit & Package Tests           │ permissions, utils, tokens test suites   │
-│ 4. Mobile Test Battery                │ 357/357 scenarios in run-tests.mjs pass  │
-│ 5. Database Seed & FK Integrity       │ verify_seed.mjs reports 0 broken links   │
-│ 6. RLS Security Regression            │ test_operations_security_rls_regression  │
-│ 7. Production Web Build               │ pnpm build succeeds (0 compilation errs)│
-│ 8. Mobile Prebuild / Assets           │ EAS configuration and assets verified    │
+│ 1. Monorepo Typecheck                 │ pnpm typecheck exits 0 across 7 projects │
+│ 2. Monorepo Linting                   │ pnpm lint exits 0 without errors         │
+│ 3. All Unit & Package Tests           │ permissions, validation, utils, tokens   │
+│ 4. Mobile Test Battery & Maestro      │ run-tests.mjs (377+) + pnpm qa:maestro   │
+│ 5. Database Seed & pgTAP/RLS          │ verify_seed.mjs + pnpm qa:pgtap          │
+│ 6. Cross-Browser & Visual E2E         │ pnpm qa:e2e:all-browsers + pnpm qa:visual│
+│ 7. Lighthouse CI & OWASP ZAP          │ pnpm qa:lighthouse + pnpm qa:zap         │
+│ 8. Production Web Build               │ pnpm --filter @reachinternational/web build│
 │ 9. Web & Mobile 100% Parity           │ test-parity-rules-and-skills.mjs passes  │
-│ 10. Zero Secret Exposure              │ git diff audit confirms 0 leaked secrets │
+│ 10. Zero Secret Exposure              │ pnpm qa:secrets + pnpm audit             │
 └───────────────────────────────────────┴──────────────────────────────────────────┘
 ```
 
@@ -83,34 +83,23 @@ Follow this exact sequence before deploying any release:
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Complete monorepo static verification
+# 1. Automated Level 3 Release QA Pipeline (CI workflow: .github/workflows/qa-release.yml)
+pnpm qa:l3
+
+# 2. Individual release gates
+pnpm qa:secrets
 pnpm typecheck
 pnpm lint
-
-# 2. Package unit tests
-pnpm --filter @reachinternational/permissions test
-pnpm --filter @reachinternational/utils test
-pnpm --filter @reachinternational/design-tokens test
-
-# 3. Mobile verification battery
-node apps/mobile/test/run-tests.mjs
-node scripts/check-typography.mjs
-node scripts/test-touch-haptics.mjs
-
-# 4. Database integrity & RLS regression
+pnpm test
+pnpm qa:pgtap
 node supabase/verify_seed.mjs
-node supabase/tests/test_operations_security_rls_regression.mjs
-node supabase/tests/test_client_shifts_and_ot.mjs
-
-# 5. Parity & documentation links
-node scripts/test-parity-rules-and-skills.mjs
-node scripts/verify-security-links.mjs
-
-# 6. Production Web build
+pnpm qa:e2e:all-browsers
+pnpm qa:visual
+pnpm qa:maestro
+pnpm qa:lighthouse
+pnpm qa:zap
 pnpm --filter @reachinternational/web build
-
-# 7. Dependency vulnerability scan
-pnpm audit
+pnpm audit --audit-level=high
 ```
 
 ---

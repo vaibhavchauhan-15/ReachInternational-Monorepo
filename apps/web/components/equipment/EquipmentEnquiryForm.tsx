@@ -291,7 +291,7 @@ export function EquipmentEnquiryForm({
           <button
             type="submit"
             disabled={isPending}
-            className="w-full py-3.5 px-6 rounded-xl text-sm font-semibold bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+            className="w-full py-3.5 px-6 rounded-xl text-sm font-semibold bg-[#0369a1] hover:bg-[#075985] text-white shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             {isPending ? (
               <>
@@ -306,7 +306,7 @@ export function EquipmentEnquiryForm({
             )}
           </button>
 
-          <p className="text-[11px] text-center text-neutral-400 dark:text-neutral-500">
+          <p className="text-[11px] text-center text-neutral-600 dark:text-neutral-400">
             Guaranteed SLA: Response within 2 business hours. Your contact details are protected under our Data Privacy Policy.
           </p>
         </form>

@@ -1467,6 +1467,7 @@ export function useOperationsMachinesLazy(enabled: boolean = true) {
           client:clients(id, company_name, city, shift_type)
         `)
         .order('machine_id', { ascending: true })
+        .limit(1000)
         .abortSignal(signal);
 
       if (error) {
@@ -1503,7 +1504,9 @@ export function useOperationsClientsLazy(enabled: boolean = true) {
       const { data, error } = await supabase
         .from('clients')
         .select('id, code, company_name, phone, street, city, district, state, pincode')
+        .is('deleted_at', null)
         .order('company_name', { ascending: true })
+        .limit(1000)
         .abortSignal(signal);
 
       if (error) {

@@ -101,7 +101,7 @@ export default async function EquipmentLandingPage() {
               <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-10">
                 <Link
                   href="/equipment/awp"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-xs transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-[#0369a1] hover:bg-[#075985] text-white shadow-xs transition-colors"
                 >
                   <span>Explore Aerial Platforms (AWP)</span>
                   <ArrowRight className="size-4" />
@@ -167,7 +167,7 @@ export default async function EquipmentLandingPage() {
 
             <Link
               href="/equipment/awp"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#0284c7] hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#0369a1] dark:text-[#38bdf8] hover:underline"
             >
               <span>View full inventory</span>
               <ArrowRight className="size-4" />
@@ -186,7 +186,7 @@ export default async function EquipmentLandingPage() {
         {/* ==================================================================== */}
         <section aria-labelledby="brands-heading" className="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
-            <span className="text-xs font-mono uppercase tracking-wider text-[#0284c7] font-semibold block mb-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
               Authorized Partnerships
             </span>
             <h2
@@ -223,7 +223,7 @@ export default async function EquipmentLandingPage() {
                 <span className="text-xs font-bold text-neutral-900 dark:text-white">
                   {b.name}
                 </span>
-                <span className="text-[10px] font-mono text-neutral-400">
+                <span className="text-[10px] font-mono text-neutral-600 dark:text-neutral-400">
                   {b.models_count} {b.models_count === 1 ? "Model" : "Models"}
                 </span>
               </div>
@@ -240,7 +240,7 @@ export default async function EquipmentLandingPage() {
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center max-w-2xl mx-auto mb-12">
-              <span className="text-xs font-mono uppercase tracking-wider text-[#0284c7] font-semibold block mb-1">
+              <span className="text-xs font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
                 Verified Deployments
               </span>
               <h2
@@ -261,7 +261,7 @@ export default async function EquipmentLandingPage() {
                   className="group relative rounded-2xl bg-neutral-50 dark:bg-[#141414] border border-neutral-200/80 dark:border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors shadow-2xs"
                 >
                   <div>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#0284c7] font-semibold block mb-1">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
                       {ind.eyebrow}
                     </span>
                     <h3 className="text-lg font-bold text-neutral-950 dark:text-white mb-2 group-hover:text-[#0284c7] transition-colors">
@@ -282,7 +282,7 @@ export default async function EquipmentLandingPage() {
                     </div>
                   </div>
                   <div className="pt-3 border-t border-neutral-200/60 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-500">
-                    <span className="font-mono text-[11px] text-[#0284c7]">{ind.stats}</span>
+                    <span className="font-mono text-[11px] text-[#0369a1] dark:text-[#38bdf8]">{ind.stats}</span>
                     <span className="font-semibold text-neutral-800 dark:text-neutral-200">{ind.brands.join(", ")}</span>
                   </div>
                 </div>
@@ -301,7 +301,7 @@ export default async function EquipmentLandingPage() {
         >
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center max-w-2xl mx-auto mb-10">
-              <span className="text-xs font-mono uppercase tracking-wider text-[#0284c7] font-semibold block mb-1">
+              <span className="text-xs font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
                 Equipment Advisory
               </span>
               <h2

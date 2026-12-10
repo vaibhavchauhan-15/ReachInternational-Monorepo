@@ -112,7 +112,7 @@
 
   /* Text Ladder */
   --color-body: #4d4d4d;          /* Standard paragraph, nav links */
-  --color-mute: #8f8f8f;          /* Lower-emphasis captions, logo-strip labels */
+  --color-mute: #666666;          /* Lower-emphasis captions, logo-strip labels */
   --color-faint: #a1a1a1;         /* Lowest tier — placeholders, disabled */
 
   /* Hairline Borders */
@@ -492,7 +492,7 @@ agentation-toolbar,
   --color-surface: var(--color-canvas-elevated); /* Alias for elevated surfaces */
 
   --color-body: #a3a3a3;          /* Standard paragraph (lighter grey) */
-  --color-mute: #737373;          /* Captions, metadata */
+  --color-mute: #949494;          /* Captions, metadata */
   --color-faint: #525252;         /* Placeholders, disabled */
 
   --color-hairline: #262626;      /* Subtle borders that read at low light */

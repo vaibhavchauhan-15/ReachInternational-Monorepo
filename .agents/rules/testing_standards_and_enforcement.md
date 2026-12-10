@@ -33,15 +33,21 @@ rules/testing/
 
 ---
 
-## 2. Mandatory Agent Workflow for Every Task
+## 2. Mandatory Post-Change QA & Regression Protocol
 
-For EVERY task involving code, styling, API, database, or configuration changes, the AI agent MUST:
+After every code change, feature implementation, bug fix, refactor, or UI modification, perform automated quality assurance before declaring the task complete:
 
-1. **Consult `rules/testing/README.md`** before planning or executing code modifications.
-2. **Determine the Testing Level** (Level 1, Level 2, or Level 3) using [`01-test-selection.md`](../../rules/testing/01-test-selection.md).
-3. **Execute Relevant Tests** against affected workspace packages after coding.
-4. **Fix Any Regressions** immediately before proceeding.
-5. **Report Test Outcomes** using the mandatory schema from [`14-test-reporting.md`](../../rules/testing/14-test-reporting.md).
+1. **Pre-Change**: Read `AGENTS.md`, relevant module rules, architecture, design, and `rules/testing/` standards; identify affected web, native, backend, database, and shared-package modules; reuse established testing infrastructure (`pnpm qa:l1`, `pnpm qa:l2`, `pnpm qa:l3`, `scripts/run-all-tests.mjs`).
+2. **Functional & Regression Testing**: Run relevant unit, integration, and end-to-end tests (`pnpm test`, `pnpm qa:e2e`); verify affected features, dependent workflows, forms, APIs, CRUD, error handling, and edge cases.
+3. **UI/UX & Responsive Testing**: Test Desktop (`>= 1024px`), Tablet (`641-1023px`), and Mobile (`<= 640px`) across all 8 mandatory viewports (`320x568`, `375x812`, `430x932`, `768x1024`, `1024x768`, `1366x768`, `1440x900`, `1920x1080`) in Light & Dark themes (`pnpm qa:responsive`); verify zero overflow, loading/empty/error/success states, and visual regression (`pnpm qa:visual`).
+4. **Security Testing**: Verify authentication, server-side authorization, 6 canonical + 2 extended role permissions, cross-user isolation, API security headers (`pnpm qa:security`), Supabase RLS (`pnpm qa:pgtap`), static secret hygiene (`pnpm qa:secrets`), and OWASP ZAP (`pnpm qa:zap`). Never weaken security controls to make tests pass.
+5. **Performance Testing**: Check rendering performance, API latency, database queries, bundle sizes, and Core Web Vitals (`pnpm qa:lighthouse`, `performance/load-test/`).
+6. **Accessibility & Compatibility**: Run automated WCAG 2.2 AA accessibility checks (`pnpm qa:a11y`), verify keyboard navigation, contrast, labels, supported browsers (`pnpm qa:e2e:all-browsers`), and native mobile flows (`pnpm qa:maestro`).
+7. **Web & Native Parity**: Verify both `apps/web` and `apps/mobile` implementations preserve shared permissions, validation, terminology, design tokens, and business logic.
+8. **Quality Gates**: Fix failures at their root cause; do not skip tests, weaken assertions, modify approved baselines to hide regressions, or claim unexecuted tests passed; never run destructive tests against Production (`dhbbgfzbyatzvqafnsqp`).
+9. **Final QA Report**: Conclude with the standardized report (`rules/testing/14-test-reporting.md`) detailing changes implemented, tests executed and pass/fail results, desktop/tablet/mobile verification, security & performance findings, reports (`reports/qa-report-latest.md`), failed/unexecuted tests with reasons, and remaining risks.
+
+**Completion Rule:** Never declare a task complete until all applicable quality gates have passed or remaining failures and limitations are explicitly reported.
 
 ---
 

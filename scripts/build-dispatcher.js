@@ -23,7 +23,7 @@ if (isCloudflare) {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRoYmJnZnpieWF0enZxYWZuc3FwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU2NTQyNDcsImV4cCI6MjEwMTIzMDI0N30.4ZHaKqZ-VIzB2-6kOkhIA-j0xpCmN5j5pJIWpfdyat8";
   process.env.NEXT_PUBLIC_APP_URL =
-    process.env.NEXT_PUBLIC_APP_URL || "https://dashboard-reachinternational.vercel.app";
+    process.env.NEXT_PUBLIC_APP_URL || "https://www.reachinternational.co.in";
   process.env.NEXT_PUBLIC_APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.0";
   process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "G-DC126P3SM9";
   process.env.NEXT_PUBLIC_ENABLE_AGENTATION = process.env.NEXT_PUBLIC_ENABLE_AGENTATION || "false";
@@ -53,7 +53,7 @@ if (isCloudflare) {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRoYmJnZnpieWF0enZxYWZuc3FwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU2NTQyNDcsImV4cCI6MjEwMTIzMDI0N30.4ZHaKqZ-VIzB2-6kOkhIA-j0xpCmN5j5pJIWpfdyat8";
   process.env.NEXT_PUBLIC_APP_URL =
-    process.env.NEXT_PUBLIC_APP_URL || process.env.URL || "https://dashboard-reachinternational.vercel.app";
+    process.env.NEXT_PUBLIC_APP_URL || process.env.URL || "https://www.reachinternational.co.in";
   process.env.NEXT_PUBLIC_APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.0";
   process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "G-DC126P3SM9";
   process.env.NEXT_PUBLIC_ENABLE_AGENTATION = process.env.NEXT_PUBLIC_ENABLE_AGENTATION || "false";

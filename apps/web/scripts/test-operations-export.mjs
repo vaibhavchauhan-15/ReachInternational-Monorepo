@@ -68,8 +68,10 @@ assert.match(route, /isAuthorizedExportRole/);
 assert.match(route, /401/);
 assert.match(route, /403/);
 assert.match(route, /Bearer/);
-assert.ok(route.includes('localhost(:\\d+)?'), 'CORS localhost allowlist pattern must be present');
-assert.ok(route.includes('Access-Control-Allow-Origin'), 'CORS allow-origin header must be emitted');
+const corsHelper = read('apps/web/lib/security/cors.ts');
+assert.match(route, /buildCorsHeaders/);
+assert.ok(corsHelper.includes('localhost(:\\d+)?'), 'CORS localhost allowlist pattern must be present in shared helper');
+assert.ok(corsHelper.includes('Access-Control-Allow-Origin'), 'CORS allow-origin header must be emitted in shared helper');
 console.log('  ✓ GET/HEAD/OPTIONS, SSR-session + Bearer auth, role allowlist and CORS guard mounted');
 
 // 4. Data access is RLS-bound, never the admin client, with an explicit projection.

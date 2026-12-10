@@ -1,0 +1,21 @@
+appId: com.reachinternational.app
+name: "03 — Operations Screen, Filters & Bottom Sheets"
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "Home|Operations|Shift"
+    timeout: 15000
+
+- tapOn:
+    text: "Operations|Shift"
+- extendedWaitUntil:
+    visible:
+      text: "Operations|Shift|Filters|Pending|Entered"
+    timeout: 12000
+
+- scroll
+- tapOn:
+    text: "Filters"
+    optional: true
+- back

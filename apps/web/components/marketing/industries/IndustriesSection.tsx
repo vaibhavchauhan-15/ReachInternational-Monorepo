@@ -178,7 +178,7 @@ export function IndustriesSection() {
                 {/* Bottom Action Row */}
                 <div className="pt-4 mt-5 border-t border-neutral-100 dark:border-neutral-800/90 flex items-center">
                   <div className="flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
-                    <span className="font-medium text-neutral-400 dark:text-neutral-500">Fleet:</span>
+                    <span className="font-medium text-neutral-600 dark:text-neutral-400">Fleet:</span>
                     <span className="font-semibold text-neutral-700 dark:text-neutral-300">
                       {ind.brands.join(' • ')}
                     </span>

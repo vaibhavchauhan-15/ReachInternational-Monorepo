@@ -1,5 +1,6 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { AuditCategory, AuditSeverity } from "@reachinternational/types";
 import { deriveAuditCategory, deriveAuditSeverity } from "@reachinternational/types";
 
@@ -59,19 +60,28 @@ export async function logAudit({
     let resolvedActorName = actor_name;
     let resolvedActorRole = actor_role;
 
-    if (!resolvedUserId || !resolvedActorName) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!resolvedUserId) resolvedUserId = user?.id;
+    if (!resolvedUserId || !resolvedActorName || !resolvedActorRole) {
+      if (!resolvedUserId) {
+        try {
+          const serverSupabase = await createSupabaseServerClient();
+          const {
+            data: { user },
+          } = await serverSupabase.auth.getUser();
+          if (user?.id) {
+            resolvedUserId = user.id;
+          }
+        } catch {
+          // Called outside request cookie context (e.g. cron / background route)
+        }
+      }
 
-      // Fetch display name and role for denormalization
-      if (user?.id && (!resolvedActorName || !resolvedActorRole)) {
+      // Fetch display name and role for denormalization using resolved user ID
+      if (resolvedUserId && (!resolvedActorName || !resolvedActorRole)) {
         const { data: profile } = await supabase
           .from("users")
           .select("full_name, role")
-          .eq("id", user.id)
-          .single();
+          .eq("id", resolvedUserId)
+          .maybeSingle();
 
         if (profile) {
           if (!resolvedActorName) resolvedActorName = profile.full_name;

@@ -27,17 +27,11 @@ import {
   type ExportActor,
   type OperationsExportCursor,
 } from "@/lib/operations/export-filters";
+import { buildCorsHeaders } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
-
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https?:\/\/localhost(:\d+)?$/,
-  /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
-  /^https:\/\/([a-z0-9-]+\.)?reachinternational\.co\.in$/,
-  /^https:\/\/([a-z0-9-]+\.)?vercel\.app$/,
-];
 
 const EXPOSED_EXPORT_HEADERS = [
   OPERATIONS_EXPORT_ROW_COUNT_HEADER,
@@ -47,27 +41,11 @@ const EXPOSED_EXPORT_HEADERS = [
 ].join(", ");
 
 function getCorsHeaders(request: NextRequest): Record<string, string> {
-  const origin = request.headers.get("origin");
-  const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-    "Access-Control-Allow-Headers":
-      "Authorization, Content-Type, X-Requested-With",
-    "Access-Control-Expose-Headers": EXPOSED_EXPORT_HEADERS,
-    Vary: "Origin",
-  };
-
-  if (origin) {
-    const allowed =
-      (Boolean(process.env.NEXT_PUBLIC_APP_URL) &&
-        origin === process.env.NEXT_PUBLIC_APP_URL) ||
-      ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
-    if (allowed) {
-      headers["Access-Control-Allow-Origin"] = origin;
-      headers["Access-Control-Allow-Credentials"] = "true";
-    }
-  }
-
-  return headers;
+  return buildCorsHeaders(request, {
+    methods: "GET, HEAD, OPTIONS",
+    headers: "Authorization, Content-Type, X-Requested-With",
+    exposeHeaders: EXPOSED_EXPORT_HEADERS,
+  });
 }
 
 function errorResponse(

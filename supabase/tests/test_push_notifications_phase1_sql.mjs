@@ -319,6 +319,27 @@ async function runTests() {
       }
     });
 
+    // Ensure User B is actively assigned to Test Machine for shift A on testDate (satisfies Migration 274 strict assignment guard)
+    const { data: testOma, error: omaErr } = await supabase
+      .from('operator_machine_assignments')
+      .insert({
+        machine_id: testMachineId,
+        operator_id: testUserIdB,
+        assigned_by: testUserIdA,
+        shift_code: 'A',
+        shift_start_time: '08:00:00',
+        shift_end_time: '16:00:00',
+        valid_from: testDate,
+        valid_to: testDate,
+        is_active: true,
+      })
+      .select('id')
+      .single();
+
+    if (omaErr) {
+      throw new Error(`Failed to create test shift assignment for Test 5: ${omaErr.message}`);
+    }
+
     // Insert a log fulfilling this slot right now
     const { data: logRow, error: logErr } = await supabase
       .from('machine_hour_logs')
@@ -352,9 +373,12 @@ async function runTests() {
     assert(relRowAfter?.push_status === 'skipped', 'Notification transitioned to skipped when recheck detected completed log');
     assert(relRowAfter?.push_status_reason === 'irrelevant', 'Skip reason recorded as irrelevant');
 
-    // Clean up log fixture
+    // Clean up log and assignment fixture
     if (logRow?.id) {
       await supabase.from('machine_hour_logs').delete().eq('id', logRow.id);
+    }
+    if (testOma?.id) {
+      await supabase.from('operator_machine_assignments').delete().eq('id', testOma.id);
     }
 
     // =========================================================================
@@ -456,7 +480,7 @@ async function runTests() {
 
     // 2. Dead outcome deactivation
     const deadNotifKey = `test_dead_${Date.now()}`;
-    const { data: deadNotifId } = await supabase.rpc('enqueue_notification', {
+    const { data: deadNotifId, error: deadEnqErr } = await supabase.rpc('enqueue_notification', {
       p_user_id: testUserIdB,
       p_category: 'breakdown_alerts',
       p_priority: 'critical',
@@ -465,8 +489,9 @@ async function runTests() {
       p_dedupe_key: deadNotifKey,
       p_push: true
     });
+    assert(!deadEnqErr && deadNotifId, 'Enqueued dead token test notification', deadEnqErr?.message);
 
-    await supabase.rpc('finish_push_batch', {
+    const { error: finishDeadErr } = await supabase.rpc('finish_push_batch', {
       p_results: [{
         notification_id: deadNotifId,
         device_id: devRow.id,
@@ -474,15 +499,16 @@ async function runTests() {
         error: 'DeviceNotRegistered'
       }]
     });
+    assert(!finishDeadErr, 'finish_push_batch dead outcome succeeded', finishDeadErr?.message);
 
-    const { data: deadDev } = await supabase
+    const { data: deadDev, error: deadDevErr } = await supabase
       .from('push_devices')
       .select('is_active, disabled_reason')
       .eq('id', devRow.id)
       .single();
 
-    assert(deadDev?.is_active === false, 'Device deactivated on DeviceNotRegistered dead outcome');
-    assert(deadDev?.disabled_reason === 'DeviceNotRegistered', 'Device disabled_reason recorded accurately');
+    assert(deadDev?.is_active === false, 'Device deactivated on DeviceNotRegistered dead outcome', `${deadDevErr?.message || ''} actual=${JSON.stringify(deadDev)}`);
+    assert(deadDev?.disabled_reason === 'DeviceNotRegistered', 'Device disabled_reason recorded accurately', `actual=${JSON.stringify(deadDev)}`);
 
     // =========================================================================
     // Test 8: Concurrency & Stuck Row Reclamation (§13.1)
@@ -557,6 +583,8 @@ async function runTests() {
       await supabase.from('user_notification_preferences').delete().eq('user_id', testUserIdB);
     }
     if (testMachineId) {
+      await supabase.from('machine_hour_logs').delete().eq('machine_id', testMachineId);
+      await supabase.from('operator_machine_assignments').delete().eq('machine_id', testMachineId);
       await supabase.from('machines').delete().eq('id', testMachineId);
     }
   }

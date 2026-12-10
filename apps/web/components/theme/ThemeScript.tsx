@@ -1,23 +1,6 @@
-// Filter out React 19 false-positive warning for inline theme initialization script in development (runs on server & client)
-if (process.env.NODE_ENV === "development") {
-  const g = globalThis as unknown as { __react19ScriptWarnPatched?: boolean };
-  if (!g.__react19ScriptWarnPatched && typeof console !== "undefined" && console.error) {
-    g.__react19ScriptWarnPatched = true;
-    const origError = console.error;
-    console.error = (...args: unknown[]) => {
-      if (
-        typeof args[0] === "string" &&
-        args[0].includes("Encountered a script tag while rendering React component")
-      ) {
-        return;
-      }
-      origError.apply(console, args);
-    };
-  }
-}
+"use client";
 
-export function ThemeScript() {
-  const code = `
+const THEME_INIT_SCRIPT = `
 (function() {
   try {
     var key = 'reachinternational-theme';
@@ -57,11 +40,13 @@ export function ThemeScript() {
 })();
 `;
 
+export function ThemeScript() {
   return (
     <script
       id="theme-script"
+      type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
       suppressHydrationWarning
-      dangerouslySetInnerHTML={{ __html: code }}
+      dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
     />
   );
 }

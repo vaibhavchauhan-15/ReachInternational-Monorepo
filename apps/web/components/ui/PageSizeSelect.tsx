@@ -63,7 +63,7 @@ export const PageSizeSelect = memo(function PageSizeSelect({
         <span>{value}</span>
         <ChevronDown
           size={12}
-          className={`h-3 w-3 text-[var(--color-mute)] shrink-0 transition-transform duration-200 ${
+          className={`h-3 w-3 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
             open ? "rotate-180 text-[var(--color-ink)]" : ""
           }`}
         />
@@ -72,10 +72,16 @@ export const PageSizeSelect = memo(function PageSizeSelect({
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: 4, scale: 0.98 }}
+            initial={{ opacity: 0, y: 6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
+            exit={{
+              opacity: 0,
+              y: 6,
+              scale: 0.96,
+              transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+            }}
+            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+            style={{ transformOrigin: "bottom left" }}
             role="listbox"
             aria-label={ariaLabel}
             className="absolute bottom-full mb-1.5 left-0 z-50 min-w-[100px] overflow-hidden rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-1 shadow-xl"

@@ -26,7 +26,7 @@ export function RegionalHubs() {
               className="rounded-2xl p-5 bg-white dark:bg-[#121212] border border-neutral-200/90 dark:border-neutral-800/90 shadow-xs flex flex-col justify-between"
             >
               <div>
-                <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400 block mb-1">
+                <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400 block mb-1">
                   {hub.region}
                 </span>
                 <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-2">
@@ -46,14 +46,14 @@ export function RegionalHubs() {
               <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800/80 space-y-1.5 text-xs font-mono">
                 <a
                   href={`tel:${hub.phone.replace(/\s+/g, "")}`}
-                  className="flex items-center gap-2 text-neutral-800 dark:text-neutral-200 hover:text-sky-600 dark:hover:text-sky-400 transition-colors"
+                  className="flex items-center gap-2 min-h-[28px] py-1 text-neutral-800 dark:text-neutral-200 hover:text-sky-700 dark:hover:text-sky-400 transition-colors"
                 >
                   <Phone className="size-3.5 text-neutral-400" />
                   <span>{hub.phone}</span>
                 </a>
                 <a
                   href={`mailto:${hub.email}`}
-                  className="flex items-center gap-2 text-neutral-800 dark:text-neutral-200 hover:text-sky-600 dark:hover:text-sky-400 transition-colors truncate"
+                  className="flex items-center gap-2 min-h-[28px] py-1 text-neutral-800 dark:text-neutral-200 hover:text-sky-700 dark:hover:text-sky-400 transition-colors truncate"
                 >
                   <Mail className="size-3.5 text-neutral-400 shrink-0" />
                   <span className="truncate">{hub.email}</span>

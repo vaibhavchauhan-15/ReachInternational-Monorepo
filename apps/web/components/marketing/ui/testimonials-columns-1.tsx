@@ -43,7 +43,7 @@ function AvatarWithFallback({
           borderColor: 'var(--border-subtle)',
           color: 'var(--brand-blue, #0284c7)',
         }}
-        aria-label={`Avatar placeholder for ${alt}`}
+        aria-hidden="true"
         title={alt}
       >
         <User className="w-5 h-5 opacity-90" strokeWidth={1.75} />
@@ -134,7 +134,7 @@ export const TestimonialsColumn = ({
                             className="text-[11px] font-semibold tracking-tight px-2.5 py-0.5 rounded-full truncate max-w-[170px]"
                             style={{
                               backgroundColor: 'var(--surface-tint)',
-                              color: 'var(--brand-blue, #008CFC)',
+                              color: 'var(--badge-fg, #00447a)',
                               border: '1px solid var(--border-subtle)',
                             }}
                           >

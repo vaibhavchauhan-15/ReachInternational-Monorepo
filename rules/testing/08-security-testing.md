@@ -74,8 +74,12 @@ The purpose of ReachInternational's Security Testing standards is to ensure that
 
 ## 5. Recommended Tools
 
+- **Playwright Security Headers & Auth Boundaries**: `apps/web/e2e/06-security-headers-and-api.spec.ts` (`pnpm qa:security`)
+- **Static Secret & Client-Boundary Scanner**: `scripts/qa-secret-scan.mjs` (`pnpm qa:secrets`)
+- **pgTAP + Dev DB RLS Suite**: `supabase/tests/critical_business_rules.test.sql` (`pnpm qa:pgtap`)
+- **OWASP ZAP Baseline**: `.zap/rules.tsv` + `scripts/qa-zap.mjs` (`pnpm qa:zap`) + `.github/workflows/qa-release.yml`
 - **Security Verification Scripts**: Specialized scripts in `supabase/tests/` and `apps/web/scripts/`
-- **Dependency Vulnerability Scanner**: `pnpm audit`
+- **Dependency Vulnerability Scanner**: `pnpm audit --audit-level=high`
 - **Markdown Security Link Validator**: `node scripts/verify-security-links.mjs`
 
 ---
@@ -83,22 +87,26 @@ The purpose of ReachInternational's Security Testing standards is to ensure that
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Dependency vulnerability audit
-pnpm audit
+# 1. Static secret & client-boundary scan
+pnpm qa:secrets
 
-# 2. RBAC matrix unit tests (verifies role permissions in isolation)
+# 2. Dependency vulnerability audit
+pnpm audit --audit-level=high
+
+# 3. RBAC matrix unit tests (verifies role permissions in isolation)
 pnpm --filter @reachinternational/permissions test
 
-# 3. Operations security RLS regression suite (verifies multi-role scoping)
-node supabase/tests/test_operations_security_rls_regression.mjs
+# 4. Database pgTAP & role-simulated RLS negative suite (Dev DB)
+pnpm qa:pgtap
 
-# 4. Supervisor-scoped users and clients RLS test
-node supabase/tests/test_supervisor_scoped_users_rls.mjs
+# 5. Web security headers, auth gates, CORS & zero-secret API suite
+pnpm qa:security
 
-# 5. Web API security & CORS verification
+# 6. OWASP ZAP baseline scan (Docker locally or CI)
+pnpm qa:zap
+
+# 7. Web API security & CORS verification + security links
 node apps/web/scripts/test-cors-security.mjs
-
-# 6. Verify security documentation cross-links
 node scripts/verify-security-links.mjs
 ```
 

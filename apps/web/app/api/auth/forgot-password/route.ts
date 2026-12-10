@@ -2,12 +2,23 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getResetPasswordRedirectUrl } from "@/lib/env/client";
+import { isAllowedCorsOrigin } from "@/lib/security/cors";
+import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
 
 const GENERIC_RESET_SUCCESS_MESSAGE =
   "If an active account exists for this email address, password reset instructions have been sent. Please check your inbox.";
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request);
+    const ipLimit = await checkRateLimitAsync(`${clientIp}:forgot_api`, RATE_LIMIT_PROFILES.AUTH_STRICT);
+    if (!ipLimit.success) {
+      return NextResponse.json(
+        { success: false, error: "Too many password reset requests. Please try again shortly." },
+        { status: 429, headers: { "Retry-After": String(ipLimit.resetSeconds) } }
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const email = typeof body?.email === "string" ? body.email.trim() : "";
 
@@ -24,6 +35,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: "Please enter a valid email address." },
         { status: 400 }
+      );
+    }
+
+    const emailLimit = await checkRateLimitAsync(`forgot_api_email:${emailLower}`, RATE_LIMIT_PROFILES.AUTH_STRICT);
+    if (!emailLimit.success) {
+      return NextResponse.json(
+        { success: false, error: "Too many password reset requests. Please try again shortly." },
+        { status: 429, headers: { "Retry-After": String(emailLimit.resetSeconds) } }
       );
     }
 
@@ -49,12 +68,27 @@ export async function POST(request: NextRequest) {
 
     // 3. User is approved and active: send password reset email via Supabase Auth
     const supabase = await createSupabaseServerClient();
-    const referer = request.headers.get("referer");
-    const origin =
-      request.headers.get("origin") ||
-      (referer ? new URL(referer).origin : null) ||
-      request.nextUrl.origin;
-    const resetRedirectUrl = getResetPasswordRedirectUrl(origin);
+    let safeOrigin: string | undefined;
+    const reqOrigin = request.headers.get("origin");
+    if (reqOrigin && isAllowedCorsOrigin(reqOrigin)) {
+      safeOrigin = reqOrigin;
+    } else {
+      const referer = request.headers.get("referer");
+      if (referer) {
+        try {
+          const refOrigin = new URL(referer).origin;
+          if (isAllowedCorsOrigin(refOrigin)) {
+            safeOrigin = refOrigin;
+          }
+        } catch {
+          // Ignore malformed Referer header
+        }
+      }
+      if (!safeOrigin && isAllowedCorsOrigin(request.nextUrl.origin)) {
+        safeOrigin = request.nextUrl.origin;
+      }
+    }
+    const resetRedirectUrl = getResetPasswordRedirectUrl(safeOrigin);
 
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(
       existingUser.email || emailLower,
@@ -65,13 +99,6 @@ export async function POST(request: NextRequest) {
 
     if (resetError) {
       console.error("[ForgotPassword] Supabase resetPasswordForEmail error:", resetError.message);
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to send reset email. Please try again shortly.",
-        },
-        { status: 500 }
-      );
     }
 
     return NextResponse.json({

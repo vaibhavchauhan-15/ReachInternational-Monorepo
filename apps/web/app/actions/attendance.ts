@@ -8,6 +8,7 @@ import { resolveUserId } from "@/lib/data/users";
 
 const ALLOWED_ADMIN_ROLES = ["super_admin", "admin", "hr", "manager", "supervisor"] as const;
 const ALLOWED_SUMMARY_ROLES = ["super_admin", "admin", "hr", "manager", "supervisor"] as const;
+const ALLOWED_EXPORT_ROLES = ["super_admin", "admin", "hr", "manager"] as const;
 
 /**
  * Server action: Get paginated attendance summary for a month.
@@ -93,7 +94,7 @@ export async function getAttendanceExportAction(
     sortBy?: string | null;
   }
 ): Promise<AttendanceSummaryResult> {
-  await requireRole(...ALLOWED_SUMMARY_ROLES);
+  await requireRole(...ALLOWED_EXPORT_ROLES);
 
   return getAttendanceSummary({
     year,

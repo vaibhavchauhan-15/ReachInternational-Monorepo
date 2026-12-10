@@ -213,13 +213,15 @@ check('web dialog seeds the assignment date from the caller (clamped into the wi
 
 check('/operations keeps the full 7-past + today + tomorrow date picker available', () => {
   const monitor = read('apps/web/components/operations/TodayShiftMonitorTab.tsx');
+  const monitorModals = read('apps/web/components/operations/monitor/MonitorModals.tsx');
   // The dialog must not be locked to today anymore: a supervisor correcting a historical
   // roster or planning tomorrow picks the date right inside the dialog.
   assert.doesNotMatch(monitor, /allowDateSelection=\{false\}/);
-  assert.match(monitor, /initialAssignmentDate=\{selectedDate\}/);
+  assert.doesNotMatch(monitorModals, /allowDateSelection=\{false\}/);
+  assert.match(monitorModals, /initialAssignmentDate=\{selectedDate\}/);
   // Optimistic patching may only touch the day that is actually on screen.
   assert.match(monitor, /const savedDate = result\.assignmentDate \|\| getISTDateString\(\);/);
-  assert.match(monitor, /if \(savedDate !== selectedDateRef\.current\) return;/);
+  assert.match(monitor, /if \(savedDate !== selectedDate\) return;/);
 });
 
 check('web dialog fetches the roster scoped to the selected date', () => {

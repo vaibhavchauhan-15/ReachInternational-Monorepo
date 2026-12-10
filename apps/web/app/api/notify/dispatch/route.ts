@@ -11,7 +11,6 @@ const dispatchBodySchema = z.object({
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-export const preferredRegion = 'bom1';
 
 export async function POST(req: Request) {
   try {

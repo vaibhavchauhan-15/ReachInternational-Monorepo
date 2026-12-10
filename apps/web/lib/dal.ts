@@ -3,7 +3,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient, tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
+import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS } from "@/lib/cache";
 import type { User, UserRole } from "@/lib/types/database";
 import { roleHasPermission, getRoleHomeRoute } from "@reachinternational/permissions";
@@ -74,41 +74,11 @@ const getCachedUserRow = unstable_cache(
       .single();
 
     if (error) {
-      // Self-heal: If auth user exists in auth.users but has no row in public.users (PGRST116: 0 rows)
+      // Fail closed if the auth user has no profile row in public.users —
+      // never auto-activate or trust client-mutable user_metadata.role.
       if (error.code === "PGRST116") {
-        try {
-          const { data: authData, error: authErr } = await supabase.auth.admin.getUserById(userId);
-          if (!authErr && authData?.user) {
-            const meta = authData.user.user_metadata || {};
-            const fallbackUser = {
-              id: userId,
-              email: authData.user.email || "",
-              full_name: (meta.full_name as string) || authData.user.email || "User",
-              role: (meta.role as string) || "operator",
-              status: "active",
-              machine_category: ((meta.role as string) || "operator") === "operator" ? ((meta.machine_category as string) || null) : null,
-              street: (meta.street as string) || (meta.address as string) || null,
-              city: (meta.city as string) || null,
-              district: (meta.district as string) || null,
-              state: (meta.state as string) || null,
-              complete_profile: false,
-            };
-            const { data: inserted, error: insertErr } = await supabase
-              .from("users")
-              .insert(fallbackUser)
-              .select("id, full_name, phone, role, status, city, district, state, state_id, aadhaar_number, license_number, bank_account_number, bank_ifsc_code, street, shift_start_time, shift_end_time, machine_category, complete_profile, email, daily_rate, ot_hourly_rate, monthly_salary, supervisor_id, created_at, updated_at")
-              .single();
-
-            if (!insertErr && inserted) {
-              return {
-                ...inserted,
-                address: inserted.street || null,
-              };
-            }
-          }
-        } catch (healErr) {
-          console.warn("[DAL] Self-healing user row failed:", healErr);
-        }
+        console.warn("[DAL] Missing public.users profile row for userId:", userId);
+        return null;
       }
 
       console.error("[DAL] Error fetching user row for userId " + userId + ":", error.message || error.code || error);
@@ -125,7 +95,7 @@ const getCachedUserRow = unstable_cache(
       address: data.street || null,
     };
   },
-  ["dal-user-row-v10"],
+  ["dal-user-row-v11"],
   { revalidate: 60, tags: [CACHE_TAGS.users] }
 );
 

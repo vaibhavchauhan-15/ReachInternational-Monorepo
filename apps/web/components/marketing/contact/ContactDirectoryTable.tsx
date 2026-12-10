@@ -67,7 +67,7 @@ export function ContactDirectoryTable() {
                 </td>
                 <td className="py-4 px-4 sm:px-6 text-neutral-600 dark:text-neutral-400">
                   <span>Mon–Sat: 8:00 AM – 8:00 PM IST</span>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block font-semibold">
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block font-semibold">
                     24/7 Breakdown Hotline
                   </span>
                 </td>

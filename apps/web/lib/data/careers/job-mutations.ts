@@ -459,7 +459,9 @@ export async function duplicateJob(id: string, userId?: string): Promise<Mutatio
     const supabase = await createSupabaseServerClient();
     const { data: source, error: fetchErr } = await supabase
       .from("job_postings")
-      .select("*")
+      .select(
+        "title, department_id, employment_type, workplace_type, experience_level, min_experience_years, max_experience_years, openings, city, district, state_id, country_code, site_note, salary_min, salary_max, salary_currency, salary_period, show_salary, summary, description_md, responsibilities, requirements, nice_to_have, benefits, skills, seo_title, seo_description"
+      )
       .eq("id", id)
       .single();
 

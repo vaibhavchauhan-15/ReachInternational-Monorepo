@@ -99,7 +99,7 @@ function isRedirectError(error: unknown): boolean {
           <div className="h-10 w-10 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 mb-1">
             <AnimatedKeyRound size={20} />
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground">Reset password</h2>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Reset password</h1>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             Enter your work email address and we&rsquo;ll send you a password reset link.
           </p>

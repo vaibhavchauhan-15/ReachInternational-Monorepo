@@ -177,8 +177,8 @@ const PersonnelCell = memo(function PersonnelCell({
 
   const badgeColorClass =
     badgeVariant === "teal"
-      ? "bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20"
-      : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+      ? "bg-teal-500/10 text-teal-700 dark:text-teal-400 border-teal-500/20"
+      : "bg-amber-500/10 text-amber-800 dark:text-amber-400 border-amber-500/20";
 
   return (
     <div
@@ -198,8 +198,8 @@ const PersonnelCell = memo(function PersonnelCell({
           : ""
       }`}
       title={onClick ? `${allNames} (Click to inspect shift coverage)` : allNames}
-      aria-label={onClick ? `${allNames} (inspect shift coverage)` : allNames}
     >
+      {onClick && <span className="sr-only">Inspect shift coverage for </span>}
       {visible.map((p, idx) => {
         const isLastVisible = idx === visible.length - 1;
         return (
@@ -1709,7 +1709,7 @@ export function MachineListClient({
               handleOpenHistory(row);
             }}
             title="Click to view running logs on demand"
-            className="font-mono font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline text-xs text-left cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-sky-500 rounded-sm"
+            className="font-mono font-bold text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 hover:underline text-xs text-left cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-sky-500 rounded-sm"
           >
             {row.hour_meter ?? 0} hrs
           </button>
@@ -1901,7 +1901,7 @@ export function MachineListClient({
               handleOpenHistory(row);
             }}
             title="View running history"
-            className="font-mono font-bold text-sky-600 dark:text-sky-400 hover:underline text-xs text-left cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-sky-500 rounded-sm"
+            className="font-mono font-bold text-sky-700 dark:text-sky-400 hover:underline text-xs text-left cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-sky-500 rounded-sm"
           >
             {row.hour_meter ?? 0} hrs
           </button>

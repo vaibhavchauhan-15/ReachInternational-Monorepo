@@ -3,6 +3,25 @@ import { createServerClient } from "@supabase/ssr";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { getSupabaseUrl, getSupabasePublishableKey } from "@/lib/env/client";
 
+function sanitizeRedirectPath(raw: string | null, origin: string): string {
+  if (!raw) return "/dashboard";
+  if (raw.includes("\r") || raw.includes("\n") || raw.includes("\0")) {
+    return "/dashboard";
+  }
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
+    return "/dashboard";
+  }
+  try {
+    const resolved = new URL(raw, origin);
+    if (resolved.origin !== origin) {
+      return "/dashboard";
+    }
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch {
+    return "/dashboard";
+  }
+}
+
 /**
  * /api/auth/callback — Server-side Auth code & OTP token exchange.
  *
@@ -17,7 +36,7 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
-  const next = searchParams.get("next") || "/dashboard";
+  const next = sanitizeRedirectPath(searchParams.get("next"), request.nextUrl.origin);
 
   // If Supabase forwarded an error directly (e.g. expired link on Supabase server)
   const incomingError = searchParams.get("error");

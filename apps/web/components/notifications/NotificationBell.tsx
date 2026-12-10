@@ -8,13 +8,13 @@ import React, {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Bell } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/CurrentUserContext";
 import { useNotification } from "./NotificationContext";
 import { capNotificationCount } from "@reachinternational/utils";
-import { NotificationPanel } from "./NotificationPanel";
 import { Drawer } from "@/components/ui/Drawer";
 import { haptics } from "@/lib/haptics";
 import {
@@ -22,6 +22,25 @@ import {
   unlockMobileScrollChrome,
 } from "@/lib/navigation/mobileScrollChromeStore";
 import { cn } from "@/lib/utils";
+
+const loadNotificationPanel = () =>
+  import("./NotificationPanel").then((m) => m.NotificationPanel);
+
+const NotificationPanel = dynamic(loadNotificationPanel, {
+  ssr: false,
+  loading: () => (
+    <div
+      role="dialog"
+      aria-label="Loading notifications"
+      className="flex flex-col w-full h-[360px] bg-[var(--color-canvas)] p-4 space-y-3"
+    >
+      <div className="h-5 w-28 rounded bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+      <div className="h-14 w-full rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+      <div className="h-14 w-full rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+      <div className="h-14 w-full rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+    </div>
+  ),
+});
 
 export interface NotificationBellProps {
   className?: string;
@@ -211,13 +230,12 @@ export function NotificationBell({
   };
 
   const badgeText = capNotificationCount(unreadCount);
-  const accessibleLabel = useMemo(
-    () =>
-      `Notifications, ${
-        unreadCount > 0 ? `${unreadCount} unread` : "no unread"
-      }`,
-    [unreadCount]
-  );
+  const accessibleLabel = useMemo(() => {
+    if (unreadCount <= 0) return "Notifications, no unread";
+    return badgeText !== String(unreadCount)
+      ? `Notifications, ${badgeText} unread (${unreadCount} total)`
+      : `Notifications, ${unreadCount} unread`;
+  }, [unreadCount, badgeText]);
 
   const bellIconAndBadge = (
     <>
@@ -314,6 +332,12 @@ export function NotificationBell({
         ref={buttonRef}
         type="button"
         onClick={toggleOpen}
+        onMouseEnter={() => {
+          void loadNotificationPanel();
+        }}
+        onFocus={() => {
+          void loadNotificationPanel();
+        }}
         aria-label={accessibleLabel}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
@@ -416,18 +440,20 @@ export function NotificationBell({
             className="p-0 sm:max-w-md w-full"
           >
             <div className="h-full w-full flex flex-col bg-[var(--color-canvas)]">
-              <NotificationPanel
-                isOpen={isOpen}
-                onClose={() => setIsOpen(false)}
-                userRole={role || undefined}
-                unreadCount={unreadCount}
-                onUnreadCountChange={setUnreadCount}
-                totalCount={totalCount}
-                onTotalCountChange={setTotalCount}
-                realtimeNewItems={realtimeNewItems}
-                onConsumeRealtimeItems={consumeRealtimeItems}
-                isMobile={true}
-              />
+              {isOpen ? (
+                <NotificationPanel
+                  isOpen={isOpen}
+                  onClose={() => setIsOpen(false)}
+                  userRole={role || undefined}
+                  unreadCount={unreadCount}
+                  onUnreadCountChange={setUnreadCount}
+                  totalCount={totalCount}
+                  onTotalCountChange={setTotalCount}
+                  realtimeNewItems={realtimeNewItems}
+                  onConsumeRealtimeItems={consumeRealtimeItems}
+                  isMobile={true}
+                />
+              ) : null}
             </div>
           </Drawer>
         ))}

@@ -53,7 +53,7 @@ export const mainNavItems: NavItem[] = [
     href: "/operations",
     label: "Operations",
     icon: AnimatedGauge,
-    roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+    roles: ["super_admin", "admin", "manager", "supervisor", "operator"],
   },
   {
     href: "/running-logs",
@@ -133,7 +133,7 @@ export const mainNavItems: NavItem[] = [
     href: "/audit",
     label: "Audit Logs",
     icon: AnimatedScrollText,
-    roles: ["super_admin", "admin", "manager", "supervisor", "hr"],
+    roles: ["super_admin", "admin", "manager"],
   },
   {
     href: "/settings",

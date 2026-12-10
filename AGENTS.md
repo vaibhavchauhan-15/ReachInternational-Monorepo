@@ -546,9 +546,24 @@ Apply this testing requirement to:
 *Documentation-only changes should use appropriate documentation validation (e.g. `verify-security-links.mjs`) rather than unnecessary application builds.*
 
 ### Three Mandatory Test Execution Levels:
-- **Level 1 (Every Relevant Code Change)**: Affected package typecheck (`pnpm typecheck`), relevant lint (`pnpm lint`), targeted unit/component tests, import and diff hygiene checks.
-- **Level 2 (Feature Completion)**: Integration and E2E tests, 3-tier responsive viewport audit (Mobile/Tablet/Desktop), WCAG accessibility check, security negative tests, visual regression.
-- **Level 3 (Major Release / Refactor)**: Full monorepo verification, all package tests, production Web build (`pnpm build`), mobile validation, database seed/migration replay, security audit (`pnpm audit`).
+- **Level 1 (pnpm qa:l1 — Every Code Change)**: Secret & client-boundary scan (pnpm qa:secrets), monorepo typecheck (pnpm typecheck), targeted lint (pnpm lint), mobile typography/touch guards, parity/rules validation, targeted package unit tests, and diff hygiene checks.
+- **Level 2 (pnpm qa:l2 — Feature Completion)**: All Level 1 + full pnpm test, live Dev DB pgTAP + RLS verification (pnpm qa:pgtap), Playwright Chromium E2E, 6-role RBAC, 8-viewport Light/Dark responsive sweep, @axe-core/playwright WCAG 2.2 AA audit, security headers/API verification (pnpm qa:e2e), and Maestro validation/run (pnpm qa:maestro).
+- **Level 3 (pnpm qa:l3 — Before Production Release)**: All Level 2 + cross-browser Playwright (pnpm qa:e2e:all-browsers: Chromium, Firefox, WebKit), visual regression (pnpm qa:visual), Lighthouse CI (pnpm qa:lighthouse), OWASP ZAP baseline (pnpm qa:zap), pnpm audit --audit-level=high, production Web build (pnpm --filter @reachinternational/web build), and optional load benchmarks (performance/load-test/).
+
+### Mandatory Post-Change QA & Regression Protocol
+After every code change, feature implementation, bug fix, refactor, or UI modification, every AI agent MUST execute automated quality assurance before declaring the task complete:
+
+1. **Pre-Change**: Read AGENTS.md, relevant module rules, architecture, design, and testing standards; identify affected web, native, backend, database, and shared-package modules; inspect existing tests and reuse the established testing infrastructure (scripts/run-all-tests.mjs, scripts/qa-pipeline.mjs).
+2. **Functional & Regression Testing**: Run relevant unit, integration, and end-to-end tests; verify affected features and dependent workflows (Auth, 6 canonical + 2 extended roles, Operations, Running Logs, Machines, Attendance, Payroll, Approvals, Notifications, Documents, Offline Mobile); validate forms, APIs, CRUD, error handling, and edge cases.
+3. **UI/UX & Responsive Testing**: Test Desktop (>= 1024px: ^6x768, d0x900, 920x1080), Tablet (41-1023px: >8x1024, B4x768), and Mobile (<= 640px: Ðx568, ýx812, #0x932); verify layout, spacing, typography, charts, tables, modals, navigation, zero horizontal overflow, Light/Dark themes, loading/empty/error/success states, and visual regression baselines (pnpm qa:visual).
+4. **Security Testing**: Verify authentication, server-side authorization, role permissions, cross-user data isolation, API security headers, Supabase RLS (pnpm qa:pgtap, pnpm qa:security), static secret hygiene (pnpm qa:secrets), and OWASP ZAP (pnpm qa:zap). Never weaken security controls to make tests pass.
+5. **Performance Testing**: Check rendering performance, API latency, database queries, unnecessary network requests/rerenders, oversized bundles, and Core Web Vitals (pnpm qa:lighthouse, performance/load-test/).
+6. **Accessibility & Compatibility**: Run automated WCAG 2.2 AA accessibility checks (pnpm qa:a11y), verify keyboard navigation, focus states, labels, contrast, supported browsers, and mobile interactions (pnpm qa:maestro).
+7. **Web & Native Parity**: Verify both pps/web and pps/mobile implementations preserve shared permissions, validation, terminology, design tokens, and business logic while respecting platform-specific interaction patterns.
+8. **Quality Gates**: Run existing project checks and relevant automated test suites (pnpm qa:l1 / pnpm qa:l2 / pnpm qa:l3); fix failures at their root cause; do not skip tests, weaken assertions, modify approved baselines to hide regressions, or claim unexecuted tests passed; never run destructive tests against production (dhbbgfzbyatzvqafnsqp).
+9. **Final QA Report**: Provide changes implemented, tests executed and pass/fail results, desktop/tablet/mobile + Light/Dark verification, security and performance findings, screenshots or test reports (eports/qa-report-latest.md), failed or unexecuted tests with reasons (BLOCKED / NOT RUN), and remaining risks/recommended fixes.
+
+**Completion Rule:** Never declare a task complete until all applicable quality gates have passed or remaining failures and limitations are explicitly reported.
 
 ### NEVER claim "Tested successfully" unless the relevant test/build actually completed successfully.
 If a test cannot be run, explicitly state: **NOT RUN — reason** (or **NOT APPLICABLE** with technical justification). Fabricating results or claiming an untested platform passed is strictly prohibited.

@@ -2,14 +2,8 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { buildCorsHeaders } from "@/lib/security/cors";
 import type { UserRole } from "@reachinternational/permissions";
-
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https?:\/\/localhost(:\d+)?$/,
-  /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
-  /^https:\/\/([a-z0-9-]+\.)?reachinternational\.co\.in$/,
-  /^https:\/\/([a-z0-9-]+\.)?vercel\.app$/,
-];
 
 /**
  * Resolves strict CORS headers for `/api/users/*` supporting trusted web,
@@ -19,27 +13,7 @@ export function getUsersCorsHeaders(
   request?: NextRequest | Request | null,
   allowedMethods: string = "GET, POST, OPTIONS"
 ): Record<string, string> {
-  const origin = request?.headers?.get("origin") || null;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
-
-  const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": allowedMethods,
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
-    Vary: "Origin",
-  };
-
-  if (origin) {
-    const isAllowed =
-      (Boolean(appUrl) && origin === appUrl) ||
-      ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
-
-    if (isAllowed) {
-      headers["Access-Control-Allow-Origin"] = origin;
-      headers["Access-Control-Allow-Credentials"] = "true";
-    }
-  }
-
-  return headers;
+  return buildCorsHeaders(request, { methods: allowedMethods });
 }
 
 export function usersApiJson(

@@ -17,6 +17,25 @@ import {
 } from "@/components/ui";
 import { trackLogin, trackEvent } from "@/lib/analytics";
 
+const ALLOWED_URL_ERROR_MESSAGES: Record<string, string> = {
+  account_pending: "Account pending administrator approval.",
+  account_inactive: "Account deactivated. Contact administrator.",
+  profile_not_found: "Profile not found. Contact administrator.",
+  session_expired: "Your session has expired. Please sign in again.",
+  unauthorized: "Authentication required. Please sign in.",
+  missing_code: "No authorization code or recovery token found.",
+  invalid_code: "Invalid or expired verification link.",
+};
+
+const ALLOWED_URL_INFO_MESSAGES: Record<string, string> = {
+  password_reset: "Password reset successful! Please sign in with your new password.",
+  registration_submitted:
+    "Registration request submitted successfully! Your account is pending administrator approval. After approval from the administrator, you can log in.",
+  signed_out: "You have been signed out cleanly.",
+  account_created: "Account created successfully. You can now sign in.",
+  email_confirmed: "Email verified successfully. Please sign in.",
+};
+
 export function LoginFormClient() {
   const searchParams = useSearchParams();
   const urlError = searchParams.get("error");
@@ -40,14 +59,12 @@ export function LoginFormClient() {
     }
   }, [searchParams]);
 
-  const resolvedUrlError = urlError
-    ? urlError === "account_pending"
-      ? "Account pending administrator approval."
-      : urlError === "account_inactive"
-        ? "Account deactivated. Contact administrator."
-        : urlError === "profile_not_found"
-          ? "Profile not found. Contact administrator."
-          : urlError
+  const resolvedUrlError = urlError && urlError in ALLOWED_URL_ERROR_MESSAGES
+    ? ALLOWED_URL_ERROR_MESSAGES[urlError]
+    : null;
+
+  const resolvedUrlMessage = urlMessage && urlMessage in ALLOWED_URL_INFO_MESSAGES
+    ? ALLOWED_URL_INFO_MESSAGES[urlMessage]
     : null;
 
   const [state, setState] = useState<AuthFormState>({});
@@ -166,10 +183,10 @@ export function LoginFormClient() {
           )}
 
           {/* Global Success Banner */}
-          {urlMessage && !state.error && !resolvedUrlError && (
+          {resolvedUrlMessage && !state.error && !resolvedUrlError && (
             <div className="mb-4 sm:mb-5">
               <Alert variant="success">
-                {urlMessage}
+                {resolvedUrlMessage}
               </Alert>
             </div>
           )}
@@ -220,7 +237,7 @@ export function LoginFormClient() {
               </label>
               <Link
                 href="/forgot-password"
-                className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline transition-colors"
+                className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline transition-colors"
               >
                 Forgot password?
               </Link>
@@ -248,7 +265,7 @@ export function LoginFormClient() {
             </span>
             <Link
               href="/signup"
-              className="font-semibold text-sky-600 dark:text-sky-400 hover:underline transition-colors"
+              className="font-semibold text-sky-700 dark:text-sky-400 hover:underline transition-colors"
             >
               Request access
             </Link>

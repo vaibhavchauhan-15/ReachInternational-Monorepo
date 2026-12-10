@@ -89,9 +89,9 @@ export default async function AccountDeletionGuidePage() {
           <span>Compliance &amp; Data Safety Policy</span>
         </div>
 
-        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--color-ink)] leading-tight text-left">
+        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--color-ink)] leading-tight text-left">
           Account Deletion &amp; Data Erasure Guide
-        </h1>
+        </h2>
 
         <p className="text-xs text-[var(--color-mute)] leading-normal text-left">
           Last Updated: September 21, 2026 • Policy Version: v2026.09

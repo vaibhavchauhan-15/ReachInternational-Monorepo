@@ -90,7 +90,14 @@ console.log('\nGroup 2: UI De-clutter & User Feedback Enforcement');
 
 assert(!/LAST RECORDED METER/i.test(operatorCardSrc), 'OperatorDashboardCard must not contain the Last Recorded Meter (HMR) card (Feedback 4)');
 assert(!/meterValueRow/.test(operatorCardSrc), 'OperatorDashboardCard must not retain dead meter row styles');
-pass('Last Recorded Meter (HMR) card stays removed per Feedback 4');
+assert(!/StatusCard/.test(operatorCardSrc), 'OperatorDashboardCard must combine shift status and assignment into the unified card instead of separate StatusCard blocks');
+assert(!/Equipment &amp; Worksite Assignment/.test(operatorCardSrc), 'OperatorDashboardCard must not render a separate bottom Equipment & Worksite Assignment section');
+assert(!/ASSIGNED MACHINE/.test(operatorCardSrc), 'OperatorDashboardCard must not render the Assigned Machine strip');
+assert(!/CLIENT &amp; WORKSITE/.test(operatorCardSrc), 'OperatorDashboardCard must not render the Client & Worksite strip');
+assert(!/Pending Submission/.test(operatorCardSrc), 'OperatorDashboardCard must not render the status summary header band');
+assert(/operator-shift-overview-card/.test(operatorCardSrc), 'OperatorDashboardCard must render the unified operator-shift-overview-card');
+assert(/isTabletOrDesktop/.test(operatorCardSrc) && /isMobile/.test(operatorCardSrc), 'OperatorDashboardCard must adapt responsively for tablet and mobile');
+pass('Last Recorded Meter (HMR) card stays removed and shift status + assignment render in one unified responsive card');
 
 const operatorAlertBranch = dashboardSrc.match(/(if \(activeRole === 'operator'\) \{[\s\S]*?return \[\];)/);
 assert(operatorAlertBranch, 'dashboard.tsx must short-circuit operator alerts instead of rendering the shared alert widget');

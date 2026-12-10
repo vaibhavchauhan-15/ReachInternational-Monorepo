@@ -131,7 +131,7 @@ export function CommandPalette({
         href: "/operations",
         shortcut: "⌘O",
         keywords: ["operations", "today", "today shift", "shifts", "coverage", "assisted log"],
-        roles: ["super_admin", "admin", "manager", "supervisor", "hr"],
+        roles: ["super_admin", "admin", "manager", "supervisor"],
       },
       {
         id: "nav-running-logs",

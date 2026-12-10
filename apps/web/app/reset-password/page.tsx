@@ -161,9 +161,9 @@ function ResetPasswordContent() {
                 className="flex flex-col items-center justify-center py-8 text-center space-y-3"
               >
                 <div className="h-9 w-9 rounded-full border-2 border-sky-500/20 border-t-sky-500 animate-spin" />
-                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                <h1 className="text-sm font-semibold text-[var(--color-ink)]">
                   Verifying reset link...
-                </h3>
+                </h1>
                 <p className="text-xs text-[var(--color-mute)] max-w-xs">
                   Please wait while we validate your secure token with Supabase.
                 </p>
@@ -182,9 +182,9 @@ function ResetPasswordContent() {
                 <div className="h-12 w-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-3.5">
                   <AnimatedAlertCircle size={24} />
                 </div>
-                <h3 className="text-base sm:text-lg font-bold text-[var(--color-ink)] mb-1.5">
+                <h1 className="text-base sm:text-lg font-bold text-[var(--color-ink)] mb-1.5">
                   Reset Token Required
-                </h3>
+                </h1>
                 <p className="text-xs text-[var(--color-mute)] leading-relaxed max-w-sm mb-6">
                   Resetting your password is not possible without the security link sent to your email. Please enter your email on the forgot password page to request a reset link.
                 </p>
@@ -218,9 +218,9 @@ function ResetPasswordContent() {
                 <div className="h-12 w-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 mb-3.5">
                   <AnimatedAlertCircle size={24} />
                 </div>
-                <h3 className="text-base sm:text-lg font-bold text-[var(--color-ink)] mb-1.5">
+                <h1 className="text-base sm:text-lg font-bold text-[var(--color-ink)] mb-1.5">
                   Invalid or Expired Link
-                </h3>
+                </h1>
                 <p className="text-xs text-[var(--color-mute)] leading-relaxed max-w-sm mb-6">
                   {errorMessage ||
                     "This password reset link is invalid or has expired. Please request a new reset link."}
@@ -259,12 +259,7 @@ function ResetPasswordContent() {
                       await supabase.auth.signOut();
                     } catch {}
 
-                    router.push(
-                      "/login?message=" +
-                        encodeURIComponent(
-                          "Password reset successful! Please sign in with your new password."
-                        )
-                    );
+                    router.push("/login?message=password_reset");
                   }}
                   onCancel={() => {
                     router.push("/login");

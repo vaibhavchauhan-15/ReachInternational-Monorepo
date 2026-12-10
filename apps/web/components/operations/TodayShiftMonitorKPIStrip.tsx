@@ -182,7 +182,6 @@ function TodayShiftMonitorKPIStripBase({
             key={metric.key}
             type="button"
             aria-pressed={isSelected}
-            aria-label={`${metric.label}: ${count}`}
             data-testid={`shift-kpi-card-${metric.status}`}
             data-selected={isSelected ? "true" : "false"}
             onClick={() => handleCardPress(metric.status)}

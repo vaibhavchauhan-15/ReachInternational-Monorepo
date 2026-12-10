@@ -5,7 +5,6 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-export const preferredRegion = 'bom1';
 
 const expo = new Expo({
   accessToken: process.env.EXPO_ACCESS_TOKEN || undefined,
@@ -56,11 +55,11 @@ export async function POST(req: Request) {
   const ticketIds = tickets.map((t) => t.ticket_id);
   const ticketIdToRowMap = new Map(tickets.map((t) => [t.ticket_id, t]));
 
-  // 2. Chunk ticket IDs for Expo receipt polling
+  // 2. Chunk ticket IDs for Expo receipt polling and batch DB updates
   const receiptIdChunks = expo.chunkPushNotificationReceiptIds(ticketIds);
-  let resolvedOk = 0;
-  let resolvedError = 0;
-  const deadDeviceIds: string[] = [];
+  const okRowIds: string[] = [];
+  const errorBuckets = new Map<string, { error: string; outcome: 'dead' | 'skipped'; ids: string[] }>();
+  const deadDeviceIdsSet = new Set<string>();
 
   for (const chunk of receiptIdChunks) {
     try {
@@ -71,29 +70,21 @@ export async function POST(req: Request) {
         if (!ticketRow) continue;
 
         if (receipt.status === 'ok') {
-          await admin
-            .from('push_tickets')
-            .update({ status: 'ok', error: null, outcome: 'accepted' })
-            .eq('id', ticketRow.id);
-          resolvedOk++;
+          okRowIds.push(ticketRow.id);
         } else if (receipt.status === 'error') {
-          const errorCode = receipt.details?.error || receipt.message || 'UnknownReceiptError';
+          const errorCode = String(receipt.details?.error || receipt.message || 'UnknownReceiptError');
           const isDeadDevice = receipt.details?.error === 'DeviceNotRegistered';
-          await admin
-            .from('push_tickets')
-            .update({
-              status: 'error',
-              error: errorCode,
-              // Terminal receipt semantics: dead device vs permanently failed
-              // delivery. Provider acceptance ≠ device delivery.
-              outcome: isDeadDevice ? 'dead' : 'skipped',
-            })
-            .eq('id', ticketRow.id);
+          const outcome: 'dead' | 'skipped' = isDeadDevice ? 'dead' : 'skipped';
+          const bucketKey = `${outcome}::${errorCode}`;
+          const existing = errorBuckets.get(bucketKey);
+          if (existing) {
+            existing.ids.push(ticketRow.id);
+          } else {
+            errorBuckets.set(bucketKey, { error: errorCode, outcome, ids: [ticketRow.id] });
+          }
 
-          resolvedError++;
-
-          if (isDeadDevice) {
-            deadDeviceIds.push(ticketRow.device_id);
+          if (isDeadDevice && ticketRow.device_id) {
+            deadDeviceIdsSet.add(ticketRow.device_id);
           }
         }
       }
@@ -102,15 +93,50 @@ export async function POST(req: Request) {
     }
   }
 
-  // 3. Deactivate any devices confirmed dead by Expo receipts
+  const resolvedOk = okRowIds.length;
+  let resolvedError = 0;
+  for (const b of errorBuckets.values()) {
+    resolvedError += b.ids.length;
+  }
+
+  // Execute batched DB updates concurrently instead of up to 1,000 sequential roundtrips
+  const updatePromises: PromiseLike<unknown>[] = [];
+  if (okRowIds.length > 0) {
+    updatePromises.push(
+      admin
+        .from('push_tickets')
+        .update({ status: 'ok', error: null, outcome: 'accepted' })
+        .in('id', okRowIds)
+    );
+  }
+  for (const bucket of errorBuckets.values()) {
+    updatePromises.push(
+      admin
+        .from('push_tickets')
+        .update({
+          status: 'error',
+          error: bucket.error,
+          outcome: bucket.outcome,
+        })
+        .in('id', bucket.ids)
+    );
+  }
+
+  const deadDeviceIds = Array.from(deadDeviceIdsSet);
   if (deadDeviceIds.length > 0) {
-    await admin
-      .from('push_devices')
-      .update({
-        is_active: false,
-        disabled_reason: 'DeviceNotRegistered',
-      })
-      .in('id', deadDeviceIds);
+    updatePromises.push(
+      admin
+        .from('push_devices')
+        .update({
+          is_active: false,
+          disabled_reason: 'DeviceNotRegistered',
+        })
+        .in('id', deadDeviceIds)
+    );
+  }
+
+  if (updatePromises.length > 0) {
+    await Promise.all(updatePromises);
   }
 
   return NextResponse.json({

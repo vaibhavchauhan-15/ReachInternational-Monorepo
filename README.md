@@ -195,11 +195,15 @@ Native screens live in `apps/mobile/app` with Expo Router. The default shell mod
 
 ### 3.3 Dashboard
 
-- Each role receives a dedicated read model (fleet counts, utilization, pending shifts, overtime and
-  breakdown alerts, HR pending approvals, operator next-shift card) from PostgreSQL read-model RPCs.
-- Server-rendered KPI primitives with client-side animated counters; skeletons and error states are
-  shared between web and native.
-- Mobile uses the same RPCs with pull-to-refresh, haptics, and a 2-column KPI grid.
+- Each role receives a dedicated read model and live `analytics` payload (14-day IST time series,
+  fleet status composition, 30-day shift-duration & hour-meter histograms, top client/machine
+  rankings, workforce role split, audit trends, and operator coverage) from PostgreSQL read-model RPCs.
+- Web (`apps/web`) renders a 3-tier responsive 12-column bento of Vercel Geist Recharts visuals
+  (Area/Line, Stacked Bar, contiguous Histogram, Donut with center KPI, Horizontal Rank Bar, and
+  Radial Coverage Ring) with clickable drill-down headers and context badges.
+- Native Mobile (`apps/mobile`) consumes the exact same RPCs via TanStack Query and renders matching
+  `react-native-svg` interactive charts with tap-to-inspect readouts, haptics, and adaptive `AnalyticsGrid`
+  breakpoints across phone, tablet, and desktop.
 
 ### 3.4 Operations
 
@@ -766,8 +770,16 @@ pnpm seed && pnpm verify:seed
 | `pnpm typecheck` | TypeScript across all 7 workspace projects |
 | `pnpm lint` | ESLint across the workspace |
 | `pnpm check:type` | Native typography guard (no raw typography) |
-| `pnpm test` | Full monorepo suite (`scripts/run-all-tests.mjs`, 33 suites) |
+| `pnpm test` | Full monorepo suite (`scripts/run-all-tests.mjs`, 47 suites) |
 | `pnpm test:all` | Full suite + workspace typecheck |
+| `pnpm qa:l1` | Automated QA Level 1 (every code change: secrets, types, lint, guards, targeted tests) |
+| `pnpm qa:l2` | Automated QA Level 2 (feature complete: full suite, pgTAP/RLS, Playwright Chromium, Maestro) |
+| `pnpm qa:l3` | Automated QA Level 3 (release gate: cross-browser, visual, Lighthouse CI, OWASP ZAP, build) |
+| `pnpm qa:e2e` / `qa:e2e:all-browsers` | Playwright Web E2E (`chromium` / Chromium + Firefox + WebKit) |
+| `pnpm qa:responsive` / `qa:a11y` / `qa:security` / `qa:visual` | Playwright 8-viewport Light/Dark, axe-core WCAG 2.2 AA, security headers, `@visual` |
+| `pnpm qa:pgtap` | PostgreSQL pgTAP & role-simulated RLS suite on Dev (`vlmxciuogczumumrwyot`) |
+| `pnpm qa:maestro` | Native mobile Maestro YAML validation & device/emulator execution |
+| `pnpm qa:lighthouse` / `qa:zap` / `qa:secrets` | Lighthouse CI, OWASP ZAP baseline, static secret & client-boundary scan |
 | `pnpm seed` / `pnpm verify:seed` | Reseed / verify the Development database |
 | `pnpm build:mobile` | EAS Android production AAB |
 | `pnpm build:mobile:apk` | EAS Android production APK |
@@ -780,14 +792,14 @@ pnpm seed && pnpm verify:seed
 
 ## 12. Testing and quality gates
 
-Standards: [`rules/testing/README.md`](rules/testing/README.md) (00–14). Every code change runs the
+Standards: [`rules/testing/README.md`](rules/testing/README.md) (00–14) and the **Mandatory Post-Change QA & Regression Protocol** (`AGENTS.md` Section 14). Every code change runs the
 right-sized level; documentation-only changes run link and documentation checks.
 
 | Level | Scope | Commands |
 | :--- | :--- | :--- |
-| **1 — every change** | Types, lint, targeted tests, guards | `pnpm typecheck`, `pnpm lint`, `pnpm check:type`, targeted suite |
-| **2 — feature complete** | Integration, security negatives, viewports, accessibility | `pnpm test`, security suite, 3-tier viewport audit, a11y checks |
-| **3 — release** | Full monorepo and production build | `pnpm test:all`, `pnpm build`, `pnpm audit`, seed replay |
+| **1 — every change** | Secrets, types, lint, targeted tests, guards | `pnpm qa:l1` (`pnpm qa:secrets`, `pnpm typecheck`, `pnpm lint`, `pnpm check:type`, targeted suite) |
+| **2 — feature complete** | Integration, Playwright E2E/RBAC, pgTAP/RLS, 8 viewports, axe-core, Maestro | `pnpm qa:l2` (`pnpm test`, `pnpm qa:pgtap`, `pnpm qa:e2e`, `pnpm qa:maestro`) |
+| **3 — release** | Cross-browser E2E, visual regression, Lighthouse CI, OWASP ZAP, production build | `pnpm qa:l3` (`pnpm qa:e2e:all-browsers`, `pnpm qa:visual`, `pnpm qa:lighthouse`, `pnpm qa:zap`, `pnpm build`, `pnpm audit --audit-level=high`) |
 
 What the suite enforces today:
 

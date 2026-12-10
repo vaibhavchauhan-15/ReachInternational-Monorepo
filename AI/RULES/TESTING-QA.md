@@ -19,22 +19,25 @@ Architecture + Functional + UI + UX + Responsive + Accessibility + Validation + 
 ## 2. Source of Truth
 
 ReachInternational establishes authoritative canonical sources of truth for quality verification:
-1. **Monorepo Build & Type Verification**: Root script `pnpm typecheck` (`turbo run typecheck`) across all 9 workspace packages.
+1. **Monorepo Build & Type Verification**: Root script `pnpm typecheck` (`turbo run typecheck`) across all 7 workspace projects (`apps/web`, `apps/mobile`, `packages/*`).
 2. **Schema & Input Validation**: `@reachinternational/validation` Zod schema validation.
-3. **Role & Permission Coverage**: `@reachinternational/permissions` RBAC matrix.
+3. **Role & Permission Coverage**: `@reachinternational/permissions` RBAC matrix (6 canonical operational roles + 2 extended commercial roles).
 4. **Seed Verification Tooling**: `node supabase/verify_seed.mjs` verifying database seed data integrity.
-5. **Database RLS Policies**: Supabase PostgreSQL 35 SQL migrations enforcing Row Level Security.
+5. **Database RLS Policies & pgTAP**: 290+ SQL migrations enforcing Row Level Security + `pnpm qa:pgtap`.
 6. **Design Tokens & UI Standards**: `DESIGN.md` Vercel Geist System tokens and `AI/RULES/DESIGN-SYSTEM.md`.
 
 ---
 
 ## 3. Existing Testing & Verification Stack
 
-ReachInternational utilizes an integrated verification toolchain:
-* **Typecheck Verification**: TypeScript 5.0+ (`pnpm typecheck`) enforcing strict type safety across 9 workspace packages.
-* **Build Verification**: Turborepo 2.10+ (`pnpm build`) verifying production bundles for `apps/web` and `apps/mobile`.
-* **Seed & Database Audit**: Custom Node.js verification (`pnpm verify:seed`) checking database tables and foreign key integrity.
-* **Validation & Schema Tests**: Zod schema `.parse()` / `.safeParse()` execution in shared package `@reachinternational/validation`.
+ReachInternational utilizes an integrated, 3-level automated QA stack (`scripts/qa-pipeline.mjs` & `scripts/run-all-tests.mjs`):
+* **Level 1/2/3 Orchestrator**: `pnpm qa:l1`, `pnpm qa:l2`, `pnpm qa:l3` writing standardized reports to `reports/qa-report-latest.md`.
+* **Web E2E, Responsive (8 Viewports × Light/Dark), Accessibility & Security**: `@playwright/test` + `@axe-core/playwright` (`apps/web/e2e/01..07`, `pnpm qa:e2e`, `pnpm qa:responsive`, `pnpm qa:a11y`, `pnpm qa:security`, `pnpm qa:visual`).
+* **Native Mobile E2E & Ergonomics**: Maestro (`apps/mobile/.maestro/`, `pnpm qa:maestro`), `node apps/mobile/test/run-tests.mjs`, `pnpm check:type`, `node scripts/test-touch-haptics.mjs`.
+* **Database & RLS Security**: `pnpm qa:pgtap` (`supabase/tests/critical_business_rules.test.sql`), `pnpm verify:seed`, `supabase/tests/*.mjs`.
+* **Performance & Load**: Lighthouse CI (`apps/web/lighthouserc.cjs`, `pnpm qa:lighthouse`) + k6/Node benchmarks (`performance/load-test/`).
+* **Security Scanning**: Static secret & client-boundary scanner (`pnpm qa:secrets`), OWASP ZAP baseline (`pnpm qa:zap`), `pnpm audit --audit-level=high`.
+* **Typecheck & Build**: TypeScript 5.0+ (`pnpm typecheck`, 7 workspace projects) and Turborepo (`pnpm build`).
 
 ---
 
@@ -138,11 +141,13 @@ Verify all authentication state transitions:
 
 ## 14. Authorization & RBAC Testing
 
-Test permissions across the 13 enterprise roles:
-* `super_admin` & `company_admin`: Organization-wide CRUD authority.
-* `branch_manager`: Branch-scoped approval authority.
-* `service_engineer` & `mechanic`: Assigned breakdown complaint & FSR submit authority.
-* `operator` & `client`: Daily meter log & owned fleet view authority.
+Test permissions across all 6 canonical operational roles + 2 extended commercial roles:
+* `super_admin` & `admin`: Organization-wide CRUD, approvals (`/approvals`), audit logs (`/audit`), and system governance.
+* `manager`: Operational oversight, machines, clients, users, and audit visibility.
+* `supervisor`: Site-scoped machine management, operator assignments, and assisted shift entry.
+* `hr`: Personnel lifecycle, attendance, payroll, and hiring.
+* `operator`: Assigned machines, daily shift/HMR logging (`/operations`), and personal attendance.
+* `sales` & `marketing`: Extended commercial roles for RFQ handling (`/admin/sales/rfq`) and equipment catalog (`/marketing/equipment`).
 
 ---
 
@@ -317,7 +322,7 @@ Before declaring any feature completed, AI agents MUST execute:
 ```bash
 pnpm typecheck
 ```
-**Mandatory Requirement**: `Tasks: 9 successful, 9 total` (0 compilation errors).
+**Mandatory Requirement**: `Tasks: 7 successful, 7 total` (0 compilation errors across all workspace packages).
 
 ---
 
@@ -479,10 +484,10 @@ Before writing code, every AI agent MUST complete this mental checklist:
 
 After completing code modifications, every AI agent MUST perform the following mandatory QA verification protocol:
 
-1. **Monorepo Compilation Audit**: Run `pnpm typecheck` and verify `Tasks: 9 successful, 9 total` (0 errors).
-2. **Production Build Audit**: Verify clean build execution if build scripts are affected (`pnpm build`).
-3. **Responsive & Design Audit**: Confirm compliance with `DESIGN.md` across Mobile, Tablet, and Desktop.
-4. **Security & Privacy Audit**: Confirm RLS policies, `verifySession()`, and log scrubbing remain 100% active.
+1. **Monorepo Compilation Audit**: Run `pnpm typecheck` and verify `Tasks: 7 successful, 7 total` (0 errors), plus `pnpm qa:l1` (or `pnpm qa:l2` / `pnpm qa:l3` per risk level).
+2. **Production Build Audit**: Verify clean build execution if build scripts are affected (`pnpm --filter @reachinternational/web build`).
+3. **Responsive, A11y & Design Audit**: Confirm compliance with `DESIGN.md` across all 8 standard viewports (Mobile, Tablet, Desktop) in Light & Dark modes (`pnpm qa:responsive`, `pnpm qa:a11y`).
+4. **Security & Privacy Audit**: Confirm RLS policies (`pnpm qa:pgtap`), `verifySession()`, `pnpm qa:secrets`, and `pnpm qa:security` remain 100% active.
 5. **Memory Synchronization**: Update `AI/STATE.md`, `AI/CURRENT_TASK.md`, `AI/CHANGELOG_AI.md`, and `README.md`.
 
 ---

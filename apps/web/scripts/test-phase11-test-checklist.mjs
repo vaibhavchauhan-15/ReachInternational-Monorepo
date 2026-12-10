@@ -101,10 +101,10 @@ async function runChecklistSuite() {
   // -------------------------------------------------------------------------
   // Scenario 1: 8 MB camera photo ×3 -> Each 150–400 KB; signup POST under 10 KB
   // -------------------------------------------------------------------------
-  console.log("[SCENARIO 1] 8 MB camera photo ×3 (compression target 150-400 KB, signup POST < 10 KB)...");
+  console.log("[SCENARIO 1] 8 MB camera photo ×3 (compression target 800 KB, ceiling 2.5 MB, signup POST < 10 KB)...");
   assert(
-    DOC_UPLOAD.targetBytes === 400_000 && DOC_UPLOAD.maxBytes === 1_000_000,
-    "Shared DOC_UPLOAD targetBytes is 400 KB and hard ceiling is 1 MB"
+    DOC_UPLOAD.targetBytes === 800_000 && DOC_UPLOAD.maxBytes === 2_500_000,
+    "Shared DOC_UPLOAD targetBytes is 800 KB and hard ceiling is 2.5 MB"
   );
   // Signup POST payload: simulate FormData with text fields + session token
   const sampleFormData = {
@@ -539,12 +539,13 @@ async function runChecklistSuite() {
 
   // Test shared compression specification parity
   assert(
-    DOC_UPLOAD.maxEdge === 1600 &&
-      DOC_UPLOAD.thumbEdge === 320 &&
+    DOC_UPLOAD.maxEdge === 2400 &&
+      DOC_UPLOAD.thumbEdge === 480 &&
       DOC_UPLOAD.minShortEdge === 600 &&
-      DOC_UPLOAD.quality === 0.8 &&
-      DOC_UPLOAD.thumbQuality === 0.7 &&
-      DOC_UPLOAD.targetBytes === 400_000,
+      DOC_UPLOAD.quality === 0.92 &&
+      DOC_UPLOAD.thumbQuality === 0.82 &&
+      DOC_UPLOAD.targetBytes === 800_000 &&
+      DOC_UPLOAD.maxBytes === 2_500_000,
     "Web and Native use identical DOC_UPLOAD compression parameters from @reachinternational/utils"
   );
 

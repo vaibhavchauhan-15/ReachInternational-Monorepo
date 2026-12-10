@@ -105,9 +105,9 @@ export function ResetPasswordCard({
     <div className="w-full">
       {/* Header */}
       <div className="mb-5 sm:mb-6">
-        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-ink)]">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-ink)]">
           Set new password
-        </h2>
+        </h1>
         <p className="text-xs sm:text-sm text-[var(--color-mute)] mt-1 leading-relaxed">
           Create a strong password for your Reach International account.
         </p>

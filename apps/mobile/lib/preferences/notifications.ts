@@ -88,7 +88,7 @@ export async function fetchServerPreferences(userId: string): Promise<Notificati
   try {
     const { data, error } = await supabase
       .from('user_notification_preferences')
-      .select('*')
+      .select('user_id, push_enabled, shift_reminders, breakdown_alerts, assignment_alerts, admin_alerts, payroll_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, updated_at')
       .eq('user_id', userId)
       .maybeSingle();
 

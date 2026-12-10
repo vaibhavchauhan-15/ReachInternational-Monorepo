@@ -44,14 +44,13 @@ export const UserProfileHeaderCard = memo(function UserProfileHeaderCard({
           aria-label={`View profile for ${fullName}`}
           className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-sm sm:text-base font-semibold ring-1 ring-black/5 dark:ring-white/10 hover:scale-[1.04] hover:ring-2 hover:ring-[var(--color-primary)]/35 active:scale-95 transition-[transform,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
         >
-          {initial}
+          <span aria-hidden="true">{initial}</span>
         </Link>
 
         {/* User Details (links to /profile) */}
         <Link
           href="/profile"
           className="min-w-0 flex-1 group"
-          aria-label={`View profile details for ${fullName}`}
         >
           <p className="text-sm sm:text-base font-semibold text-[var(--color-ink)] group-hover:text-[var(--color-primary)] truncate leading-tight transition-colors duration-150">
             {fullName}

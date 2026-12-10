@@ -421,7 +421,9 @@ export async function duplicateEquipmentAction(id: string) {
   const supabase = createSupabaseAdminClient();
   const { data: original, error: fetchErr } = await supabase
     .from("equipment_models")
-    .select("*")
+    .select(
+      "slug, brand_id, category_id, model_name, model_number, subtype, short_description, full_description, primary_image_url, power, rental_available, purchase_available, indoor_use, outdoor_use, tagline, summary, description_md, tags, applications, features, specs, max_platform_height_m, max_working_height_m, capacity_kg, weight_kg, primary_working_height, primary_capacity, primary_power_source, cover_path"
+    )
     .eq("id", id)
     .single();
 

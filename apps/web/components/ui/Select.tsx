@@ -250,7 +250,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
 
             <ChevronDown
               size={16}
-              className={`text-[var(--color-mute)] shrink-0 transition-transform duration-200 ${
+              className={`text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
                 isOpen ? "rotate-180 text-sky-500" : ""
               }`}
             />
@@ -260,10 +260,16 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           <AnimatePresence>
             {isOpen && (
               <motion.div
-                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                initial={{ opacity: 0, y: -6, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                exit={{
+                  opacity: 0,
+                  y: -6,
+                  scale: 0.96,
+                  transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                }}
+                transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                style={{ transformOrigin: "top center" }}
                 className="absolute z-50 top-full left-0 right-0 mt-1.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-2xl overflow-hidden max-h-64 flex flex-col backdrop-blur-md"
                 data-portal-select="true"
               >

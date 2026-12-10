@@ -85,6 +85,7 @@ test("route classification helpers classify accurately", () => {
   // Role permissions per route
   assert.equal(isRouteAllowedForRole("/dashboard", "operator"), true);
   assert.equal(isRouteAllowedForRole("/operations", "operator"), true);
+  assert.equal(isRouteAllowedForRole("/operations", "hr"), false);
   assert.equal(isRouteAllowedForRole("/machines", "operator"), true);
   assert.equal(isRouteAllowedForRole("/running-logs", "operator"), false);
   assert.equal(isRouteAllowedForRole("/running-logs", "supervisor"), true);

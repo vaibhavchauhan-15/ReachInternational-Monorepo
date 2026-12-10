@@ -36,7 +36,6 @@ import {
   validateIfscCode,
   formatIfscCode,
   computeShiftTiming,
-  parseProfileShiftTime,
 } from '@reachinternational/utils';
 import { isSupervisedRole } from '@reachinternational/permissions';
 import {
@@ -220,7 +219,7 @@ export default function OnboardingScreen() {
       try {
         const { data: profile } = await supabase
           .from('users')
-          .select('*')
+          .select('full_name, phone, role, supervisor_id, monthly_salary, shift_start_time, shift_end_time, street, city, district, state, state_id, bank_account_number, bank_ifsc_code, aadhaar_number, license_number')
           .eq('id', user.id)
           .single();
 
@@ -251,18 +250,10 @@ export default function OnboardingScreen() {
           }
           if (profile.shift_end_time) {
             setShiftEndTime(formatTimeTo12Hour(profile.shift_end_time));
-          } else if (profile.shift_time) {
-            const parsed = parseProfileShiftTime(profile.shift_time);
-            if (parsed?.startTime && parsed?.endTime) {
-              setShiftStartTime(parsed.startTime);
-              setShiftEndTime(parsed.endTime);
-            }
           }
           // Address Details
           if (profile.street) {
             setStreet(profile.street);
-          } else if (profile.address) {
-            setStreet(profile.address);
           }
           if (profile.city) {
             setCity(profile.city);

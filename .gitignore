@@ -85,3 +85,11 @@ next-env.d.ts
 
 # Scratch / AI temp
 scratch/
+
+# Automated QA & E2E artifacts
+apps/web/.playwright-auth/
+apps/web/playwright-report/
+apps/web/test-results/
+.lighthouseci/
+reports/
+.zap/report*

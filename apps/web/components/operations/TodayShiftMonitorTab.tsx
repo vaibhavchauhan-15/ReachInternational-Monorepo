@@ -327,6 +327,12 @@ export function TodayShiftMonitorTab({
 
   return (
     <div className="space-y-4">
+      <TodayShiftMonitorKPIStrip
+        summary={page.summary}
+        activeStatus={state.status}
+        onSelectStatus={handleStatusChange}
+      />
+
       <MonitorToolbar
         state={state}
         statusOptions={statusOptions}
@@ -340,12 +346,6 @@ export function TodayShiftMonitorTab({
         onShiftChange={handleShiftChange}
         onSearchChange={handleSearchChange}
         onResetFilters={handleResetFilters}
-      />
-
-      <TodayShiftMonitorKPIStrip
-        summary={page.summary}
-        activeStatus={state.status}
-        onSelectStatus={handleStatusChange}
       />
 
       {page.error && rows.length > 0 && (

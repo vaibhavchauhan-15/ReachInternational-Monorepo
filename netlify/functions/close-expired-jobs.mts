@@ -4,7 +4,7 @@
  * Dispatches to /api/cron/close-expired-jobs with CRON_SECRET authorization.
  */
 export default async () => {
-  const siteUrl = process.env.URL || process.env.DEPLOY_PRIME_URL || "https://dashboard-reachinternational.vercel.app";
+  const siteUrl = process.env.URL || process.env.DEPLOY_PRIME_URL || "https://www.reachinternational.co.in";
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     console.error("[Netlify Cron] CRON_SECRET is not configured; refusing to call the endpoint.");

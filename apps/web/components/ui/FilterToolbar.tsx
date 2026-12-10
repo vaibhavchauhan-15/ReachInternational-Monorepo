@@ -75,7 +75,7 @@ export function FilterToolbar({
       transitionTimerRef.current = setTimeout(() => {
         transitionTimerRef.current = null;
         setAllowOverflow(true);
-      }, prefersReduced ? 0 : 300);
+      }, prefersReduced ? 0 : 400);
     }
 
     return () => {
@@ -101,7 +101,7 @@ export function FilterToolbar({
 
   return (
     <div
-      className={`p-3 sm:p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs transition-shadow duration-200 ${className}`}
+      className={`relative ${isOpen ? "z-20" : "z-10"} p-3 sm:p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs transition-shadow duration-200 ${className}`}
     >
       {/* Top Toolbar Row: Search Input + Filter Toggle Button + Actions */}
       <form onSubmit={handleFormSubmit} className="flex items-center gap-2 sm:gap-2.5">
@@ -178,7 +178,7 @@ export function FilterToolbar({
             <span>Filter</span>
             {activeFilterCount > 0 && (
               <span
-                className={`flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${
+                className={`flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full text-[10px] font-bold transition-colors animate-in fade-in-0 zoom-in-95 duration-200 ${
                   isOpen || activeFilterCount > 0
                     ? "bg-white text-[#0284c7]"
                     : "bg-[#0284c7] text-white"
@@ -189,7 +189,7 @@ export function FilterToolbar({
             )}
             <ChevronDown
               size={12}
-              className={`transition-transform duration-300 ease-out ${isOpen ? "rotate-180 text-white" : ""}`}
+              className={`transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${isOpen ? "rotate-180 text-white" : ""}`}
             />
           </button>
         )}
@@ -204,7 +204,7 @@ export function FilterToolbar({
             onClick={onResetFilters}
             onMouseEnter={() => resetIconRef.current?.startAnimation?.()}
             onMouseLeave={() => resetIconRef.current?.stopAnimation?.()}
-            className="flex items-center gap-1 px-2.5 h-11 lg:h-9 rounded-lg text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] motion-press shrink-0 cursor-pointer"
+            className="flex items-center gap-1 px-2.5 h-11 lg:h-9 rounded-lg text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] motion-press shrink-0 cursor-pointer animate-in fade-in-0 zoom-in-95 duration-200"
             title="Reset all filters"
           >
             <AnimatedRotateCcw ref={resetIconRef as any} size={14} className="shrink-0" />
@@ -227,16 +227,16 @@ export function FilterToolbar({
           }}
           className={`grid will-change-[grid-template-rows] motion-reduce:transition-none ${
             isOpen
-              ? "grid-rows-[1fr] transition-[grid-template-rows] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-              : "grid-rows-[0fr] pointer-events-none transition-[grid-template-rows] duration-[200ms] ease-[cubic-bezier(0.4,0,0.2,1)]"
+              ? "grid-rows-[1fr] transition-[grid-template-rows] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
+              : "grid-rows-[0fr] pointer-events-none transition-[grid-template-rows] duration-[300ms] ease-[cubic-bezier(0.32,0.72,0,1)] delay-[40ms]"
           }`}
         >
           <div className={`min-h-0 ${allowOverflow && isOpen ? "overflow-visible" : "overflow-hidden"}`}>
             <div
-              className={`pt-3 transition-[transform,opacity] will-change-[transform,opacity] motion-reduce:transition-none motion-reduce:transform-none ${
+              className={`pt-3 origin-top transition-[translate,scale,opacity] will-change-[translate,scale,opacity] motion-reduce:transition-none motion-reduce:translate-none motion-reduce:scale-100 ${
                 isOpen
-                  ? "opacity-100 translate-y-0 duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] delay-[20ms]"
-                  : "opacity-0 -translate-y-1.5 duration-[160ms] ease-[cubic-bezier(0.4,0,1,1)]"
+                  ? "opacity-100 translate-y-0 scale-100 duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] delay-[50ms]"
+                  : "opacity-0 -translate-y-1.5 scale-[0.985] duration-[220ms] ease-[cubic-bezier(0.4,0,1,1)]"
               }`}
             >
               <div className="pt-3.5 border-t border-[var(--color-hairline)]">

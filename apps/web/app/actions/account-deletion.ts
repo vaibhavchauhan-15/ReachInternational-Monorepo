@@ -40,7 +40,8 @@ export async function submitAccountDeletionRequestAction(payload: {
 }): Promise<AccountDeletionResult> {
   try {
     const rawEmail = payload.email?.trim().toLowerCase();
-    if (!rawEmail || !rawEmail.includes("@")) {
+    const SAFE_EMAIL_REGEX = /^[^\s@,"'()\\]+@[^\s@,"'()\\]+\.[^\s@,"'()\\]+$/;
+    if (!rawEmail || rawEmail.length > 254 || !SAFE_EMAIL_REGEX.test(rawEmail)) {
       return { success: false, error: "Please provide a valid registered email address." };
     }
 
@@ -75,13 +76,26 @@ export async function submitAccountDeletionRequestAction(payload: {
       return { success: false, error: "Super Administrator accounts cannot be deleted." };
     }
 
-    // Deduplication check: Prevent duplicate pending deletion requests in Supabase
-    const { data: existingPendingDirect } = await adminClient
-      .from("account_deletion_requests")
-      .select("id")
-      .or(`email.ilike.${rawEmail}${userId ? `,user_id.eq.${userId}` : ""}`)
-      .eq("status", "pending")
-      .maybeSingle();
+    // Deduplication check: Parameterized equality checks (avoids raw PostgREST .or() string interpolation)
+    const [{ data: existingByEmail }, { data: existingByUser }] = await Promise.all([
+      adminClient
+        .from("account_deletion_requests")
+        .select("id")
+        .ilike("email", rawEmail)
+        .eq("status", "pending")
+        .limit(1)
+        .maybeSingle(),
+      userId
+        ? adminClient
+            .from("account_deletion_requests")
+            .select("id")
+            .eq("user_id", userId)
+            .eq("status", "pending")
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const existingPendingDirect = existingByEmail || existingByUser;
 
     if (existingPendingDirect) {
       return {
@@ -252,7 +266,8 @@ export async function getAccountDeletionRequestsAction(): Promise<AccountDeletio
         updated_at,
         user:users!account_deletion_requests_user_id_fkey(id, full_name, email, role, phone)
       `)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(200);
 
     if (!directErr && directData) {
       for (const item of directData) {
@@ -292,7 +307,9 @@ export async function getAccountDeletionRequestsAction(): Promise<AccountDeletio
         updated_at,
         user:users!profile_change_requests_user_id_fkey(id, full_name, email, role, phone)
       `)
-      .order("created_at", { ascending: false });
+      .contains("requested_data", { type: "account_deletion" })
+      .order("created_at", { ascending: false })
+      .limit(200);
 
     if (fallbackData) {
       for (const fItem of fallbackData) {
@@ -591,10 +608,10 @@ export async function getMyPendingAccountDeletionRequestAction(): Promise<Accoun
 
     const adminClient = createSupabaseAdminClient();
 
-    // Direct table check
+    // Direct table check (explicit column projection)
     const { data: directReq } = await adminClient
       .from("account_deletion_requests")
-      .select("*")
+      .select("id, user_id, email, full_name, phone, role, reason, source, status, admin_notes, reviewed_by, reviewed_at, created_at, updated_at")
       .eq("user_id", currentUser.id)
       .eq("status", "pending")
       .maybeSingle();
@@ -603,12 +620,13 @@ export async function getMyPendingAccountDeletionRequestAction(): Promise<Accoun
       return directReq as AccountDeletionRequest;
     }
 
-    // Fallback check
+    // Fallback check (explicit column projection)
     const { data: fallbackReq } = await adminClient
       .from("profile_change_requests")
-      .select("*")
+      .select("id, user_id, requested_data, status, created_at, updated_at")
       .eq("user_id", currentUser.id)
       .eq("status", "pending")
+      .contains("requested_data", { type: "account_deletion" })
       .maybeSingle();
 
     if (fallbackReq && (fallbackReq.requested_data as any)?.type === "account_deletion") {

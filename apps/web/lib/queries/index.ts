@@ -6,8 +6,6 @@ export * from "./clients";
 export * from "./operators";
 export * from "./audit-logs";
 export * from "./branches";
-export * from "./categories";
-export * from "./dashboard";
 export * from "./reports";
 export * from "./locations";
 export * from "./equipment";

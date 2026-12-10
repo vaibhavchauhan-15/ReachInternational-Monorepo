@@ -87,7 +87,9 @@ const getCachedBusinessProfile = unstable_cache(
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("business_profile")
-      .select("*")
+      .select(
+        "id, legal_name, gstin, address, state_code, phone, email, bank_details, default_terms_md, default_validity_days, default_gst_rate, rfq_notify_emails, logo_path, updated_at"
+      )
       .eq("id", true)
       .single();
 
@@ -381,7 +383,7 @@ export const getRfqById = cache(async (id: string): Promise<RfqDetail | null> =>
   // 4. Fetch timeline events
   const { data: events } = await supabase
     .from("rfq_events")
-    .select("*")
+    .select("id, request_id, type, actor_id, data, created_at")
     .eq("request_id", id)
     .order("created_at", { ascending: false });
 
@@ -389,8 +391,8 @@ export const getRfqById = cache(async (id: string): Promise<RfqDetail | null> =>
   const { data: rawQuotations } = await supabase
     .from("quotations")
     .select(`
-      *,
-      items:quotation_items(*)
+      id, request_id, version, status, valid_until, place_of_supply_state, notes_to_client, terms_md, pdf_path, sent_at, created_by, created_at, updated_at,
+      items:quotation_items(id, quotation_id, request_item_id, equipment_id, kind, description, hsn_sac, quantity, unit_price_paise, rate_unit, duration_value, discount_pct, gst_rate, sort_order, line_net_paise, tax_paise)
     `)
     .eq("request_id", id)
     .order("version", { ascending: false });
@@ -402,7 +404,7 @@ export const getRfqById = cache(async (id: string): Promise<RfqDetail | null> =>
   if (quoteIds.length > 0) {
     const { data: totalsData } = await supabase
       .from("quotation_totals")
-      .select("*")
+      .select("quotation_id, subtotal_paise, tax_paise, total_paise, is_inter_state")
       .in("quotation_id", quoteIds);
 
     if (totalsData) {

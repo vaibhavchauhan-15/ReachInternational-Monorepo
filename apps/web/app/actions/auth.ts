@@ -21,7 +21,8 @@ import { isSupervisedRole, getRoleHomeRoute } from "@reachinternational/permissi
 import { verifyUploadSessionToken } from "@/lib/security/upload-session";
 import { finalizeStagedSignupDocuments } from "@/lib/server/finalize-signup-documents";
 import { submitToApprovalEngineSafely } from "@/lib/server/approval-engine-bridge";
-import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
+import { checkRateLimitAsync, getClientIp, getClientIpFromHeaders, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
+import { isAllowedCorsOrigin } from "@/lib/security/cors";
 import crypto from "node:crypto";
 
 
@@ -44,6 +45,24 @@ export async function login(state: AuthFormState, formData: FormData): Promise<A
     return {
       error: "Email and password are required.",
       fieldErrors,
+      fieldValues: { email },
+    };
+  }
+
+  let clientIp = "127.0.0.1";
+  try {
+    clientIp = getClientIpFromHeaders(await headers());
+  } catch {
+    // fallback if headers unavailable
+  }
+
+  const [ipLimit, emailLimit] = await Promise.all([
+    checkRateLimitAsync(`${clientIp}:login`, RATE_LIMIT_PROFILES.AUTH_STRICT),
+    checkRateLimitAsync(`login_email:${email.toLowerCase()}`, RATE_LIMIT_PROFILES.AUTH_STRICT),
+  ]);
+  if (!ipLimit.success || !emailLimit.success) {
+    return {
+      error: "Too many sign-in attempts. Please wait a minute and try again.",
       fieldValues: { email },
     };
   }
@@ -202,7 +221,28 @@ export async function forgotPassword(
     };
   }
 
-  // 1. Verify if the account exists in Supabase
+  let clientIp = "127.0.0.1";
+  try {
+    clientIp = getClientIpFromHeaders(await headers());
+  } catch {
+    // fallback if headers unavailable
+  }
+
+  const [ipLimit, emailLimit] = await Promise.all([
+    checkRateLimitAsync(`${clientIp}:forgot`, RATE_LIMIT_PROFILES.AUTH_STRICT),
+    checkRateLimitAsync(`forgot_email:${emailLower}`, RATE_LIMIT_PROFILES.AUTH_STRICT),
+  ]);
+  if (!ipLimit.success || !emailLimit.success) {
+    return {
+      error: "Too many password reset requests. Please wait a minute and try again.",
+      fieldValues: { email },
+    };
+  }
+
+  const GENERIC_RESET_SUCCESS =
+    "If an active account exists for this email address, password reset instructions have been sent. Please check your inbox.";
+
+  // 1. Verify if the account exists and is active without leaking account state (enumeration defense)
   const adminSupabase = createSupabaseAdminClient();
   const { data: existingUser, error: lookupError } = await adminSupabase
     .from("users")
@@ -214,66 +254,46 @@ export async function forgotPassword(
     console.error("Database error looking up user in forgotPassword:", lookupError);
   }
 
-  if (!existingUser) {
+  if (!existingUser || existingUser.status !== "active") {
     return {
-      error: "No account found with this email address. Please check your email or request access.",
-      fieldErrors: { email: "No account found with this email address." },
+      message: GENERIC_RESET_SUCCESS,
       fieldValues: { email },
     };
   }
 
-  // 2. Verify that user is approved by admin (status must be 'active')
-  if (existingUser.status === "pending") {
-    return {
-      error: "Your account is pending administrator approval. You cannot reset your password until your account has been approved.",
-      fieldErrors: { email: "Account pending administrator approval." },
-      fieldValues: { email },
-    };
-  }
-
-  if (existingUser.status === "inactive") {
-    return {
-      error: "Your account has been deactivated. Please contact your administrator.",
-      fieldErrors: { email: "Account is deactivated." },
-      fieldValues: { email },
-    };
-  }
-
-  if (existingUser.status !== "active") {
-    return {
-      error: "Your account is not active. Please contact your administrator.",
-      fieldErrors: { email: "Account is not active." },
-      fieldValues: { email },
-    };
-  }
-
-  // 3. User is approved and active: send the password reset email via Supabase Auth
+  // 2. User is approved and active: send the password reset email via Supabase Auth
   const supabase = await createSupabaseServerClient();
-  let origin: string | undefined;
+  let safeOrigin: string | undefined;
   try {
     const headerList = await headers();
-    const host = headerList.get("x-forwarded-host") || headerList.get("host");
-    const proto = headerList.get("x-forwarded-proto") || (host?.includes("localhost") ? "http" : "https");
-    if (host) origin = `${proto}://${host}`;
-  } catch {}
-  const resetRedirectUrl = getResetPasswordRedirectUrl(origin);
+    const requestOrigin = headerList.get("origin");
+    if (requestOrigin && isAllowedCorsOrigin(requestOrigin)) {
+      safeOrigin = requestOrigin;
+    } else {
+      const host = headerList.get("x-forwarded-host") || headerList.get("host");
+      const proto = headerList.get("x-forwarded-proto") || (host?.includes("localhost") ? "http" : "https");
+      const candidateOrigin = host ? `${proto}://${host}` : null;
+      if (candidateOrigin && isAllowedCorsOrigin(candidateOrigin)) {
+        safeOrigin = candidateOrigin;
+      }
+    }
+  } catch {
+    // fallback to canonical app URL
+  }
+  const resetRedirectUrl = getResetPasswordRedirectUrl(safeOrigin);
 
   const { error } = await supabase.auth.resetPasswordForEmail(existingUser.email || emailLower, {
-    // SECURITY: Use canonical redirect URL for dedicated reset-password page
+    // SECURITY: Use validated allowlisted origin or canonical production domain
     redirectTo: resetRedirectUrl,
   });
 
   if (error) {
     console.error("Supabase resetPasswordForEmail error:", error);
-    return {
-      error: error.message || "Failed to send reset email. Please try again.",
-      fieldErrors: { email: "Failed to send reset link." },
-      fieldValues: { email },
-    };
   }
 
   return {
-    message: "Password reset link has been sent to your email. Please check your inbox and click the link to set your new password.",
+    message: GENERIC_RESET_SUCCESS,
+    fieldValues: { email },
   };
 }
 
@@ -472,8 +492,6 @@ export async function signup(
     bank_ifsc_code: bankIfscCode,
     aadhaar_number: aadhaarNumber,
     license_number: licenseNumber,
-    password,
-    confirm_password: confirmPassword,
   };
 
   if (!allowedSignupRoles.includes(requestedRole)) {
@@ -721,7 +739,14 @@ export async function signup(
     adminSupabase.from("users").select("id").ilike("email", emailLower).maybeSingle(),
 
     phone
-      ? adminSupabase.from("users").select("id, phone").or(`phone.eq.${phone},phone.ilike.%${last10Digits}`).limit(5)
+      ? (() => {
+          const safePhone = phone.replace(/[^0-9+]/g, "");
+          return adminSupabase
+            .from("users")
+            .select("id, phone")
+            .or(`phone.eq."${safePhone}",phone.ilike."%${last10Digits}"`)
+            .limit(5);
+        })()
       : Promise.resolve({ data: [] as Array<{ id: string; phone: string | null }>, error: null }),
 
     cleanAadhaar
@@ -1331,7 +1356,8 @@ export async function changePasswordAction(params: {
 
     // Enqueue SEC1 security alert (Critical priority, ignores quiet hours/preferences)
     try {
-      await supabase.rpc('enqueue_notification', {
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.rpc('enqueue_notification', {
         p_user_id: user.id,
         p_category: 'security',
         p_priority: 'critical',
@@ -1411,7 +1437,8 @@ export async function resetPasswordAction(params: {
 
     // Enqueue SEC1 security alert (Critical priority, ignores quiet hours/preferences)
     try {
-      await supabase.rpc('enqueue_notification', {
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.rpc('enqueue_notification', {
         p_user_id: user.id,
         p_category: 'security',
         p_priority: 'critical',
@@ -1433,4 +1460,3 @@ export async function resetPasswordAction(params: {
   }
 }
 
-

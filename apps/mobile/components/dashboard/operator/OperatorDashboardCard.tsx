@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../ui/ThemeProvider';
 import { Text } from '../../ui/Text';
@@ -10,18 +10,32 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Skeleton } from '../../ui/Skeleton';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { OperatorDashboardDTO } from '@reachinternational/types';
-import { SectionEyebrow, StatusCard } from '../shared';
+import { SectionEyebrow } from '../shared';
 import {
-  Wrench,
-  Building2,
+  AnalyticsCard,
+  AnalyticsGrid,
+  AnalyticsGridItem,
+  DailyTrendAreaChart,
+  ShiftOutcomesBarChart,
+  CompositionDonutChart,
+  DistributionHistogramChart,
+  CoverageRadialGauge,
+} from '../charts';
+import {
   Gauge,
   Clock,
-  MapPin,
   ArrowRight,
-  Layers,
   Timer,
+  Moon,
 } from '../../ui/icon';
-import { formatTo12Hour, getShiftDisplayTitle } from '@reachinternational/utils';
+import { withAlpha } from '../../../lib/theming/tone';
+import {
+  formatChartHours,
+  formatTo12Hour,
+  getShiftDisplayTitle,
+  mapTimeframeEntries,
+  pickTimeframeField,
+} from '@reachinternational/utils';
 import { toHref } from '../../../lib/routing/dashboardRoutes';
 import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 
@@ -46,9 +60,101 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
   const totalAssignedCount =
     data?.today?.totalAssignedCount ?? (data?.assigned_shifts ? data.assigned_shifts.length : 0);
   const totalRunningHoursToday = data?.today?.totalRunningHoursToday ?? 0;
+  const lastHmr = data?.today?.lastHmr ?? null;
   const hasMachine = Boolean(data?.machine);
   const hasClient = Boolean(data?.client);
   const hasNoAssignments = !isLoading && !hasShifts && !hasMachine && !hasClient;
+
+  const analytics = data?.analytics;
+  const dailyTrend = analytics?.dailyTrend ?? [];
+  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
+  const shiftMix = analytics?.shiftMix ?? [];
+  const pending7d = analytics?.pending7d ?? 0;
+  const total30dHours = dailyTrend.reduce((sum, d) => sum + d.runningHours, 0);
+  const byTf = analytics?.byTimeframe;
+
+  const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
+  const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
+  const shiftMixByTf = pickTimeframeField(byTf, 'shiftMix');
+
+  const coverageGaugeByTf = mapTimeframeEntries(byTf, (s, tf, meta) => ({
+    completed: s.coverage.submitted,
+    total: s.coverage.total,
+    label:
+      tf === '1d'
+        ? s.coverage.pending === 0 && s.coverage.total > 0
+          ? 'All Shifts Logged'
+          : 'Shifts Remaining'
+        : `${s.coverage.submitted} Shift Logs (${meta.shortLabel})`,
+    sublabel:
+      tf === '1d'
+        ? `${s.coverage.submitted} of ${s.coverage.total} assigned shift(s) recorded`
+        : tf === 'week'
+        ? `${s.coverage.pending} pending in 7-day rolling window · ${s.coverage.runningHours.toFixed(1)}h logged`
+        : `${s.coverage.runningHours.toFixed(1)}h total running hours in ${meta.description.toLowerCase()}`,
+    tone:
+      s.coverage.total > 0 && s.coverage.submitted >= s.coverage.total
+        ? ('success' as const)
+        : s.coverage.submitted > 0
+        ? ('warning' as const)
+        : ('primary' as const),
+  }));
+
+  const trendKpiByTf = mapTimeframeEntries(byTf, (s) => {
+    const normalH = s.summary.normalHours ?? Math.max(s.summary.runningHours - (s.summary.overtimeHours ?? 0), 0);
+    const otH = s.summary.overtimeHours ?? 0;
+    const daysLogged = s.summary.daysLogged ?? 0;
+    return {
+      value: formatChartHours(s.summary.runningHours),
+      badges: [
+        { label: 'Normal', value: formatChartHours(normalH), tone: 'success' as const },
+        { label: 'Overtime', value: formatChartHours(otH), tone: otH > 0 ? ('info' as const) : ('neutral' as const) },
+        { label: 'Days Logged', value: daysLogged, tone: 'primary' as const, href: '/attendance' },
+      ],
+    };
+  });
+
+  const coverageKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: formatChartHours(s.coverage.runningHours),
+    badges: [
+      { label: 'Logged', value: `${s.coverage.submitted}/${s.coverage.total}`, tone: 'success' as const },
+      {
+        label: 'Pending (7d)',
+        value: s.summary.pending7d ?? pending7d,
+        tone: (s.summary.pending7d ?? pending7d) > 0 ? ('warning' as const) : ('success' as const),
+        href: '/operations',
+      },
+      ...(lastHmr != null
+        ? [{ label: 'HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
+        : []),
+    ],
+  }));
+
+  const outcomesKpiByTf = mapTimeframeEntries(byTf, (s) => {
+    const bd = s.summary.breakdowns ?? 0;
+    const sb = s.summary.standbyEntries ?? 0;
+    return {
+      value: s.summary.logs,
+      unit: 'Entries',
+      badges: [
+        { label: 'Breakdowns', value: bd, tone: bd > 0 ? ('error' as const) : ('success' as const) },
+        { label: 'Standby', value: sb, tone: sb > 0 ? ('warning' as const) : ('neutral' as const) },
+      ],
+    };
+  });
+
+  const shiftMixKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.logs,
+    unit: 'Shifts',
+  }));
+
+  const histKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.shiftCount,
+    unit: 'Entries',
+  }));
+
+  const monthSummary = byTf?.month?.summary;
+  const daySummary = byTf?.['1d']?.summary;
 
   const handleNavigate = (route: string) => {
     router.push(toHref(route));
@@ -56,232 +162,140 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Informative Guidance when Operator has no assignments configured */}
-      {hasNoAssignments && (
-        <View style={styles.section}>
-          <EmptyState
-            variant="empty"
-            title="No Shifts or Equipment Pre-Assigned"
-            description="You do not have a pre-assigned machine or shift for today. You can select an operated machine from your worksite directly on the Operations screen."
-            actionLabel="Enter Daily Shift Log"
-            onAction={() => handleNavigate('/operations?tab=entry')}
-            compact
-          />
-        </View>
-      )}
-
-      {/* 1. Today's Shift Status */}
+      {/* 1. Today's Assigned Shifts (Single Unified Card) */}
       <View style={styles.section}>
-        <SectionEyebrow>Today's Shift Status</SectionEyebrow>
-        <View style={styles.oneColCol}>
-          <StatusCard
-            title="LOG SUBMISSION STATUS"
-            status={
-              isLoading && !data
-                ? 'pending'
-                : isSubmitted
-                ? 'success'
-                : isPartial
-                ? 'warning'
-                : totalAssignedCount === 0
-                ? 'default'
-                : 'pending'
-            }
-            label={
-              isLoading && !data ? (
-                'Loading status...'
-              ) : isSubmitted ? (
-                totalAssignedCount > 1
-                  ? `All ${totalAssignedCount} Shifts Submitted`
-                  : 'Submitted Today'
-              ) : isPartial ? (
-                `${submittedCount}/${totalAssignedCount} Shifts Logged`
-              ) : totalAssignedCount === 0 ? (
-                'No Shifts Assigned'
-              ) : (
-                'Pending Submission'
-              )
-            }
-            description={
-              isLoading && !data ? (
-                'Fetching today’s operational status...'
-              ) : isSubmitted ? (
-                `${totalRunningHoursToday}h recorded across assigned shift(s) today.`
-              ) : isPartial ? (
-                `${submittedCount} of ${totalAssignedCount} shifts recorded (${totalRunningHoursToday}h). Ready to log remaining shift.`
-              ) : totalAssignedCount === 0 ? (
-                'No shift schedule registered for today. Contact your supervisor if you are on duty.'
-              ) : (
-                'Remember to submit before the end of your shift.'
-              )
-            }
-          />
-        </View>
-      </View>
+        <SectionEyebrow>Today&apos;s Assigned Shifts ({submittedCount}/{totalAssignedCount})</SectionEyebrow>
+        <Card
+          testID="operator-shift-overview-card"
+          className="rounded-2xl border border-border bg-card"
+          style={[
+            styles.unifiedCard,
+            {
+              borderColor: theme.colors.hairline,
+              backgroundColor: theme.colors.canvasElevated,
+            },
+          ]}
+        >
+          {isLoading && !data ? (
+            <View style={isTabletOrDesktop ? styles.shiftRowTablet : styles.shiftRowMobile}>
+              <View style={styles.shiftRowInfo}>
+                <View style={styles.shiftBadgeRow}>
+                  <Skeleton width={68} height={22} borderRadius={radiusNumeric.sm} />
+                  <Skeleton width={90} height={22} borderRadius={9999} />
+                </View>
+                <Skeleton width={170} height={14} borderRadius={radiusNumeric.xs} />
+              </View>
+              <Skeleton
+                width={isTabletOrDesktop ? 132 : '100%'}
+                height={44}
+                borderRadius={radiusNumeric.md}
+              />
+            </View>
+          ) : hasShifts ? (
+            <>
+              {(data?.assigned_shifts || []).map((s, index) => {
+                const isLogged = s.is_logged_today;
+                const shiftCodeName = getShiftDisplayTitle(s);
+                const hasTiming = Boolean(s.start_time && s.end_time);
+                const shiftQuery = s.code ? `&shift=${encodeURIComponent(s.code)}` : '';
+                const displayStartTime = formatTo12Hour(s.start_time) || s.start_time || '';
+                const displayEndTime = formatTo12Hour(s.end_time) || s.end_time || '';
+                const timingLabel = hasTiming
+                  ? `${displayStartTime} – ${displayEndTime}`
+                  : 'Flexible timing';
 
-      {/* 2. Continuous Shift Coverage Tracker (Up to 3 Shifts / 24h) */}
-      {hasShifts ? (
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Layers size={14} color={theme.colors.mute} />
-            <Text
-              variant="caption"
-              weight="semibold"
-              style={[
-                styles.eyebrowHeader,
-                { color: theme.colors.mute, marginBottom: 0 },
-              ]}
-            >
-              Shift Coverage ({submittedCount}/{totalAssignedCount})
-            </Text>
-          </View>
-
-          <View
-            style={isTabletOrDesktop ? styles.shiftGrid : styles.oneColCol}
-          >
-            {(data?.assigned_shifts || []).map((s, index) => {
-              const isLogged = s.is_logged_today;
-              const shiftCodeName = getShiftDisplayTitle(s);
-              const hasTiming = Boolean(s.start_time && s.end_time);
-              const shiftQuery = s.code ? `&shift=${encodeURIComponent(s.code)}` : '';
-              const displayStartTime = formatTo12Hour(s.start_time) || s.start_time || '';
-              const displayEndTime = formatTo12Hour(s.end_time) || s.end_time || '';
-              const timingLabel = hasTiming
-                ? `${displayStartTime} – ${displayEndTime}`
-                : 'Flexible timing';
-
-              return (
-                <View
-                  key={`${s.code ?? 'variable'}-${index}`}
-                  style={isTabletOrDesktop ? styles.gridItem : undefined}
-                >
-                  <Card
-                    className="rounded-2xl border border-border bg-card p-3.5 sm:p-4"
+                return (
+                  <View
+                    key={`${s.code ?? 'variable'}-${index}`}
                     style={[
-                      styles.shiftCard,
+                      isTabletOrDesktop ? styles.shiftRowTablet : styles.shiftRowMobile,
+                      index > 0
+                        ? {
+                            borderTopWidth: 1,
+                            borderTopColor: theme.colors.hairline,
+                          }
+                        : undefined,
                       isLogged
                         ? {
-                            backgroundColor: isDark
-                              ? 'rgba(16, 185, 129, 0.05)'
-                              : 'rgba(16, 185, 129, 0.03)',
-                            borderColor: isDark
-                              ? 'rgba(16, 185, 129, 0.30)'
-                              : 'rgba(16, 185, 129, 0.35)',
+                            backgroundColor: withAlpha(theme.colors.success, 0.06),
                           }
                         : undefined,
                     ]}
                   >
-                    <View style={styles.shiftCardTopRow}>
-                      <Badge
-                        variant="neutral"
-                        label={shiftCodeName}
-                        className="px-2.5 py-1"
-                      />
-
-                      {!isLogged && (
+                    <View style={isTabletOrDesktop ? styles.shiftRowInfoTablet : styles.shiftRowInfo}>
+                      <View
+                        style={
+                          isMobile ? styles.shiftBadgeRowMobile : styles.shiftBadgeRow
+                        }
+                      >
                         <Badge
-                          variant="warning"
-                          label="Ready to Log"
-                          className="px-2.5 py-1"
+                          variant="neutral"
+                          shape="rounded"
+                          label={shiftCodeName}
                         />
-                      )}
-                    </View>
-
-                    <View style={styles.shiftMetadataStack}>
-                      <View style={styles.shiftMetaRow}>
-                        <View style={styles.metaLabelGroup}>
-                          <Clock size={12} color={theme.colors.mute} />
-                          <Text
-                            variant="caption"
-                            style={[styles.metaLabelText, { color: theme.colors.mute }]}
-                          >
-                            Timings:
-                          </Text>
-                        </View>
-                        <Text
-                          variant="mono"
-                          style={[styles.metaValueText, { color: theme.colors.ink }]}
-                        >
-                          {timingLabel} {hasTiming && s.crosses_midnight ? '🌙' : ''}
-                        </Text>
+                        <Badge
+                          variant={isLogged ? 'success' : 'warning'}
+                          label={isLogged ? 'Logged' : 'Ready to Log'}
+                        />
                       </View>
 
-                      {isLogged && (
-                        <View style={styles.shiftMetaRow}>
-                          <View style={styles.metaLabelGroup}>
-                            <Timer size={12} color={theme.colors.mute} />
-                            <Text
-                              variant="caption"
-                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
-                            >
-                              Machine RT :
-                            </Text>
-                          </View>
+                      <View style={styles.shiftMetaInlineRow}>
+                        <View style={styles.metaChip}>
+                          <Clock size={12} color={theme.colors.mute} />
                           <Text
                             variant="mono"
-                            style={[
-                              styles.metaValueText,
-                              { color: theme.colors.successDeep },
-                            ]}
+                            style={{ color: theme.colors.ink }}
                           >
-                            {s.running_hours_today != null ? `${Number(s.running_hours_today.toFixed(1))}h` : '0h'}
+                            {timingLabel}
                           </Text>
+                          {hasTiming && s.crosses_midnight && (
+                            <Moon size={12} color={theme.colors.mute} />
+                          )}
                         </View>
-                      )}
 
-                      {isLogged && s.end_meter_today != null && (
-                        <View style={styles.shiftMetaRow}>
-                          <View style={styles.metaLabelGroup}>
+                        {isLogged && (
+                          <View style={styles.metaChip}>
+                            <Timer size={12} color={theme.colors.mute} />
+                            <Text variant="caption" style={{ color: theme.colors.mute }}>
+                              RT
+                            </Text>
+                            <Text
+                              variant="mono"
+                              style={{ color: theme.colors.successDeep }}
+                            >
+                              {s.running_hours_today != null
+                                ? `${Number(s.running_hours_today.toFixed(1))}h`
+                                : '0h'}
+                            </Text>
+                          </View>
+                        )}
+
+                        {isLogged && s.end_meter_today != null && (
+                          <View style={styles.metaChip}>
                             <Gauge size={12} color={theme.colors.mute} />
+                            <Text variant="caption" style={{ color: theme.colors.mute }}>
+                              End
+                            </Text>
                             <Text
-                              variant="caption"
-                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
+                              variant="mono"
+                              style={{ color: theme.colors.successDeep }}
                             >
-                              End Meter:
+                              {s.end_meter_today.toFixed(1)} hrs
                             </Text>
                           </View>
-                          <Text
-                            variant="mono"
-                            style={[
-                              styles.metaValueText,
-                              { color: theme.colors.successDeep },
-                            ]}
-                          >
-                            {s.end_meter_today.toFixed(1)} hrs
-                          </Text>
-                        </View>
-                      )}
-
-                      {!isLogged && (
-                        <View style={styles.shiftMetaRow}>
-                          <View style={styles.metaLabelGroup}>
-                            <Timer size={12} color={theme.colors.mute} />
-                            <Text
-                              variant="caption"
-                              style={[styles.metaLabelText, { color: theme.colors.mute }]}
-                            >
-                              Submission:
-                            </Text>
-                          </View>
-                          <Text
-                            variant="caption"
-                            style={[styles.metaValueText, { color: theme.colors.priorityHigh }]}
-                          >
-                            Pending Entry
-                          </Text>
-                        </View>
-                      )}
+                        )}
+                      </View>
                     </View>
 
-                    <View style={[styles.shiftCardActionRow, { borderTopColor: theme.colors.hairline }]}>
+                    <View style={isMobile ? styles.shiftActionFull : styles.shiftActionInline}>
                       {isLogged ? (
                         <Button
-                          variant="ghost"
-                          size="sm"
+                          variant="outline"
+                          size="default"
+                          fullWidth={isMobile}
                           onPress={() =>
                             handleNavigate(`/operations?tab=history${shiftQuery}`)
                           }
-                          className="w-full flex-row items-center justify-between px-2"
                           label="View Shift Log"
                           rightIcon={<ArrowRight size={14} color={theme.colors.link} />}
                         />
@@ -289,7 +303,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                         <Button
                           variant="default"
                           size="default"
-                          fullWidth
+                          fullWidth={isMobile}
                           onPress={() =>
                             handleNavigate(`/operations?tab=entry${shiftQuery}`)
                           }
@@ -298,236 +312,193 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                         />
                       )}
                     </View>
-                  </Card>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-      ) : isLoading && !data ? (
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Layers size={14} color={theme.colors.mute} />
-            <Text
-              variant="caption"
-              weight="semibold"
-              style={[
-                styles.eyebrowHeader,
-                { color: theme.colors.mute, marginBottom: 0 },
-              ]}
-            >
-              Shift Coverage
-            </Text>
-          </View>
-          <View style={styles.oneColCol}>
-            <Card className="rounded-2xl border border-border bg-card p-3.5 sm:p-4" style={styles.shiftCard}>
-              <View style={styles.shiftCardTopRow}>
-                <Skeleton width={80} height={20} borderRadius={radiusNumeric.xs} />
-                <Skeleton width={90} height={20} borderRadius={radiusNumeric.xs} />
-              </View>
-              <View style={styles.shiftMetadataStack}>
-                <Skeleton width="65%" height={14} borderRadius={radiusNumeric.xs} />
-              </View>
-              <View style={[styles.shiftCardActionRow, { borderTopColor: theme.colors.hairline }]}>
-                <Skeleton width="100%" height={38} borderRadius={radiusNumeric.sm} />
-              </View>
-            </Card>
-          </View>
-        </View>
-      ) : null}
-
-      {/* 3. Assigned Equipment & Client Worksite */}
-      <View style={styles.section}>
-        <SectionEyebrow>Equipment &amp; Worksite Assignment</SectionEyebrow>
-        <View
-          style={isTabletOrDesktop ? styles.assignmentGrid : styles.oneColCol}
-        >
-          {/* Machine Card */}
-          <View style={isTabletOrDesktop ? styles.gridItem : undefined}>
-            <Card
-              className="rounded-2xl border border-border bg-card p-3.5 sm:p-4"
-              style={styles.assignmentCard}
-            >
-              <View style={[styles.assignmentHeaderRow, { borderBottomColor: theme.colors.hairline }]}>
-                <View
-                  style={[
-                    styles.assignmentIconBox,
-                    {
-                      backgroundColor: isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)',
-                    },
-                  ]}
+                  </View>
+                );
+              })}
+            </>
+          ) : hasNoAssignments ? (
+            <View style={styles.emptyBand}>
+              <EmptyState
+                variant="empty"
+                title="No Shifts or Equipment Assigned"
+                description="You do not have a pre-assigned machine or shift for today. You can select an operated machine from your worksite directly on the Operations screen."
+                actionLabel="Enter Daily Shift Log"
+                onAction={() => handleNavigate('/operations?tab=entry')}
+                compact
+              />
+            </View>
+          ) : (
+            <View style={isTabletOrDesktop ? styles.shiftRowTablet : styles.shiftRowMobile}>
+              <View style={isTabletOrDesktop ? styles.shiftRowInfoTablet : styles.shiftRowInfo}>
+                <Text
+                  variant="subheading"
+                  weight="semibold"
+                  style={{ color: theme.colors.ink }}
                 >
-                  <Wrench size={14} color={theme.colors.mute} />
-                </View>
+                  {totalAssignedCount === 0 ? 'No Shifts Assigned' : 'No Shift Schedule'}
+                </Text>
                 <Text
                   variant="caption"
-                  style={[
-                    styles.assignmentHeaderTitle,
-                    { color: theme.colors.ink },
-                  ]}
+                  style={{ color: theme.colors.mute }}
                 >
-                  ASSIGNED MACHINE
+                  No shift schedule registered for today.
                 </Text>
               </View>
-
-              {isLoading && !data ? (
-                <View style={styles.assignmentDetailsStack}>
-                  <View style={styles.detailRow}>
-                    <Skeleton width={50} height={13} borderRadius={radiusNumeric.xs} />
-                    <Skeleton width={130} height={16} borderRadius={radiusNumeric.xs} />
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Skeleton width={70} height={13} borderRadius={radiusNumeric.xs} />
-                    <Skeleton width={90} height={14} borderRadius={radiusNumeric.xs} />
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Skeleton width={80} height={13} borderRadius={radiusNumeric.xs} />
-                    <Skeleton width={110} height={14} borderRadius={radiusNumeric.xs} />
-                  </View>
-                </View>
-              ) : data?.machine ? (
-                <View style={styles.assignmentDetailsStack}>
-                  <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                      Model:
-                    </Text>
-                    <Text
-                      variant="subheading"
-                      style={[styles.detailValueBold, { color: theme.colors.ink }]}
-                    >
-                      {data.machine.model || '—'}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                      Machine ID:
-                    </Text>
-                    <Text
-                      variant="mono"
-                      style={[styles.detailValueMono, { color: theme.colors.ink }]}
-                    >
-                      {data.machine.name || '—'}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                      Serial Number:
-                    </Text>
-                    <Text
-                      variant="mono"
-                      style={[styles.detailValueMonoMuted, { color: theme.colors.mute }]}
-                    >
-                      {data.machine.serialNumber || '—'}
-                    </Text>
-                  </View>
-                </View>
-              ) : (
-                <Text
-                  variant="caption"
-                  style={[styles.emptyNoticeText, { color: theme.colors.mute }]}
-                >
-                  No active machine assigned. Contact your site supervisor.
-                </Text>
-              )}
-            </Card>
-          </View>
-
-          {/* Client & Worksite Card */}
-          <View style={isTabletOrDesktop ? styles.gridItem : undefined}>
-            <Card
-              className="rounded-2xl border border-border bg-card p-3.5 sm:p-4"
-              style={styles.assignmentCard}
-            >
-              <View style={[styles.assignmentHeaderRow, { borderBottomColor: theme.colors.hairline }]}>
-                <View
-                  style={[
-                    styles.assignmentIconBox,
-                    {
-                      backgroundColor: isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)',
-                    },
-                  ]}
-                >
-                  <Building2 size={14} color={theme.colors.mute} />
-                </View>
-                <Text
-                  variant="caption"
-                  style={[
-                    styles.assignmentHeaderTitle,
-                    { color: theme.colors.ink },
-                  ]}
-                >
-                  CLIENT & LOCATION
-                </Text>
+              <View style={isMobile ? styles.shiftActionFull : styles.shiftActionInline}>
+                <Button
+                  variant="default"
+                  size="default"
+                  fullWidth={isMobile}
+                  onPress={() => handleNavigate('/operations?tab=entry')}
+                  label="Enter Daily Shift Log"
+                  rightIcon={<ArrowRight size={15} color={theme.colors.onPrimary} />}
+                />
               </View>
-
-              {isLoading && !data ? (
-                <View style={styles.assignmentDetailsStack}>
-                  <View style={styles.detailRow}>
-                    <Skeleton width={50} height={13} borderRadius={radiusNumeric.xs} />
-                    <Skeleton width={140} height={16} borderRadius={radiusNumeric.xs} />
-                  </View>
-                  <View style={styles.detailRowStart}>
-                    <Skeleton width={50} height={13} borderRadius={radiusNumeric.xs} />
-                    <Skeleton width={160} height={14} borderRadius={radiusNumeric.xs} />
-                  </View>
-                </View>
-              ) : data?.client ? (
-                <View style={styles.assignmentDetailsStack}>
-                  <View style={styles.detailRow}>
-                    <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                      Client:
-                    </Text>
-                    <Text
-                      variant="subheading"
-                      style={[styles.detailValueBold, { color: theme.colors.ink }]}
-                      numberOfLines={1}
-                    >
-                      {data.client.name || '—'}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRowStart}>
-                    <View style={styles.metaLabelGroup}>
-                      <MapPin size={12} color={theme.colors.mute} />
-                      <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                        Site:
-                      </Text>
-                    </View>
-                    <Text
-                      variant="body"
-                      style={[styles.detailValueSite, { color: theme.colors.ink }]}
-                    >
-                      {data.client.site || '—'}
-                    </Text>
-                  </View>
-                  {(data.shift?.start || data.shift?.end) && (
-                    <View style={[styles.detailRowShift, { borderTopColor: theme.colors.hairline }]}>
-                      <View style={styles.metaLabelGroup}>
-                        <Clock size={12} color={theme.colors.mute} />
-                        <Text variant="caption" style={[styles.detailLabel, { color: theme.colors.mute }]}>
-                          Shift:
-                        </Text>
-                      </View>
-                      <Text
-                        variant="mono"
-                        style={[styles.detailValueMono, { color: theme.colors.ink }]}
-                      >
-                        {data.shift.start} – {data.shift.end}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              ) : (
-                <Text
-                  variant="caption"
-                  style={[styles.emptyNoticeText, { color: theme.colors.mute }]}
-                >
-                  Client site will be determined by machine deployment.
-                </Text>
-              )}
-            </Card>
-          </View>
-        </View>
+            </View>
+          )}
+        </Card>
       </View>
+
+      {/* 3. Personal Shift, Hours & Attendance Analytics (1D / Week / Month / Year) */}
+      {!isLoading && (
+        <View style={styles.section}>
+          <SectionEyebrow>My Shift &amp; Attendance Analytics</SectionEyebrow>
+          <AnalyticsGrid>
+            <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+              <AnalyticsCard
+                title="My Running & Overtime Hours"
+                kpiValue={formatChartHours(monthSummary?.runningHours ?? total30dHours)}
+                href="/attendance"
+                showTimeframeSelector
+                kpiByTimeframe={trendKpiByTf}
+                badges={[
+                  {
+                    label: 'Normal',
+                    value: formatChartHours(
+                      monthSummary?.normalHours ??
+                        Math.max((monthSummary?.runningHours ?? total30dHours) - (monthSummary?.overtimeHours ?? 0), 0)
+                    ),
+                    tone: 'success',
+                  },
+                  {
+                    label: 'Overtime',
+                    value: formatChartHours(monthSummary?.overtimeHours ?? 0),
+                    tone: (monthSummary?.overtimeHours ?? 0) > 0 ? 'info' : 'neutral',
+                  },
+                  {
+                    label: 'Days Logged',
+                    value: monthSummary?.daysLogged ?? 0,
+                    tone: 'primary',
+                    href: '/attendance',
+                  },
+                ]}
+              >
+                <DailyTrendAreaChart
+                  mode="hours"
+                  data={dailyTrend}
+                  byTimeframe={dailyTrendByTf}
+                  height={160}
+                />
+              </AnalyticsCard>
+            </AnalyticsGridItem>
+
+            <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+              <AnalyticsCard
+                title="Shift Coverage & 7-Day Window"
+                kpiValue={formatChartHours(daySummary?.runningHours ?? totalRunningHoursToday)}
+                href="/operations"
+                defaultTimeframe="1d"
+                showTimeframeSelector
+                kpiByTimeframe={coverageKpiByTf}
+                badges={[
+                  { label: 'Logged', value: `${submittedCount}/${totalAssignedCount}`, tone: 'success' },
+                  {
+                    label: 'Pending (7d)',
+                    value: pending7d,
+                    tone: pending7d > 0 ? 'warning' : 'success',
+                    href: '/operations',
+                  },
+                  ...(lastHmr != null
+                    ? [{ label: 'HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
+                    : []),
+                ]}
+              >
+                <CoverageRadialGauge
+                  completed={submittedCount}
+                  total={totalAssignedCount}
+                  byTimeframe={coverageGaugeByTf}
+                  label={isSubmitted ? 'All Shifts Logged' : 'Shifts Remaining'}
+                  sublabel={`${submittedCount} of ${totalAssignedCount} assigned shift(s) recorded`}
+                  tone={isSubmitted ? 'success' : isPartial ? 'warning' : 'primary'}
+                />
+              </AnalyticsCard>
+            </AnalyticsGridItem>
+
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+              <AnalyticsCard
+                title="My Entries & Breakdown Incidents"
+                kpiValue={monthSummary?.logs ?? 0}
+                kpiUnit="Entries"
+                href="/operations?tab=history"
+                showTimeframeSelector
+                kpiByTimeframe={outcomesKpiByTf}
+                badges={[
+                  {
+                    label: 'Breakdowns',
+                    value: monthSummary?.breakdowns ?? 0,
+                    tone: (monthSummary?.breakdowns ?? 0) > 0 ? 'error' : 'success',
+                  },
+                  {
+                    label: 'Standby',
+                    value: monthSummary?.standbyEntries ?? 0,
+                    tone: (monthSummary?.standbyEntries ?? 0) > 0 ? 'warning' : 'neutral',
+                  },
+                ]}
+              >
+                <ShiftOutcomesBarChart
+                  data={dailyTrend}
+                  byTimeframe={dailyTrendByTf}
+                />
+              </AnalyticsCard>
+            </AnalyticsGridItem>
+
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+              <AnalyticsCard
+                title="My Attendance & Shift Mix"
+                kpiValue={monthSummary?.logs ?? 0}
+                kpiUnit="Shifts"
+                href="/attendance"
+                showTimeframeSelector
+                kpiByTimeframe={shiftMixKpiByTf}
+              >
+                <CompositionDonutChart
+                  items={shiftMix}
+                  byTimeframe={shiftMixByTf}
+                  centerValue={monthSummary?.logs ?? 0}
+                  centerLabel="SHIFTS"
+                />
+              </AnalyticsCard>
+            </AnalyticsGridItem>
+
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={2}>
+              <AnalyticsCard
+                title="Operating Hours per Shift"
+                kpiValue={monthSummary?.shiftCount ?? 0}
+                kpiUnit="Entries"
+                href="/operations?tab=history"
+                showTimeframeSelector
+                kpiByTimeframe={histKpiByTf}
+              >
+                <DistributionHistogramChart
+                  bins={shiftHistogram}
+                  byTimeframe={shiftHistByTf}
+                  unitLabel="entries"
+                />
+              </AnalyticsCard>
+            </AnalyticsGridItem>
+          </AnalyticsGrid>
+        </View>
+      )}
     </View>
   );
 };
@@ -539,145 +510,66 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: 0,
   },
-  eyebrowHeader: {
-    textTransform: 'uppercase',
-    marginBottom: 6,
+  unifiedCard: {
+    padding: 0,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-  },
-  oneColCol: {
+  shiftRowMobile: {
+    padding: spacingNumeric.md,
     flexDirection: 'column',
     gap: spacingNumeric.sm,
   },
-  shiftGrid: {
+  shiftRowTablet: {
+    paddingHorizontal: spacingNumeric.md + 2,
+    paddingVertical: spacingNumeric.sm + 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingNumeric.md,
+  },
+  shiftRowInfo: {
+    gap: spacingNumeric.xs,
+    minWidth: 0,
+  },
+  shiftRowInfoTablet: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacingNumeric.xs,
+  },
+  shiftBadgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacingNumeric.sm,
-    width: '100%',
+    alignItems: 'center',
+    gap: spacingNumeric.xs,
   },
-  shiftCard: {
-    minHeight: 210,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-  },
-  shiftCardTopRow: {
+  shiftBadgeRowMobile: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: spacingNumeric.xs,
+    gap: spacingNumeric.xs,
   },
-  shiftMetadataStack: {
-    gap: 6,
-    minHeight: 74,
-    justifyContent: 'center',
-    marginVertical: spacingNumeric.xs + 2,
-  },
-  shiftMetaRow: {
+  shiftMetaInlineRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    columnGap: spacingNumeric.md,
+    rowGap: 6,
   },
-  metaLabelGroup: {
+  metaChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    flexShrink: 0,
   },
-  metaLabelText: {},
-  metaValueText: {},
-  shiftCardActionRow: {
-    borderTopWidth: 1,
-    paddingTop: spacingNumeric.xs + 2,
-    marginTop: spacingNumeric.xs,
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  assignmentGrid: {
-    flexDirection: 'row',
-    gap: spacingNumeric.sm,
+  shiftActionFull: {
     width: '100%',
   },
-  assignmentCard: {
-    minHeight: 180,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-  },
-  gridItem: {
-    flex: 1,
-    minWidth: 0,
-    ...Platform.select({
-      web: { height: '100%' },
-      default: {},
-    }),
-  },
-  assignmentHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingBottom: spacingNumeric.xs + 2,
-    borderBottomWidth: 1,
-    marginBottom: spacingNumeric.xs + 2,
-  },
-  assignmentIconBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+  shiftActionInline: {
     flexShrink: 0,
   },
-  assignmentHeaderTitle: {
-    textTransform: 'uppercase',
-  },
-  assignmentDetailsStack: {
-    gap: 6,
-    minHeight: 88,
-    justifyContent: 'space-between',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  detailRowStart: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  detailRowShift: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    marginTop: 2,
-  },
-  detailLabel: {},
-  detailValueBold: {},
-  detailValueMono: {},
-  detailValueMonoMuted: {},
-  detailValueSite: {
-    textAlign: 'right',
-    flex: 1,
-  },
-  emptyNoticeText: {
-    paddingVertical: spacingNumeric.xs,
+  emptyBand: {
+    padding: spacingNumeric.md,
   },
 });

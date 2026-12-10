@@ -132,15 +132,31 @@ async function checkShiftOverlapServer(
     return { hasOverlap: true, errorMessage: timing.errorMessage || "Invalid shift date and time values." };
   }
 
-  // 1. Query all logs on this machine to prevent equipment timeline collisions
-  const { data: existingLogs } = await supabase
-    .from("machine_hour_logs")
-    .select("id, shift, start_time, end_time, log_date, end_date, start_datetime, end_datetime")
-    .eq("machine_id", params.machineId)
-    .order("start_datetime", { ascending: true });
-
+  // Bound overlap queries to +/- 2 days around the candidate shift window (avoids scanning full historical log table)
   const targetStart = timing.startDateTime;
   const targetEnd = timing.endDateTime;
+  const minWindowDate = new Date(targetStart.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+  const maxWindowDate = new Date(targetEnd.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+
+  const [{ data: existingLogs }, opLogsRes] = await Promise.all([
+    supabase
+      .from("machine_hour_logs")
+      .select("id, shift, start_time, end_time, log_date, end_date, start_datetime, end_datetime")
+      .eq("machine_id", params.machineId)
+      .gte("log_date", minWindowDate)
+      .lte("log_date", maxWindowDate)
+      .order("start_datetime", { ascending: true }),
+    params.operatorId
+      ? supabase
+          .from("machine_hour_logs")
+          .select("id, shift, start_time, end_time, log_date, end_date, start_datetime, end_datetime, machine_id, machines(machine_id)")
+          .eq("operator_id", params.operatorId)
+          .neq("machine_id", params.machineId)
+          .gte("log_date", minWindowDate)
+          .lte("log_date", maxWindowDate)
+          .order("start_datetime", { ascending: true })
+      : Promise.resolve({ data: null }),
+  ]);
 
   if (existingLogs && existingLogs.length > 0) {
     for (const log of existingLogs) {
@@ -183,14 +199,9 @@ async function checkShiftOverlapServer(
     }
   }
 
-  // 2. Query logs for the same operator on other machines to prevent cross-machine overlap
+  // 2. Evaluate cross-machine overlap for the same operator (already fetched concurrently above)
   if (params.operatorId) {
-    const { data: opLogs } = await supabase
-      .from("machine_hour_logs")
-      .select("id, shift, start_time, end_time, log_date, end_date, start_datetime, end_datetime, machine_id, machines(machine_id)")
-      .eq("operator_id", params.operatorId)
-      .neq("machine_id", params.machineId)
-      .order("start_datetime", { ascending: true });
+    const opLogs = opLogsRes?.data;
 
     if (opLogs && opLogs.length > 0) {
       for (const log of opLogs) {
@@ -1108,10 +1119,45 @@ export async function deleteOperatorHourLogAction(payload: {
   const user = await getCurrentUser();
   if (!user) return { success: false, error: "Unauthorized" };
 
-  return {
-    success: false,
-    error: "Shift logs are strictly immutable and cannot be deleted by any role.",
-  };
+  if (user.role !== "super_admin") {
+    return {
+      success: false,
+      error: "Permission denied. Only Super Admin is authorized to delete running hour logs.",
+    };
+  }
+
+  if (!payload?.logId || !isValidUuid(payload.logId)) {
+    return { success: false, error: "Invalid log ID." };
+  }
+
+  const supabaseUser = await createSupabaseServerClient();
+  const { data: rpcRes, error: rpcError } = await supabaseUser.rpc("delete_machine_hour_log", {
+    p_log_id: payload.logId,
+  });
+
+  if (rpcError) {
+    return { success: false, error: rpcError.message || "Failed to delete running hour log." };
+  }
+  if (rpcRes && rpcRes.success === false) {
+    return { success: false, error: rpcRes.error || "Failed to delete running hour log." };
+  }
+
+  revalidateTag(CACHE_TAGS.operations, "max");
+  revalidateTag(CACHE_TAGS.machines, "max");
+  revalidateTag(CACHE_TAGS.dashboard, "max");
+  revalidateTag(TAGS.todayShiftMonitor, "max");
+  revalidateTag(TAGS.attendance, "max");
+  if (rpcRes?.machine_id) {
+    revalidateTag(TAGS.machineDetail(rpcRes.machine_id), "max");
+  }
+  revalidatePath("/operations");
+  revalidatePath("/running-logs");
+  revalidatePath("/machines");
+  revalidatePath("/dashboard");
+  revalidatePath("/attendance");
+  revalidatePath("/payroll");
+
+  return { success: true, data: rpcRes };
 }
 
 export async function assignOperatorToMachineAction(payload: {
@@ -1243,8 +1289,22 @@ export async function hireOperatorAction(payload: {
     return { success: false, error: "Only Supervisors and Managers can hire operators." };
   }
 
+  const cleanName = (payload?.fullName || "").trim();
+  const cleanPhone = (payload?.phone || "").trim();
+  const cleanDigits = cleanPhone.replace(/\D/g, "");
+  const cleanSalary = Number(payload?.salary);
+  if (cleanName.length < 2 || cleanName.length > 120) {
+    return { success: false, error: "Full name must be between 2 and 120 characters." };
+  }
+  if (cleanDigits.length < 10 || cleanDigits.length > 15) {
+    return { success: false, error: "Valid phone number is required." };
+  }
+  if (!Number.isFinite(cleanSalary) || cleanSalary <= 0) {
+    return { success: false, error: "Monthly salary must be greater than 0." };
+  }
+
   const supabase = createSupabaseAdminClient();
-  const email = payload.email || `operator_${Date.now()}_${crypto.randomInt(1000, 9999)}@reachinternation.co.in`;
+  const email = payload.email?.trim().toLowerCase() || `operator_${Date.now()}_${crypto.randomInt(1000, 9999)}@reachinternation.co.in`;
   const temporaryPassword = crypto.randomBytes(16).toString("hex") + "A1!";
 
   // 1. Create auth user entry
@@ -1253,7 +1313,10 @@ export async function hireOperatorAction(payload: {
     password: temporaryPassword,
     email_confirm: true,
     user_metadata: {
-      full_name: payload.fullName,
+      full_name: cleanName,
+      role: "operator",
+    },
+    app_metadata: {
       role: "operator",
     },
   });
@@ -1263,13 +1326,13 @@ export async function hireOperatorAction(payload: {
   }
 
   // 2. Insert into public.users with active status
-  const monthlySalary = payload.salary && payload.salary > 0 ? payload.salary : 0;
+  const monthlySalary = cleanSalary;
   const supervisorId = user.role === "supervisor" ? user.id : null;
   const { error: userError } = await supabase.from("users").insert({
     id: authData.user.id,
     email,
-    full_name: payload.fullName,
-    phone: payload.phone,
+    full_name: cleanName,
+    phone: cleanPhone,
     role: "operator",
     status: "active",
     supervisor_id: supervisorId,
@@ -1294,29 +1357,18 @@ export async function hireOperatorAction(payload: {
     }
   }
 
-  // 3. Store salary if provided
-  if (payload.salary && payload.salary > 0) {
-    await supabase.from("operator_salaries").insert({
-      operator_id: authData.user.id,
-      base_salary: payload.salary,
-      currency: "INR",
-      effective_from: new Date().toISOString().split("T")[0],
-      created_by: user.id,
-    });
-  }
-
   await logAudit({
     user_id: user.id,
     action: "operator.hired",
     entity_type: "user",
     entity_id: authData.user.id,
-    metadata: { operatorName: payload.fullName, phone: payload.phone, salary: payload.salary },
+    metadata: { operatorName: cleanName, phone: cleanPhone, salary: monthlySalary },
   });
 
   revalidateTag(CACHE_TAGS.users, "max");
   revalidateTag(CACHE_TAGS.operations, "max");
 
-  return { success: true, data: { id: authData.user.id, email, temporaryPassword } };
+  return { success: true, data: { id: authData.user.id, email } };
 }
 
 export async function recordOperatorPayoutAction(payload: {
@@ -1437,14 +1489,6 @@ export async function getOperationsExportLogsAction(params: GetOperationsExportL
       params.operatorId = user.id;
       params.clientId = undefined;
       params.machineId = undefined;
-    } else if (userRole === "client") {
-      params.viewMode = "client";
-      const uClientId = (user as any).client_id;
-      if (uClientId) {
-        params.clientId = uClientId;
-        params.entityId = uClientId;
-      }
-      params.operatorId = undefined;
     }
 
     // RLS-bound client: the manual predicates below are defence in depth, but the
@@ -1676,8 +1720,8 @@ export async function getOperatorHistoryLogsAction(limit: number = 100): Promise
   if (!user) return { success: false, error: "Unauthorized" };
 
   try {
-    const supabase = createSupabaseAdminClient();
-    const rawLogs = await fetchHourLogsResiliently(supabase, { operatorId: user.id, limit });
+    const supabase = await createSupabaseServerClient();
+    const rawLogs = await fetchHourLogsResiliently(supabase as any, { operatorId: user.id, limit });
     const formatted = formatHourLogsData(rawLogs, [], [user], []);
     return { success: true, logs: formatted };
   } catch (err: unknown) {

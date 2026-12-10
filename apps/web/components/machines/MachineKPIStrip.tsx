@@ -42,7 +42,6 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
         role="button"
         tabIndex={0}
         aria-pressed={currentStatus === "all" && healthStatusFilter === "all"}
-        aria-label={`Total fleet: ${stats.totalCount} machines`}
         whileTap={{ scale: 0.98 }}
         onClick={() => onSelectStatus("all")}
         onKeyDown={(e) => {
@@ -70,7 +69,6 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
         role="button"
         tabIndex={0}
         aria-pressed={currentStatus === "available"}
-        aria-label={`Available machines: ${stats.availableCount}`}
         whileTap={{ scale: 0.98 }}
         onClick={() => onSelectStatus("available")}
         onKeyDown={(e) => {
@@ -85,7 +83,7 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
             : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-emerald-500/40 hover:shadow-xs active:bg-[var(--color-hairline-soft-surface)]"
         }`}
       >
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 truncate">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 truncate">
           Available
         </div>
         <div className="text-2xl sm:text-3xl font-extrabold tracking-tight font-sans text-emerald-700 dark:text-emerald-300 mt-1">
@@ -98,7 +96,6 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
         role="button"
         tabIndex={0}
         aria-pressed={currentStatus === "rented"}
-        aria-label={`On rent machines: ${stats.rentedCount}`}
         whileTap={{ scale: 0.98 }}
         onClick={() => onSelectStatus("rented")}
         onKeyDown={(e) => {
@@ -113,7 +110,7 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
             : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-sky-500/40 hover:shadow-xs active:bg-[var(--color-hairline-soft-surface)]"
         }`}
       >
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400 truncate">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400 truncate">
           On Rent
         </div>
         <div className="text-2xl sm:text-3xl font-extrabold tracking-tight font-sans text-sky-700 dark:text-sky-300 mt-1">
@@ -126,7 +123,6 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
         role="button"
         tabIndex={0}
         aria-pressed={healthStatusFilter === "breakdown"}
-        aria-label={`Breakdown events: ${stats.breakdownCount}`}
         whileTap={{ scale: 0.98 }}
         onClick={onToggleBreakdown}
         onKeyDown={(e) => {
@@ -141,7 +137,7 @@ export const MachineKPIStrip: React.FC<MachineKPIStripProps> = ({
             : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-rose-500/40 hover:shadow-xs active:bg-[var(--color-hairline-soft-surface)]"
         }`}
       >
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400 truncate">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400 truncate">
           Breakdown Events
         </div>
         <div className="text-2xl sm:text-3xl font-extrabold tracking-tight font-sans text-rose-700 dark:text-rose-300 mt-1">

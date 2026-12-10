@@ -76,12 +76,13 @@ for (const [role, rel] of roleCards) {
 }
 pass('All non-operator roles share one section heading primitive and one breakpoint source');
 
-for (const role of ['admin', 'hr', 'manager', 'super-admin']) {
+for (const role of ['admin', 'hr', 'manager', 'super-admin', 'supervisor']) {
   const src = read(path.join(role, role.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join('') + 'DashboardCard.tsx'));
-  assert(/ActionGrid/.test(src), `${role} dashboard must lay actions out with the shared ActionGrid`);
-  assert(!/actionGridItem/.test(src), `${role} dashboard must not duplicate per-card action grid items`);
+  assert(/AnalyticsGrid/.test(src), `${role} dashboard must lay cards out with the shared AnalyticsGrid`);
+  assert(/AnalyticsCard/.test(src), `${role} dashboard must render cards with the shared AnalyticsCard`);
+  assert(!/PrimaryAction/.test(src), `${role} dashboard must omit redundant PrimaryAction blocks`);
 }
-pass('Action rows use the shared ActionGrid, so action cards stay equal width on tablet and desktop');
+pass('All 5 non-operator dashboards share AnalyticsGrid + AnalyticsCard without redundant PrimaryAction clutter');
 
 // -----------------------------------------------------------------------------
 // Group 3: Skeletons mirror production card heights
@@ -90,11 +91,10 @@ console.log('\nGroup 3: Skeleton Parity');
 
 const skeletonSrc = read(path.join('shared', 'DashboardSkeleton.tsx'));
 assert(/DashboardSkeleton/.test(skeletonSrc), 'A shared dashboard skeleton must exist');
-assert(/height=\{104\}/.test(skeletonSrc), 'The shared skeleton must reserve the 104px KPI height');
+assert(/height=\{176\}/.test(skeletonSrc), 'The shared skeleton must reserve the 176px chart-card height');
 const operatorSkeletonSrc = read(path.join('operator', 'OperatorDashboardSkeleton.tsx'));
-assert(/minHeight:\s*124/.test(operatorSkeletonSrc), 'The operator skeleton must reserve the 124px status card height');
-assert(/minHeight:\s*210/.test(operatorSkeletonSrc), 'The operator skeleton must reserve the 210px shift card height');
-assert(/minHeight:\s*180/.test(operatorSkeletonSrc), 'The operator skeleton must reserve the 180px worksite card height');
+assert(/minHeight:\s*112/.test(operatorSkeletonSrc), 'The operator skeleton must reserve the 112px streamlined card height');
+assert(/useDashboardBreakpoints/.test(operatorSkeletonSrc), 'The operator skeleton must read breakpoints from useDashboardBreakpoints');
 pass('Skeletons reserve the same heights as the cards they stand in for');
 
 // -----------------------------------------------------------------------------

@@ -1,0 +1,9 @@
+# OWASP ZAP Baseline Rules for ReachInternational (Next.js 16 + Supabase SSR)
+# Format: <RuleID>\t<Action: IGNORE|WARN|FAIL>\t<Regex/Description>
+# Keep all XSS, SQLi, CSP, HSTS, X-Frame-Options, Cookie flags, and Secret exposure rules active.
+
+# Next.js static hashed assets intentionally use immutable public caching or vary per build
+10049	WARN	Non-Storable Content (Next.js authenticated routes enforce intentional Cache-Control: no-store)
+10096	WARN	Timestamp Disclosure - Unix (Next.js build/chunk metadata timestamps)
+10109	WARN	Modern Web Application (informational SPA/RSC framework notice)
+10027	WARN	Information Disclosure - Suspicious Comments (third-party bundle comments)

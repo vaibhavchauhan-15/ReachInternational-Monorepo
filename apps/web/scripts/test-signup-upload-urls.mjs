@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 import {
   createUploadSessionToken,
   verifyUploadSessionToken,
@@ -13,9 +14,7 @@ import {
 } from "../../../packages/utils/src/documents.ts";
 import { SignupUploadUrlRequestSchema } from "../../../packages/validation/src/documents.ts";
 
-const SUPABASE_URL = "https://vlmxciuogczumumrwyot.supabase.co";
-const SERVICE_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZsbXhjaXVvZ2N6dW11bXJ3eW90Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODMyNDgwNiwiZXhwIjoyMDkzOTAwODA2fQ.2Z8Fiptbf7vqMHI5TsJ8-RPD4JHC5oFMPHn0BP-3mDY";
+const { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY } = loadDevSupabaseEnv();
 
 process.env.UPLOAD_SESSION_SECRET = "reach-test-upload-session-secret-2026";
 

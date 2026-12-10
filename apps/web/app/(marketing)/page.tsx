@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 // ── AWP Categories ─────────────────────────────────────────────────────────────
 const awpEquipment = [
   {
-    href: '/equipment/boom-lifts/',
+    href: '/equipment/awp/boom-lifts',
     label: 'Boom Lifts',
     reach: '15m – 48m Reach',
     desc: 'Articulated and telescopic heavy booms for up-and-over access in construction & plant maintenance.',
@@ -30,7 +30,7 @@ const awpEquipment = [
     brands: ['JLG', 'JCB', 'Genie'],
   },
   {
-    href: '/equipment/scissor-lifts/',
+    href: '/equipment/awp/scissor-lifts',
     label: 'Scissor Lifts',
     reach: '6m – 18m Elevation',
     desc: 'Electric slab and rough-terrain scissor lifts with large platform work decks for indoor and outdoor tasks.',
@@ -38,7 +38,7 @@ const awpEquipment = [
     brands: ['Genie', 'JCB', 'JLG'],
   },
   {
-    href: '/equipment/vertical-mast-lifts/',
+    href: '/equipment/awp/vertical-mast-lifts',
     label: 'Vertical Mast Lifts',
     reach: '8m – 12m Height',
     desc: 'Compact zero-tailswing personnel lifts ideal for narrow warehouse aisles and facility maintenance.',
@@ -46,7 +46,7 @@ const awpEquipment = [
     brands: ['JLG', 'Genie'],
   },
   {
-    href: '/equipment/spider-lifts/',
+    href: '/equipment/awp',
     label: 'Spider Lifts',
     reach: '14m – 32m Reach',
     desc: 'Tracked crawler chassis designed for delicate marble floors, heritage buildings, and steep grade access.',
@@ -58,7 +58,7 @@ const awpEquipment = [
 // ── MHE Categories ─────────────────────────────────────────────────────────────
 const mheEquipment = [
   {
-    href: '/equipment/forklifts/',
+    href: '/equipment/mhe/forklifts',
     label: 'Forklifts',
     spec: '1.5 – 16 Ton Payload',
     desc: 'Diesel, LPG, and zero-emission electric counterbalanced forklifts for factories and container yards.',
@@ -66,7 +66,7 @@ const mheEquipment = [
     brands: ['Toyota', 'Hyundai', 'BYD'],
   },
   {
-    href: '/equipment/reach-trucks/',
+    href: '/equipment/mhe/reach-trucks',
     label: 'Reach Trucks',
     spec: 'Up to 12.5m Stacking',
     desc: 'High-performance narrow-aisle reach trucks designed for high-density warehouse storage racks.',
@@ -74,7 +74,7 @@ const mheEquipment = [
     brands: ['Toyota', 'Hyundai'],
   },
   {
-    href: '/equipment/material-lifts/',
+    href: '/equipment/awp/material-lifts',
     label: 'Material Lifts',
     spec: 'Portable HVAC Telescopic',
     desc: 'Rapid mechanical crank and hydraulic hoists for HVAC, steel ducting, and electrical assembly.',
@@ -82,7 +82,7 @@ const mheEquipment = [
     brands: ['Hyundai', 'Toyota'],
   },
   {
-    href: '/equipment/scaffolding/',
+    href: '/equipment/other/aluminium-scaffolding',
     label: 'Modular Scaffolding',
     spec: 'Heavy Duty Modular Systems',
     desc: 'Rapid-assembly certified aluminum and steel access towers for industrial plant overhauls.',
@@ -388,17 +388,17 @@ export default function HomePage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
                   <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--brand-blue, #008CFC)' }}>Short-Term</p>
+                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Short-Term</p>
                     <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Daily &bull; Weekly &bull; Monthly</p>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Shutdowns &amp; turnarounds</p>
                   </div>
                   <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--brand-blue, #008CFC)' }}>Long-Term</p>
+                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Long-Term</p>
                     <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Annual &bull; Multi-Year</p>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Warehouse &amp; factory leases</p>
                   </div>
                   <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--brand-blue, #008CFC)' }}>Direct Purchase</p>
+                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Direct Purchase</p>
                     <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Capital Sales</p>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Certified OEM machines</p>
                   </div>

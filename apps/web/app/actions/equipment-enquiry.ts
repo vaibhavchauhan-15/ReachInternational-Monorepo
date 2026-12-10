@@ -1,9 +1,11 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { headers } from "next/headers";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { equipmentEnquirySchema, type EquipmentEnquiryInput } from "@reachinternational/validation";
+import { checkRateLimitAsync, getClientIpFromHeaders, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
 import { TAGS } from "@/lib/cache";
 
 export interface EnquiryActionResponse {
@@ -67,20 +69,25 @@ export async function submitEquipmentEnquiry(
       source_url,
     } = parsed.data;
 
-    // 4. Client Request IP Hash for rate-limiting traceability
+    // 4. Rate limit + Client Request IP Hash
+    let clientIp = "unknown";
     let ipHash: string | null = null;
     try {
       const headerList = await headers();
-      const clientIp =
-        headerList.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        headerList.get("x-real-ip") ||
-        "unknown";
-      if (clientIp !== "unknown") {
-        // Simple hash to avoid storing raw IP
-        ipHash = Buffer.from(clientIp).toString("base64").slice(0, 32);
+      clientIp = getClientIpFromHeaders(headerList);
+      if (clientIp && clientIp !== "127.0.0.1") {
+        ipHash = crypto.createHash("sha256").update(clientIp).digest("hex").slice(0, 32);
       }
     } catch {
       // Fallback
+    }
+
+    const rateResult = await checkRateLimitAsync(`${clientIp}:equipment_enquiry`, RATE_LIMIT_PROFILES.PUBLIC_FORM);
+    if (!rateResult.success) {
+      return {
+        success: false,
+        error: "Too many enquiry submissions. Please wait a few minutes and try again.",
+      };
     }
 
     // 5. Insert Record into Supabase

@@ -520,7 +520,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       const { data } = await supabase
         .from('client_shift_codes')
-        .select('*')
+        .select('id, client_id, code, name, start_time, end_time, crosses_midnight, scheduled_minutes, normal_minutes, display_order, is_active')
         .eq('client_id', cId)
         .eq('is_active', true)
         .order('display_order', { ascending: true })
@@ -550,7 +550,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             const e = formatTo12Hour(target.end_time) || target.end_time;
             if (s) setStartTime(s);
             if (e) setEndTime(e);
-            const defaultOt = target.default_ot_minutes ? String(target.default_ot_minutes / 60) : '0';
+            const targetOt = (target as any).default_ot_minutes;
+            const defaultOt = targetOt ? String(targetOt / 60) : '0';
             setOvertimeHours(defaultOt);
           }
         }

@@ -90,7 +90,6 @@ export const NAV_ITEMS: NavItem[] = [
       "admin",
       "manager",
       "supervisor",
-      "hr",
       "operator",
     ],
     roleLabel: { operator: "Shift" },

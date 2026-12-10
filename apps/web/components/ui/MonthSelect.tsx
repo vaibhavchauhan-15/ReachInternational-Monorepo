@@ -217,7 +217,7 @@ export function MonthSelect({
         </div>
         <ChevronDown
           size={13}
-          className={`text-[var(--color-mute)] shrink-0 transition-transform duration-200 ${
+          className={`text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
             isOpen ? "rotate-180 text-[var(--color-ink)]" : ""
           }`}
         />
@@ -241,10 +241,16 @@ export function MonthSelect({
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            initial={{ opacity: 0, y: -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+            exit={{
+              opacity: 0,
+              y: -6,
+              scale: 0.96,
+              transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+            }}
+            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+            style={{ transformOrigin: "top center" }}
             className="absolute left-0 sm:left-auto right-auto sm:right-0 top-full mt-1.5 z-50 w-[280px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl backdrop-blur-md text-[var(--color-ink)] p-3 space-y-3"
           >
             {/* Header: Browse Year with Steppers */}

@@ -81,9 +81,11 @@ export default function AccountDeletionScreen() {
       // 1. Check account_deletion_requests
       const { data: directReq } = await supabase
         .from('account_deletion_requests')
-        .select('*')
+        .select('id, user_id, email, full_name, phone, role, reason, source, status, admin_notes, reviewed_by, reviewed_at, created_at, updated_at')
         .eq('user_id', user.id)
         .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (directReq) {
@@ -95,9 +97,12 @@ export default function AccountDeletionScreen() {
       // 2. Check profile_change_requests fallback
       const { data: fallbackReq } = await supabase
         .from('profile_change_requests')
-        .select('*')
+        .select('id, user_id, requested_data, status, created_at, updated_at')
         .eq('user_id', user.id)
         .eq('status', 'pending')
+        .contains('requested_data', { type: 'account_deletion' })
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (fallbackReq && (fallbackReq.requested_data as any)?.type === 'account_deletion') {

@@ -479,7 +479,7 @@ export function Navigation() {
             href="/login"
             className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
             title="Staff & Employee Portal"
-            aria-label="Staff and Employee Portal Login"
+            aria-label="Staff Portal — Employee Login"
           >
             <Lock className="size-3 text-muted-foreground/70" />
             <span>Staff Portal</span>

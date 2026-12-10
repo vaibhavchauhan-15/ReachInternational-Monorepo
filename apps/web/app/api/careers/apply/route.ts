@@ -3,39 +3,19 @@ import crypto from "crypto";
 import { revalidateTag } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { PublicApplyInputSchema } from "@reachinternational/validation";
+import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
 import { TAGS } from "@/lib/cache";
-
-// In-memory rate limiting map (IP -> submission timestamps)
-const rateLimitMap = new Map<string, number[]>();
-const RATE_LIMIT_WINDOW = 60 * 60 * 1000; // 1 hour
-const MAX_SUBMISSIONS_PER_HOUR = 6;
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = rateLimitMap.get(ip) || [];
-  const recent = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW);
-
-  if (recent.length >= MAX_SUBMISSIONS_PER_HOUR) {
-    return false;
-  }
-
-  recent.push(now);
-  rateLimitMap.set(ip, recent);
-  return true;
-}
 
 export async function POST(req: NextRequest) {
   try {
-    const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "127.0.0.1";
+    const ip = getClientIp(req);
 
-    // 1. Rate limiting check
-    if (!checkRateLimit(ip)) {
+    // 1. Rate limiting check (Upstash-backed in production, shared IP extraction)
+    const rateResult = await checkRateLimitAsync(`${ip}:careers_apply`, RATE_LIMIT_PROFILES.CAREERS_APPLY);
+    if (!rateResult.success) {
       return NextResponse.json(
         { error: "Too many submissions from this connection. Please try again later." },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(rateResult.resetSeconds) } }
       );
     }
 

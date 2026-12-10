@@ -240,8 +240,8 @@ export function CareersJobDetailView({ job, isPreview = false }: CareersJobDetai
               </span>
               {job.show_salary && job.salary_min ? (
                 <div className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
-                  ₹{job.salary_min.toLocaleString()}
-                  {job.salary_max ? ` - ₹${job.salary_max.toLocaleString()}` : ""}{" "}
+                  ₹{job.salary_min.toLocaleString("en-IN")}
+                  {job.salary_max ? ` - ₹${job.salary_max.toLocaleString("en-IN")}` : ""}{" "}
                   <span className="text-xs font-sans text-muted-foreground font-normal">
                     / {job.salary_period || "month"}
                   </span>
@@ -285,7 +285,12 @@ export function CareersJobDetailView({ job, isPreview = false }: CareersJobDetai
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Apply Deadline</span>
                   <span className="font-semibold text-foreground">
-                    {new Date(job.apply_by).toLocaleDateString()}
+                    {new Date(job.apply_by).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      timeZone: "Asia/Kolkata",
+                    })}
                   </span>
                 </div>
               )}

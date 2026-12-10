@@ -567,7 +567,7 @@ export function CustomDatePicker({
 
           <ChevronDown
             size={14}
-            className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-200 ml-auto ${
+            className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ml-auto ${
               isCalendarOpen ? "rotate-180 text-sky-500" : ""
             }`}
           />
@@ -591,8 +591,8 @@ export function CustomDatePicker({
               key="custom-datepicker-popover"
               initial={{
                 opacity: 0,
-                scale: shouldReduceMotion ? 1 : 0.97,
-                y: shouldReduceMotion ? 0 : position.placement === "top" ? 6 : -6,
+                scale: shouldReduceMotion ? 1 : 0.96,
+                y: shouldReduceMotion ? 0 : position.placement === "top" ? 8 : -8,
               }}
               animate={{
                 opacity: 1,
@@ -601,12 +601,13 @@ export function CustomDatePicker({
               }}
               exit={{
                 opacity: 0,
-                scale: shouldReduceMotion ? 1 : 0.97,
-                y: shouldReduceMotion ? 0 : position.placement === "top" ? 4 : -4,
+                scale: shouldReduceMotion ? 1 : 0.96,
+                y: shouldReduceMotion ? 0 : position.placement === "top" ? 6 : -6,
+                transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
               }}
               transition={{
-                duration: 0.16,
-                ease: [0.16, 1, 0.3, 1],
+                duration: 0.24,
+                ease: [0.32, 0.72, 0, 1],
               }}
               style={{
                 position: "fixed",
@@ -751,7 +752,7 @@ export function CustomDatePicker({
                         {isHovered && (
                           <div
                             role="tooltip"
-                            className={`absolute z-[80] pointer-events-none transition-all duration-150 animate-in fade-in-0 zoom-in-95 ${
+                            className={`absolute z-[80] pointer-events-none transition-[opacity,scale] duration-150 animate-in fade-in-0 zoom-in-95 ${
                               isTopRow ? "top-full mt-1.5" : "bottom-full mb-1.5"
                             } ${horizontalClass} bg-neutral-900/95 dark:bg-neutral-100/95 text-white dark:text-neutral-900 border border-neutral-700/80 dark:border-neutral-300/80 px-2.5 py-1 rounded-lg shadow-2xl backdrop-blur-sm flex items-center gap-1.5 whitespace-nowrap select-none`}
                           >

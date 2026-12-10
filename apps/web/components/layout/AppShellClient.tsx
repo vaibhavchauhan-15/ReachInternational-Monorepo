@@ -120,7 +120,7 @@ export function AppShellClient({
             "flex-1 flex flex-col min-w-0 max-w-full",
             collapsed ? "md:pl-[64px]" : "md:pl-[256px]",
             isInteractive
-              ? "transition-[padding-left] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+              ? "transition-[padding-left] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
               : "transition-none"
           )}
         >
@@ -130,7 +130,7 @@ export function AppShellClient({
           <main
             id="main-content"
             data-primary-scroll="true"
-            className="flex-1 w-full max-w-full px-3 sm:px-6 pt-2 md:pt-6 pb-24 md:pb-8"
+            className="flex-1 w-full max-w-full px-3 sm:px-6 pt-2 md:pt-5 pb-28 md:pb-20"
           >
             <MobileRouteTransitionShell>
               {children}

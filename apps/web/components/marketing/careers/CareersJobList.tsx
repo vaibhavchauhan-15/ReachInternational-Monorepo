@@ -267,7 +267,7 @@ export function CareersJobList({ initialJobs, total, filters }: CareersJobListPr
                 <div>
                   {job.salary_min ? (
                     <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
-                      ₹{job.salary_min.toLocaleString()}{job.salary_max ? ` - ₹${job.salary_max.toLocaleString()}` : ""} / {job.salary_period || "mo"}
+                      ₹{job.salary_min.toLocaleString("en-IN")}{job.salary_max ? ` - ₹${job.salary_max.toLocaleString("en-IN")}` : ""} / {job.salary_period || "mo"}
                     </span>
                   ) : (
                     <span className="text-[11px] text-muted-foreground">Competitive Compensation</span>

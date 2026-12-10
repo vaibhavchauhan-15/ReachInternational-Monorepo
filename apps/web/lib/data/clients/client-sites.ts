@@ -34,7 +34,11 @@ export const getClientWithSites = cache(async (clientId: string): Promise<Client
 
       // High-performance fallback: query client with joined sites
       const [clientRes, sitesRes, machinesCountRes, logsCountRes] = await Promise.all([
-        supabase.from('clients').select('*').eq('id', clientId).maybeSingle(),
+        supabase
+          .from('clients')
+          .select('id, client_id, code, company_name, contact_person, phone, gstin, pan_number, street, city, district, state, pincode, is_billing_address_different, billing_address, billing_city, billing_district, billing_state, billing_pincode, maintenance_allowance_minutes, shift_type, machine_type, status, deleted_at, created_at, updated_at')
+          .eq('id', clientId)
+          .maybeSingle(),
         supabase
           .from('client_sites')
           .select('*, states(name)')
@@ -47,6 +51,7 @@ export const getClientWithSites = cache(async (clientId: string): Promise<Client
       ]);
 
       if (clientRes.error || !clientRes.data) return null;
+      const clientRow = clientRes.data;
 
       const rawSites = sitesRes.data || [];
       const sites: ClientSite[] = rawSites.map((row: any, idx: number) => {
@@ -61,7 +66,7 @@ export const getClientWithSites = cache(async (clientId: string): Promise<Client
           client_id: row.client_id,
           site_no: siteNo,
           code,
-          site_code: row.site_code || `${clientRes.data.client_id || clientRes.data.code || 'CLI'}-${code}`,
+          site_code: row.site_code || `${clientRow.client_id || clientRow.code || 'CLI'}-${code}`,
           legacy_code: row.legacy_code || null,
           site_name: row.site_name,
           street: row.street,

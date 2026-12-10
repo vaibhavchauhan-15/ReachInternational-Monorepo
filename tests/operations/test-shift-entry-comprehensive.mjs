@@ -326,7 +326,8 @@ await checkAsync('Dev DB get_operator_entry_context returns client-scoped rented
 });
 
 await checkAsync('Dev DB get_operator_entry_context switches machine when p_machine_id in same client scope provided', async () => {
-  // Resolve a live active assignment plus a peer rented machine owned by the same client.
+  // Dynamically discover an active assignment with a rented same-client peer machine,
+  // temporarily switching that client to variable-machine mode inside try/finally before restoring.
   const candidates = await queryDev(`
     WITH assigned AS (
       SELECT oma.operator_id, oma.machine_id, m.client_id
@@ -337,34 +338,45 @@ await checkAsync('Dev DB get_operator_entry_context switches machine when p_mach
         AND (oma.valid_to IS NULL OR oma.valid_to >= CURRENT_DATE)
         AND m.client_id IS NOT NULL
     )
-    SELECT a.operator_id, a.machine_id AS assigned_machine_id, peer.id AS peer_machine_id
+    SELECT a.operator_id, a.machine_id AS assigned_machine_id, peer.id AS peer_machine_id,
+           peer.client_id, COALESCE(c.machine_type, 'fixed') AS orig_machine_type
     FROM assigned a
     JOIN public.machines peer
       ON peer.client_id = a.client_id
      AND peer.id <> a.machine_id
      AND peer.status = 'rented'
+    JOIN public.clients c ON c.id = peer.client_id
     LIMIT 1;
   `);
   assert(candidates.length > 0, 'A live assignment with a same-client peer machine must exist in Dev DB');
-  const { operator_id, assigned_machine_id, peer_machine_id } = candidates[0];
+  const { operator_id, assigned_machine_id, peer_machine_id, client_id, orig_machine_type } = candidates[0];
 
-  const rows = await queryDev(`
-    SELECT public.get_operator_entry_context(
-      '${operator_id}'::uuid,
-      CURRENT_DATE,
-      '${peer_machine_id}'::uuid
-    ) AS ctx;
-  `);
-  assert(rows.length > 0, 'RPC execution succeeded');
-  const ctx = rows[0].ctx;
-  assert.equal(ctx.machine.id, peer_machine_id, 'Returned machine must match requested machine in same client scope');
-  assert.equal(ctx.assigned_machine.id, assigned_machine_id, 'assigned_machine must still reflect the default assigned machine');
-  assert.equal(ctx.assigned_shift_code, null, 'Switching to a peer machine without an assignment must not inherit a shift code');
+  try {
+    if (orig_machine_type !== 'variable') {
+      await queryDev(`UPDATE public.clients SET machine_type = 'variable' WHERE id = '${client_id}'::uuid;`);
+    }
+    const rows = await queryDev(`
+      SELECT public.get_operator_entry_context(
+        '${operator_id}'::uuid,
+        CURRENT_DATE,
+        '${peer_machine_id}'::uuid
+      ) AS ctx;
+    `);
+    assert(rows.length > 0, 'RPC execution succeeded');
+    const ctx = rows[0].ctx;
+    assert.equal(ctx.machine.id, peer_machine_id, 'Returned machine must match requested machine in same client scope');
+    assert.equal(ctx.assigned_machine.id, assigned_machine_id, 'assigned_machine must still reflect the default assigned machine');
+    assert.equal(ctx.assigned_shift_code, null, 'Switching to a peer machine without an assignment must not inherit a shift code');
+  } finally {
+    if (orig_machine_type !== 'variable') {
+      await queryDev(`UPDATE public.clients SET machine_type = '${orig_machine_type}' WHERE id = '${client_id}'::uuid;`);
+    }
+  }
 });
 
 await checkAsync('Client-scoped Operator can submit hour log on other rented machine in open shift without 42501 error', async () => {
-  // Resolve operator + same-client peer machine + that machine's owning client, so the fixture
-  // follows live assignments instead of hard-coded rows that are reassigned over time.
+  // Resolve operator + same-client peer machine + that machine's owning client, temporarily
+  // switching that client to variable mode inside try/finally before restoring Dev seed state.
   const fixtures = await queryDev(`
     WITH assigned AS (
       SELECT oma.operator_id, oma.machine_id, m.client_id
@@ -376,7 +388,9 @@ await checkAsync('Client-scoped Operator can submit hour log on other rented mac
         AND m.client_id IS NOT NULL
     ),
     pair AS (
-      SELECT a.operator_id, peer.id AS machine_id, peer.client_id, COALESCE(c.shift_type, 'fixed') AS shift_type
+      SELECT a.operator_id, peer.id AS machine_id, peer.client_id,
+             COALESCE(c.shift_type, 'fixed') AS orig_shift_type,
+             COALESCE(c.machine_type, 'fixed') AS orig_machine_type
       FROM assigned a
       JOIN public.machines peer
         ON peer.client_id = a.client_id
@@ -385,47 +399,59 @@ await checkAsync('Client-scoped Operator can submit hour log on other rented mac
       JOIN public.clients c ON c.id = peer.client_id
       LIMIT 1
     )
-    SELECT p.operator_id, p.machine_id, p.client_id, p.shift_type,
+    SELECT p.operator_id, p.machine_id, p.client_id, p.orig_shift_type, p.orig_machine_type,
       (SELECT COALESCE(MAX(l.end_meter), 0) FROM public.machine_hour_logs l WHERE l.machine_id = p.machine_id) AS max_meter
     FROM pair p;
   `);
   assert(fixtures.length > 0, 'A same-client peer machine must exist in Dev DB');
-  const { operator_id: operatorId, machine_id: otherClientMachineId, client_id: clientId, shift_type: shiftType, max_meter } = fixtures[0];
+  const {
+    operator_id: operatorId,
+    machine_id: otherClientMachineId,
+    client_id: clientId,
+    orig_shift_type: origShiftType,
+    orig_machine_type: origMachineType,
+    max_meter,
+  } = fixtures[0];
   const testDate = new Date(Date.now() + 5.5 * 3600 * 1000 - 4 * 86400 * 1000).toISOString().slice(0, 10);
   const testShift = 'C';
   const startMeter = Number(max_meter) + 1;
   const endMeter = startMeter + 6;
+  let createdLogId = null;
 
-  // Ensure clean test state for test machine and operator on this date and shift
-  // Remove only this suite's prior artifacts (idempotency-prefixed), never unrelated production-shaped rows.
-  await queryDev(`DELETE FROM public.machine_hour_logs WHERE idempotency_key LIKE 'test_unassigned_%' AND log_date = '${testDate}'::date AND machine_id = '${otherClientMachineId}'::uuid;`);
+  try {
+    if (origShiftType !== 'variable' || origMachineType !== 'variable') {
+      await queryDev(`UPDATE public.clients SET shift_type = 'variable', machine_type = 'variable' WHERE id = '${clientId}'::uuid;`);
+    }
 
-  // 1. Submit alternate-machine open-shift log atomically
-  const submitRes = await queryDev(`
-    SELECT public.submit_operator_hour_log_atomic(
-      p_machine_id => '${otherClientMachineId}'::uuid,
-      p_operator_id => '${operatorId}'::uuid,
-      p_client_id => '${clientId}'::uuid,
-      p_log_date => '${testDate}'::date,
-      p_start_meter => ${startMeter},
-      p_end_meter => ${endMeter},
-      p_start_time => '10:00 PM',
-      p_end_time => '06:00 AM',
-      p_shift_code => '${testShift}',
-      p_entered_by => '${operatorId}'::uuid,
-      p_idempotency_key => 'test_unassigned_${testDate}_${testShift}_${Date.now()}'
-    ) AS res;
-  `);
+    await queryDev(`DELETE FROM public.machine_hour_logs WHERE idempotency_key LIKE 'test_unassigned_%' AND log_date = '${testDate}'::date AND machine_id = '${otherClientMachineId}'::uuid;`);
 
-  assert(submitRes[0].res.success, 'Client-scoped open-shift submission on other machine must succeed');
-  const createdLogId = submitRes[0].res.id;
-  assert(createdLogId, 'Must return created log ID');
+    const submitRes = await queryDev(`
+      SELECT public.submit_operator_hour_log_atomic(
+        p_machine_id => '${otherClientMachineId}'::uuid,
+        p_operator_id => '${operatorId}'::uuid,
+        p_client_id => '${clientId}'::uuid,
+        p_log_date => '${testDate}'::date,
+        p_start_meter => ${startMeter},
+        p_end_meter => ${endMeter},
+        p_start_time => '10:00 PM',
+        p_end_time => '06:00 AM',
+        p_shift_code => '${testShift}',
+        p_entered_by => '${operatorId}'::uuid,
+        p_idempotency_key => 'test_unassigned_${testDate}_${testShift}_${Date.now()}'
+      ) AS res;
+    `);
 
-  assert.equal(shiftType, 'variable', 'This fixture exercises the variable-shift open-shift path');
-
-  // 2. Clean up test record. Fixed-shift duplicate enforcement is covered separately below,
-  //    because variable-shift clients intentionally support multiple logs per date.
-  await queryDev(`DELETE FROM public.machine_hour_logs WHERE id = '${createdLogId}';`);
+    assert(submitRes[0].res.success, 'Client-scoped open-shift submission on other machine must succeed');
+    createdLogId = submitRes[0].res.id;
+    assert(createdLogId, 'Must return created log ID');
+  } finally {
+    if (createdLogId) {
+      await queryDev(`DELETE FROM public.machine_hour_logs WHERE id = '${createdLogId}';`);
+    }
+    if (origShiftType !== 'variable' || origMachineType !== 'variable') {
+      await queryDev(`UPDATE public.clients SET shift_type = '${origShiftType}', machine_type = '${origMachineType}' WHERE id = '${clientId}'::uuid;`);
+    }
+  }
 });
 
 await checkAsync('Fixed-client duplicate shift on the same machine and date is rejected', async () => {

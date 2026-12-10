@@ -4,7 +4,7 @@
  * Verifies:
  * 1. Image dimension calculations (landscape, portrait, thumbnail preservation of aspect ratio)
  * 2. Short edge resolution gate (< 600 px rejection for OCR/readability)
- * 3. Multi-pass adaptive compression loop parameters (1600px@0.8 -> 1600px@0.7 -> 1400px@0.7, 400KB target, 1MB ceiling)
+ * 3. Multi-pass adaptive compression loop parameters (2400px@0.92 -> 2400px@0.85 -> 2000px@0.80, 800KB target, 2.5MB ceiling)
  * 4. base64-arraybuffer decoding integrity
  * 5. Zero-byte signup payload structure (< 10 KB, zero binary bytes, session token only)
  * 6. MobileDocumentUploadCard component slot lifecycle & camera/gallery selection sheet
@@ -28,13 +28,13 @@ const mobileDir = path.resolve(__dirname, '..');
 // Canonical DOC_UPLOAD constants matching packages/utils/src/documents.ts
 const DOC_UPLOAD = {
   docTypes: ["bank_document", "aadhaar", "driving_license"],
-  maxEdge: 1600,
-  thumbEdge: 320,
+  maxEdge: 2400,
+  thumbEdge: 480,
   minShortEdge: 600,
-  quality: 0.8,
-  thumbQuality: 0.7,
-  targetBytes: 400_000,
-  maxBytes: 1_000_000,
+  quality: 0.92,
+  thumbQuality: 0.82,
+  targetBytes: 800_000,
+  maxBytes: 2_500_000,
   mime: "image/jpeg",
 };
 
@@ -75,22 +75,22 @@ async function check(title, fn) {
 // -------------------------------------------------------------
 console.log('[1/7] Verifying Target Dimension Calculations...');
 
-await check('Landscape image retains aspect ratio when long edge is constrained to 1600px', () => {
-  const result = calculateTargetDimensions(3000, 2000, DOC_UPLOAD.maxEdge);
-  assert.strictEqual(result.width, 1600);
-  assert.strictEqual(result.height, Math.round(2000 * (1600 / 3000))); // 1067
+await check('Landscape image retains aspect ratio when long edge is constrained to 2400px', () => {
+  const result = calculateTargetDimensions(3600, 2400, DOC_UPLOAD.maxEdge);
+  assert.strictEqual(result.width, 2400);
+  assert.strictEqual(result.height, Math.round(2400 * (2400 / 3600))); // 1600
 });
 
-await check('Portrait image retains aspect ratio when long edge is constrained to 1600px', () => {
-  const result = calculateTargetDimensions(1800, 2700, DOC_UPLOAD.maxEdge);
-  assert.strictEqual(result.height, 1600);
-  assert.strictEqual(result.width, Math.round(1800 * (1600 / 2700))); // 1067
+await check('Portrait image retains aspect ratio when long edge is constrained to 2400px', () => {
+  const result = calculateTargetDimensions(2400, 3600, DOC_UPLOAD.maxEdge);
+  assert.strictEqual(result.height, 2400);
+  assert.strictEqual(result.width, Math.round(2400 * (2400 / 3600))); // 1600
 });
 
-await check('Thumbnail calculation constrains long edge to 320px', () => {
+await check('Thumbnail calculation constrains long edge to 480px', () => {
   const result = calculateTargetDimensions(2400, 1600, DOC_UPLOAD.thumbEdge);
-  assert.strictEqual(result.width, 320);
-  assert.strictEqual(result.height, Math.round(1600 * (320 / 2400))); // 213
+  assert.strictEqual(result.width, 480);
+  assert.strictEqual(result.height, Math.round(1600 * (480 / 2400))); // 320
 });
 
 await check('Image smaller than target edge retains original dimensions', () => {
@@ -121,13 +121,13 @@ await check('DOC_UPLOAD config in packages/utils matches canonical token values'
   const utilsDocPath = path.join(monorepoRoot, 'packages', 'utils', 'src', 'documents.ts');
   const utilsDocContent = fs.readFileSync(utilsDocPath, 'utf8');
 
-  assert.ok(utilsDocContent.includes('maxEdge: 2400') || utilsDocContent.includes('maxEdge: 1600'));
-  assert.ok(utilsDocContent.includes('thumbEdge: 480') || utilsDocContent.includes('thumbEdge: 320'));
+  assert.ok(utilsDocContent.includes('maxEdge: 2400'));
+  assert.ok(utilsDocContent.includes('thumbEdge: 480'));
   assert.ok(utilsDocContent.includes('minShortEdge: 600'));
-  assert.ok(utilsDocContent.includes('targetBytes: 800_000') || utilsDocContent.includes('targetBytes: 400_000'));
-  assert.ok(utilsDocContent.includes('maxBytes: 2_500_000') || utilsDocContent.includes('maxBytes: 1_000_000'));
-  assert.ok(utilsDocContent.includes('quality: 0.92') || utilsDocContent.includes('quality: 0.8'));
-  assert.ok(utilsDocContent.includes('thumbQuality: 0.82') || utilsDocContent.includes('thumbQuality: 0.7'));
+  assert.ok(utilsDocContent.includes('targetBytes: 800_000'));
+  assert.ok(utilsDocContent.includes('maxBytes: 2_500_000'));
+  assert.ok(utilsDocContent.includes('quality: 0.92'));
+  assert.ok(utilsDocContent.includes('thumbQuality: 0.82'));
   assert.ok(utilsDocContent.includes('mime: "image/jpeg"'));
 });
 
@@ -225,7 +225,11 @@ await check('Mobile signup.tsx wires useMobileSignupDocumentUploads and finalize
 
   assert.ok(content.includes('useMobileSignupDocumentUploads'), 'Must call useMobileSignupDocumentUploads hook');
   assert.ok(content.includes('finalizeSignupDocuments'), 'Must import and invoke finalizeSignupDocuments');
-  assert.ok(content.includes('staging_session_token: verifiedSession'), 'Must include staging_session_token in auth options');
+  assert.ok(content.includes('registerSignupUser'), 'Must submit registration via registerSignupUser');
+  assert.ok(
+    content.includes('session: verifiedSession') || content.includes('staging_session_token: verifiedSession'),
+    'Must include verified staging session token in registration payload'
+  );
   assert.ok(content.includes('ensureFreshSessionForSubmit'), 'Must verify session freshness before submit');
   assert.ok(!content.includes('uploadUserDocumentDirect'), 'Must not use legacy client-side direct uploads');
 });
@@ -255,9 +259,9 @@ await check('mobileImageCompression.ts implements 3-pass adaptive loop and strip
   assert.ok(content.includes('ImageManipulator.manipulateAsync'), 'Must use expo-image-manipulator');
   assert.ok(content.includes('exif: false'), 'Must pass exif: false to strip GPS and camera metadata');
   assert.ok(content.includes('DOC_UPLOAD.minShortEdge'), 'Must check minShortEdge gate (600px)');
-  assert.ok(content.includes('DOC_UPLOAD.targetBytes'), 'Must test targetBytes (400KB)');
-  assert.ok(content.includes('DOC_UPLOAD.maxBytes'), 'Must reject > 1MB ceiling');
-  assert.ok(content.includes('DOC_UPLOAD.thumbEdge'), 'Must generate 320px thumbnail');
+  assert.ok(content.includes('DOC_UPLOAD.targetBytes'), 'Must test targetBytes (800KB)');
+  assert.ok(content.includes('DOC_UPLOAD.maxBytes'), 'Must reject > 2.5MB ceiling');
+  assert.ok(content.includes('DOC_UPLOAD.thumbEdge'), 'Must generate 480px thumbnail');
   assert.ok(content.includes('uploadToSignedUrl'), 'Must use uploadToSignedUrl with direct PUT fallback');
 });
 

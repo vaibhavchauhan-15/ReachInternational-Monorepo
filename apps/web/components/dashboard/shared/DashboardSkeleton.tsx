@@ -1,14 +1,15 @@
 import React from "react";
-import { Skeleton, SkeletonKPI } from "@/components/ui/Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
 
 export function DashboardShellSkeleton({
-  kpiCount = 4,
+  kpiCount = 6,
 }: {
   kpiCount?: number;
 }) {
+  const rowCardCount = Math.max(2, Math.min(kpiCount - 2, 4));
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-5 sm:space-y-6 lg:space-y-7 animate-pulse">
+    <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5 animate-pulse">
       {/* Header Skeleton */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-[var(--color-hairline)]">
         <div>
@@ -17,23 +18,45 @@ export function DashboardShellSkeleton({
         <Skeleton className="hidden sm:block h-8 w-44 rounded-md" />
       </div>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <SkeletonKPI count={kpiCount} />
-      </div>
+      {/* Bento Analytics Grid Skeleton (7+5, 6+6, 6+6) */}
+      <div className="space-y-3">
+        <Skeleton className="h-3.5 w-52 rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 lg:gap-4">
+          <Card className="md:col-span-2 lg:col-span-7 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
+              <Skeleton className="h-5 w-48 rounded" />
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-7 w-20 rounded" />
+                <Skeleton className="h-7 w-16 rounded" />
+              </div>
+            </div>
+            <Skeleton className="h-44 w-full rounded-[var(--radius-sm)]" />
+          </Card>
 
-      {/* Main Section / Widgets Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        <Card className="lg:col-span-2 p-5 space-y-4">
-          <Skeleton className="h-5 w-40 rounded" />
-          <Skeleton className="h-32 w-full rounded-lg" />
-          <Skeleton className="h-32 w-full rounded-lg" />
-        </Card>
-        <Card className="p-5 space-y-4">
-          <Skeleton className="h-5 w-32 rounded" />
-          <Skeleton className="h-20 w-full rounded-lg" />
-          <Skeleton className="h-20 w-full rounded-lg" />
-        </Card>
+          <Card className="md:col-span-2 lg:col-span-5 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
+              <Skeleton className="h-5 w-40 rounded" />
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-7 w-20 rounded" />
+                <Skeleton className="h-7 w-14 rounded" />
+              </div>
+            </div>
+            <Skeleton className="h-44 w-full rounded-[var(--radius-sm)]" />
+          </Card>
+
+          {Array.from({ length: rowCardCount }).map((_, idx) => (
+            <Card key={idx} className="md:col-span-1 lg:col-span-6 p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
+                <Skeleton className="h-5 w-44 rounded" />
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-7 w-20 rounded" />
+                  <Skeleton className="h-7 w-16 rounded" />
+                </div>
+              </div>
+              <Skeleton className="h-44 w-full rounded-[var(--radius-sm)]" />
+            </Card>
+          ))}
+        </div>
       </div>
     </div>
   );

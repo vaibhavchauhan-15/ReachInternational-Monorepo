@@ -17,8 +17,8 @@ $$\text{Correctness} + \text{Types} + \text{Lint} + \text{Security} + \text{Resp
 ## 2. Applicable Applications & Packages
 
 This policy applies universally to:
-- `apps/web`: Next.js 16.2 App Router (Marketing, Auth, and Operational Admin routes)
-- `apps/mobile`: React Native / Expo SDK 57 (Android and iOS applications)
+- `apps/web`: Next.js 16.4 App Router (Marketing, Auth, and Operational Admin routes)
+- `apps/mobile`: React Native 0.88 / Expo SDK 58 (Android and iOS applications)
 - `packages/design-tokens`: Shared design tokens, typography, and Geist system
 - `packages/permissions`: Canonical RBAC matrix and route permission gates
 - `packages/types`: Shared TypeScript interfaces and Supabase database schemas
@@ -71,51 +71,60 @@ Testing in ReachInternational follows a mandatory four-stage lifecycle:
 
 | Execution Level | Trigger Condition | Mandatory Verification Scope |
 |---|---|---|
-| **Level 1 — Every Code Change** | Any edit to `.ts`, `.tsx`, `.mjs`, `.sql` | • `pnpm typecheck` (affected package)<br>• Relevant package lint<br>• Targeted unit/module test<br>• Import and diff hygiene audit |
-| **Level 2 — Feature Completion** | New screen, action, API, or migration | • All Level 1 checks<br>• Integration / DAL tests<br>• 3-tier responsive viewport test<br>• RBAC / security negative tests<br>• Mobile test suite (`run-tests.mjs`) |
-| **Level 3 — Release Acceptance** | Production deploy, schema refactor, package bump | • All Level 2 checks<br>• Full monorepo typecheck & lint<br>• Production Web build (`pnpm build`)<br>• Mobile export / prebuild validation<br>• Database seed & migration replay |
+| **Level 1 — Every Code Change** (`pnpm qa:l1`) | Any edit to `.ts`, `.tsx`, `.mjs`, `.sql` | • `pnpm qa:secrets`<br>• `pnpm typecheck` (7 workspaces)<br>• Relevant ESLint & typography/touch guards<br>• Targeted unit/module tests & parity checks |
+| **Level 2 — Feature Completion** (`pnpm qa:l2`) | New screen, action, API, UI change, or migration | • All Level 1 checks<br>• Full `pnpm test` + `pnpm qa:pgtap` (Dev DB RLS & constraints)<br>• Playwright Chromium E2E, 6-role RBAC, 8-viewport Light/Dark, `@axe-core/playwright`, Security Headers (`pnpm qa:e2e`)<br>• Mobile suite (`run-tests.mjs`) + Maestro (`pnpm qa:maestro`) |
+| **Level 3 — Release Acceptance** (`pnpm qa:l3`) | Production deploy, schema refactor, package bump | • All Level 2 checks<br>• Cross-browser Playwright (`pnpm qa:e2e:all-browsers`) & Visual regression (`pnpm qa:visual`)<br>• Lighthouse CI (`pnpm qa:lighthouse`) & OWASP ZAP (`pnpm qa:zap`)<br>• Production Web build (`pnpm --filter @reachinternational/web build`) & `pnpm audit --audit-level=high` |
 
 ---
 
 ## 5. Recommended Tools & Infrastructure
 
 - **Package & Task Runner**: Turborepo 2.11+ with pnpm 11+
-- **Static Analysis**: TypeScript 5.0+ (Strict Mode), ESLint 9+
+- **Automated QA Pipeline**: `scripts/qa-pipeline.mjs` (`pnpm qa:l1`, `pnpm qa:l2`, `pnpm qa:l3`)
+- **Web E2E, Visual & Accessibility**: `@playwright/test` + `@axe-core/playwright` (`apps/web/e2e/`)
+- **Native Mobile E2E & Invariants**: Maestro (`apps/mobile/.maestro/`, `pnpm qa:maestro`) + `node apps/mobile/test/run-tests.mjs`
+- **Database & RLS**: pgTAP (`supabase/tests/critical_business_rules.test.sql`, `pnpm qa:pgtap`) + `verify_seed.mjs`
+- **Performance & Load**: Lighthouse CI (`apps/web/lighthouserc.cjs`, `pnpm qa:lighthouse`) + k6/Node benchmarks (`performance/load-test/`)
+- **Security**: OWASP ZAP (`pnpm qa:zap`), `pnpm qa:secrets`, `pnpm audit --audit-level=high`
 - **Unit & Logic Testing**: Node.js Native Test Runner (`node --test --experimental-strip-types`)
-- **Mobile Workflow Verification**: Custom fast test runners (`node apps/mobile/test/run-tests.mjs`)
-- **Database Auditing**: Supabase CLI, Node pg/supabase client scripts (`verify_seed.mjs`)
-- **Mobile Ergonomics**: Custom guards (`check-typography.mjs`, `test-touch-haptics.mjs`)
-- **Parity Auditing**: Parity validator (`test-parity-rules-and-skills.mjs`)
 
 ---
 
 ## 6. Actual Project Commands
 
-The following commands are available and must be used directly by agents:
-
 ```bash
-# 1. Monorepo-wide static verification
+# 1. Automated Risk-Based QA Pipeline (Levels 1, 2, 3)
+pnpm qa:l1
+pnpm qa:l2
+pnpm qa:l3
+
+# 2. Monorepo static & unit verification
+pnpm qa:secrets
 pnpm typecheck
 pnpm lint
+pnpm test
 
-# 2. Package-specific unit tests
-pnpm --filter @reachinternational/permissions test
-pnpm --filter @reachinternational/utils test
-pnpm --filter @reachinternational/design-tokens test
+# 3. Web Playwright E2E, Responsive (8 viewports × Light/Dark), Axe A11y & Security
+pnpm qa:e2e
+pnpm qa:e2e:all-browsers
+pnpm qa:responsive
+pnpm qa:a11y
+pnpm qa:security
+pnpm qa:visual
 
-# 3. Mobile application verification
+# 4. Native Mobile & Ergonomics
 node apps/mobile/test/run-tests.mjs
 node scripts/check-typography.mjs
 node scripts/test-touch-haptics.mjs
+pnpm qa:maestro
 
-# 4. Monorepo parity & cross-links
-node scripts/test-parity-rules-and-skills.mjs
-node scripts/verify-security-links.mjs
-
-# 5. Database & seed integrity
+# 5. Database pgTAP, RLS & Seed Integrity (Dev DB vlmxciuogczumumrwyot)
+pnpm qa:pgtap
 node supabase/verify_seed.mjs
 
-# 6. Production application build verification
+# 6. Performance, Security Scan & Production Build
+pnpm qa:lighthouse
+pnpm qa:zap
 pnpm --filter @reachinternational/web build
 ```
 

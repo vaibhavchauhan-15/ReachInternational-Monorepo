@@ -14,18 +14,7 @@ import type {
 import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import { OperationsHeader } from "./OperationsHeader";
-import { OperationsLogsTabSkeleton } from "./skeletons/OperationsSkeletons";
-
-const OperationsLogsTab = dynamic(
-  () =>
-    import("./logs/OperationsLogsTab").then(
-      (mod) => mod.OperationsLogsTab
-    ),
-  {
-    loading: () => <OperationsLogsTabSkeleton />,
-    ssr: true,
-  }
-);
+import { OperationsLogsTab } from "./logs/OperationsLogsTab";
 
 const LogsheetImportModal = dynamic(
   () => import("./import/LogsheetImportModal").then((m) => m.LogsheetImportModal),

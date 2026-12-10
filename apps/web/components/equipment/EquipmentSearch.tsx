@@ -131,7 +131,7 @@ export function EquipmentSearch({
 
           <button
             type="submit"
-            className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-2xs transition-colors cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0369a1] hover:bg-[#075985] text-white shadow-2xs transition-colors cursor-pointer"
           >
             <span>Search</span>
             <ArrowRight className="size-3.5 opacity-70" />

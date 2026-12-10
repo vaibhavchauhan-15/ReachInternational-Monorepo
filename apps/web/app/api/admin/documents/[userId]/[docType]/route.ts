@@ -92,9 +92,9 @@ export async function GET(
       .eq("id", authUser.id)
       .maybeSingle();
 
-    if (profileErr || !viewerProfile) {
+    if (profileErr || !viewerProfile || viewerProfile.status !== "active") {
       return NextResponse.json(
-        { error: "Viewer profile not found" },
+        { error: "Viewer account is not active or profile not found" },
         { status: 403, headers: NO_CACHE_HEADERS }
       );
     }

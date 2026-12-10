@@ -164,7 +164,7 @@ export function SegmentedToggle<T extends string = string>({
               <motion.div
                 layoutId={effectiveLayoutId}
                 className={cn(
-                  "absolute inset-0 bg-sky-600 dark:bg-sky-600 shadow-sm shadow-sky-600/30 border border-sky-600 z-0 pointer-events-none",
+                  "absolute inset-0 bg-sky-700 dark:bg-sky-700 shadow-sm shadow-sky-700/30 border border-sky-700 z-0 pointer-events-none",
                   isVertical ? "rounded-[5px] sm:rounded-md" : "rounded-lg sm:rounded-xl"
                 )}
                 transition={

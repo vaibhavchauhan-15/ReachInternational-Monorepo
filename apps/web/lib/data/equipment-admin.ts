@@ -273,7 +273,10 @@ export const getEquipmentFilterOptions = cache(async () => {
   const [{ data: brands }, { data: categories }, { data: specDefinitions }] = await Promise.all([
     supabase.from("equipment_brands").select("id, name, slug, logo_url").order("name"),
     supabase.from("equipment_categories").select("id, name, slug, segment_id").order("name"),
-    supabase.from("equipment_spec_definitions").select("*").order("sort_order"),
+    supabase
+      .from("equipment_spec_definitions")
+      .select("id, category_id, group_name, name, code, unit, sort_order, created_at")
+      .order("sort_order"),
   ]);
 
   return {

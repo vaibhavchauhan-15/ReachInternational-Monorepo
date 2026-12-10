@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 import {
   createUploadSessionToken,
   verifyUploadSessionToken,
@@ -13,9 +14,7 @@ import {
 } from "../../../packages/utils/src/documents.ts";
 import { calculateTargetDimensions } from "../lib/utils/image-compression.ts";
 
-const SUPABASE_URL = "https://vlmxciuogczumumrwyot.supabase.co";
-const SERVICE_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZsbXhjaXVvZ2N6dW11bXJ3eW90Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODMyNDgwNiwiZXhwIjoyMDkzOTAwODA2fQ.2Z8Fiptbf7vqMHI5TsJ8-RPD4JHC5oFMPHn0BP-3mDY";
+const { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY } = loadDevSupabaseEnv();
 
 process.env.UPLOAD_SESSION_SECRET = "reach-test-upload-session-secret-2026";
 
@@ -65,12 +64,12 @@ async function runTests() {
 
     // 3. Multi-Pass Compression Step-Down Strategy
     console.log("[Test 3] Multi-pass step-down parameters...");
-    assert.equal(DOC_UPLOAD.quality, 0.8, "Pass 1 initial JPEG quality 0.8");
-    assert.equal(DOC_UPLOAD.maxEdge, 1600, "Pass 1 initial max edge 1600 px");
-    assert.equal(DOC_UPLOAD.targetBytes, 400_000, "Pass threshold <= 400 KB");
-    assert.equal(DOC_UPLOAD.maxBytes, 1_000_000, "Hard ceiling <= 1 MB");
-    assert.equal(DOC_UPLOAD.thumbEdge, 320, "Thumbnail edge 320 px");
-    assert.equal(DOC_UPLOAD.thumbQuality, 0.7, "Thumbnail quality 0.7");
+    assert.equal(DOC_UPLOAD.quality, 0.92, "Pass 1 initial JPEG quality 0.92");
+    assert.equal(DOC_UPLOAD.maxEdge, 2400, "Pass 1 initial max edge 2400 px");
+    assert.equal(DOC_UPLOAD.targetBytes, 800_000, "Pass threshold <= 800 KB");
+    assert.equal(DOC_UPLOAD.maxBytes, 2_500_000, "Hard ceiling <= 2.5 MB");
+    assert.equal(DOC_UPLOAD.thumbEdge, 480, "Thumbnail edge 480 px");
+    assert.equal(DOC_UPLOAD.thumbQuality, 0.82, "Thumbnail quality 0.82");
     console.log("  ✓ Compression configuration conforms 100% to specification");
 
     // 4. Zero-Byte FormData Invariant
@@ -169,7 +168,10 @@ async function runTests() {
     // Cleanup staging test files
     if (cleanupPaths.length > 0) {
       console.log(`Cleaning up ${cleanupPaths.length} temporary test files in doc_staging...`);
-      await admin.storage.from("doc_staging").remove(cleanupPaths);
+      const { error: rmErr } = await admin.storage.from("doc_staging").remove(cleanupPaths);
+      if (rmErr) {
+        throw new Error(`Failed to clean up temporary doc_staging files: ${rmErr.message}`);
+      }
       console.log("  ✓ Cleanup complete.");
     }
   }

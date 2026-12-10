@@ -1,0 +1,169 @@
+name: ReachInternational — Level 3 Release QA Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_maestro_emulator:
+        description: "Run Android Emulator + Maestro native E2E tests (requires APK URL)"
+        required: false
+        type: boolean
+        default: false
+      android_apk_url:
+        description: "Optional EAS preview APK download URL for Maestro Android emulator run"
+        required: false
+        type: string
+        default: ""
+  schedule:
+    # Weekly Sunday 02:00 IST (Saturday 20:30 UTC)
+    - cron: "30 20 * * 6"
+
+concurrency:
+  group: qa-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cross-browser-e2e:
+    name: Cross-Browser Playwright (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+      UPLOAD_SESSION_SECRET: ${{ secrets.UPLOAD_SESSION_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @reachinternational/web exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm --filter @reachinternational/web build
+      - run: pnpm --filter @reachinternational/web exec playwright test e2e/01-public-and-seo.spec.ts e2e/02-auth-and-rbac.spec.ts e2e/06-security-headers-and-api.spec.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-cross-browser-report
+          path: apps/web/playwright-report/
+          retention-days: 14
+
+  lighthouse-ci:
+    name: Lighthouse CI (Web Performance, A11y, SEO)
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @reachinternational/web build
+      - name: Start Web Server & Run Lighthouse CI
+        run: |
+          pnpm --filter @reachinternational/web start &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then break; fi
+            sleep 2
+          done
+          npx --yes @lhci/cli@0.15.1 autorun --config=apps/web/lighthouserc.cjs
+          kill $SERVER_PID || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: reports/lighthouse/
+          retention-days: 14
+
+  owasp-zap-baseline:
+    name: OWASP ZAP Security Baseline Scan
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @reachinternational/web build
+      - name: Start Web Server
+        run: |
+          pnpm --filter @reachinternational/web start &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then break; fi
+            sleep 2
+          done
+      - name: Run OWASP ZAP Baseline
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: "http://localhost:3000"
+          rules_file_name: ".zap/rules.tsv"
+          cmd_options: "-a"
+
+  database-pgtap-and-rls:
+    name: Dev DB pgTAP & RLS Regression
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        run: pnpm install --frozen-lockfile
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        run: node supabase/tests/run_pgtap_suite.mjs
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        run: node supabase/verify_seed.mjs
+      - if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_SECRET_KEY != ''
+        run: node supabase/tests/test_operations_security_rls_regression.mjs
+
+  mobile-maestro-android:
+    name: Mobile Maestro Android E2E
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Maestro YAML Suite
+        run: node scripts/qa-maestro.mjs
+      - name: Run Maestro on Android Emulator (Optional Dispatch)
+        if: inputs.run_maestro_emulator && inputs.android_apk_url != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: |
+            curl -L "${{ inputs.android_apk_url }}" -o app-preview.apk
+            adb install -r app-preview.apk
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+            export PATH="$PATH:$HOME/.maestro/bin"
+            maestro test apps/mobile/.maestro -e MAESTRO_EMAIL="${{ secrets.MAESTRO_DEV_EMAIL }}" -e MAESTRO_PASSWORD="${{ secrets.MAESTRO_DEV_PASSWORD }}"

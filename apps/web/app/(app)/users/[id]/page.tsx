@@ -119,6 +119,7 @@ export default async function UserDetailPage(props: {
   // High-performance concurrent queries: load all detail sections in parallel tailored to role
   const isOperator = user.role === "operator";
   const isSupervisor = user.role === "supervisor";
+  const isManagementViewer = ["super_admin", "admin", "manager", "hr"].includes(currentUser.role);
 
   const [
     kpis,
@@ -135,7 +136,7 @@ export default async function UserDetailPage(props: {
     getUserAssignedMachines(userId, user.role),
     isOperator ? getUserRunningLogs(userId, 50) : Promise.resolve([]),
     isOperator ? getUserAssignments(userId) : Promise.resolve([]),
-    getUserAuditLogs(userId, 50),
+    isManagementViewer ? getUserAuditLogs(userId, 50) : Promise.resolve([]),
     getUserDocumentsAction(userId).catch(() => []),
     getDocumentTypesAction().catch(() => []),
     getSupervisorsAction().catch(() => []),

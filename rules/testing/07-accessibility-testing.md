@@ -77,8 +77,8 @@ The purpose of ReachInternational's Accessibility Testing standards is to guaran
 
 ## 5. Recommended Tools
 
-- **axe-core / Playwright Axe**: Automated a11y test integration
-- **Lighthouse CI**: Comprehensive accessibility score auditing ($\ge 95$)
+- **axe-core / Playwright Axe (`@axe-core/playwright`)**: Automated WCAG 2.2 AA audit in `apps/web/e2e/05-accessibility-axe.spec.ts` (`pnpm qa:a11y`)
+- **Lighthouse CI**: Comprehensive accessibility score auditing ($\ge 90$, `pnpm qa:lighthouse`)
 - **Screen Readers**: VoiceOver (macOS/iOS), TalkBack (Android), NVDA (Windows)
 - **Contrast Checkers**: WebAIM Contrast Checker or browser DevTools color picker
 
@@ -87,13 +87,16 @@ The purpose of ReachInternational's Accessibility Testing standards is to guaran
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Monorepo typography check ensuring accessible font weights and line heights
+# 1. Automated WCAG 2.2 AA axe-core + keyboard audit (Light & Dark modes)
+pnpm qa:a11y
+
+# 2. Monorepo typography check ensuring accessible font weights and line heights
 node scripts/check-typography.mjs
 
-# 2. Touch target & ergonomics guard (verifies minimum 44px touch targets)
+# 3. Touch target & ergonomics guard (verifies minimum 44px touch targets)
 node scripts/test-touch-haptics.mjs
 
-# 3. Mobile screen accessibility and modal invariant check
+# 4. Mobile screen accessibility and modal invariant check
 node apps/mobile/test/run-tests.mjs
 ```
 

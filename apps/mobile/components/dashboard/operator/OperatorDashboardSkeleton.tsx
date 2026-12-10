@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Skeleton } from '../../ui/Skeleton';
 import { useTheme } from '../../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 
 export interface OperatorDashboardSkeletonProps {
   animate?: boolean;
@@ -12,8 +13,8 @@ export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps>
   animate = true,
 }) => {
   const { theme } = useTheme();
-  const { width } = useWindowDimensions();
-  const isTabletOrDesktop = width > 640;
+  const { isMobile } = useDashboardBreakpoints();
+  const isTabletOrDesktop = !isMobile;
 
   return (
     <View style={styles.container}>
@@ -22,147 +23,39 @@ export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps>
         <Skeleton width={230} height={26} borderRadius={radiusNumeric.sm} animate={animate} />
       </View>
 
-      {/* 2. Today's Shift Status Section */}
+      {/* 2. Today's Assigned Shifts Single Card Skeleton */}
       <View style={styles.section}>
         <Skeleton
-          width={160}
+          width={190}
           height={12}
           borderRadius={radiusNumeric.xs}
           animate={animate}
           style={styles.eyebrowMargin}
         />
-        <View style={styles.oneColCol}>
-          {/* Status Card 1: Log Submission Status */}
-          <View
-            style={[
-              styles.cardShell,
-              {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
-              },
-            ]}
-          >
-            <Skeleton width={140} height={11} borderRadius={radiusNumeric.xs} animate={animate} />
-            <View style={styles.cardMainRow}>
-              <Skeleton width={32} height={32} borderRadius={16} animate={animate} />
-              <Skeleton width={150} height={18} borderRadius={radiusNumeric.xs} animate={animate} />
-            </View>
-            <Skeleton width="85%" height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-          </View>
-        </View>
-      </View>
 
-      {/* 4. Shift Coverage Section */}
-      <View style={styles.section}>
-        <Skeleton
-          width={150}
-          height={12}
-          borderRadius={radiusNumeric.xs}
-          animate={animate}
-          style={styles.eyebrowMargin}
-        />
         <View
           style={[
-            styles.shiftCardShell,
+            styles.unifiedCardShell,
             {
               backgroundColor: theme.colors.canvasElevated,
               borderColor: theme.colors.hairline,
             },
           ]}
         >
-          {/* Top row: Shift A + Ready to Log pills */}
-          <View style={styles.shiftCardTopRow}>
-            <Skeleton width={64} height={22} borderRadius={4} animate={animate} />
-            <Skeleton width={88} height={20} borderRadius={9999} animate={animate} />
-          </View>
-
-          {/* Timings row */}
-          <View style={styles.shiftCardTimingsRow}>
-            <Skeleton width={60} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-            <Skeleton width={150} height={15} borderRadius={radiusNumeric.xs} animate={animate} />
-          </View>
-
-          {/* Bottom CTA Button */}
-          <View style={[styles.shiftCardCtaRow, { borderTopColor: theme.colors.hairline }]}>
-            <Skeleton width="100%" height={44} borderRadius={radiusNumeric.sm} animate={animate} />
-          </View>
-        </View>
-      </View>
-
-      {/* 5. Equipment & Worksite Assignment Section */}
-      <View style={styles.section}>
-        <Skeleton
-          width={220}
-          height={12}
-          borderRadius={radiusNumeric.xs}
-          animate={animate}
-          style={styles.eyebrowMargin}
-        />
-        <View
-          style={isTabletOrDesktop ? styles.assignmentGrid : styles.oneColCol}
-        >
-          {/* Machine Card */}
-          <View style={isTabletOrDesktop ? styles.gridItem : undefined}>
-            <View
-              style={[
-                styles.assignmentCardShell,
-                {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-            >
-              <View style={[styles.assignmentHeaderRow, { borderBottomColor: theme.colors.hairline }]}>
-                <Skeleton width={28} height={28} borderRadius={8} animate={animate} />
-                <Skeleton width={130} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
+          <View style={isTabletOrDesktop ? styles.shiftRowTablet : styles.shiftRowMobile}>
+            <View style={styles.shiftRowInfo}>
+              <View style={styles.shiftBadgeRow}>
+                <Skeleton width={68} height={22} borderRadius={radiusNumeric.sm} animate={animate} />
+                <Skeleton width={90} height={22} borderRadius={9999} animate={animate} />
               </View>
-              <View style={styles.assignmentDetailsStack}>
-                <View style={styles.detailRow}>
-                  <Skeleton width={45} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={110} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-                <View style={styles.detailRow}>
-                  <Skeleton width={70} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={85} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-                <View style={styles.detailRow}>
-                  <Skeleton width={80} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={120} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-              </View>
+              <Skeleton width={165} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
             </View>
-          </View>
-
-          {/* Client & Location Card */}
-          <View style={isTabletOrDesktop ? styles.gridItem : undefined}>
-            <View
-              style={[
-                styles.assignmentCardShell,
-                {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-            >
-              <View style={[styles.assignmentHeaderRow, { borderBottomColor: theme.colors.hairline }]}>
-                <Skeleton width={28} height={28} borderRadius={8} animate={animate} />
-                <Skeleton width={140} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
-              </View>
-              <View style={styles.assignmentDetailsStack}>
-                <View style={styles.detailRow}>
-                  <Skeleton width={45} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={140} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-                <View style={styles.detailRow}>
-                  <Skeleton width={40} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={180} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-                <View style={styles.detailRow}>
-                  <Skeleton width={45} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-                  <Skeleton width={130} height={13} borderRadius={radiusNumeric.xs} animate={animate} />
-                </View>
-              </View>
-            </View>
+            <Skeleton
+              width={isTabletOrDesktop ? 132 : '100%'}
+              height={44}
+              borderRadius={radiusNumeric.md}
+              animate={animate}
+            />
           </View>
         </View>
       </View>
@@ -172,7 +65,7 @@ export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps>
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacingNumeric.lg,
+    gap: spacingNumeric.md,
   },
   greetingHeader: {
     paddingBottom: spacingNumeric.sm + 4,
@@ -183,103 +76,35 @@ const styles = StyleSheet.create({
     gap: spacingNumeric.xs,
   },
   eyebrowMargin: {
-    marginBottom: 2,
+    marginBottom: 4,
   },
-  oneColCol: {
+  unifiedCardShell: {
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    minHeight: 112,
+    overflow: 'hidden',
+    justifyContent: 'center',
+  },
+  shiftRowMobile: {
+    padding: spacingNumeric.md,
     flexDirection: 'column',
     gap: spacingNumeric.sm,
   },
-  assignmentGrid: {
+  shiftRowTablet: {
+    paddingHorizontal: spacingNumeric.md + 2,
+    paddingVertical: spacingNumeric.sm + 4,
     flexDirection: 'row',
-    gap: spacingNumeric.sm,
-    width: '100%',
-  },
-  gridItem: {
-    flex: 1,
-    minWidth: 0,
-    height: '100%',
-  },
-  alertCardShell: {
-    borderRadius: radiusNumeric.md || 14,
-    borderWidth: 1,
-    padding: spacingNumeric.sm + 4,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacingNumeric.md,
+  },
+  shiftRowInfo: {
+    flex: 1,
     gap: spacingNumeric.xs,
   },
-  alertContentRow: {
+  shiftBadgeRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacingNumeric.sm,
-    flex: 1,
-  },
-  alertTextStack: {
-    gap: 6,
-    flex: 1,
-  },
-  cardShell: {
-    borderRadius: radiusNumeric.md || 14,
-    borderWidth: 1,
-    padding: spacingNumeric.md - 2,
-    minHeight: 124,
-    justifyContent: 'space-between',
+    alignItems: 'center',
     gap: spacingNumeric.xs,
-  },
-  cardMainRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacingNumeric.xs + 2,
-  },
-  shiftCardShell: {
-    borderRadius: radiusNumeric.md || 14,
-    borderWidth: 1,
-    padding: spacingNumeric.md - 2,
-    minHeight: 210,
-    justifyContent: 'space-between',
-    gap: spacingNumeric.sm,
-  },
-  shiftCardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  shiftCardTimingsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 4,
-  },
-  shiftCardCtaRow: {
-    borderTopWidth: 1,
-    paddingTop: 10,
-    marginTop: 2,
-    minHeight: 44,
-  },
-  assignmentCardShell: {
-    borderRadius: radiusNumeric.md || 14,
-    borderWidth: 1,
-    padding: spacingNumeric.md - 2,
-    minHeight: 180,
-    justifyContent: 'space-between',
-    gap: spacingNumeric.xs,
-  },
-  assignmentHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingBottom: spacingNumeric.xs + 2,
-    borderBottomWidth: 1,
-    marginBottom: spacingNumeric.xs,
-  },
-  assignmentDetailsStack: {
-    gap: 8,
-    minHeight: 88,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
   },
 });

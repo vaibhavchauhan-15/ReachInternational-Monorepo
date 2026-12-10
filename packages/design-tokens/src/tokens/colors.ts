@@ -54,7 +54,7 @@ export const colorsLight: ColorTokens = {
 
   // Hierarchy / Text Ladder
   body: '#4d4d4d',
-  mute: '#8f8f8f',
+  mute: '#666666',
   faint: '#a1a1a1',
 
   // Borders & Dividers
@@ -109,7 +109,7 @@ export const colorsDark: ColorTokens = {
 
   // Hierarchy / Text Ladder
   body: '#a3a3a3',
-  mute: '#737373',
+  mute: '#949494',
   faint: '#525252',
 
   // Borders & Dividers

@@ -37,7 +37,7 @@ export function EquipmentCard({
       <div>
         {/* Visual Stage Container */}
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-t-xl sm:rounded-t-2xl bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/5">
-          <Link href={detailUrl} tabIndex={-1} aria-hidden="true" className="block w-full h-full">
+          <Link href={detailUrl} tabIndex={-1} aria-hidden="true" className="relative block w-full h-full">
             <Image
               src={equipment.primary_image_url || "/images/awp_boom_lift.jpg"}
               alt={`${equipment.model_name} - ${equipment.brand.name} machinery`}
@@ -96,8 +96,8 @@ export function EquipmentCard({
           {/* Key Specifications Strip (3 relevant items) */}
           <div className="grid grid-cols-3 gap-2 py-2.5 px-3 rounded-lg bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-100 dark:border-neutral-800/80 mb-4">
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-400 dark:text-neutral-500 truncate flex items-center gap-1">
-                <ArrowUpDown className="size-2.5 shrink-0 text-[#0284c7]" /> Height
+              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-600 dark:text-neutral-400 truncate flex items-center gap-1">
+                <ArrowUpDown className="size-2.5 shrink-0 text-[#0369a1] dark:text-[#38bdf8]" /> Height
               </span>
               <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 truncate mt-0.5">
                 {equipment.primary_working_height || "Standard"}
@@ -105,8 +105,8 @@ export function EquipmentCard({
             </div>
 
             <div className="flex flex-col min-w-0 border-x border-neutral-200/60 dark:border-neutral-800 px-2">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-400 dark:text-neutral-500 truncate flex items-center gap-1">
-                <Package className="size-2.5 shrink-0 text-[#0284c7]" /> Capacity
+              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-600 dark:text-neutral-400 truncate flex items-center gap-1">
+                <Package className="size-2.5 shrink-0 text-[#0369a1] dark:text-[#38bdf8]" /> Capacity
               </span>
               <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 truncate mt-0.5">
                 {equipment.primary_capacity || "Heavy Duty"}
@@ -114,8 +114,8 @@ export function EquipmentCard({
             </div>
 
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-400 dark:text-neutral-500 truncate flex items-center gap-1">
-                <Zap className="size-2.5 shrink-0 text-[#0284c7]" /> Power
+              <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-600 dark:text-neutral-400 truncate flex items-center gap-1">
+                <Zap className="size-2.5 shrink-0 text-[#0369a1] dark:text-[#38bdf8]" /> Power
               </span>
               <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 truncate mt-0.5">
                 {equipment.primary_power_source
@@ -141,14 +141,14 @@ export function EquipmentCard({
           <button
             type="button"
             onClick={() => onEnquireClick(equipment.id, equipment.model_name)}
-            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-2xs transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0369a1] hover:bg-[#075985] text-white shadow-2xs transition-colors cursor-pointer"
           >
             Enquire
           </button>
         ) : (
           <Link
             href={`${detailUrl}#quote-enquiry`}
-            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-2xs transition-colors"
+            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0369a1] hover:bg-[#075985] text-white shadow-2xs transition-colors"
           >
             Enquire
           </Link>

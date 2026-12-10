@@ -1080,27 +1080,41 @@ export interface UseApprovalsListOptions {
       useEffect(() => {
         if (!enabled) return;
 
+        // ⚡ Debounce — prevents triple-fetch after local mutations
+        const scheduleInvalidate = () => {
+          if (debounceRef.current) clearTimeout(debounceRef.current);
+          debounceRef.current = setTimeout(() => {
+            queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEYS.counts() });
+            // Mark queue pages stale without refetching them (no reorder under the thumb).
+            queryClient.invalidateQueries({
+              queryKey: APPROVALS_QUERY_KEYS.lists(),
+              refetchType: "none",
+            });
+          }, 1500);
+        };
+
+        // Parity with Web ApprovalsClientShell: only pending INSERTs + UPDATEs
+        // (server-side filtered) instead of a wildcard subscription.
         const channel = supabase
           .channel("approval_requests_sync")
           .on(
             "postgres_changes",
             {
-              event: "*",
+              event: "INSERT",
+              schema: "public",
+              table: "approval_requests",
+              filter: "status=eq.pending",
+            },
+            scheduleInvalidate
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
               schema: "public",
               table: "approval_requests",
             },
-            () => {
-              // ⚡ Debounce — prevents triple-fetch after local mutations
-              if (debounceRef.current) clearTimeout(debounceRef.current);
-              debounceRef.current = setTimeout(() => {
-                queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEYS.counts() });
-                // Mark queue pages stale without refetching them (no reorder under the thumb).
-                queryClient.invalidateQueries({
-                  queryKey: APPROVALS_QUERY_KEYS.lists(),
-                  refetchType: "none",
-                });
-              }, 1500);
-            }
+            scheduleInvalidate
           )
           .subscribe();
 

@@ -504,19 +504,19 @@ export const ProfileUpdateSchema = z.object({
   license_number: LicenseFieldSchema,
   bank_account_number: OptionalBankAccountFieldSchema,
   bank_ifsc_code: OptionalBankIfscFieldSchema,
-  documents: z.record(z.string(), z.any()).optional().nullable(),
+  documents: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
 export const ResetPasswordSchema = z.object({
   email: z.string().trim().email("Invalid email address").max(255, "Email address cannot exceed 255 characters"),
-});
+}).strict();
 
 export const UserAccountRequestSchema = z.object({
   employee_id: z.string().min(1, "Employee is required").max(100, "Employee ID cannot exceed 100 characters"),
   request_type: z.enum(["create_account", "deactivate_account", "role_change"]),
   requested_role: z.string().min(1, "Requested role is required").max(50, "Requested role cannot exceed 50 characters"),
   admin_notes: z.string().max(500, "Admin notes cannot exceed 500 characters").optional().nullable(),
-});
+}).strict();
 
 export const OnboardingProfileSchema = z.object({
   full_name: z.string().trim().min(2, "Full name is required (minimum 2 characters)").max(100, "Full name cannot exceed 100 characters"),

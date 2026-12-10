@@ -9,12 +9,38 @@ export default function robots(): MetadataRoute.Robots {
     // fallback to production domain
   }
 
+  const disallowedAppRoutes = [
+    "/api/",
+    "/careers/preview/",
+    "/careers/apply/success",
+    "/hiring",
+    "/dashboard",
+    "/machines",
+    "/operations",
+    "/running-logs",
+    "/clients",
+    "/payroll",
+    "/users",
+    "/approvals",
+    "/audit",
+    "/marketing",
+    "/admin",
+    "/rfq",
+    "/profile",
+    "/notifications",
+    "/settings",
+    "/attendance",
+    "/onboarding",
+  ];
+
   return {
     rules: [
       {
         userAgent: "*",
         allow: [
           "/",
+          "/about",
+          "/about/",
           "/equipment",
           "/equipment/",
           "/contact",
@@ -27,26 +53,13 @@ export default function robots(): MetadataRoute.Robots {
           "/account-deletion-guide",
           "/delete-account",
         ],
-        disallow: [
-          "/api/",
-          "/careers/preview/",
-          "/careers/apply/success",
-          "/hiring/",
-          "/dashboard/",
-          "/machines/",
-          "/operations/",
-          "/clients/",
-          "/payroll/",
-          "/users/",
-          "/settings/",
-          "/attendance/",
-          "/onboarding/",
-        ],
+        disallow: disallowedAppRoutes,
       },
       {
         // Dedicated directives for AI Agent crawlers & LLMs (Perplexity, OpenAI, Anthropic, Apple)
         userAgent: [
           "GPTBot",
+          "OAI-SearchBot",
           "ChatGPT-User",
           "ClaudeBot",
           "Claude-Web",
@@ -58,6 +71,8 @@ export default function robots(): MetadataRoute.Robots {
         ],
         allow: [
           "/",
+          "/about",
+          "/about/",
           "/equipment",
           "/equipment/",
           "/contact",
@@ -68,21 +83,7 @@ export default function robots(): MetadataRoute.Robots {
           "/terms",
           "/llms.txt",
         ],
-        disallow: [
-          "/api/",
-          "/careers/preview/",
-          "/careers/apply/success",
-          "/hiring/",
-          "/dashboard/",
-          "/machines/",
-          "/operations/",
-          "/clients/",
-          "/payroll/",
-          "/users/",
-          "/settings/",
-          "/attendance/",
-          "/onboarding/",
-        ],
+        disallow: disallowedAppRoutes,
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

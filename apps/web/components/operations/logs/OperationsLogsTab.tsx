@@ -39,13 +39,9 @@ import { formatClientFullAddress, getCurrentMonthValue } from "../operations-hel
 import { OperationsLogsTable, calculateShiftWorkingHours } from "./OperationsLogsTable";
 import { OperationsLogsMobileList } from "./OperationsLogsMobileList";
 import { OperationsSubViewCardSkeleton } from "../skeletons/OperationsSkeletons";
+import { OperationsMachineView } from "./OperationsMachineView";
 
 // Code-split sub-view cards: only loaded when the respective view mode is active
-const OperationsMachineView = dynamic(
-  () => import("./OperationsMachineView").then((mod) => mod.OperationsMachineView),
-  { loading: () => <OperationsSubViewCardSkeleton />, ssr: true }
-);
-
 const OperationsClientView = dynamic(
   () => import("./OperationsClientView").then((mod) => mod.OperationsClientView),
   { loading: () => <OperationsSubViewCardSkeleton />, ssr: false }

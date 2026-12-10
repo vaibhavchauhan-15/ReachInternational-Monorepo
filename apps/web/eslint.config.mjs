@@ -6,6 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": "warn",
@@ -62,6 +63,9 @@ const eslintConfig = defineConfig([
     ".open-next/**",
     "dist/**",
     "coverage/**",
+    "playwright-report/**",
+    "test-results/**",
+    ".playwright-auth/**",
   ]),
 ]);
 

@@ -908,12 +908,7 @@ export default function SignupPage() {
           "Your account is pending administrator approval. After approval from the administrator, you can log in."
         );
         setTimeout(() => {
-          router.push(
-            "/login?message=" +
-              encodeURIComponent(
-                "Registration request submitted successfully! Your account is pending administrator approval. After approval from the administrator, you can log in."
-              )
-          );
+          router.push("/login?message=registration_submitted");
         }, 1200);
         return;
       }

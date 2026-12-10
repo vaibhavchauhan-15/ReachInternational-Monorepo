@@ -63,7 +63,7 @@ The purpose of ReachInternational's Web E2E Testing standards is to verify that 
 
 ## 5. Recommended Tools
 
-- **Playwright**: End-to-end browser automation for modern web apps.
+- **Playwright (`@playwright/test`)**: Configured in `apps/web/playwright.config.ts` across Chromium, Firefox, and WebKit with specs in `apps/web/e2e/01..07` and Dev `storageState` auth helper (`apps/web/e2e/helpers/auth.ts`).
 - **Node-based Browser/Workflow Runners**: Specialized verification scripts in `apps/web/scripts/` (e.g. `test-navigation-feedback.mjs`, `verify-landing-feedback.mjs`).
 
 ---
@@ -71,17 +71,19 @@ The purpose of ReachInternational's Web E2E Testing standards is to verify that 
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Run web dev server for E2E exploration
-pnpm --filter @reachinternational/web dev
+# 1. Playwright Web E2E, RBAC, Workflows, Responsive, Axe A11y & Security Headers (Chromium)
+pnpm qa:e2e
 
-# 2. Run landing page feedback & brand verification
+# 2. Cross-browser Playwright (Chromium, Firefox, WebKit)
+pnpm qa:e2e:all-browsers
+
+# 3. Visual regression screenshot baselines (@visual)
+pnpm qa:visual
+
+# 4. Run landing page feedback, brand & CORS verification
 node apps/web/scripts/verify-landing-feedback.mjs
 node apps/web/scripts/verify-brand-logos.mjs
-
-# 3. Run navigation & interactive feedback verification
 node apps/web/scripts/test-navigation-feedback.mjs
-
-# 4. Run CORS & API security tests
 node apps/web/scripts/test-cors-security.mjs
 
 # 5. Production web build validation (ensures all routes compile statically/dynamically)

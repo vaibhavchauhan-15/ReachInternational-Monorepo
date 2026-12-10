@@ -1,12 +1,21 @@
 import React from "react";
 import { getAdminDashboard } from "@/lib/data/dashboard";
 import {
+  formatChartHours,
+  mapTimeframeEntries,
+  pickTimeframeField,
+} from "@reachinternational/utils";
+import {
   DashboardHeader,
-  KPIGrid,
-  KPICard,
   AlertWidget,
-  PrimaryAction,
 } from "../shared";
+import {
+  ChartCard,
+  ShiftOutcomesBarChart,
+  CompositionDonutChart,
+  DistributionHistogramChart,
+  HorizontalRankBarChart,
+} from "../charts";
 
 interface AdminDashboardViewProps {
   userId: string;
@@ -23,82 +32,236 @@ export async function AdminDashboardView({
   const totalClients = data?.totalClients ?? 0;
   const activeAssignments = data?.activeAssignments ?? 0;
   const todayLogs = data?.todayLogs ?? 0;
+  const breakdowns = data?.operationalKpis?.breakdowns ?? 0;
+  const overtimeEntries = data?.operationalKpis?.overtimeEntries ?? 0;
   const alerts = data?.alerts ?? [];
+  const analytics = data?.analytics;
+
+  const dailyTrend = analytics?.dailyTrend ?? [];
+  const fleetStatus = analytics?.fleetStatus ?? [];
+  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
+  const topClients = analytics?.topClients ?? [];
+  const roleDistribution = analytics?.roleDistribution ?? [];
+  const approvalsBreakdown = analytics?.approvalsBreakdown ?? [];
+  const byTf = analytics?.byTimeframe;
+
+  const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
+  const fleetByTf = pickTimeframeField(byTf, "fleetStatus");
+  const shiftHistByTf = pickTimeframeField(byTf, "shiftDurationHistogram");
+  const topClientsByTf = pickTimeframeField(byTf, "topClients");
+  const rolesByTf = pickTimeframeField(byTf, "roleDistribution");
+  const approvalsByTf = pickTimeframeField(byTf, "approvalsBreakdown");
+
+  const monthSummary = byTf?.month?.summary;
+  const topClientsTotalHours = topClients.reduce((sum, c) => sum + c.value, 0);
+
+  const logsKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.logs,
+    unit: "Entries",
+    badges: [
+      { label: "Active Shifts", value: activeAssignments, tone: "info" as const, href: "/operations" },
+      { label: "Breakdowns", value: s.summary.breakdowns, tone: s.summary.breakdowns > 0 ? ("error" as const) : ("success" as const) },
+      { label: "Overtime", value: s.summary.overtimeEntries, tone: s.summary.overtimeEntries > 0 ? ("warning" as const) : ("neutral" as const) },
+    ],
+  }));
+
+  const fleetKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.fleetCount,
+    unit: "Active",
+  }));
+
+  const shiftHistKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.shiftCount,
+    unit: "Entries",
+  }));
+
+  const clientsKpiByTf = mapTimeframeEntries(byTf, (s) => {
+    const sumHours = s.topClients.reduce((acc, c) => acc + c.value, 0);
+    return {
+      value: formatChartHours(sumHours),
+      badges: [
+        {
+          label: "Active Clients",
+          value: `${s.summary.activeClients}/${s.topClients.length}`,
+          tone: s.summary.activeClients > 0 ? ("info" as const) : ("neutral" as const),
+          href: "/clients",
+        },
+      ],
+    };
+  });
+
+  const usersKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.usersCount,
+    unit: "Active",
+  }));
+
+  const approvalsKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.approvalsTotal ?? 0,
+    unit: "Requests",
+    badges: [
+      {
+        label: "Pending",
+        value: s.summary.pendingApprovals ?? 0,
+        tone: (s.summary.pendingApprovals ?? 0) > 0 ? ("warning" as const) : ("success" as const),
+        href: "/approvals",
+      },
+      { label: "Docs", value: s.summary.docApprovals ?? 0, tone: "info" as const },
+      { label: "Registrations", value: s.summary.registrationApprovals ?? 0, tone: "primary" as const },
+      { label: "Conflicts", value: s.summary.conflictApprovals ?? 0, tone: "neutral" as const },
+    ],
+  }));
 
   return (
-    <div className="space-y-5 sm:space-y-6 lg:space-y-7">
-      <DashboardHeader
-        userName={userName}
-        role="admin"
-      />
+    <div className="space-y-4 sm:space-y-5">
+      <DashboardHeader userName={userName} role="admin" />
 
       {/* Critical & Operational Alerts */}
       <AlertWidget alerts={alerts} />
 
-      {/* Core Fleet & Organization KPIs */}
+      {/* Live Fleet, Personnel & Approvals Analytics */}
       <div>
-        <h2 className="text-xs font-semibold font-mono text-[var(--color-mute)] uppercase tracking-wider mb-2.5 sm:mb-3">
-          Fleet & Personnel Summary
+        <h2 className="text-xs font-semibold font-mono text-[var(--color-body)] uppercase tracking-wider mb-2.5 sm:mb-3">
+          Fleet, Personnel &amp; Approvals Analytics
         </h2>
-        <KPIGrid columns={5}>
-          <KPICard
-            label="Total Machines"
-            value={totalMachines}
-            icon="wrench"
-            href="/machines"
-            variant="info"
-          />
-          <KPICard
-            label="Active Users"
-            value={activeUsers}
-            icon="users"
-            href="/users"
-            variant="default"
-          />
-          <KPICard
-            label="Clients"
-            value={totalClients}
-            icon="building"
-            href="/clients"
-            variant="default"
-          />
-          <KPICard
-            label="Active Shifts"
-            value={activeAssignments}
-            icon="calendar-check"
-            href="/operations"
-            variant="warning"
-          />
-          <KPICard
-            label="Logs Today"
-            value={todayLogs}
-            icon="clock"
-            href="/operations"
-            variant={todayLogs > 0 ? "success" : "default"}
-          />
-        </KPIGrid>
-      </div>
 
-      {/* Quick Action Navigation */}
-      <div>
-        <h2 className="text-xs font-semibold font-mono text-[var(--color-mute)] uppercase tracking-wider mb-2.5 sm:mb-3">
-          Quick Management
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5 lg:gap-4">
-          <PrimaryAction
-            title="Operations Hub & Running Logs"
-            description="Review daily operator submissions, meter readings, and client worksites"
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 lg:gap-4">
+          {/* 1. Stacked Bar Chart: Daily Shift Volume & Breakdowns */}
+          <ChartCard
+            title="Daily Entries & Breakdown Incidents"
+            total={monthSummary?.logs ?? todayLogs}
+            totalUnit="Entries"
             href="/operations"
-            icon="file-spreadsheet"
-            variant="primary"
-          />
-          <PrimaryAction
-            title="Machinery Fleet & Maintenance"
-            description="Configure machine assignments, track hours, and update equipment status"
+            showTimeframeSelector
+            kpiByTimeframe={logsKpiByTf}
+            badges={[
+              { label: "Active Shifts", value: activeAssignments, tone: "info", href: "/operations" },
+              { label: "Breakdowns", value: breakdowns, tone: breakdowns > 0 ? "error" : "success" },
+              { label: "Overtime", value: overtimeEntries, tone: overtimeEntries > 0 ? "warning" : "neutral" },
+            ]}
+            className="md:col-span-2 lg:col-span-7"
+          >
+            <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
+          </ChartCard>
+
+          {/* 2. Donut Chart: Fleet Health & Deployment */}
+          <ChartCard
+            title="Fleet Deployment Breakdown"
+            total={monthSummary?.fleetCount ?? totalMachines}
+            totalUnit="Active"
             href="/machines"
-            icon="wrench"
-            variant="secondary"
-          />
+            showTimeframeSelector
+            kpiByTimeframe={fleetKpiByTf}
+            className="md:col-span-2 lg:col-span-5"
+          >
+            <CompositionDonutChart
+              items={fleetStatus}
+              byTimeframe={fleetByTf}
+              centerValue={totalMachines}
+              centerLabel="MACHINES"
+              unit="machines"
+              height={176}
+            />
+          </ChartCard>
+
+          {/* 3. Histogram: Shift Running-Hour Distribution */}
+          <ChartCard
+            title="Operating Hours per Shift"
+            total={monthSummary?.shiftCount ?? activeAssignments}
+            totalUnit="Entries"
+            href="/operations"
+            showTimeframeSelector
+            kpiByTimeframe={shiftHistKpiByTf}
+            className="md:col-span-1 lg:col-span-6"
+          >
+            <DistributionHistogramChart
+              bins={shiftHistogram}
+              byTimeframe={shiftHistByTf}
+              unitLabel="entries"
+              height={172}
+            />
+          </ChartCard>
+
+          {/* 4. Horizontal Bar Chart: Top Active Clients */}
+          <ChartCard
+            title="Top Clients by Running Hours"
+            total={byTf ? formatChartHours(topClientsTotalHours) : totalClients}
+            totalUnit={byTf ? undefined : "Clients"}
+            href="/clients"
+            showTimeframeSelector
+            kpiByTimeframe={clientsKpiByTf}
+            badges={
+              byTf
+                ? [
+                    {
+                      label: "Active Clients",
+                      value: `${monthSummary?.activeClients ?? totalClients}/${topClients.length || totalClients}`,
+                      tone: (monthSummary?.activeClients ?? totalClients) > 0 ? "info" : "neutral",
+                      href: "/clients",
+                    },
+                  ]
+                : undefined
+            }
+            className="md:col-span-1 lg:col-span-6"
+          >
+            <HorizontalRankBarChart
+              items={topClients}
+              byTimeframe={topClientsByTf}
+              unit="h"
+              secondaryLabel="machines"
+              height={180}
+            />
+          </ChartCard>
+
+          {/* 5. Donut Chart: Active Users by Role */}
+          <ChartCard
+            title="Active Users by Role"
+            total={monthSummary?.usersCount ?? activeUsers}
+            totalUnit="Active"
+            href="/users"
+            showTimeframeSelector
+            kpiByTimeframe={usersKpiByTf}
+            className="md:col-span-1 lg:col-span-6"
+          >
+            <CompositionDonutChart
+              items={roleDistribution}
+              byTimeframe={rolesByTf}
+              centerValue={activeUsers}
+              centerLabel="USERS"
+              unit="users"
+              height={172}
+            />
+          </ChartCard>
+
+          {/* 6. Donut Chart: Approvals Queue & Decisions */}
+          <ChartCard
+            title="Approvals Queue & Decisions"
+            total={monthSummary?.approvalsTotal ?? 0}
+            totalUnit="Requests"
+            href="/approvals"
+            showTimeframeSelector
+            kpiByTimeframe={approvalsKpiByTf}
+            badges={[
+              {
+                label: "Pending",
+                value: monthSummary?.pendingApprovals ?? 0,
+                tone: (monthSummary?.pendingApprovals ?? 0) > 0 ? "warning" : "success",
+                href: "/approvals",
+              },
+              { label: "Docs", value: monthSummary?.docApprovals ?? 0, tone: "info" },
+              { label: "Registrations", value: monthSummary?.registrationApprovals ?? 0, tone: "primary" },
+              { label: "Conflicts", value: monthSummary?.conflictApprovals ?? 0, tone: "neutral" },
+            ]}
+            className="md:col-span-1 lg:col-span-6"
+          >
+            <CompositionDonutChart
+              items={approvalsBreakdown}
+              byTimeframe={approvalsByTf}
+              centerValue={monthSummary?.approvalsTotal ?? 0}
+              centerLabel="REQUESTS"
+              unit="requests"
+              height={172}
+            />
+          </ChartCard>
         </div>
       </div>
     </div>

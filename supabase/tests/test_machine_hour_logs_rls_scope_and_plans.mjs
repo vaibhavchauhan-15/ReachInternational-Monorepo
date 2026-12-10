@@ -334,21 +334,24 @@ async function run() {
   const op2OwnReview = await op2.from('machine_log_reviews').select('id').eq('log_id', L2);
   assert((op2OwnReview.data ?? []).length === 1, 'Operator reads the review of a visible own log');
 
-  // Residual (pre-existing) exposure, documented in the 270 report: machine_log_reviews_manage is
-  // FOR ALL on role only, so management roles still read every review row directly (SELECT is OR'd
-  // with the scoped policy). The read model itself stays correct because the view only joins reviews
-  // for logs the caller can see, and operators are limited by the scoped select policy.
+  // Migration 283 replaced FOR ALL on machine_log_reviews with command-specific policies so SELECT
+  // inherits the parent machine_hour_logs visibility scope: management roles (mgr/adm/hr/sa) read
+  // every review row, while supervisors only read reviews belonging to logs inside their scope.
   const { data: allReviewRows, error: allReviewErr } = await admin.from('machine_log_reviews').select('id');
   assert(!allReviewErr, 'Control: service role reads machine_log_reviews', allReviewErr?.message);
   const expectedAllReviews = allReviewRows?.length ?? 0;
-  for (const [label, client] of [['supervisor', sup], ['manager', mgr], ['admin', adm], ['hr', hr], ['super_admin', sa]]) {
+  for (const [label, client] of [['manager', mgr], ['admin', adm], ['hr', hr], ['super_admin', sa]]) {
     const res = await client.from('machine_log_reviews').select('id');
     assert(
       (res.data ?? []).length === expectedAllReviews,
-      `${label} direct review read matches management visibility (manage policy: ${expectedAllReviews} rows)`,
+      `${label} direct review read matches management visibility (${expectedAllReviews} rows)`,
       res.error?.message,
     );
   }
+  const supScopedReview = await sup.from('machine_log_reviews').select('id').eq('log_id', L1);
+  assert((supScopedReview.data ?? []).length === 1, 'Supervisor reads review of in-scope log L1');
+  const supForeignReview = await sup.from('machine_log_reviews').select('id').eq('log_id', L2);
+  assert((supForeignReview.data ?? []).length === 0, 'NEGATIVE: supervisor cannot read review of out-of-scope log L2');
   const supViewForeign = await sup.from('machine_hour_log_effective').select('id').eq('id', L2);
   assert((supViewForeign.data ?? []).length === 0, 'NEGATIVE: supervisor cannot reach a foreign log through the view');
 

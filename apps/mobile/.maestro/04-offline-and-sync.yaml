@@ -1,0 +1,22 @@
+appId: com.reachinternational.app
+name: "04 — Offline Mode Banner & Reconnect Sync"
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "Home|Operations|Shift"
+    timeout: 15000
+
+# Enable airplane mode and verify offline state resilience
+- toggleAirplaneMode
+- extendedWaitUntil:
+    visible:
+      text: "Offline|No internet|queued"
+    timeout: 10000
+
+# Restore connectivity and ensure app recovers cleanly
+- toggleAirplaneMode
+- extendedWaitUntil:
+    visible:
+      text: "Home|Operations|Shift"
+    timeout: 15000

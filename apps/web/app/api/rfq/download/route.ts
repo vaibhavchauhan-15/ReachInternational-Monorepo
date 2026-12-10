@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/dal";
+import { getCurrentUserOrNull } from "@/lib/dal";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user || !["super_admin", "admin", "sales"].includes(user.role)) {
+    const user = await getCurrentUserOrNull();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+    if (
+      user.status !== "active" ||
+      !["super_admin", "admin", "manager", "sales"].includes(user.role)
+    ) {
       return NextResponse.json(
         { error: "Access denied. Insufficient permissions to download RFQ attachments." },
         { status: 403 }
@@ -13,9 +22,14 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const storagePath = searchParams.get("path");
-    if (!storagePath) {
-      return NextResponse.json({ error: "Missing storage path parameter" }, { status: 400 });
+    const storagePath = (searchParams.get("path") || "").trim();
+    if (
+      !storagePath ||
+      !storagePath.startsWith("rfq/") ||
+      storagePath.includes("..") ||
+      storagePath.includes("\\")
+    ) {
+      return NextResponse.json({ error: "Invalid or missing RFQ storage path parameter" }, { status: 400 });
     }
 
     const supabaseAdmin = createSupabaseAdminClient();

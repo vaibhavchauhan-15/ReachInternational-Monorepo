@@ -5,17 +5,21 @@ import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { SupervisorDashboardDTO } from '@reachinternational/types';
 import {
-  SectionEyebrow,
-  KPIGrid,
-  KPICard,
-  StatusCard,
-} from '../shared';
+  formatChartHours,
+  mapTimeframeEntries,
+  pickTimeframeField,
+} from '@reachinternational/utils';
+import { SectionEyebrow } from '../shared';
 import {
-  Wrench,
-  Users,
-  CheckCircle2,
-  Clock,
-} from '../../ui/icon';
+  AnalyticsCard,
+  AnalyticsGrid,
+  AnalyticsGridItem,
+  ShiftOutcomesBarChart,
+  CompositionDonutChart,
+  DistributionHistogramChart,
+  HorizontalRankBarChart,
+  CoverageRadialGauge,
+} from '../charts';
 
 export interface SupervisorDashboardCardProps {
   data: SupervisorDashboardDTO | null;
@@ -32,12 +36,115 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
   const assignedOperators = data?.assignedOperators ?? 0;
   const breakdowns = data?.breakdowns ?? 0;
   const overtimeEntries = data?.overtimeEntries ?? 0;
+  const analytics = data?.analytics;
+
+  const dailyTrend = analytics?.dailyTrend ?? [];
+  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
+  const topMachines = analytics?.topMachines ?? [];
+  const fleetStatus = analytics?.fleetStatus ?? [];
+  const topOperators = analytics?.topOperators ?? [];
+  const byTf = analytics?.byTimeframe;
+
+  const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
+  const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
+  const topMachinesByTf = pickTimeframeField(byTf, 'topMachines');
+  const fleetByTf = pickTimeframeField(byTf, 'fleetStatus');
+  const topOpsByTf = pickTimeframeField(byTf, 'topOperators');
+
+  const monthSummary = byTf?.month?.summary;
+  const daySummary = byTf?.['1d']?.summary;
+  const topMachinesTotalHours = topMachines.reduce((sum, m) => sum + m.value, 0);
+
+  const logsKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.logs,
+    unit: 'Entries',
+    badges: [
+      { label: 'Active Ops', value: assignedOperators, tone: 'info' as const, href: '/users' },
+      {
+        label: 'Breakdowns',
+        value: s.summary.breakdowns,
+        tone: s.summary.breakdowns > 0 ? ('error' as const) : ('success' as const),
+      },
+      {
+        label: 'Overtime',
+        value: s.summary.overtimeEntries,
+        tone: s.summary.overtimeEntries > 0 ? ('warning' as const) : ('neutral' as const),
+      },
+      {
+        label: 'Assisted',
+        value: s.summary.assistedEntries ?? 0,
+        tone: (s.summary.assistedEntries ?? 0) > 0 ? ('primary' as const) : ('neutral' as const),
+      },
+    ],
+  }));
+
+  const complianceGaugeByTf = mapTimeframeEntries(byTf, (s, _tf, meta) => ({
+    completed: s.summary.submitted,
+    total: s.summary.totalOperators,
+    label:
+      s.summary.pending > 0
+        ? `${s.summary.pending} Operator(s) Inactive (${meta.shortLabel})`
+        : `100% Active (${meta.shortLabel})`,
+    sublabel: `Monitoring ${assignedMachines} machine(s) and ${s.summary.totalOperators} field operator(s).`,
+    tone: s.summary.pending > 0 ? ('warning' as const) : ('success' as const),
+  }));
+
+  const complianceKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: `${s.summary.submitted}/${s.summary.totalOperators}`,
+    unit: 'Ops',
+    badges: [
+      {
+        label: 'Pending',
+        value: s.summary.pending,
+        tone: s.summary.pending > 0 ? ('warning' as const) : ('success' as const),
+      },
+      {
+        label: 'Conflicts',
+        value: s.summary.conflicts ?? 0,
+        tone: (s.summary.conflicts ?? 0) > 0 ? ('error' as const) : ('neutral' as const),
+      },
+      {
+        label: 'Aged ≥3d',
+        value: s.summary.agedPending ?? 0,
+        tone: (s.summary.agedPending ?? 0) > 0 ? ('error' as const) : ('success' as const),
+      },
+    ],
+  }));
+
+  const fleetKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.fleetCount ?? assignedMachines,
+    unit: 'Active',
+  }));
+
+  const machinesKpiByTf = mapTimeframeEntries(byTf, (s) => {
+    const sumHours = s.topMachines.reduce((acc, m) => acc + m.value, 0);
+    return {
+      value: formatChartHours(sumHours),
+      badges: [
+        {
+          label: 'Active Units',
+          value: `${s.summary.activeMachines}/${s.topMachines.length || assignedMachines}`,
+          tone: s.summary.activeMachines > 0 ? ('info' as const) : ('neutral' as const),
+          href: '/machines',
+        },
+      ],
+    };
+  });
+
+  const opsKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.activeOperatorsCount ?? assignedOperators,
+    unit: 'Active',
+  }));
+
+  const histKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.shiftCount,
+    unit: 'Entries',
+  }));
 
   const hasNoSupervisedFleet = assignedMachines === 0 && assignedOperators === 0;
 
   return (
     <View style={styles.container}>
-      {/* Empty State when supervisor has no assigned fleet or operators */}
       {hasNoSupervisedFleet && (
         <View style={styles.section}>
           <EmptyState
@@ -51,70 +158,152 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
         </View>
       )}
 
-      {/* Team Scope & Shift Submissions */}
       <View style={styles.section}>
-        <SectionEyebrow>My Supervised Fleet &amp; Team</SectionEyebrow>
-        <KPIGrid columns={4}>
-          <KPICard
-            label="Machines"
-            value={assignedMachines}
-            icon={Wrench}
-            variant="default"
-            href="/machines"
-          />
-          <KPICard
-            label="Field Operators"
-            value={assignedOperators}
-            icon={Users}
-            variant="info"
-            href="/users"
-          />
-          <KPICard
-            label="Logs Submitted"
-            value={submitted}
-            icon={CheckCircle2}
-            variant="success"
-            href="/running-logs"
-          />
-          <KPICard
-            label="Logs Pending"
-            value={pending}
-            icon={Clock}
-            variant={pending > 0 ? 'warning' : 'default'}
-            href="/running-logs"
-          />
-        </KPIGrid>
-      </View>
+        <SectionEyebrow>Supervised Fleet &amp; Team Analytics</SectionEyebrow>
+        <AnalyticsGrid>
+          <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+            <AnalyticsCard
+              title="Team Entries & Breakdown Incidents"
+              kpiValue={monthSummary?.logs ?? 0}
+              kpiUnit="Entries"
+              href="/operations"
+              showTimeframeSelector
+              kpiByTimeframe={logsKpiByTf}
+              badges={[
+                { label: 'Active Ops', value: assignedOperators, tone: 'info', href: '/users' },
+                {
+                  label: 'Breakdowns',
+                  value: monthSummary?.breakdowns ?? breakdowns,
+                  tone: (monthSummary?.breakdowns ?? breakdowns) > 0 ? 'error' : 'success',
+                },
+                {
+                  label: 'Overtime',
+                  value: monthSummary?.overtimeEntries ?? overtimeEntries,
+                  tone: (monthSummary?.overtimeEntries ?? overtimeEntries) > 0 ? 'warning' : 'neutral',
+                },
+                {
+                  label: 'Assisted',
+                  value: monthSummary?.assistedEntries ?? 0,
+                  tone: (monthSummary?.assistedEntries ?? 0) > 0 ? 'primary' : 'neutral',
+                },
+              ]}
+            >
+              <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
 
-      {/* Daily Field Exceptions */}
-      <View style={styles.section}>
-        <SectionEyebrow>Field Exceptions &amp; Shift Metrics</SectionEyebrow>
-        <KPIGrid columns={2}>
-          <StatusCard
-            title="Breakdown Incidents"
-            status={breakdowns > 0 ? 'warning' : 'success'}
-            label={breakdowns > 0 ? `${breakdowns} Breakdown Reported` : 'Zero Breakdowns'}
-            description={
-              breakdowns > 0
-                ? 'Machinery downtime reported on site today. Review logs.'
-                : 'All supervised machinery operating normally.'
-            }
-          />
-          <StatusCard
-            title="Overtime Shifts"
-            status={overtimeEntries > 0 ? 'pending' : 'success'}
-            label={
-              overtimeEntries > 0
-                ? `${overtimeEntries} Overtime Entries`
-                : 'Standard Shift Hours'
-            }
-            description={
-              overtimeEntries > 0
-                ? 'Operators working beyond configured shift parameters.'
-                : 'All shifts operating within normal hours.'
-            }
-          />
-        </KPIGrid>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+            <AnalyticsCard
+              title="Team Log Compliance"
+              kpiValue={`${submitted}/${assignedOperators}`}
+              kpiUnit="Ops"
+              href="/operations"
+              defaultTimeframe="1d"
+              showTimeframeSelector
+              kpiByTimeframe={complianceKpiByTf}
+              badges={[
+                { label: 'Pending', value: pending, tone: pending > 0 ? 'warning' : 'success' },
+                {
+                  label: 'Conflicts',
+                  value: daySummary?.conflicts ?? 0,
+                  tone: (daySummary?.conflicts ?? 0) > 0 ? 'error' : 'neutral',
+                },
+                {
+                  label: 'Aged ≥3d',
+                  value: daySummary?.agedPending ?? 0,
+                  tone: (daySummary?.agedPending ?? 0) > 0 ? 'error' : 'success',
+                },
+              ]}
+            >
+              <CoverageRadialGauge
+                completed={submitted}
+                total={assignedOperators}
+                byTimeframe={complianceGaugeByTf}
+                label={pending > 0 ? `${pending} Operator Logs Pending` : '100% Logs Submitted'}
+                sublabel={`Monitoring ${assignedMachines} machine(s) and ${assignedOperators} field operator(s).`}
+                tone={pending > 0 ? 'warning' : 'success'}
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Supervised Fleet Health"
+              kpiValue={monthSummary?.fleetCount ?? assignedMachines}
+              kpiUnit="Active"
+              href="/machines"
+              showTimeframeSelector
+              kpiByTimeframe={fleetKpiByTf}
+            >
+              <CompositionDonutChart
+                items={fleetStatus}
+                byTimeframe={fleetByTf}
+                centerValue={monthSummary?.fleetCount ?? assignedMachines}
+                centerLabel="MACHINES"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Supervised Machines by Running Hours"
+              kpiValue={formatChartHours(topMachinesTotalHours)}
+              href="/machines"
+              showTimeframeSelector
+              kpiByTimeframe={machinesKpiByTf}
+              badges={[
+                {
+                  label: 'Active Units',
+                  value: `${monthSummary?.activeMachines ?? assignedMachines}/${topMachines.length || assignedMachines}`,
+                  tone: (monthSummary?.activeMachines ?? assignedMachines) > 0 ? 'info' : 'neutral',
+                  href: '/machines',
+                },
+              ]}
+            >
+              <HorizontalRankBarChart
+                items={topMachines}
+                byTimeframe={topMachinesByTf}
+                unit="h"
+                secondaryLabel="entries"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Top Team Operators by Hours"
+              kpiValue={monthSummary?.activeOperatorsCount ?? assignedOperators}
+              kpiUnit="Active"
+              href="/attendance"
+              showTimeframeSelector
+              kpiByTimeframe={opsKpiByTf}
+            >
+              <HorizontalRankBarChart
+                items={topOperators}
+                byTimeframe={topOpsByTf}
+                unit="h"
+                secondaryLabel="shifts"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Team Operating Hours per Shift"
+              kpiValue={monthSummary?.shiftCount ?? 0}
+              kpiUnit="Entries"
+              href="/running-logs"
+              showTimeframeSelector
+              kpiByTimeframe={histKpiByTf}
+            >
+              <DistributionHistogramChart
+                bins={shiftHistogram}
+                byTimeframe={shiftHistByTf}
+                unitLabel="entries"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+        </AnalyticsGrid>
       </View>
     </View>
   );

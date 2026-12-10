@@ -54,14 +54,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Fetch reviewer role
+    // 2. Fetch reviewer role & active status
     const { data: userRow } = await adminSupabase
       .from("users")
-      .select("role")
+      .select("role, status")
       .eq("id", authUser.id)
       .maybeSingle();
 
-    const role = (userRow?.role || "operator") as UserRole;
+    if (!userRow || userRow.status !== "active") {
+      return NextResponse.json(
+        { error: "Forbidden: Inactive or missing reviewer account." },
+        { status: 403, headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    const role = (userRow.role || "operator") as UserRole;
     if (!canVerifyDocument({ id: authUser.id, role }) && !canRejectDocument({ id: authUser.id, role })) {
       return NextResponse.json(
         { error: "Forbidden: Only Super Admin, Admin, and HR can review documents." },

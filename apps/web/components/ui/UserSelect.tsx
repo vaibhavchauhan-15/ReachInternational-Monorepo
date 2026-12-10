@@ -280,7 +280,7 @@ export function UserSelect({
           )}
           <ChevronDown
             size={16}
-            className={`text-[var(--color-mute)] shrink-0 transition-transform duration-200 ${
+            className={`text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
               isOpen ? "rotate-180 text-sky-500" : ""
             }`}
           />
@@ -307,8 +307,8 @@ export function UserSelect({
                   ? { opacity: 0 }
                   : {
                       opacity: 0,
-                      scale: 0.97,
-                      y: position.placement === "top" ? 6 : -6,
+                      scale: 0.96,
+                      y: position.placement === "top" ? 8 : -8,
                     }
               }
               animate={{
@@ -321,13 +321,14 @@ export function UserSelect({
                   ? { opacity: 0 }
                   : {
                       opacity: 0,
-                      scale: 0.97,
-                      y: position.placement === "top" ? 4 : -4,
+                      scale: 0.96,
+                      y: position.placement === "top" ? 6 : -6,
+                      transition: { duration: shouldReduceMotion ? 0.08 : 0.16, ease: [0.4, 0, 1, 1] },
                     }
               }
               transition={{
-                duration: shouldReduceMotion ? 0.08 : 0.16,
-                ease: [0.16, 1, 0.3, 1],
+                duration: shouldReduceMotion ? 0.08 : 0.22,
+                ease: [0.32, 0.72, 0, 1],
               }}
               style={{
                 position: "fixed",

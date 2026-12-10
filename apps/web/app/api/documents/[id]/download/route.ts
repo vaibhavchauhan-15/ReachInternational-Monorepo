@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { verifySession, getCurrentUserRole } from "@/lib/dal";
+import { getCurrentUserOrNull } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +16,17 @@ export async function GET(
       return NextResponse.json({ error: "Document ID is required" }, { status: 400 });
     }
 
-    // 1. Authenticate session
-    const session = await verifySession();
-    if (!session?.userId) {
+    // 1. Authenticate user cleanly without triggering Next.js redirect
+    const user = await getCurrentUserOrNull();
+    if (!user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (user.status !== "active") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
-    const role = (await getCurrentUserRole()) || "operator";
+    const session = { userId: user.id };
+    const role = user.role || "operator";
     const supabase = await createSupabaseServerClient();
 
     // 2. Fetch document record

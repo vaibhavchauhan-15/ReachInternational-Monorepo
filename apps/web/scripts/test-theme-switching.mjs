@@ -97,4 +97,31 @@ console.log("Running Web Circular Theme Switching & Optimization Tests...\n");
   console.log("  [PASS] 4. Marketing ThemeToggle & MobileMenuOverlay compositor hygiene & origins");
 }
 
+// 5. ThemeScript React 19 inline script hygiene
+{
+  const themeScriptSrc = readWebFile("components/theme/ThemeScript.tsx");
+  assert.ok(
+    themeScriptSrc.trimStart().startsWith('"use client"') ||
+      themeScriptSrc.trimStart().startsWith("'use client'"),
+    "ThemeScript must be a Client Component so typeof window === 'undefined' toggles type across SSR and client"
+  );
+  assert.ok(
+    themeScriptSrc.includes('typeof window === "undefined" ? "text/javascript" : "text/plain"'),
+    "ThemeScript must emit text/javascript during SSR and text/plain on the client to prevent React 19 script tag console errors"
+  );
+  assert.ok(
+    themeScriptSrc.includes("suppressHydrationWarning"),
+    "ThemeScript must include suppressHydrationWarning for SSR/client type attribute difference"
+  );
+  assert.ok(
+    themeScriptSrc.includes('id="theme-script"'),
+    "ThemeScript must keep id=\"theme-script\""
+  );
+  assert.ok(
+    !themeScriptSrc.includes("console.error ="),
+    "ThemeScript must not monkey-patch console.error"
+  );
+  console.log("  [PASS] 5. ThemeScript React 19 inline script hygiene");
+}
+
 console.log("\nALL WEB THEME SWITCHING & OPTIMIZATION CHECKS PASSED!");

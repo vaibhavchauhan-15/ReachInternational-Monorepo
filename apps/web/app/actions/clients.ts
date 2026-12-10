@@ -29,19 +29,23 @@ export interface ClientFormState {
   client?: CRMClient;
 }
 
+const AUTHORIZED_CLIENT_WRITE_ROLES = ["super_admin", "admin", "manager"] as const;
+const CLIENT_SHIFT_CODE_COLUMNS =
+  "id, client_id, code, name, start_time, end_time, crosses_midnight, scheduled_minutes, normal_minutes, display_order, is_active, created_at, updated_at";
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /**
  * Server Action: Create a new Client in database (public.clients)
  * Delegates core mutation, validation, audit logging, and cache invalidation to client-mutations.ts
  */
 export async function createClientAction(state: ClientFormState, formData: FormData): Promise<ClientFormState> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return { error: "Authentication required. Please log in to perform this action." };
+    }
+    if (!AUTHORIZED_CLIENT_WRITE_ROLES.includes(user.role as any)) {
+      return { error: "Unauthorized: Insufficient permissions to create clients." };
     }
 
     const isBillingDiff =
@@ -130,13 +134,12 @@ export async function createClientAction(state: ClientFormState, formData: FormD
  */
 export async function updateClientAction(state: ClientFormState, formData: FormData): Promise<ClientFormState> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return { error: "Authentication required. Please log in to perform this action." };
+    }
+    if (!AUTHORIZED_CLIENT_WRITE_ROLES.includes(user.role as any)) {
+      return { error: "Unauthorized: Insufficient permissions to update clients." };
     }
 
     const id = (formData.get("id") as string)?.trim();
@@ -259,13 +262,12 @@ export async function updateClientAction(state: ClientFormState, formData: FormD
  */
 export async function softDeleteClientAction(clientId: string): Promise<{ success?: boolean; error?: string }> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return { error: "Authentication required. Please log in to perform this action." };
+    }
+    if (!AUTHORIZED_CLIENT_WRITE_ROLES.includes(user.role as any)) {
+      return { error: "Unauthorized: Insufficient permissions to archive clients." };
     }
 
     const result = await deactivateClient(clientId, user.id);
@@ -285,13 +287,12 @@ export async function softDeleteClientAction(clientId: string): Promise<{ succes
  */
 export async function restoreClientAction(clientId: string): Promise<{ success?: boolean; error?: string }> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return { error: "Authentication required. Please log in to perform this action." };
+    }
+    if (!AUTHORIZED_CLIENT_WRITE_ROLES.includes(user.role as any)) {
+      return { error: "Unauthorized: Insufficient permissions to restore clients." };
     }
 
     const result = await restoreClient(clientId, user.id);
@@ -388,13 +389,19 @@ export async function getClientShiftCodesAction(
     if (!user) {
       return { success: false, error: "Authentication required." };
     }
+    if (!AUTHORIZED_CLIENT_ROLES.includes(user.role as any) && user.role !== "operator") {
+      return { success: false, error: "Unauthorized: Insufficient permissions to view shift codes." };
+    }
+    if (!clientId || !UUID_REGEX.test(clientId.trim())) {
+      return { success: false, error: "Invalid client ID." };
+    }
 
     const supabase = createSupabaseAdminClient();
     const [{ data: clientRow }, { data, error }] = await Promise.all([
       supabase.from("clients").select("shift_type").eq("id", clientId).maybeSingle(),
       supabase
         .from("client_shift_codes")
-        .select("*")
+        .select(CLIENT_SHIFT_CODE_COLUMNS)
         .eq("client_id", clientId)
         .order("display_order", { ascending: true })
         .order("code", { ascending: true }),
@@ -431,6 +438,21 @@ export async function upsertClientShiftCodeAction(
 
     if (!["super_admin", "admin", "manager"].includes(user.role)) {
       return { success: false, error: "Unauthorized: Insufficient permissions to configure shift codes." };
+    }
+
+    if (
+      !input ||
+      typeof input.clientId !== "string" ||
+      !UUID_REGEX.test(input.clientId.trim()) ||
+      typeof input.code !== "string" ||
+      !input.code.trim() ||
+      input.code.trim().length > 16 ||
+      typeof input.startTime !== "string" ||
+      !/^\d{2}:\d{2}(:\d{2})?$/.test(input.startTime.trim()) ||
+      typeof input.endTime !== "string" ||
+      !/^\d{2}:\d{2}(:\d{2})?$/.test(input.endTime.trim())
+    ) {
+      return { success: false, error: "Invalid shift code parameters." };
     }
 
     const supabase = createSupabaseAdminClient();
@@ -620,6 +642,16 @@ export async function applyClientShiftPresetAction(
       return { success: false, error: "Unauthorized: Insufficient permissions to configure shift codes." };
     }
 
+    if (
+      typeof clientId !== "string" ||
+      !UUID_REGEX.test(clientId.trim()) ||
+      typeof presetId !== "string" ||
+      !presetId.trim() ||
+      (mode !== "replace" && mode !== "append")
+    ) {
+      return { success: false, error: "Invalid shift preset parameters." };
+    }
+
     const preset = getClientShiftPresetById(presetId);
     if (!preset) {
       return { success: false, error: "Invalid preset template selected." };
@@ -693,18 +725,21 @@ export async function applyClientShiftPresetAction(
           .eq("is_active", true);
 
         if (currentShifts && currentShifts.length > 0) {
-          for (const cs of currentShifts) {
-            await supabase
-              .from("operator_machine_assignments")
-              .update({
-                shift_start_time: cs.start_time,
-                shift_end_time: cs.end_time,
-                updated_at: new Date().toISOString(),
-              })
-              .in("machine_id", mIds)
-              .eq("shift_code", cs.code)
-              .eq("is_active", true);
-          }
+          const nowIso = new Date().toISOString();
+          await Promise.all(
+            currentShifts.map((cs) =>
+              supabase
+                .from("operator_machine_assignments")
+                .update({
+                  shift_start_time: cs.start_time,
+                  shift_end_time: cs.end_time,
+                  updated_at: nowIso,
+                })
+                .in("machine_id", mIds)
+                .eq("shift_code", cs.code)
+                .eq("is_active", true)
+            )
+          );
         }
       }
     }
@@ -712,7 +747,7 @@ export async function applyClientShiftPresetAction(
     // Fetch full active list
     const { data: fullList } = await supabase
       .from("client_shift_codes")
-      .select("*")
+      .select(CLIENT_SHIFT_CODE_COLUMNS)
       .eq("client_id", clientId)
       .order("display_order", { ascending: true })
       .order("code", { ascending: true });
@@ -754,14 +789,14 @@ export async function toggleClientStatusAction(
   clientId: string
 ): Promise<{ success?: boolean; newStatus?: "active" | "inactive"; error?: string }> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return { error: "Authentication required. Please log in to perform this action." };
     }
+    if (!AUTHORIZED_CLIENT_WRITE_ROLES.includes(user.role as any)) {
+      return { error: "Unauthorized: Insufficient permissions to toggle client status." };
+    }
+    const supabase = await createSupabaseServerClient();
 
     const { data: currentClient, error: fetchErr } = await supabase
       .from("clients")

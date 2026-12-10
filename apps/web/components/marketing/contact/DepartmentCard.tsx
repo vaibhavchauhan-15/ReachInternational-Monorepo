@@ -158,7 +158,7 @@ export function DepartmentCard({ type, className }: DepartmentCardProps) {
                   href={dept.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
                   aria-label={`Chat on WhatsApp with ${dept.title}`}
                 >
                   WhatsApp

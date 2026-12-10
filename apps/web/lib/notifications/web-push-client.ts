@@ -131,7 +131,6 @@ export async function subscribeToWebPush(): Promise<boolean> {
     // 1. Request notification permission
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') {
-      console.log('[WebPushClient] Notification permission denied');
       return false;
     }
 
@@ -177,7 +176,6 @@ export async function subscribeToWebPush(): Promise<boolean> {
       return false;
     }
 
-    console.log('[WebPushClient] Successfully subscribed to Web Push');
     return true;
   } catch (err) {
     console.error('[WebPushClient] Error subscribing to Web Push:', err);
@@ -204,7 +202,6 @@ export async function unsubscribeFromWebPush(): Promise<boolean> {
       });
 
       await subscription.unsubscribe();
-      console.log('[WebPushClient] Unsubscribed from Web Push');
       return true;
     }
     return false;

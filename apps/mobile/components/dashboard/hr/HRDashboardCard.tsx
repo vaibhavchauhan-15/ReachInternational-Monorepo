@@ -5,19 +5,20 @@ import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { HRDashboardDTO } from '@reachinternational/types';
 import {
-  ActionGrid,
-  SectionEyebrow,
-  KPIGrid,
-  KPICard,
-  PrimaryAction,
-} from '../shared';
+  formatChartHours,
+  mapTimeframeEntries,
+  pickTimeframeField,
+} from '@reachinternational/utils';
+import { SectionEyebrow } from '../shared';
 import {
-  Users,
-  UserCheck,
-  FileEdit,
-  Clock,
-  UserPlus,
-} from '../../ui/icon';
+  AnalyticsCard,
+  AnalyticsGrid,
+  AnalyticsGridItem,
+  DailyTrendAreaChart,
+  CompositionDonutChart,
+  DistributionHistogramChart,
+  HorizontalRankBarChart,
+} from '../charts';
 
 export interface HRDashboardCardProps {
   data: HRDashboardDTO | null;
@@ -28,14 +29,131 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
 
   const totalEmployees = data?.totalEmployees ?? 0;
   const activeOperators = data?.activeOperators ?? 0;
-  const pendingProfileChanges = data?.pendingProfileChanges ?? 0;
   const todayLogsCount = data?.todayLogsCount ?? 0;
+  const openRoles = data?.openRoles ?? 0;
+  const newApplications = data?.newApplications ?? 0;
+  const analytics = data?.analytics;
+
+  const dailyAttendance = analytics?.dailyAttendanceTrend ?? [];
+  const roleDistribution = analytics?.roleDistribution ?? [];
+  const documentVerification = analytics?.documentVerification ?? [];
+  const payrollStatus = analytics?.payrollStatus ?? [];
+  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
+  const hiringPipeline = analytics?.hiringPipeline ?? [];
+  const byTf = analytics?.byTimeframe;
+
+  const attendanceByTf = pickTimeframeField(byTf, 'dailyAttendanceTrend');
+  const rolesByTf = pickTimeframeField(byTf, 'roleDistribution');
+  const docsByTf = pickTimeframeField(byTf, 'documentVerification');
+  const payrollByTf = pickTimeframeField(byTf, 'payrollStatus');
+  const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
+  const hiringByTf = pickTimeframeField(byTf, 'hiringPipeline');
+
+  const monthSummary = byTf?.month?.summary;
+
+  const attendanceKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.logs,
+    unit: 'Entries',
+    badges: [
+      { label: 'Active Ops', value: s.summary.activeOperators, tone: 'info' as const, href: '/users' },
+      {
+        label: 'Attendance',
+        value: `${s.summary.attendanceRatePct ?? 0}%`,
+        tone: (s.summary.attendanceRatePct ?? 0) >= 75 ? ('success' as const) : ('warning' as const),
+        href: '/attendance',
+      },
+      {
+        label: 'OT Shifts',
+        value: s.summary.overtimeEntries ?? 0,
+        tone: (s.summary.overtimeEntries ?? 0) > 0 ? ('primary' as const) : ('neutral' as const),
+      },
+    ],
+  }));
+
+  const rolesKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.usersCount,
+    unit: 'Staff',
+    badges: [
+      {
+        label: 'Profile Complete',
+        value: `${s.summary.profileCompletePct ?? 0}%`,
+        tone: (s.summary.profileCompletePct ?? 0) >= 85 ? ('success' as const) : ('warning' as const),
+        href: '/users',
+      },
+      ...((s.summary.inactiveUsers ?? 0) > 0
+        ? [{ label: 'Inactive', value: s.summary.inactiveUsers ?? 0, tone: 'neutral' as const }]
+        : []),
+    ],
+  }));
+
+  const docsKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.documentsTotal ?? 0,
+    unit: 'Docs',
+    badges: [
+      {
+        label: 'Pending',
+        value: s.summary.pendingDocuments ?? 0,
+        tone: (s.summary.pendingDocuments ?? 0) > 0 ? ('warning' as const) : ('success' as const),
+        href: '/users',
+      },
+      {
+        label: 'Rejected',
+        value: s.summary.rejectedDocuments ?? 0,
+        tone: (s.summary.rejectedDocuments ?? 0) > 0 ? ('error' as const) : ('neutral' as const),
+      },
+    ],
+  }));
+
+  const payrollKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.payrollStatements ?? 0,
+    unit: 'Payrolls',
+    badges: [
+      {
+        label: 'Draft',
+        value: s.summary.draftPayrolls ?? 0,
+        tone: (s.summary.draftPayrolls ?? 0) > 0 ? ('warning' as const) : ('neutral' as const),
+        href: '/payroll',
+      },
+      {
+        label: 'Paid',
+        value: s.summary.paidPayrolls ?? 0,
+        tone: (s.summary.paidPayrolls ?? 0) > 0 ? ('success' as const) : ('neutral' as const),
+      },
+      {
+        label: 'OT Hours',
+        value: formatChartHours(s.summary.payrollOtHours ?? 0),
+        tone: 'info' as const,
+      },
+    ],
+  }));
+
+  const shiftHistKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.shiftCount,
+    unit: 'Entries',
+    badges:
+      (s.summary.longShifts ?? 0) > 0
+        ? [{ label: '>12h Shifts', value: s.summary.longShifts ?? 0, tone: 'warning' as const }]
+        : undefined,
+  }));
+
+  const hiringKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.applicationsTotal ?? 0,
+    unit: 'Apps',
+    badges: [
+      { label: 'Open Roles', value: s.summary.openRoles ?? openRoles, tone: 'primary' as const, href: '/hiring' },
+      {
+        label: 'New Apps',
+        value: s.summary.newApplications ?? newApplications,
+        tone: (s.summary.newApplications ?? newApplications) > 0 ? ('success' as const) : ('neutral' as const),
+        href: '/hiring',
+      },
+    ],
+  }));
 
   const hasNoStaffData = totalEmployees === 0 && activeOperators === 0;
 
   return (
     <View style={styles.container}>
-      {/* Empty State when HR staff directory is empty */}
       {hasNoStaffData && (
         <View style={styles.section}>
           <EmptyState
@@ -49,61 +167,185 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
         </View>
       )}
 
-      {/* Personnel Overview */}
+      {/* Workforce, Payroll & Compliance Analytics */}
       <View style={styles.section}>
-        <SectionEyebrow>Personnel &amp; Operations Roster</SectionEyebrow>
-        <KPIGrid columns={4}>
-          <KPICard
-            label="Total Staff"
-            value={totalEmployees}
-            icon={Users}
-            variant="default"
-            href="/users"
-          />
-          <KPICard
-            label="Active Operators"
-            value={activeOperators}
-            icon={UserCheck}
-            variant="info"
-            href="/users"
-          />
-          <KPICard
-            label="Profile Requests"
-            value={pendingProfileChanges}
-            icon={FileEdit}
-            variant={pendingProfileChanges > 0 ? 'warning' : 'default'}
-            href="/users"
-          />
-          <KPICard
-            label="Logs Today"
-            value={todayLogsCount}
-            icon={Clock}
-            variant={todayLogsCount > 0 ? 'success' : 'default'}
-            href="/running-logs"
-          />
-        </KPIGrid>
-      </View>
+        <SectionEyebrow>Workforce, Payroll &amp; Compliance Analytics</SectionEyebrow>
+        <AnalyticsGrid>
+          <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+            <AnalyticsCard
+              title="Daily Attendance & Shift Entries"
+              kpiValue={monthSummary?.logs ?? todayLogsCount}
+              kpiUnit="Entries"
+              href="/attendance"
+              showTimeframeSelector
+              kpiByTimeframe={attendanceKpiByTf}
+              badges={[
+                { label: 'Active Ops', value: monthSummary?.activeOperators ?? activeOperators, tone: 'info', href: '/users' },
+                {
+                  label: 'Attendance',
+                  value: `${monthSummary?.attendanceRatePct ?? 0}%`,
+                  tone: (monthSummary?.attendanceRatePct ?? 0) >= 75 ? 'success' : 'warning',
+                  href: '/attendance',
+                },
+                {
+                  label: 'OT Shifts',
+                  value: monthSummary?.overtimeEntries ?? 0,
+                  tone: (monthSummary?.overtimeEntries ?? 0) > 0 ? 'primary' : 'neutral',
+                },
+              ]}
+            >
+              <DailyTrendAreaChart
+                mode="attendance"
+                data={dailyAttendance}
+                byTimeframe={attendanceByTf}
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
 
-      {/* HR Actions */}
-      <View style={styles.section}>
-        <SectionEyebrow>Personnel Actions</SectionEyebrow>
-        <ActionGrid columns={2}>
-          <PrimaryAction
-            title="Profile Change Requests"
-            description="Review and approve operator contact details, banking info, and document updates"
-            href="/users"
-            icon={FileEdit}
-            variant={pendingProfileChanges > 0 ? 'warning' : 'primary'}
-            badgeText={pendingProfileChanges > 0 ? `${pendingProfileChanges} Pending` : undefined}
-          />
-          <PrimaryAction
-            title="Employee Access Directory"
-            description="Manage user credentials, role assignments, supervisor hierarchy, and HR records"
-            href="/users"
-            icon={UserPlus}
-            variant="secondary"
-          />
-        </ActionGrid>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+            <AnalyticsCard
+              title="Workforce Composition by Role"
+              kpiValue={monthSummary?.usersCount ?? totalEmployees}
+              kpiUnit="Staff"
+              href="/users"
+              showTimeframeSelector
+              kpiByTimeframe={rolesKpiByTf}
+              badges={[
+                {
+                  label: 'Profile Complete',
+                  value: `${monthSummary?.profileCompletePct ?? 0}%`,
+                  tone: (monthSummary?.profileCompletePct ?? 0) >= 85 ? 'success' : 'warning',
+                  href: '/users',
+                },
+                ...((monthSummary?.inactiveUsers ?? 0) > 0
+                  ? [{ label: 'Inactive', value: monthSummary?.inactiveUsers ?? 0, tone: 'neutral' as const }]
+                  : []),
+              ]}
+            >
+              <CompositionDonutChart
+                items={roleDistribution}
+                byTimeframe={rolesByTf}
+                centerValue={monthSummary?.usersCount ?? totalEmployees}
+                centerLabel="STAFF"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Document Verification Compliance"
+              kpiValue={monthSummary?.documentsTotal ?? 0}
+              kpiUnit="Docs"
+              href="/users"
+              showTimeframeSelector
+              kpiByTimeframe={docsKpiByTf}
+              badges={[
+                {
+                  label: 'Pending',
+                  value: monthSummary?.pendingDocuments ?? 0,
+                  tone: (monthSummary?.pendingDocuments ?? 0) > 0 ? 'warning' : 'success',
+                  href: '/users',
+                },
+                {
+                  label: 'Rejected',
+                  value: monthSummary?.rejectedDocuments ?? 0,
+                  tone: (monthSummary?.rejectedDocuments ?? 0) > 0 ? 'error' : 'neutral',
+                },
+              ]}
+            >
+              <CompositionDonutChart
+                items={documentVerification}
+                byTimeframe={docsByTf}
+                centerValue={monthSummary?.documentsTotal ?? 0}
+                centerLabel="DOCS"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Payroll Cycle Status"
+              kpiValue={monthSummary?.payrollStatements ?? 0}
+              kpiUnit="Payrolls"
+              href="/payroll"
+              showTimeframeSelector
+              kpiByTimeframe={payrollKpiByTf}
+              badges={[
+                {
+                  label: 'Draft',
+                  value: monthSummary?.draftPayrolls ?? 0,
+                  tone: (monthSummary?.draftPayrolls ?? 0) > 0 ? 'warning' : 'neutral',
+                  href: '/payroll',
+                },
+                {
+                  label: 'Paid',
+                  value: monthSummary?.paidPayrolls ?? 0,
+                  tone: (monthSummary?.paidPayrolls ?? 0) > 0 ? 'success' : 'neutral',
+                },
+                {
+                  label: 'OT Hours',
+                  value: formatChartHours(monthSummary?.payrollOtHours ?? 0),
+                  tone: 'info',
+                },
+              ]}
+            >
+              <CompositionDonutChart
+                items={payrollStatus}
+                byTimeframe={payrollByTf}
+                centerValue={monthSummary?.payrollStatements ?? 0}
+                centerLabel="CYCLES"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Operator Shift Workload & Overtime"
+              kpiValue={monthSummary?.shiftCount ?? 0}
+              kpiUnit="Entries"
+              href="/running-logs"
+              showTimeframeSelector
+              kpiByTimeframe={shiftHistKpiByTf}
+              badges={
+                (monthSummary?.longShifts ?? 0) > 0
+                  ? [{ label: '>12h Shifts', value: monthSummary?.longShifts ?? 0, tone: 'warning' }]
+                  : undefined
+              }
+            >
+              <DistributionHistogramChart
+                bins={shiftHistogram}
+                byTimeframe={shiftHistByTf}
+                unitLabel="entries"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Hiring Pipeline & Applications"
+              kpiValue={monthSummary?.applicationsTotal ?? 0}
+              kpiUnit="Apps"
+              href="/hiring"
+              showTimeframeSelector
+              kpiByTimeframe={hiringKpiByTf}
+              badges={[
+                { label: 'Open Roles', value: monthSummary?.openRoles ?? openRoles, tone: 'primary', href: '/hiring' },
+                {
+                  label: 'New Apps',
+                  value: monthSummary?.newApplications ?? newApplications,
+                  tone: (monthSummary?.newApplications ?? newApplications) > 0 ? 'success' : 'neutral',
+                  href: '/hiring',
+                },
+              ]}
+            >
+              <HorizontalRankBarChart
+                items={hiringPipeline}
+                byTimeframe={hiringByTf}
+                unit="apps"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+        </AnalyticsGrid>
       </View>
     </View>
   );

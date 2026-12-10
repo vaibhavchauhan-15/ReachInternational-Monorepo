@@ -138,7 +138,7 @@ export const getAuditLogsFiltered = cache(
          metadata, details, before_state, after_state,
          actor_name, actor_role, entity_name,
          ip_address, created_at,
-         user:users(id, full_name, email, role)`,
+         user:users!audit_logs_user_id_fkey(id, full_name, email, role)`,
         { count: "exact" }
       );
 
@@ -250,7 +250,7 @@ export const getAuditLogsFiltered = cache(
         .range(fromIndex, toIndex),
       supabase
         .from("audit_logs")
-        .select("user_id, created_at, actor_name, actor_role, user:users(id, full_name, email, role)")
+        .select("user_id, created_at, actor_name, actor_role, user:users!audit_logs_user_id_fkey(id, full_name, email, role)")
         .eq("action", "document.view")
         .gte("created_at", twentyFourHoursAgo)
         .order("created_at", { ascending: false }),

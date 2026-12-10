@@ -12,12 +12,13 @@ interface RateLimitRecord {
 
 // In-memory sliding window store for Edge & Server evaluation
 const rateLimitStore = new Map<string, RateLimitRecord>();
+let hasWarnedMissingUpstash = false;
 
 // Cleanup stale entries every 5 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [key, record] of rateLimitStore.entries()) {
-    record.timestamps = record.timestamps.filter((ts) => now - ts < 60000);
+    record.timestamps = record.timestamps.filter((ts) => now - ts < 3600000);
     if (record.timestamps.length === 0) {
       rateLimitStore.delete(key);
     }
@@ -32,8 +33,10 @@ export interface RateLimitConfig {
 export const RATE_LIMIT_PROFILES = {
   AUTH_STRICT: { windowMs: 60000, maxRequests: 10 },    // Login / Signup / Password Reset (10 req/min)
   MUTATION_API: { windowMs: 60000, maxRequests: 60 },   // Server Actions & API POSTs (60 req/min)
-  GENERAL_ROUTES: { windowMs: 60000, maxRequests: 120 }, // Standard Page Navigations (120 req/min)
+  GENERAL_ROUTES: { windowMs: 60000, maxRequests: 300 }, // Standard Page Navigations (300 req/min for shared NAT)
   AUTHENTICATED_USER: { windowMs: 60000, maxRequests: 300 }, // User Session (300 req/min)
+  PUBLIC_FORM: { windowMs: 10 * 60 * 1000, maxRequests: 10 }, // Public RFQ / equipment enquiries (10 req / 10 min)
+  CAREERS_APPLY: { windowMs: 60 * 60 * 1000, maxRequests: 6 }, // Careers application submissions (6 req / 1 hr)
   SIGNUP_UPLOAD: { windowMs: 10 * 60 * 1000, maxRequests: 30 }, // Document staging uploads (30 req / 10 min)
   SIGNUP_SESSION: { windowMs: 60 * 60 * 1000, maxRequests: 10 }, // Staging session creation cap (10 sessions / 1 hr)
 };
@@ -116,7 +119,8 @@ export async function checkRateLimitAsync(
   // SECURITY (F-05): Warn if distributed rate limiter is not configured in production.
   // In-memory Map resets on serverless cold starts and is not shared across instances.
   if (!upstash) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" && !hasWarnedMissingUpstash) {
+      hasWarnedMissingUpstash = true;
       console.warn(
         "[RateLimiter] CRITICAL: UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are not configured. " +
         "Rate limiting is using in-memory store which is NOT effective in serverless/multi-instance deployments. " +
@@ -165,6 +169,44 @@ export async function checkRateLimitAsync(
 }
 
 /**
+ * Utility to extract client IP address from a ReadonlyHeaders object (Server Actions / RSC).
+ * Prioritizes canonical proxy headers over client-controllable headers.
+ */
+export function getClientIpFromHeaders(headerList: { get(name: string): string | null }): string {
+  const cfConnectingIp = headerList.get("cf-connecting-ip");
+  if (cfConnectingIp && cfConnectingIp.trim().length > 0) {
+    return cfConnectingIp.trim();
+  }
+
+  const realIp = headerList.get("x-real-ip");
+  if (realIp && realIp.trim().length > 0) {
+    return realIp.trim();
+  }
+
+  const trueClientIp = headerList.get("true-client-ip");
+  if (trueClientIp && trueClientIp.trim().length > 0) {
+    return trueClientIp.trim();
+  }
+
+  const xForwardedFor = requestForwardedFor(headerList);
+  if (xForwardedFor) return xForwardedFor;
+
+  return "127.0.0.1";
+}
+
+function requestForwardedFor(headerList: { get(name: string): string | null }): string | null {
+  const xForwardedFor = headerList.get("x-forwarded-for");
+  if (xForwardedFor) {
+    const rawIps = xForwardedFor.split(",").map((ip) => ip.trim()).filter(Boolean);
+    if (rawIps.length > 0) {
+      const selectedIp = rawIps[rawIps.length - 1] || rawIps[0];
+      if (selectedIp) return selectedIp;
+    }
+  }
+  return null;
+}
+
+/**
  * Utility to extract client IP address from incoming request headers securely.
  * Prioritizes canonical proxy headers (Cloudflare cf-connecting-ip, x-real-ip)
  * over client-controllable headers to prevent header-rotation rate limit bypasses.
@@ -176,35 +218,6 @@ export function getClientIp(request: Request): string {
     return nextReqIp.trim();
   }
 
-  // 2. Canonical Cloudflare header (tamper-proof behind Cloudflare)
-  const cfConnectingIp = request.headers.get("cf-connecting-ip");
-  if (cfConnectingIp && cfConnectingIp.trim().length > 0) {
-    return cfConnectingIp.trim();
-  }
-
-  // 3. Nginx / Ingress X-Real-IP header
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp && realIp.trim().length > 0) {
-    return realIp.trim();
-  }
-
-  // 4. True-Client-IP header (Akamai / Enterprise proxy)
-  const trueClientIp = request.headers.get("true-client-ip");
-  if (trueClientIp && trueClientIp.trim().length > 0) {
-    return trueClientIp.trim();
-  }
-
-  // 5. X-Forwarded-For: extract rightmost valid IP to prevent leftmost client spoofing
-  const xForwardedFor = request.headers.get("x-forwarded-for");
-  if (xForwardedFor) {
-    const rawIps = xForwardedFor.split(",").map((ip) => ip.trim()).filter(Boolean);
-    if (rawIps.length > 0) {
-      // Return the rightmost entry (added by closest trusted proxy) or the single valid IP
-      const selectedIp = rawIps[rawIps.length - 1] || rawIps[0];
-      if (selectedIp) return selectedIp;
-    }
-  }
-
-  return "127.0.0.1";
+  return getClientIpFromHeaders(request.headers);
 }
 

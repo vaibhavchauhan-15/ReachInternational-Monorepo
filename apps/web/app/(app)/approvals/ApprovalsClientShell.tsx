@@ -513,7 +513,7 @@ export function ApprovalsClientShell({
       .channel("approvals_queue_realtime")
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "approval_requests" },
+        { event: "INSERT", schema: "public", table: "approval_requests", filter: "status=eq.pending" },
         (payload: any) => {
           const newRow = payload.new as any;
           // Only top-level pending items trigger notifications
@@ -1241,6 +1241,7 @@ export function ApprovalsClientShell({
                   type="button"
                   role="combobox"
                   aria-expanded={statusDropdownOpen}
+                  aria-controls="approvals-status-listbox"
                   aria-haspopup="listbox"
                   onClick={() => {
                     setStatusDropdownOpen((prev) => !prev);
@@ -1282,6 +1283,7 @@ export function ApprovalsClientShell({
                       exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
                       transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
                       className="absolute top-full left-0 right-0 mt-1.5 z-50 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl p-1 max-h-64 overflow-y-auto overscroll-contain backdrop-blur-md"
+                      id="approvals-status-listbox"
                       role="listbox"
                     >
                       {STATUS_FILTER_OPTIONS.map((opt) => {
@@ -1350,6 +1352,7 @@ export function ApprovalsClientShell({
                         type="button"
                         role="combobox"
                         aria-expanded={typeDropdownOpen}
+                        aria-controls="approvals-type-listbox"
                         aria-haspopup="listbox"
                         onClick={() => {
                           setTypeDropdownOpen((prev) => !prev);
@@ -1386,6 +1389,7 @@ export function ApprovalsClientShell({
                             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
                             transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
                             className="absolute top-full left-0 right-0 mt-1.5 z-50 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl p-1 max-h-64 overflow-y-auto overscroll-contain backdrop-blur-md"
+                            id="approvals-type-listbox"
                             role="listbox"
                           >
                             {TYPE_FILTER_OPTIONS.map((opt) => {

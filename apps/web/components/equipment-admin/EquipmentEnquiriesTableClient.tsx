@@ -221,7 +221,7 @@ export function EquipmentEnquiriesTableClient({
                   Customer Enquiry Details
                 </h3>
                 <p className="text-xs text-[var(--color-mute)]">
-                  Received on {new Date(selectedEnquiry.created_at).toLocaleString()}
+                  Received on {new Date(selectedEnquiry.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
                 </p>
               </div>
               <button

@@ -8,13 +8,14 @@ import { SidebarTooltip } from "@/components/ui";
 import { useSidebar } from "@/components/ui/Sidebar";
 import { cn } from "@/lib/utils";
 import { UserProfileCard, ROLE_CONFIG } from "@/components/profile/UserProfileCard";
+import { SIDEBAR_WIDTH_COLLAPSED } from "@/components/ui/Sidebar";
 
 interface UserProfileDropdownProps {
   user: User;
   collapsed: boolean;
 }
 
-const POPOVER_CLOSE_MS = 130;
+const POPOVER_CLOSE_MS = 170;
 
 export const UserProfileDropdown = memo(function UserProfileDropdown({
   user,
@@ -42,17 +43,19 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const portalMountedRef = useRef(false);
 
   const updatePosition = useCallback(() => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
     const viewportHeight = window.innerHeight;
     const viewportWidth = window.innerWidth;
-    const popoverWidth = Math.min(264, viewportWidth - 24);
 
     if (collapsed) {
-      const left = Math.max(12, Math.min(rect.right + 14, viewportWidth - popoverWidth - 12));
-      const maxHeight = Math.min(360, Math.max(160, viewportHeight - 32));
+      const popoverWidth = Math.min(256, viewportWidth - 24);
+      const preferredLeft = Math.max(rect.right + 10, SIDEBAR_WIDTH_COLLAPSED + 8);
+      const left = Math.max(12, Math.min(preferredLeft, viewportWidth - popoverWidth - 12));
+      const maxHeight = Math.min(360, Math.max(160, viewportHeight - 24));
       const bottomOffset = viewportHeight - rect.bottom;
 
       if (bottomOffset + maxHeight > viewportHeight - 12) {
@@ -71,13 +74,14 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
         });
       }
     } else {
+      const popoverWidth = Math.min(Math.max(rect.width, 232), viewportWidth - 24);
       const spaceAbove = rect.top - 8;
       const spaceBelow = viewportHeight - rect.bottom - 8;
       const left = Math.max(12, Math.min(rect.left, viewportWidth - popoverWidth - 12));
 
       if (spaceAbove >= 160 || spaceAbove >= spaceBelow) {
-        const maxHeight = Math.min(360, Math.max(160, spaceAbove - 16));
-        const bottomOffset = viewportHeight - rect.top + 10;
+        const maxHeight = Math.min(360, Math.max(160, spaceAbove - 12));
+        const bottomOffset = viewportHeight - rect.top + 8;
         setPos({
           bottom: Math.max(12, bottomOffset),
           left,
@@ -85,9 +89,9 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
           maxHeight,
         });
       } else {
-        const maxHeight = Math.min(360, Math.max(160, spaceBelow - 16));
+        const maxHeight = Math.min(360, Math.max(160, spaceBelow - 12));
         setPos({
-          top: Math.max(12, rect.bottom + 10),
+          top: Math.max(12, rect.bottom + 8),
           left,
           width: popoverWidth,
           maxHeight,
@@ -96,7 +100,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
     }
   }, [collapsed]);
 
-  // Lightweight two-frame mount/exit lifecycle (zero Framer Motion / PopChildMeasure wrappers)
+  // Guaranteed double-frame mount/exit lifecycle so initial state always paints before CSS transition
   useEffect(() => {
     if (closeTimerRef.current) {
       clearTimeout(closeTimerRef.current);
@@ -104,17 +108,25 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
     }
 
     if (open) {
+      portalMountedRef.current = true;
       setPortalMounted(true);
       updatePosition();
-      const raf = requestAnimationFrame(() => {
-        setVisible(true);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setVisible(true);
+        });
       });
-      return () => cancelAnimationFrame(raf);
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
     }
 
     setVisible(false);
-    if (portalMounted) {
+    if (portalMountedRef.current) {
       closeTimerRef.current = setTimeout(() => {
+        portalMountedRef.current = false;
         setPortalMounted(false);
       }, POPOVER_CLOSE_MS);
     }
@@ -125,7 +137,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
         closeTimerRef.current = null;
       }
     };
-  }, [open, portalMounted, updatePosition]);
+  }, [open, updatePosition]);
 
   // Reposition on viewport resize/scroll while open
   useEffect(() => {
@@ -188,17 +200,17 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
           onClick={() => setOpen((prev) => !prev)}
           aria-expanded={open}
           aria-haspopup="menu"
-          aria-label="User profile menu"
+          aria-label={collapsed ? `${user.full_name} (${roleMeta.label}) — User profile menu` : undefined}
           className={cn(
-            "group/profile w-full h-10 flex items-center rounded-sm cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+            "group/profile w-full h-10 flex items-center rounded-sm cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
             open
               ? "bg-[var(--color-hairline-soft-surface)]"
               : "hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)]/60"
           )}
         >
           {/* Fixed 40px rail slot keeps avatar centered at x=32px in collapsed & expanded modes */}
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-[11px] font-semibold ring-1 ring-black/5 dark:ring-white/10 transition-[transform,box-shadow] duration-150 ease-out group-hover/profile:ring-2 group-hover/profile:ring-[var(--color-primary)]/30 group-hover/profile:scale-[1.03]">
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-[11px] font-semibold ring-1 ring-black/5 dark:ring-white/10 transition-[scale,box-shadow] duration-150 ease-out group-hover/profile:ring-2 group-hover/profile:ring-[var(--color-primary)]/30 group-hover/profile:scale-[1.03]">
               {initial}
             </span>
           </span>
@@ -207,11 +219,11 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
             className={cn(
               "min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left",
               isInteractive
-                ? "transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                ? "transition-[opacity,translate] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
                 : "transition-none",
               collapsed
-                ? "opacity-0 -translate-x-2 duration-100 delay-0 pointer-events-none"
-                : "opacity-100 translate-x-0 duration-200 delay-[55ms]"
+                ? "opacity-0 -translate-x-2 duration-[180ms] delay-0 pointer-events-none"
+                : "opacity-100 translate-x-0 duration-[260ms] delay-[80ms]"
             )}
           >
             <span className="block text-[13px] font-medium text-[var(--color-ink)] truncate leading-4">
@@ -220,6 +232,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
             <span className="block text-[11px] text-[var(--color-mute)] truncate leading-3.5 mt-0.5 capitalize">
               {roleMeta.label}
             </span>
+            <span className="sr-only"> — User profile menu</span>
           </span>
 
           <ChevronsUpDown
@@ -228,9 +241,9 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
             className={cn(
               "mr-2.5 ml-1 text-[var(--color-mute)] group-hover/profile:text-[var(--color-ink)] shrink-0",
               isInteractive
-                ? "transition-[opacity,transform,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                ? "transition-[opacity,scale,color] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
                 : "transition-none",
-              collapsed ? "opacity-0 pointer-events-none" : "opacity-100 group-hover/profile:scale-110"
+              collapsed ? "opacity-0 scale-75 pointer-events-none" : "opacity-100 scale-100 delay-[80ms] group-hover/profile:scale-110"
             )}
           />
         </button>
@@ -246,6 +259,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
             aria-label="Account menu"
             onTransitionEnd={(e) => {
               if (e.target === e.currentTarget && !open) {
+                portalMountedRef.current = false;
                 setPortalMounted(false);
               }
             }}
@@ -259,10 +273,11 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
               zIndex: 70,
             }}
             className={cn(
-              "rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-1.5 shadow-[var(--shadow-floating)] text-[var(--color-ink)] select-none flex flex-col overflow-y-auto overscroll-contain origin-bottom-left transition-[opacity,transform] motion-reduce:transition-none",
+              "rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-[var(--shadow-floating)] text-[var(--color-ink)] select-none flex flex-col overflow-hidden overflow-y-auto overscroll-contain transition-[opacity,translate,scale] motion-reduce:transition-none",
+              pos.top !== undefined ? "origin-top-left" : "origin-bottom-left",
               visible
-                ? "opacity-100 translate-y-0 scale-100 duration-[150ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto"
-                : "opacity-0 translate-y-1.5 scale-[0.98] duration-[120ms] ease-[cubic-bezier(0.3,0,0.8,0.15)] pointer-events-none"
+                ? "opacity-100 translate-y-0 scale-100 duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] pointer-events-auto"
+                : "opacity-0 translate-y-2 scale-[0.96] duration-[160ms] ease-[cubic-bezier(0.4,0,1,1)] pointer-events-none"
             )}
           >
             <UserProfileCard user={user} onClose={() => setOpen(false)} />

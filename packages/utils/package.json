@@ -17,7 +17,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types src/string.test.ts src/payroll.test.ts src/shift-overlap.test.ts src/errors.test.ts src/slugify.test.ts src/documents.test.ts src/machine-categories.test.ts src/approvals-client.test.ts src/date.test.ts src/notifications.test.ts src/shift-reminder.test.ts src/shift-label.test.ts src/shift-errors.test.ts src/operations-roster.test.ts src/operations-export.test.ts src/client-operating-model.test.ts src/client-operator-conflict.test.ts src/operations-search.test.ts",
+    "test": "node --test --experimental-strip-types src/string.test.ts src/payroll.test.ts src/shift-overlap.test.ts src/errors.test.ts src/slugify.test.ts src/documents.test.ts src/machine-categories.test.ts src/approvals-client.test.ts src/date.test.ts src/notifications.test.ts src/shift-reminder.test.ts src/shift-label.test.ts src/shift-errors.test.ts src/operations-roster.test.ts src/operations-export.test.ts src/client-operating-model.test.ts src/client-operator-conflict.test.ts src/operations-search.test.ts src/dashboard-charts.test.ts",
     "build": "echo \"@reachinternational/utils built\""
   },
   "dependencies": {

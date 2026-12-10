@@ -39,37 +39,38 @@ AI agents MUST use exclusively these five standardized statuses:
 Every AI task response involving code changes MUST conclude with this standardized markdown report block:
 
 ```markdown
-### Test Execution Report
-
-#### 1. Scope & Impact
-- **Files Modified**: `[list of modified files]`
+### Final QA Report
+- **Changes Implemented**: `[summary & modified files]`
 - **Affected Packages**: `[apps/web, apps/mobile, packages/..., supabase]`
-- **Execution Level**: `[Level 1 | Level 2 | Level 3]`
+- **Execution Level**: `[Level 1 (pnpm qa:l1) | Level 2 (pnpm qa:l2) | Level 3 (pnpm qa:l3)]`
 
-#### 2. Verification Battery Executed
-
+#### Tests Executed & Results
 | Domain | Command Executed | Status | Evidence / Summary |
 |---|---|---|---|
-| Static Types | `pnpm typecheck` | PASS | 0 errors across 9 workspace packages |
-| Code Quality | `pnpm lint` | PASS | 0 warnings, zero console.log statements |
-| Unit Tests | `pnpm --filter @reachinternational/... test` | PASS | X/X subtests passed (Y ms) |
-| Mobile Verifier | `node apps/mobile/test/run-tests.mjs` | PASS | 357/357 scenarios passed |
-| Typography Guard | `node scripts/check-typography.mjs` | PASS | 0 raw typography properties found |
-| Touch Ergonomics | `node scripts/test-touch-haptics.mjs` | PASS | All 44px targets and haptics verified |
-| Database Integrity | `node supabase/verify_seed.mjs` | PASS | Seed data verified, 0 broken FKs |
-| Security & RLS | `node supabase/tests/...` | PASS | Multi-role RLS negative tests pass |
-| Responsive / UX | Manual / DevTools Audit | PASS | 320px, 360px, 768px, 1440px (Zero overflow) |
-| Parity Audit | `node scripts/test-parity-rules-and-skills.mjs` | PASS | Web & Mobile parity verified |
+| Secret Hygiene | `pnpm qa:secrets` | PASS | 0 leaked secrets or boundary violations |
+| Static Types | `pnpm typecheck` | PASS | 0 errors across 7 workspace projects |
+| Code Quality | `pnpm lint` | PASS | 0 errors |
+| Unit & Regression | `pnpm test` | PASS | X/X suites passed |
+| Web E2E / A11y / Sec | `pnpm qa:e2e` | PASS | Playwright + axe-core + security headers |
+| Mobile Verifier | `node apps/mobile/test/run-tests.mjs` | PASS | 377+/377+ scenarios passed |
+| Mobile E2E (Maestro) | `pnpm qa:maestro` | PASS / BLOCKED | Static YAML + device run or honest BLOCKED reason |
+| Database & RLS | `pnpm qa:pgtap` & `node supabase/verify_seed.mjs` | PASS | 24/24 pgTAP + seed integrity |
+| Performance (LHCI) | `pnpm qa:lighthouse` | PASS / NOT RUN | Core Web Vitals & scores |
+| OWASP ZAP | `pnpm qa:zap` | PASS / BLOCKED | Baseline security scan |
 
-#### 3. Platform Verification Specifics
-- **Web App**: `[Verified on Next.js 16.2 dev/build | Browser engine: Chromium/WebKit]`
-- **Android**: `[Verified on Node test harness / Android emulator]`
-- **iOS**: `[Verified on Node test harness | iOS Device: NOT RUN - No macOS device available]`
+#### Desktop / Tablet / Mobile & Theme Verification
+- **Viewports**: 320×568, 375×812, 430×932, 768×1024, 1024×768, 1366×768, 1440×900, 1920×1080 (Light & Dark themes, zero horizontal overflow).
+- **Web App**: `[Next.js 16.4 | Browsers: Chromium / Firefox / WebKit]`
+- **Android**: `[Node verifier / Maestro Android emulator]`
+- **iOS**: `[Node verifier | Physical/Simulator: NOT RUN - No macOS device available]`
 
-#### 4. Security & Risk Assessment
+#### Security, Performance & Reports
 - **Environment**: Development Project (`vlmxciuogczumumrwyot`) — Production untouched.
-- **Secret Scan**: Verified 0 credentials, secrets, or API keys in diff.
-- **Remaining Risks**: `[None | Explicit description of deferred edge cases]`
+- **Security Findings**: `[Summary of RLS, RBAC, headers, secret scan, pnpm audit]`
+- **Performance Findings**: `[Summary of Core Web Vitals, bundle sizes, query latency]`
+- **Reports & Screenshots**: `[reports/qa-report-latest.md, apps/web/playwright-report/]`
+- **Failed / Unexecuted Tests & Reasons**: `[Explicit list with BLOCKED / NOT RUN reasons]`
+- **Remaining Risks & Recommended Fixes**: `[None | Explicit risks & next actions]`
 ```
 
 ---

@@ -445,6 +445,7 @@ export function EquipmentAdminTableClient({
                                 src={item.primary_image_url}
                                 alt={item.model_name}
                                 fill
+                                sizes="48px"
                                 className="object-cover"
                               />
                             ) : (

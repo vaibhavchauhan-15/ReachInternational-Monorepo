@@ -86,25 +86,28 @@ Every route, component, and query must comply with these strict budgets:
 
 ## 6. Recommended Tools
 
-- **Web Performance**: Lighthouse CI, Next.js Bundle Analyzer (`@next/bundle-analyzer`), Chrome DevTools Performance panel
+- **Web Performance**: Lighthouse CI (`apps/web/lighthouserc.cjs`, `pnpm qa:lighthouse`), Next.js Bundle Analyzer (`@next/bundle-analyzer`), Chrome DevTools Performance panel
+- **Load & Concurrency**: k6 scenarios (`performance/load-test/scenarios/*.js`) and Node load benchmarks (`performance/load-test/scripts/run-load-benchmark.mjs`)
 - **Database Profiling**: PostgreSQL `EXPLAIN ANALYZE` via Supabase Studio or MCP tool
 - **Mobile Profiling**: React DevTools Profiler, Hermes CPU profiler
 
 ---
 
-## 7. Actual Project Commands
+## 6. Actual Project Commands
 
 ```bash
-# 1. Production web build (displays per-route bundle sizes and static/dynamic classification)
+# 1. Lighthouse CI Web Performance, A11y & SEO audit
+pnpm qa:lighthouse
+
+# 2. Node load benchmark harness (or k6 run performance/load-test/scenarios/mixed-fleet-workload.js)
+node performance/load-test/scripts/run-load-benchmark.mjs
+
+# 3. Production web build (displays per-route bundle sizes and static/dynamic classification)
 pnpm --filter @reachinternational/web build
 
-# 2. Check mobile operator dashboard optimization invariants
+# 4. Check mobile operator dashboard & navigation optimizations
 node apps/mobile/test/test-operator-dashboard-optimizations.mjs
-
-# 3. Test mobile running logs caching and list query efficiency
 node apps/mobile/test/test-running-logs-workflows.mjs
-
-# 4. Mobile screen transition and navigation performance check
 node apps/mobile/test/test-navigation-transitions.mjs
 ```
 

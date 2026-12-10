@@ -66,7 +66,7 @@ export const MonitorTable = React.memo(function MonitorTable({
             >
               <div className="flex items-center gap-1">
                 <span>Timing</span>
-                <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400">
+                <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400">
                   {sort === "time_asc" ? "↑" : "↓"}
                 </span>
               </div>
@@ -111,17 +111,17 @@ export const MonitorTable = React.memo(function MonitorTable({
                     {isUnassigned ? (
                       <div>
                         {isBreakdown ? (
-                          <div className="flex items-center gap-1.5 font-medium text-rose-600 dark:text-rose-400">
+                          <div className="flex items-center gap-1.5 font-medium text-rose-700 dark:text-rose-400">
                             <AlertCircle size={12} />
                             <span>Unassigned (Breakdown)</span>
                           </div>
                         ) : isMaintenance ? (
-                          <div className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
+                          <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-400">
                             <Wrench size={12} />
                             <span>Unassigned (Maintenance)</span>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
+                          <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-400">
                             <AlertCircle size={12} />
                             <span>Unassigned</span>
                           </div>

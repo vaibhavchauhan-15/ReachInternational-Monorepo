@@ -9,6 +9,7 @@ const navItemPath = path.resolve('apps/web/components/layout/sidebar/NavigationI
 const sidebarPath = path.resolve('apps/web/components/ui/Sidebar.tsx');
 const quickAccessPath = path.resolve('apps/web/components/layout/sidebar/QuickAccessTrigger.tsx');
 const userProfilePath = path.resolve('apps/web/components/layout/sidebar/UserProfileDropdown.tsx');
+const userProfileCardPath = path.resolve('apps/web/components/profile/UserProfileCard.tsx');
 const headerPath = path.resolve('apps/web/components/layout/sidebar/SidebarHeader.tsx');
 
 const appSidebarPath = path.resolve('apps/web/components/layout/AppSidebar.tsx');
@@ -18,6 +19,7 @@ const navItemCode = fs.readFileSync(navItemPath, 'utf8');
 const sidebarCode = fs.readFileSync(sidebarPath, 'utf8');
 const quickAccessCode = fs.readFileSync(quickAccessPath, 'utf8');
 const userProfileCode = fs.readFileSync(userProfilePath, 'utf8');
+const userProfileCardCode = fs.readFileSync(userProfileCardPath, 'utf8');
 const headerCode = fs.readFileSync(headerPath, 'utf8');
 const appSidebarCode = fs.readFileSync(appSidebarPath, 'utf8');
 const cmdPaletteCode = fs.readFileSync(cmdPalettePath, 'utf8');
@@ -95,6 +97,45 @@ if (!appSidebarCode.includes('.toLowerCase() === "k"') || !appSidebarCode.includ
   process.exit(1);
 }
 console.log('  ✓ 9. AppSidebar wires global Ctrl+K / Cmd+K shortcut with userRole RBAC and reliable input focus');
+
+// 11. Verify UserProfileCard removes duplicate /settings link and formats clean Geist Account menu
+if (
+  userProfileCardCode.includes('href="/settings"') ||
+  !userProfileCardCode.includes('href="/profile"') ||
+  !userProfileCardCode.includes('View Profile') ||
+  !userProfileCardCode.includes('Sign Out') ||
+  !userProfileCode.includes('SIDEBAR_WIDTH_COLLAPSED')
+) {
+  console.error('❌ FAIL: UserProfileCard must omit duplicate /settings link and keep clean View Profile + Sign Out sections');
+  process.exit(1);
+}
+console.log('  ✓ 10. Account menu removes duplicate /settings link and uses clean Geist header/actions/footer structure');
+
+// 12. Verify smooth 360ms cubic-bezier(0.32,0.72,0,1) sidebar open/close animations & double-rAF popover entrance
+const appShellCode = fs.readFileSync(path.resolve('apps/web/components/layout/AppShellClient.tsx'), 'utf8');
+if (
+  !sidebarCode.includes('duration-[360ms]') ||
+  !sidebarCode.includes('cubic-bezier(0.32,0.72,0,1)') ||
+  !sidebarCode.includes('transition-[padding,gap]') ||
+  !appShellCode.includes('duration-[360ms]') ||
+  !quickAccessCode.includes('w-[186px]') ||
+  !quickAccessCode.includes('duration-[360ms]') ||
+  !navItemCode.includes('isOpen={collapsed && isFlyoutOpen}') ||
+  !userProfileCode.includes('requestAnimationFrame(() => {\n        raf2 = requestAnimationFrame') &&
+  !userProfileCode.includes('requestAnimationFrame(() => {\r\n        raf2 = requestAnimationFrame')
+) {
+  console.error('❌ FAIL: Sidebar smooth open/close animation contracts are missing');
+  process.exit(1);
+}
+console.log('  ✓ 11. Sidebar components implement synchronized 360ms fluid open/close animations & double-rAF popover entrance');
+
+// 13. Verify scroll.css places global :where(*) scrollbar rules inside @layer base so Tailwind transition-* utilities are never clobbered
+const scrollCssCode = fs.readFileSync(path.resolve('apps/web/components/ui/scroll/scroll.css'), 'utf8');
+if (!scrollCssCode.includes('@layer base') || !scrollCssCode.includes('@layer theme, base, components, utilities;')) {
+  console.error('❌ FAIL: scroll.css must wrap global :where(*) rules inside @layer base below @layer utilities');
+  process.exit(1);
+}
+console.log('  ✓ 12. scroll.css layers global :where(*) rules inside @layer base so Tailwind transition utilities apply cleanly');
 
 console.log('================================================================');
 console.log('  ALL SIDEBAR COLLAPSED ALIGNMENT CHECKS PASSED (100%)');

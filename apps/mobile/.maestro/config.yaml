@@ -1,0 +1,6 @@
+appId: com.reachinternational.app
+flows:
+  - "01-auth-login.yaml"
+  - "02-navigation-and-theme.yaml"
+  - "03-operations-and-sheets.yaml"
+  - "04-offline-and-sync.yaml"

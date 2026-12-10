@@ -5,21 +5,21 @@ import { EmptyState } from '../../ui/EmptyState';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { ManagerDashboardDTO } from '@reachinternational/types';
 import {
-  ActionGrid,
-  SectionEyebrow,
-  KPIGrid,
-  KPICard,
-  PrimaryAction,
-} from '../shared';
+  formatChartHours,
+  mapTimeframeEntries,
+  pickTimeframeField,
+} from '@reachinternational/utils';
+import { SectionEyebrow } from '../shared';
 import {
-  Wrench,
-  Gauge,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  Layers,
-  FileSpreadsheet,
-} from '../../ui/icon';
+  AnalyticsCard,
+  AnalyticsGrid,
+  AnalyticsGridItem,
+  DailyTrendAreaChart,
+  ShiftOutcomesBarChart,
+  CompositionDonutChart,
+  DistributionHistogramChart,
+  HorizontalRankBarChart,
+} from '../charts';
 
 export interface ManagerDashboardCardProps {
   data: ManagerDashboardDTO | null;
@@ -37,12 +37,107 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
   const activeAssignments = data?.activeAssignments ?? 0;
   const todayLogs = data?.operationsToday?.totalLogs ?? 0;
   const todayHours = data?.operationsToday?.totalHours ?? 0;
+  const analytics = data?.analytics;
+
+  const dailyTrend = analytics?.dailyTrend ?? [];
+  const fleetStatus = analytics?.fleetStatus ?? [];
+  const meterAgeHistogram = analytics?.meterAgeHistogram ?? [];
+  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
+  const topClients = analytics?.topClients ?? [];
+  const byTf = analytics?.byTimeframe;
+
+  const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
+  const fleetByTf = pickTimeframeField(byTf, 'fleetStatus');
+  const meterAgeByTf = pickTimeframeField(byTf, 'meterAgeHistogram');
+  const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
+  const topClientsByTf = pickTimeframeField(byTf, 'topClients');
+
+  const monthSummary = byTf?.month?.summary;
+  const topClientsTotalHours = topClients.reduce((sum, c) => sum + c.value, 0);
+  const rentPct = totalFleet > 0 ? Math.round((rentedFleet / totalFleet) * 100) : 0;
+
+  const trendKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: formatChartHours(s.summary.runningHours),
+    badges: [
+      { label: 'Entries', value: s.summary.logs, tone: 'info' as const, href: '/running-logs' },
+      {
+        label: 'Overtime',
+        value: formatChartHours(s.summary.overtimeHours ?? 0),
+        tone: (s.summary.overtimeHours ?? 0) > 0 ? ('warning' as const) : ('neutral' as const),
+      },
+      { label: 'Active Shifts', value: activeAssignments, tone: 'primary' as const, href: '/operations' },
+    ],
+  }));
+
+  const fleetKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: `${s.summary.rentPct}%`,
+    unit: 'Rented',
+    badges: [
+      { label: 'Spare', value: s.summary.spareMachines, tone: 'warning' as const },
+      { label: 'Available', value: s.summary.availableMachines ?? 0, tone: 'info' as const },
+      {
+        label: 'Breakdowns',
+        value: s.summary.breakdownMachines,
+        tone: s.summary.breakdownMachines > 0 ? ('error' as const) : ('success' as const),
+      },
+    ],
+  }));
+
+  const outcomesKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.logs,
+    unit: 'Entries',
+    badges: [
+      {
+        label: 'Breakdowns',
+        value: s.summary.breakdowns ?? 0,
+        tone: (s.summary.breakdowns ?? 0) > 0 ? ('error' as const) : ('success' as const),
+      },
+      {
+        label: 'Overtime',
+        value: s.summary.overtimeEntries ?? 0,
+        tone: (s.summary.overtimeEntries ?? 0) > 0 ? ('warning' as const) : ('neutral' as const),
+      },
+      {
+        label: 'Standby',
+        value: s.summary.standbyEntries ?? 0,
+        tone: (s.summary.standbyEntries ?? 0) > 0 ? ('info' as const) : ('neutral' as const),
+      },
+    ],
+  }));
+
+  const clientsKpiByTf = mapTimeframeEntries(byTf, (s) => {
+    const sumHours = s.topClients.reduce((acc, c) => acc + c.value, 0);
+    return {
+      value: formatChartHours(sumHours),
+      badges: [
+        {
+          label: 'Active Clients',
+          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || s.summary.activeClients}`,
+          tone: s.summary.activeClients > 0 ? ('info' as const) : ('neutral' as const),
+          href: '/clients',
+        },
+      ],
+    };
+  });
+
+  const shiftHistKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.shiftCount,
+    unit: 'Entries',
+  }));
+
+  const meterKpiByTf = mapTimeframeEntries(byTf, (s) => ({
+    value: s.summary.fleetCount,
+    unit: 'Units',
+    badges:
+      (s.summary.highWearMachines ?? 0) > 0
+        ? [{ label: '≥6k h Wear', value: s.summary.highWearMachines ?? 0, tone: 'warning' as const, href: '/machines' }]
+        : undefined,
+  }));
 
   const hasNoFleetData = totalFleet === 0 && activeAssignments === 0;
 
   return (
     <View style={styles.container}>
-      {/* Empty State when manager fleet is empty */}
       {hasNoFleetData && (
         <View style={styles.section}>
           <EmptyState
@@ -56,89 +151,156 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
         </View>
       )}
 
-      {/* Fleet Utilization KPIs */}
       <View style={styles.section}>
-        <SectionEyebrow>Fleet Utilization Breakdown</SectionEyebrow>
-        <KPIGrid columns={5}>
-          <KPICard
-            label="Total Fleet"
-            value={totalFleet}
-            icon={Wrench}
-            variant="default"
-            href="/machines"
-          />
-          <KPICard
-            label="On Rent"
-            value={rentedFleet}
-            icon={CheckCircle2}
-            variant="success"
-            href="/machines"
-          />
-          <KPICard
-            label="Active Shifts"
-            value={activeAssignments}
-            icon={Layers}
-            variant="info"
-            href="/operations"
-          />
-          <KPICard
-            label="Spare / Idle"
-            value={spareFleet}
-            icon={Clock}
-            variant="warning"
-            href="/machines"
-          />
-          <KPICard
-            label="Breakdowns"
-            value={breakdownFleet}
-            icon={AlertTriangle}
-            variant={breakdownFleet > 0 ? 'error' : 'default'}
-            href="/operations"
-          />
-        </KPIGrid>
-      </View>
+        <SectionEyebrow>Fleet Utilization &amp; Production Analytics</SectionEyebrow>
+        <AnalyticsGrid>
+          <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+            <AnalyticsCard
+              title="Daily Running & Overtime Hours"
+              kpiValue={formatChartHours(monthSummary?.runningHours ?? todayHours)}
+              href="/running-logs"
+              showTimeframeSelector
+              kpiByTimeframe={trendKpiByTf}
+              badges={[
+                { label: 'Entries', value: monthSummary?.logs ?? todayLogs, tone: 'info', href: '/running-logs' },
+                {
+                  label: 'Overtime',
+                  value: formatChartHours(monthSummary?.overtimeHours ?? 0),
+                  tone: (monthSummary?.overtimeHours ?? 0) > 0 ? 'warning' : 'neutral',
+                },
+                { label: 'Active Shifts', value: activeAssignments, tone: 'primary', href: '/operations' },
+              ]}
+            >
+              <DailyTrendAreaChart mode="hours" data={dailyTrend} byTimeframe={dailyTrendByTf} />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
 
-      {/* Today's Operational Running Hours */}
-      <View style={styles.section}>
-        <SectionEyebrow>Today's Production &amp; Running Meter</SectionEyebrow>
-        <KPIGrid columns={2}>
-          <KPICard
-            label="Logs Submitted Today"
-            value={todayLogs}
-            icon={FileSpreadsheet}
-            variant="default"
-            href="/running-logs"
-          />
-          <KPICard
-            label="Running Hours Today"
-            value={`${todayHours.toFixed(1)} hrs`}
-            icon={Gauge}
-            variant="info"
-            href="/running-logs"
-          />
-        </KPIGrid>
-      </View>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+            <AnalyticsCard
+              title="Fleet Commercial Utilization"
+              kpiValue={`${monthSummary?.rentPct ?? rentPct}%`}
+              kpiUnit="Rented"
+              href="/machines"
+              showTimeframeSelector
+              kpiByTimeframe={fleetKpiByTf}
+              badges={[
+                { label: 'Spare', value: monthSummary?.spareMachines ?? spareFleet, tone: 'warning' },
+                { label: 'Available', value: monthSummary?.availableMachines ?? 0, tone: 'info' },
+                {
+                  label: 'Breakdowns',
+                  value: monthSummary?.breakdownMachines ?? breakdownFleet,
+                  tone: (monthSummary?.breakdownMachines ?? breakdownFleet) > 0 ? 'error' : 'success',
+                },
+              ]}
+            >
+              <CompositionDonutChart
+                items={fleetStatus}
+                byTimeframe={fleetByTf}
+                centerValue={monthSummary?.fleetCount ?? totalFleet}
+                centerLabel="FLEET"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
 
-      {/* Primary Management Actions */}
-      <View style={styles.section}>
-        <SectionEyebrow>Operations Management</SectionEyebrow>
-        <ActionGrid columns={2}>
-          <PrimaryAction
-            title="Daily Operations Review"
-            description="Examine shift logs, running hours, and site location records"
-            href="/operations"
-            icon={FileSpreadsheet}
-            variant="primary"
-          />
-          <PrimaryAction
-            title="Machinery Fleet Roster"
-            description="Reassign equipment, update rental status, and track maintenance"
-            href="/machines"
-            icon={Wrench}
-            variant="secondary"
-          />
-      </ActionGrid>
- </View>
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Daily Entries & Breakdown Incidents"
+              kpiValue={monthSummary?.logs ?? todayLogs}
+              kpiUnit="Entries"
+              href="/operations"
+              showTimeframeSelector
+              kpiByTimeframe={outcomesKpiByTf}
+              badges={[
+                {
+                  label: 'Breakdowns',
+                  value: monthSummary?.breakdowns ?? breakdownFleet,
+                  tone: (monthSummary?.breakdowns ?? breakdownFleet) > 0 ? 'error' : 'success',
+                },
+                {
+                  label: 'Overtime',
+                  value: monthSummary?.overtimeEntries ?? 0,
+                  tone: (monthSummary?.overtimeEntries ?? 0) > 0 ? 'warning' : 'neutral',
+                },
+                {
+                  label: 'Standby',
+                  value: monthSummary?.standbyEntries ?? 0,
+                  tone: (monthSummary?.standbyEntries ?? 0) > 0 ? 'info' : 'neutral',
+                },
+              ]}
+            >
+              <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Running Hours by Client Worksite"
+              kpiValue={formatChartHours(topClientsTotalHours)}
+              href="/clients"
+              showTimeframeSelector
+              kpiByTimeframe={clientsKpiByTf}
+              badges={
+                byTf
+                  ? [
+                      {
+                        label: 'Active Clients',
+                        value: `${monthSummary?.activeClients ?? topClients.length}/${topClients.length || monthSummary?.totalClients || topClients.length}`,
+                        tone: (monthSummary?.activeClients ?? topClients.length) > 0 ? 'info' : 'neutral',
+                        href: '/clients',
+                      },
+                    ]
+                  : undefined
+              }
+            >
+              <HorizontalRankBarChart
+                items={topClients}
+                byTimeframe={topClientsByTf}
+                unit="h"
+                secondaryLabel="machines"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Operating Hours per Shift"
+              kpiValue={monthSummary?.shiftCount ?? activeAssignments}
+              kpiUnit="Entries"
+              href="/operations"
+              showTimeframeSelector
+              kpiByTimeframe={shiftHistKpiByTf}
+            >
+              <DistributionHistogramChart
+                bins={shiftHistogram}
+                byTimeframe={shiftHistByTf}
+                unitLabel="entries"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+
+          <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
+            <AnalyticsCard
+              title="Machine Hour-Meter Wear Distribution"
+              kpiValue={monthSummary?.fleetCount ?? totalFleet}
+              kpiUnit="Units"
+              href="/machines"
+              showTimeframeSelector
+              kpiByTimeframe={meterKpiByTf}
+              badges={
+                (monthSummary?.highWearMachines ?? 0) > 0
+                  ? [{ label: '≥6k h Wear', value: monthSummary?.highWearMachines ?? 0, tone: 'warning', href: '/machines' }]
+                  : undefined
+              }
+            >
+              <DistributionHistogramChart
+                bins={meterAgeHistogram}
+                byTimeframe={meterAgeByTf}
+                unitLabel="machines"
+              />
+            </AnalyticsCard>
+          </AnalyticsGridItem>
+        </AnalyticsGrid>
+      </View>
     </View>
   );
 };

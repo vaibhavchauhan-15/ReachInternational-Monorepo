@@ -1,0 +1,24 @@
+appId: com.reachinternational.app
+name: "02 — Navigation Tabs, Drawer & Settings"
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "Home|Operations|Shift"
+    timeout: 15000
+
+- tapOn:
+    text: "Machines"
+    optional: true
+- extendedWaitUntil:
+    visible: "Machines"
+    timeout: 10000
+
+- tapOn:
+    text: "More|Account"
+    optional: true
+- tapOn:
+    text: "Settings"
+    optional: true
+- scroll
+- back

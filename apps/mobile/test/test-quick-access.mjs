@@ -150,7 +150,7 @@ const mockItems = [
   { id: 'nav-users', title: 'User & Personnel Directory', category: 'Navigation', breadcrumb: 'Administration → Users', roles: ['super_admin', 'admin', 'manager', 'supervisor', 'hr'], keywords: ['users'] },
   { id: 'nav-payroll', title: 'Payroll & Compensation', category: 'Navigation', breadcrumb: 'Workforce → Payroll', roles: ['super_admin', 'admin', 'hr'], keywords: ['payroll'] },
   { id: 'nav-clients', title: 'Clients & Accounts Directory', category: 'Navigation', breadcrumb: 'Commercial → Clients', roles: ['super_admin', 'admin', 'manager', 'supervisor'], keywords: ['clients'] },
-  { id: 'nav-operations-today', title: "Today's Shift Monitor", category: 'Navigation', breadcrumb: "Operations → Today's Shifts", roles: ['super_admin', 'admin', 'manager', 'supervisor', 'hr'], keywords: ['today'] },
+  { id: 'nav-operations-today', title: "Today's Shift Monitor", category: 'Navigation', breadcrumb: "Operations → Today's Shifts", roles: ['super_admin', 'admin', 'manager', 'supervisor'], keywords: ['today'] },
   { id: 'nav-operations-entry', title: 'Operator Shift Entry', category: 'Navigation', breadcrumb: 'Operations → Shift Entry', roles: ['super_admin', 'admin', 'manager', 'supervisor', 'operator'], keywords: ['entry'] },
   { id: 'sys-motion-lab', title: 'Motion & Transitions Lab', category: 'System', breadcrumb: 'Diagnostics → Motion Lab', roles: ['super_admin', 'admin'], keywords: ['motion'] },
   { id: 'sys-toggle-theme', title: 'Switch to Dark Theme', category: 'System', breadcrumb: 'System → Appearance', keywords: ['theme'] },
@@ -176,6 +176,7 @@ assert(hrIds.includes('nav-payroll'), 'HR must see Payroll');
 assert(hrIds.includes('nav-users'), 'HR must see Users');
 assert(!hrIds.includes('nav-clients'), 'HR must NOT see Clients');
 assert(!hrIds.includes('nav-machines'), 'HR must NOT see Machines Directory');
+assert(!hrIds.includes('nav-operations-today'), "HR must NOT see Today's Shift Monitor (/operations)");
 console.log('  ✓ HR RBAC boundaries strictly enforced');
 
 // Manager checks

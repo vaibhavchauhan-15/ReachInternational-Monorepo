@@ -1,0 +1,286 @@
+"use client";
+
+import React, { useMemo, useRef } from "react";
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
+import { useReducedMotion } from "framer-motion";
+import type { DashboardSeriesItem, DashboardTimeframe } from "@reachinternational/types";
+import { allocatePercentagesTo100, formatChartNumber } from "@reachinternational/utils";
+import {
+  ChartTooltipPortal,
+  useInteractiveChartTooltip,
+} from "./ChartTooltip";
+import {
+  AnimatedChartNumber,
+  CHART_AXIS_COLOR,
+  CHART_LABEL_COLOR,
+  CHART_TONE_COLOR,
+  ChartTransitionContainer,
+  getTimeframeEmptyHint,
+  useAnalyticsTimeframe,
+  useChartMounted,
+  useIsCompactViewport,
+} from "./chart-theme";
+
+export interface CompositionDonutChartProps {
+  items: DashboardSeriesItem[];
+  byTimeframe?: Partial<Record<DashboardTimeframe, DashboardSeriesItem[]>>;
+  centerValue?: string | number;
+  centerByTimeframe?: Partial<Record<DashboardTimeframe, string | number>>;
+  centerLabel?: string;
+  unit?: string;
+  height?: number;
+}
+
+export function CompositionDonutChart({
+  items,
+  byTimeframe,
+  centerValue,
+  centerByTimeframe,
+  centerLabel = "TOTAL",
+  unit = "",
+  height = 200,
+}: CompositionDonutChartProps) {
+  const mounted = useChartMounted();
+  const isCompact = useIsCompactViewport();
+  const timeframe = useAnalyticsTimeframe();
+  const reduceMotion = Boolean(useReducedMotion());
+  const ringRef = useRef<HTMLDivElement>(null);
+
+  const {
+    rootRef,
+    active,
+    activeIndex,
+    showHover,
+    hideHover,
+    showFocus,
+    hideFocus,
+    toggleTap,
+  } = useInteractiveChartTooltip(timeframe);
+
+  const activeItems = useMemo(() => byTimeframe?.[timeframe] ?? items, [byTimeframe, timeframe, items]);
+  const total = useMemo(() => activeItems.reduce((acc, item) => acc + item.value, 0), [activeItems]);
+  const percentages = useMemo(
+    () => allocatePercentagesTo100(activeItems.map((i) => i.value), 0),
+    [activeItems]
+  );
+
+  // Pair non-zero slices with their canonical index in activeItems so active slice & legend stay 1:1
+  const nonZeroSlices = useMemo(
+    () =>
+      activeItems
+        .map((item, index) => ({ ...item, itemIndex: index, pct: percentages[index] ?? 0 }))
+        .filter((item) => item.value > 0),
+    [activeItems, percentages]
+  );
+
+  const resolvedCenterValue =
+    centerByTimeframe?.[timeframe] ?? (byTimeframe ? total : centerValue ?? total);
+  const resolvedHeight = isCompact ? Math.min(height, 172) : Math.min(height, 196);
+
+  const activeItem = activeIndex !== null ? activeItems[activeIndex] ?? null : null;
+  const activePct = activeIndex !== null ? percentages[activeIndex] ?? 0 : 0;
+  const unitText = unit ? ` ${unit}` : "";
+
+  if (!mounted) {
+    return (
+      <div
+        className="w-full rounded-[var(--radius-sm)] bg-[var(--color-hairline-soft)] animate-pulse motion-reduce:animate-none"
+        style={{ height: resolvedHeight }}
+      />
+    );
+  }
+
+  return (
+    <ChartTransitionContainer transitionKey={timeframe}>
+      {total === 0 || nonZeroSlices.length === 0 ? (
+        <div
+          className="w-full flex flex-col items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas)]/60 text-center px-4"
+          style={{ height: resolvedHeight }}
+        >
+          <p className="text-xs font-medium text-[var(--color-ink)]">
+            No distribution records for {getTimeframeEmptyHint(timeframe)}
+          </p>
+          <p className="text-[11px] text-[var(--color-body)] mt-0.5">
+            Breakdown slices populate as records become active.
+          </p>
+        </div>
+      ) : (
+        <div
+          ref={rootRef}
+          data-chart-interactive-root="true"
+          className="flex flex-col @[320px]:flex-row items-center gap-3"
+        >
+          <div
+            ref={ringRef}
+            className="relative w-[160px] @[320px]:w-[144px] shrink-0"
+            style={{ height: resolvedHeight }}
+          >
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <PieChart key={timeframe}>
+                <Pie
+                  data={nonZeroSlices}
+                  dataKey="value"
+                  nameKey="label"
+                  cx="50%"
+                  cy="50%"
+                  startAngle={90}
+                  endAngle={-270}
+                  innerRadius="60%"
+                  outerRadius="86%"
+                  paddingAngle={nonZeroSlices.length > 1 ? 2.5 : 0}
+                  stroke="none"
+                  isAnimationActive={!reduceMotion}
+                  animationBegin={60}
+                  animationDuration={560}
+                  animationEasing="ease-out"
+                  onMouseEnter={(_, sliceIdx) => {
+                    const slice = nonZeroSlices[sliceIdx];
+                    if (slice) showHover(slice.itemIndex, ringRef.current);
+                  }}
+                  onMouseLeave={hideHover}
+                  onClick={(_, sliceIdx) => {
+                    const slice = nonZeroSlices[sliceIdx];
+                    if (slice) toggleTap(slice.itemIndex, ringRef.current);
+                  }}
+                >
+                  {nonZeroSlices.map((slice) => {
+                    const isSelected = activeIndex === slice.itemIndex;
+                    const hasSelection = activeIndex !== null;
+                    return (
+                      <Cell
+                        key={slice.key}
+                        fill={CHART_TONE_COLOR[slice.tone]}
+                        fillOpacity={!hasSelection || isSelected ? 1 : 0.35}
+                        stroke={isSelected ? "var(--color-ink)" : "transparent"}
+                        strokeWidth={isSelected ? 2 : 0}
+                        className="cursor-pointer outline-none"
+                      />
+                    );
+                  })}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+              <span className="text-xl font-bold tabular-nums text-[var(--color-ink)] leading-none">
+                {activeItem ? (
+                  formatChartNumber(activeItem.value, 0)
+                ) : typeof resolvedCenterValue === "number" ? (
+                  <AnimatedChartNumber
+                    key={`${timeframe}-center-${resolvedCenterValue}`}
+                    value={resolvedCenterValue}
+                    durationMs={540}
+                  />
+                ) : (
+                  resolvedCenterValue
+                )}
+              </span>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-body)] mt-1 truncate max-w-[84px]">
+                {activeItem ? `${activePct}%` : centerLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full flex-1 min-w-0 space-y-1" role="group" aria-label={centerLabel}>
+            {activeItems.map((item, idx) => {
+              const pct = percentages[idx] ?? 0;
+              const isSelected = activeIndex === idx;
+              const isDimmed = activeIndex !== null && !isSelected;
+
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType !== "touch") {
+                      showHover(idx, ringRef.current);
+                    }
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType !== "touch") {
+                      hideHover();
+                    }
+                  }}
+                  onFocus={() => showFocus(idx, ringRef.current)}
+                  onBlur={hideFocus}
+                  onClick={() => toggleTap(idx, ringRef.current)}
+                  className={`w-full min-h-[36px] sm:min-h-[26px] flex items-center justify-between gap-2 px-2 py-0.5 rounded-[var(--radius-sm)] border text-xs text-left transition-colors touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+                    isSelected
+                      ? "bg-[var(--color-hairline-soft)] border-[var(--color-ink)]/25"
+                      : "border-transparent hover:bg-[var(--color-hairline-soft)]/70"
+                  } ${isDimmed ? "opacity-60" : "opacity-100"}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform ${
+                        isSelected ? "scale-125 ring-2 ring-[var(--color-ink)]/30" : ""
+                      }`}
+                      style={{ backgroundColor: CHART_TONE_COLOR[item.tone] }}
+                    />
+                    <span
+                      className={`truncate ${
+                        isSelected
+                          ? "font-semibold text-[var(--color-ink)]"
+                          : "font-medium text-[var(--color-body)]"
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                    <span className="font-semibold text-[var(--color-ink)]">
+                      {formatChartNumber(item.value, 0)}
+                      {unitText ? <span className="sr-only">{unitText}</span> : null}
+                    </span>
+                    <span
+                      className="text-[11px] w-9 text-right"
+                      style={{ color: isSelected ? CHART_LABEL_COLOR : CHART_AXIS_COLOR }}
+                    >
+                      {pct}%
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <ChartTooltipPortal
+            open={Boolean(active && activeItem)}
+            anchorRect={active?.anchorRect ?? null}
+            preferredSide="top"
+            title={activeItem?.label}
+            rows={
+              activeItem
+                ? [
+                    {
+                      key: activeItem.key,
+                      label: activeItem.label,
+                      value: `${formatChartNumber(activeItem.value, 0)}${unitText}`,
+                      percentage: `${activePct}%`,
+                      color: CHART_TONE_COLOR[activeItem.tone],
+                    },
+                  ]
+                : []
+            }
+            totalRow={
+              activeItem
+                ? {
+                    label: "Total",
+                    value: `${formatChartNumber(total, 0)}${unitText}`,
+                    percentage: "100%",
+                  }
+                : undefined
+            }
+          />
+        </div>
+      )}
+    </ChartTransitionContainer>
+  );
+}

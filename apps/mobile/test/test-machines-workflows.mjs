@@ -34,7 +34,6 @@ const machinesScreenPath = path.join(__dirname, 'app/(app)/machines.tsx');
 const machinesScreenContent = fs.readFileSync(machinesScreenPath, 'utf8');
 
 const machineCategoryModalPath = path.join(__dirname, 'components/machines/MachineCategoryModal.tsx');
-const machineCategoryModalContent = fs.readFileSync(machineCategoryModalPath, 'utf8');
 
 const deleteMachineDialogPath = path.join(__dirname, 'components/machines/DeleteMachineDialog.tsx');
 const deleteMachineDialogContent = fs.readFileSync(deleteMachineDialogPath, 'utf8');
@@ -122,13 +121,6 @@ assert(
 
 // 8. Zero Alert.alert in Machine Modals
 assert(
-  !machineCategoryModalContent.includes('Alert.alert') &&
-  machineCategoryModalContent.includes('<ConfirmDialog') &&
-  machineCategoryModalContent.includes('title={`Delete Category'),
-  'MachineCategoryModal replaces Alert.alert with ConfirmDialog'
-);
-
-assert(
   !deleteMachineDialogContent.includes('Alert.alert') &&
   deleteMachineDialogContent.includes('<ConfirmDialog') &&
   deleteMachineDialogContent.includes('variant="danger"'),
@@ -142,12 +134,12 @@ assert(
   'machines.tsx constrains scrollContent with maxWidth: 1200 and alignSelf: center for wide viewports'
 );
 
-// 10. Category Modal Management Integration
+// 10. Legacy dropped machine_categories modal removed (Web-Mobile parity)
 assert(
-  machinesScreenContent.includes('<MachineCategoryModal') &&
-  machinesScreenContent.includes('categoryModalOpen') &&
-  machinesScreenContent.includes('manage-categories'),
-  'machines.tsx integrates MachineCategoryModal with header action for fleet administrators'
+  !fs.existsSync(machineCategoryModalPath) &&
+  !machinesScreenContent.includes('<MachineCategoryModal') &&
+  !machinesScreenContent.includes('manage-categories'),
+  'machines.tsx removes dead MachineCategoryModal querying dropped public.machine_categories (parity with Web)'
 );
 
 // 11. TanStack Query v5 Server State & RPC Aggregation

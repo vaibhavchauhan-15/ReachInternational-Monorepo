@@ -249,7 +249,7 @@ export function EquipmentEditorFormClient({
               </span>
             </div>
             <p className="text-xs text-[var(--color-mute)]">
-              {initialModel ? `Version ${initialModel.version} • Last updated ${new Date(initialModel.updated_at).toLocaleDateString()}` : "New machine draft configuration"}
+              {initialModel ? `Version ${initialModel.version} • Last updated ${new Date(initialModel.updated_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` : "New machine draft configuration"}
             </p>
           </div>
         </div>
@@ -770,7 +770,7 @@ export function EquipmentEditorFormClient({
               />
               <div className="relative w-16 h-12 rounded-lg overflow-hidden border border-[var(--color-hairline)] shrink-0 bg-neutral-100 dark:bg-neutral-900">
                 {primaryImageUrl && (
-                  <Image src={primaryImageUrl} alt="Preview" fill className="object-cover" />
+                  <Image src={primaryImageUrl} alt="Preview" fill sizes="(max-width: 768px) 100vw, 400px" className="object-cover" />
                 )}
               </div>
             </div>

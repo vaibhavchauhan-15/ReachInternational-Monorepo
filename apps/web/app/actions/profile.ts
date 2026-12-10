@@ -552,7 +552,7 @@ export async function getMyPendingProfileChangeRequest(): Promise<ProfileChangeR
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("profile_change_requests")
-      .select("*")
+      .select("id, user_id, requester_role, current_data, requested_data, target_approver_role, status, reviewed_by, reviewed_at, rejection_reason, created_at, updated_at")
       .eq("user_id", currentUser.id)
       .eq("status", "pending")
       .order("created_at", { ascending: false })

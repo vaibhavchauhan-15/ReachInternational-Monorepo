@@ -76,7 +76,7 @@ export function EquipmentCategoryCard({
       </div>
 
       {/* Action Row */}
-      <div className="px-3.5 pb-2 sm:px-4 sm:pb-3 pt-0 flex items-center justify-between text-xs font-semibold text-[#0284c7] dark:text-[#38bdf8]">
+      <div className="px-3.5 pb-2 sm:px-4 sm:pb-3 pt-0 flex items-center justify-between text-xs font-semibold text-[#0369a1] dark:text-[#38bdf8]">
         <span>Explore category</span>
         <div className="w-6 h-6 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-700 dark:text-neutral-200 group-hover:bg-[#0284c7] group-hover:text-white transition-all duration-300 group-hover:translate-x-0.5">
           <ArrowRight className="size-3" />

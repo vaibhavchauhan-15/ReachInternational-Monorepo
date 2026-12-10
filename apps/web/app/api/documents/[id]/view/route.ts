@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDocumentViewUrlAction } from "@/app/actions/documents";
+import { getCurrentUserOrNull } from "@/lib/dal";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,20 @@ export async function GET(
       return NextResponse.json(
         { success: false, error: "Valid Document ID is required" },
         { status: 400 }
+      );
+    }
+
+    const user = await getCurrentUserOrNull();
+    if (!user?.id) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+    if (user.status !== "active") {
+      return NextResponse.json(
+        { success: false, error: "Forbidden" },
+        { status: 403 }
       );
     }
 

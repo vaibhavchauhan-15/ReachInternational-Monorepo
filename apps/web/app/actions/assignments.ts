@@ -360,7 +360,12 @@ export async function getOperatorProfileShiftAction(
   profileShift: { startTime: string; endTime: string; displayString: string } | null;
 }> {
   try {
-    if (!operatorId) return { profileShift: null };
+    if (!operatorId || !isValidUuid(operatorId)) return { profileShift: null };
+
+    const caller = await requireRole("admin", "super_admin", "manager", "supervisor", "operator");
+    if (caller.role === "operator" && caller.id !== operatorId) {
+      return { profileShift: null };
+    }
 
     const supabase = createSupabaseAdminClient();
     const { data: user } = await supabase
@@ -394,8 +399,9 @@ export async function getMachineActiveAssignmentsAction(
   machineId: string
 ): Promise<{ assignments: OperatorMachineAssignment[] }> {
   try {
-    if (!machineId) return { assignments: [] };
+    if (!machineId || !isValidUuid(machineId)) return { assignments: [] };
 
+    await requireRole("admin", "super_admin", "manager", "supervisor", "operator");
     const supabase = createSupabaseAdminClient();
     const todayDate = (new Date()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const { data, error } = await supabase
@@ -590,7 +596,7 @@ export async function updateAssignmentAction(payload: {
     revalidateTag(TAGS.machineDetail(existing.machine_id), "max");
     revalidateTag(TAGS.operationAssignmentDetail(existing.machine_id), "max");
 
-    return { success: true, data: { success: true, assignmentId: payload.assignmentId } };
+    return { success: true, data: { success: true, assignmentId: resultAssignmentId } };
   } catch (err: unknown) {
     if (err instanceof Error && (err.message.includes("NEXT_REDIRECT") || err.name === "NEXT_REDIRECT")) {
       throw err;
@@ -722,56 +728,7 @@ export async function getOperatorActiveAssignmentsAction(
     await requireRole("admin", "super_admin", "manager", "supervisor");
     const supabase = createSupabaseAdminClient();
 
-    // 1. Fetch Operator Info
-    const { data: opUser, error: opErr } = await supabase
-      .from("users")
-      .select("id, full_name, phone, email, role, supervisor_id")
-      .eq("id", operatorId)
-      .maybeSingle();
-
-    if (opErr || !opUser) {
-      return { success: false, error: opErr?.message || "Operator not found." };
-    }
-
-    // 2. Fetch Supervisors from all authoritative sources (junction table + direct users.supervisor_id)
-    const supervisorMap = new Map<string, { id: string; full_name: string; phone: string | null; email: string | null }>();
-
-    // A. user_supervisors junction table
-    const { data: supsData } = await supabase
-      .from("user_supervisors")
-      .select("supervisor:users!user_supervisors_supervisor_id_fkey(id, full_name, phone, email)")
-      .eq("user_id", operatorId);
-
-    (supsData || []).forEach((item: any) => {
-      const s = item.supervisor;
-      if (s && s.id) {
-        supervisorMap.set(s.id, {
-          id: s.id,
-          full_name: s.full_name || "Supervisor",
-          phone: s.phone || null,
-          email: s.email || null,
-        });
-      }
-    });
-
-    // B. Direct users.supervisor_id on operator profile
-    if (opUser.supervisor_id && !supervisorMap.has(opUser.supervisor_id)) {
-      const { data: directSup } = await supabase
-        .from("users")
-        .select("id, full_name, phone, email")
-        .eq("id", opUser.supervisor_id)
-        .maybeSingle();
-      if (directSup && directSup.id) {
-        supervisorMap.set(directSup.id, {
-          id: directSup.id,
-          full_name: directSup.full_name || "Supervisor",
-          phone: directSup.phone || null,
-          email: directSup.email || null,
-        });
-      }
-    }
-
-    // 3. Fetch the operator's machine assignments that are effective on the selected date
+    // 1. Fetch Operator Info, user_supervisors junction, and effective machine assignments in parallel
     const todayDate = resolveAssignmentDate(targetDate);
     let assQuery = supabase
       .from("operator_machine_assignments")
@@ -805,16 +762,47 @@ export async function getOperatorActiveAssignmentsAction(
       assQuery = assQuery.eq("is_active", true);
     }
 
-    const { data: rawAssignments, error: assErr } = await assQuery;
+    const [{ data: opUser, error: opErr }, { data: supsData }, { data: rawAssignments, error: assErr }] =
+      await Promise.all([
+        supabase
+          .from("users")
+          .select("id, full_name, phone, email, role, supervisor_id")
+          .eq("id", operatorId)
+          .maybeSingle(),
+        supabase
+          .from("user_supervisors")
+          .select("supervisor:users!user_supervisors_supervisor_id_fkey(id, full_name, phone, email)")
+          .eq("user_id", operatorId),
+        assQuery,
+      ]);
+
+    if (opErr || !opUser) {
+      return { success: false, error: opErr?.message || "Operator not found." };
+    }
 
     if (assErr) {
       return { success: false, error: assErr.message };
     }
 
-    const allAssignmentMachines = [...(rawAssignments || []).map((r: any) => r.machine).filter(Boolean)];
+    // 2. Collect Supervisors from junction table + direct users.supervisor_id + machine supervisors in one query
+    const supervisorMap = new Map<string, { id: string; full_name: string; phone: string | null; email: string | null }>();
+    (supsData || []).forEach((item: any) => {
+      const s = item.supervisor;
+      if (s && s.id) {
+        supervisorMap.set(s.id, {
+          id: s.id,
+          full_name: s.full_name || "Supervisor",
+          phone: s.phone || null,
+          email: s.email || null,
+        });
+      }
+    });
 
-    // C. Also collect site supervisors assigned to the operator's machines
+    const allAssignmentMachines = [...(rawAssignments || []).map((r: any) => r.machine).filter(Boolean)];
     const missingSupIds = new Set<string>();
+    if (opUser.supervisor_id && !supervisorMap.has(opUser.supervisor_id)) {
+      missingSupIds.add(opUser.supervisor_id);
+    }
     allAssignmentMachines.forEach((m: any) => {
       if (!m) return;
       if (m.current_supervisor_id && !supervisorMap.has(m.current_supervisor_id)) {

@@ -113,7 +113,9 @@ export function SettingsClient({
         const supabase = createSupabaseBrowserClient();
         const { data } = await supabase
           .from("user_notification_preferences")
-          .select("*")
+          .select(
+            "push_enabled, shift_reminders, breakdown_alerts, assignment_alerts, admin_alerts, payroll_alerts, quiet_hours_enabled"
+          )
           .eq("user_id", user.id)
           .maybeSingle();
 
@@ -463,7 +465,7 @@ export function SettingsClient({
                 />
               </div>
               <div className="border border-emerald-500/20 flex items-start gap-2.5 rounded-md bg-emerald-500/[0.06] dark:bg-emerald-500/10 p-3">
-                <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+                <ShieldCheck size={16} className="text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
                 <div className="space-y-0.5 text-left">
                   <p className="text-xs font-semibold text-[var(--color-ink)]">
                     Security Alerts: Always On
@@ -482,7 +484,7 @@ export function SettingsClient({
           {/* CARD 4: SECURITY & CREDENTIALS */}
           <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] hover:border-[var(--color-faint)]/60 transition-[border-color,box-shadow] duration-200 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/15">
+              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/15">
                 <Lock size={16} />
               </div>
               <div>
@@ -528,7 +530,7 @@ export function SettingsClient({
               </div>
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[var(--color-mute)]">Data Protection:</span>
-                <span className="font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                <span className="font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                   <CheckCircle2 size={12} /> Supabase RLS Active
                 </span>
               </div>
@@ -592,7 +594,7 @@ export function SettingsClient({
       {/* ========================================================================= */}
       <div className="border border-rose-500/20 bg-rose-500/[0.03] rounded-lg p-4 sm:p-5 shadow-[var(--shadow-whisper)] space-y-3.5">
         <div>
-          <h3 className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+          <h3 className="text-sm font-semibold text-rose-700 dark:text-rose-400">
             Danger Zone
           </h3>
           <p className="text-[11px] text-[var(--color-mute)] mt-0.5">
@@ -612,7 +614,7 @@ export function SettingsClient({
           ) : (
             <Link
               href="/delete-account"
-              className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto h-11 sm:h-9 px-3.5 rounded-sm border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 active:scale-[0.985] text-xs font-semibold text-rose-600 dark:text-rose-400 transition-[background-color,transform] duration-150 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto h-11 sm:h-9 px-3.5 rounded-sm border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 active:scale-[0.985] text-xs font-semibold text-rose-700 dark:text-rose-400 transition-[background-color,transform] duration-150 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5 text-rose-500 shrink-0" />
               <span>Delete Account</span>
@@ -652,7 +654,7 @@ export function SettingsClient({
         >
           <div className="space-y-4 pt-2">
             <div className="flex items-start gap-2.5 rounded-xl bg-sky-500/5 dark:bg-sky-500/10 p-3">
-              <ShieldCheck size={16} className="text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
+              <ShieldCheck size={16} className="text-sky-700 dark:text-sky-400 mt-0.5 shrink-0" />
               <p className="text-[11px] text-[var(--color-mute)] leading-tight">
                 Your browser will ask for permission next. Notification content never includes
                 salary, document or identity details. You can turn this off any time from Settings.
@@ -680,7 +682,7 @@ export function SettingsClient({
         >
           <form onSubmit={handlePasswordSubmit} className="space-y-4 pt-2">
             {passwordError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-start gap-2">
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-start gap-2">
                 <XCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
                 <span>{passwordError}</span>
               </div>
