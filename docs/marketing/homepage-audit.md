@@ -81,3 +81,142 @@ The current homepage renders **11 stacked sections** totaling ~9,200px on 1440px
 1. **Equipment Sales** (`Solution World 2`): No dedicated showroom / brand-new OEM handover or pre-delivery inspection bay photo exists without duplicating hero/industry shots (`industry_manufacturing_card.jpg` shows an indoor plant, not a sales handover/new fleet bay; `awp_boom_lift.webp` is a white cutout). → Use `industry_aviation_card.jpg` or **render §5 typographic graphite panel fallback** if keeping every slot cleanly distinct. Wait: let's evaluate carefully in Stage 2 which genuine photos map 1-to-1 with zero reuse vs which slots need the §5 typographic graphite panel!
 2. **Genuine Spare Parts** (`Solution World 4`): **Zero genuine photos** exist of OEM spare parts, hydraulic filters, valves, seal kits, or parts inventory shelves. → **Must use §5 typographic graphite panel fallback** (min 2400px long edge recommended for future photography).
 3. **MHE Forklift / Reach Truck without competitor decal**: Existing `mhe_forklift.jpg` and `mhe_reach_truck.jpg` carry a non-partner ("Godrej") decal, while `industry_warehousing_card.jpg` shows a clean unbranded/neutral reach truck inside a high-bay warehouse.
+
+---
+
+## Stage 2 — Design Blueprint
+
+### 2.1 Scoped Color Palette (`[data-surface="marketing-home"]`)
+
+Derived directly from the Reach International logo (`#202329` charcoal ink, `#007EC8` brand blue, `#38BDF8` dark-mode accent):
+
+| Token | Light Value | Dark Value (`.dark`) | Usage & WCAG AA Check |
+|---|---|---|---|
+| `--hm-canvas` | `#EEF0F1` | `#111519` | Primary page canvas (cool concrete) |
+| `--hm-surface` | `#FFFFFF` | `#181D22` | Alternating editorial bands & crisp surfaces |
+| `--hm-ink` | `#14181C` | `#F2F4F6` | Headings, primary text (`15.60:1` on canvas, `17.84:1` on surface) |
+| `--hm-graphite` | `#1C2126` | `#1C2126` | High-contrast dark sections & missing-asset panels (`#FFFFFF` = `16.22:1`) |
+| `--hm-steel` | `#5E6770` | `#A4ADB6` | Secondary prose & metadata (`5.03:1` on canvas, `5.75:1` on surface) |
+| `--hm-hairline` | `#D5D9DC` | `#2A3038` | `1px` architectural grid rules & dividers |
+| `--hm-accent` | `#007EC8` | `#38BDF8` | Exact Reach logo blue — focus rings, active markers, hairline indicators |
+| `--hm-accent-ink` | `#0066A4` | `#38BDF8` | Primary CTA fill (`#FFFFFF` text = `6.11:1`) & inline text links (`5.34:1` on canvas) |
+
+*Rule:* Accent blue is strictly for CTAs, links, focus rings, and active index states — never section backgrounds or decorative blobs.
+
+---
+
+### 2.2 Typography & Scale (`next/font/google`, Latin, `display: swap`, Scoped to `/`)
+
+- **Display:** `Archivo` (variable, `axes: ['wdth']`), rendered at `font-weight: 600` and `font-variation-settings: "wdth" 114` for wide architectural presence.
+- **Body:** `IBM Plex Sans` (`400`, `500`, `600`), body measure `≤ 68ch`.
+- **Technical Mono:** `IBM Plex Mono` (`400`, `500`), reserved strictly for real technical specs (working heights, payloads, SLA metrics, model ranges).
+
+| Role | Clamp Scale (Mobile → Desktop) | Line Height | Tracking |
+|---|---|---|---|
+| Hero `h1` | `clamp(2.5rem, 1.5rem + 4.2vw, 5.25rem)` (`40px → 84px`) | `0.97` | `-0.03em` |
+| Section `h2` | `clamp(2rem, 1.45rem + 2.2vw, 3.5rem)` (`32px → 56px`) | `1.04` | `-0.025em` |
+| Sub-heading `h3` | `clamp(1.375rem, 1.15rem + 0.9vw, 2.125rem)` (`22px → 34px`) | `1.15` | `-0.02em` |
+| Body lead / standard | `clamp(1rem, 0.95rem + 0.25vw, 1.125rem)` (`16px → 18px`) | `1.6` | `0` |
+| Small / Meta | `0.875rem – 0.9375rem` (`14px – 15px`) | `1.5` | `0` |
+
+---
+
+### 2.3 Grid, Rhythm & Section Cadence
+
+- **Container:** 12-column CSS Grid, max width `1320px`, horizontal gutters `clamp(20px, 4vw, 48px)`.
+- **Vertical padding:** `clamp(80px, 10vw, 144px)`, 8-pt spacing rhythm, `1px` hairlines instead of shadows.
+- **Surface alternation (never two dark sections in a row):**
+  1. **§A Hero** — Canvas (`#EEF0F1`), asymmetric full-bleed right image
+  2. **§B Solution Worlds (5 offerings)** — Surface (`#FFFFFF`), sticky image stage on desktop
+  3. **§C.1 Company Overview** — Canvas (`#EEF0F1`), editorial split + 1 subtle parallax image
+  4. **§C.2 Equipment & OEM Partners** — Surface (`#FFFFFF`), 4 distinct fleet photos + 6 OEM marks
+  5. **§C.3 Why Reach International** — Canvas (`#EEF0F1`), 4-col hairline grid of verified metrics
+  6. **§C.4 Clients & Buyer Questions** — Surface (`#FFFFFF`), monochrome client logos + editorial FAQ
+  7. **§C.5 Closing Enquiry** — Graphite (`#1C2126`), dark focal conversion band
+  8. **Footer** — Canvas (`#EEF0F1`) on `/` with `1px` hairline top rule, preserving all links + aligned Rental & Sales contact details
+
+---
+
+### 2.4 ASCII Wireframes (Desktop `≥1024px` & Mobile `390px`)
+
+```text
+§A HERO
+Desktop (12 cols, full-bleed right):
++------------------------------------+------------------------------------------+
+| [5 cols, canvas #EEF0F1]           | [7 cols, bleed to right viewport edge]   |
+|                                    |                                          |
+| The right equipment.               |  [hero_fleet_desktop_v4.jpg]             |
+| The right support.                 |  JLG S60SJ + Genie GS-2930 + Forklift    |
+| At every stage.                    |                                          |
+|                                    |                                          |
+| One-sentence offering summary.     |                                          |
+| [Explore solutions] [Talk to team] |  [AWP · 15m–48m]   [MHE · 1.5T–16T]      |
++------------------------------------+------------------------------------------+
+
+Mobile (390px):
++------------------------------------+
+| The right equipment.               |
+| The right support.                 |
+| At every stage.                    |
+| One-sentence offering summary.     |
+| [Explore solutions] [Talk to team] |  <-- All CTAs above fold (y < 844px)
+| +--------------------------------+ |
+| | [hero_fleet_desktop_v4, 4:5]   | |
+| +--------------------------------+ |
++------------------------------------+
+
+§B SOLUTION WORLDS (5 Offerings)
+Desktop (12 cols, 2-col split):
++------------------------------------+------------------------------------------+
+| [5 cols]                           | [7 cols, position: sticky top: 104px]    |
+| Five ways we keep your             | +--------------------------------------+ |
+| operations moving                  | | Active Solution Image (16:10)        | |
+|                                    | | (clip-path crossfade + scale 1.04→1) | |
+| ---------------------------------- | | or §5 Graphite Panel for Spare Parts | |
+| Equipment Hire                     | +--------------------------------------+ |
+| 2–3 line description + link ->     | [1 Hire][2 Sales][3 Service][4 Parts][5] |
+| ---------------------------------- |                                          |
+| Equipment Sales                    |                                          |
+| ...                                |                                          |
+| Service & Maintenance              |                                          |
+| Genuine Spare Parts                |                                          |
+| Annual Maintenance Contract (AMC)  |                                          |
++------------------------------------+------------------------------------------+
+
+Mobile (<1024px, vertical sequence):
++------------------------------------+
+| Five ways we keep your operations  |
+| moving                             |
+| [16:10 Image] -> Title -> Copy ->  |
+| Link (repeated for each offering)  |
++------------------------------------+
+
+§C.1 COMPANY OVERVIEW               §C.2 EQUIPMENT & OEM PARTNERS
+Desktop:                             Desktop:
+[5 cols Heading] | [6 cols Story]    4-col consistent 16:10 fleet grid
+[12 cols full-bleed/framed photo     -------------------------------------------
+ with <=8% scroll transform]         6 OEM logos on clean hairline cells
+
+§C.3 WHY REACH INTERNATIONAL         §C.4 CLIENTS & BUYER FAQ
+Desktop:                             Desktop:
+4-col hairline-divided grid          Monochrome client marks (even optical size)
+(no icon circles, verified facts)    -------------------------------------------
+                                     [4 cols FAQ title] | [8 cols Accordion]
+
+§C.5 CLOSING ENQUIRY (Graphite #1C2126)
++------------------------------------------------------------------------------+
+| [7 cols]                                        | [5 cols]                   |
+| Specify the right fleet for your site.          | Rental: +91 88000 40308    |
+| 1 sentence + [Request a Quote] [Contact Us]     | Sales:  +91 98677 32204    |
++------------------------------------------------------------------------------+
+```
+
+---
+
+### 2.5 Pre-Build Self-Check (Anti-Template Audit)
+
+- **Eyebrow cap (≤ 2 on page):** Used only twice — `SOLUTION WORLDS` on §B and `FREQUENTLY ASKED` (or none at all on FAQ, keeping `SOLUTION WORLDS` and `AUTHORIZED OEMS` only). Zero eyebrows on Hero, Overview, Why Reach, Clients, or Closing Enquiry.
+- **`01 / 02 / 03` numbering:** Removed from decorative headers; used only in §B's 5-part index switcher (`01`–`05`) where items are navigable chapters.
+- **No generic card defaults:** Zero rounded-3xl drop shadows, zero hover lift on non-clickable cards, zero radial blur orbs, zero glassmorphism, zero infinite marquee loops, zero accented words in headlines.
+- **LCP & SSR safety:** Hero text and image ship at `opacity: 1`; entrance motion uses transform/clip-path with `data-motion="ready"` hydration gating and `MotionConfig reducedMotion="user"`.
+
