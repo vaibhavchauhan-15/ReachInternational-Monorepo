@@ -511,6 +511,19 @@ export const ResetPasswordSchema = z.object({
   email: z.string().trim().email("Invalid email address").max(255, "Email address cannot exceed 255 characters"),
 }).strict();
 
+export const ChangeEmailSchema = z.object({
+  newEmail: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Please enter a valid email address")
+    .max(255, "Email address cannot exceed 255 characters"),
+  currentPassword: z
+    .string()
+    .min(1, "Current password is required")
+    .max(256, "Password cannot exceed 256 characters"),
+}).strict();
+
 export const UserAccountRequestSchema = z.object({
   employee_id: z.string().min(1, "Employee is required").max(100, "Employee ID cannot exceed 100 characters"),
   request_type: z.enum(["create_account", "deactivate_account", "role_change"]),
@@ -559,6 +572,7 @@ export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 export type UpdateUserInput = z.infer<typeof UpdateUserSchema>;
 export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
+export type ChangeEmailInput = z.infer<typeof ChangeEmailSchema>;
 export type UserAccountRequestInput = z.infer<typeof UserAccountRequestSchema>;
 export type OnboardingProfileInput = z.infer<typeof OnboardingProfileSchema>;
 

@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNetworkStatus } from '../../lib/offline/useNetworkStatus';
 import { useOfflineQueue } from '../../lib/offline/useOfflineQueue';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, LIGHT_THEME, useThemeSelector } from '../ui/ThemeProvider';
 import { Pressable } from '../ui/touch/Pressable';
 import { WifiOff, RefreshCw, AlertCircle } from '../ui/icon';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
@@ -27,7 +27,6 @@ import { OfflineCollisionModal } from './OfflineCollisionModal';
 export const OfflineBanner: React.FC = () => {
   const { isOffline, checkConnectivity } = useNetworkStatus();
   const { pendingCount, syncingCount, failedCount, conflictCount, isSyncing, syncNow, queue } = useOfflineQueue();
-  const { theme, isDark } = useTheme();
   const [isChecking, setIsChecking] = useState(false);
   const [showCollisionModal, setShowCollisionModal] = useState(false);
 
@@ -41,6 +40,8 @@ export const OfflineBanner: React.FC = () => {
 
   const totalQueued = pendingCount + syncingCount + failedCount + conflictCount;
   const isBannerVisible = isOffline || totalQueued > 0 || isSyncing;
+  const colors = useThemeSelector((t) => t.colors, isBannerVisible) ?? LIGHT_THEME.colors;
+  const isDark = colors === DARK_THEME.colors;
   const conflictingMutation = queue.find((item) => item.status === 'conflict') || null;
 
   useEffect(() => {
@@ -172,7 +173,7 @@ export const OfflineBanner: React.FC = () => {
             {isOffline ? (
               <WifiOff size={12} color={bannerAccent} animate="mount" style={styles.icon} />
             ) : conflictCount > 0 ? (
-              <AlertCircle size={12} color={theme.colors.error} animate="mount" style={styles.icon} />
+              <AlertCircle size={12} color={colors.error} animate="mount" style={styles.icon} />
             ) : (
               <RefreshCw size={12} color={bannerAccent} loading={isSyncing} style={styles.icon} />
             )}

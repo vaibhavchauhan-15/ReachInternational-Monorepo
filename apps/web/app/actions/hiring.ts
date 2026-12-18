@@ -1,6 +1,5 @@
 "use server";
 
-import crypto from "crypto";
 import { getCurrentUser } from "@/lib/dal";
 import {
   createJob,
@@ -236,57 +235,5 @@ export async function getApplicationResumeUrlAction(
     return res;
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to fetch resume link" };
-  }
-}
-
-export async function generateJobPreviewTokenAction(
-  jobId: string
-): Promise<ActionResponse<{ token: string; url: string }>> {
-  try {
-    await checkHiringAuthorization();
-    const secret =
-      process.env.CAREERS_PREVIEW_SECRET ||
-      process.env.SUPABASE_SECRET_KEY ||
-      "reach-careers-preview-secret-key-salt";
-
-    const exp = Date.now() + 15 * 60 * 1000; // 15 mins
-    const payload = `${jobId}:${exp}`;
-    const hmac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
-    const token = Buffer.from(JSON.stringify({ jobId, exp, hmac })).toString("base64url");
-
-    return {
-      success: true,
-      data: {
-        token,
-        url: `/careers/preview/${token}`,
-      },
-    };
-  } catch (err: any) {
-    return { success: false, error: err.message || "Failed to generate preview token" };
-  }
-}
-
-export async function verifyJobPreviewToken(token: string): Promise<{ valid: boolean; jobId?: string }> {
-  try {
-    const secret =
-      process.env.CAREERS_PREVIEW_SECRET ||
-      process.env.SUPABASE_SECRET_KEY ||
-      "reach-careers-preview-secret-key-salt";
-
-    const raw = Buffer.from(token, "base64url").toString("utf-8");
-    const { jobId, exp, hmac } = JSON.parse(raw);
-
-    if (!jobId || !exp || !hmac) return { valid: false };
-    if (Date.now() > exp) return { valid: false };
-
-    const expectedPayload = `${jobId}:${exp}`;
-    const expectedHmac = crypto.createHmac("sha256", secret).update(expectedPayload).digest("hex");
-
-    if (crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(expectedHmac))) {
-      return { valid: true, jobId };
-    }
-    return { valid: false };
-  } catch {
-    return { valid: false };
   }
 }

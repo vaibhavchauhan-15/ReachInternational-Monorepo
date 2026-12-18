@@ -10,7 +10,7 @@ import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import type { DashboardTimeframe } from '@reachinternational/types';
 import { DASHBOARD_TIMEFRAMES, DASHBOARD_TIMEFRAME_META } from '@reachinternational/utils';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { Text } from '../../ui/Text';
 import { Pressable } from '../../ui/touch/Pressable';
 import { Calendar, Check, Icon } from '../../ui/icon';
@@ -33,8 +33,8 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
 }) => {
   const instanceId = useId();
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
-  const { theme } = useTheme();
-  const primaryBadgeTokens = resolveChartBadgeTokens('primary', theme.colors);
+  const colors = useThemeColors();
+  const primaryBadgeTokens = resolveChartBadgeTokens('primary', colors);
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 176 });
   const buttonRef = useRef<any>(null);
@@ -133,23 +133,23 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
           style={[
             styles.triggerBtn,
             {
-              backgroundColor: open ? primaryBadgeTokens.bg : theme.colors.canvas,
-              borderColor: open ? theme.colors.primary : theme.colors.hairline,
+              backgroundColor: open ? primaryBadgeTokens.bg : colors.canvas,
+              borderColor: open ? colors.primary : colors.hairline,
             },
           ]}
         >
-          <Calendar size={12} color={open ? theme.colors.primary : theme.colors.mute} />
+          <Calendar size={12} color={open ? colors.primary : colors.mute} />
           <Text
             variant="mono"
             weight="semibold"
-            style={{ color: open ? theme.colors.primary : theme.colors.ink }}
+            style={{ color: open ? colors.primary : colors.ink }}
           >
             {selected.shortLabel}
           </Text>
           <Icon
             name="chevron-down"
             size={12}
-            color={open ? theme.colors.primary : theme.colors.mute}
+            color={open ? colors.primary : colors.mute}
             state={open ? 'open' : 'closed'}
           />
         </Pressable>
@@ -181,14 +181,14 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
                   top: coords.top,
                   left: coords.left,
                   width: coords.width,
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                  shadowColor: theme.colors.ink,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
+                  shadowColor: colors.ink,
                 },
               ]}
             >
-              <View style={[styles.menuHeader, { borderBottomColor: theme.colors.hairline }]}>
-                <Text variant="micro" weight="semibold" style={[styles.uppercase, { color: theme.colors.mute }]}>
+              <View style={[styles.menuHeader, { borderBottomColor: colors.hairline }]}>
+                <Text variant="micro" weight="semibold" style={[styles.uppercase, { color: colors.mute }]}>
                   Timeframe
                 </Text>
               </View>
@@ -218,17 +218,17 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
                           weight="semibold"
                           style={[
                             styles.optionCode,
-                            { color: isSelected ? theme.colors.primary : theme.colors.ink },
+                            { color: isSelected ? colors.primary : colors.ink },
                           ]}
                         >
                           {opt.label}
                         </Text>
-                        <Text variant="micro" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                        <Text variant="micro" style={{ color: colors.mute }} numberOfLines={1}>
                           {opt.description}
                         </Text>
                       </View>
                       {isSelected ? (
-                        <Check size={14} color={theme.colors.primary} strokeWidth={2.5} animate="mount" />
+                        <Check size={14} color={colors.primary} strokeWidth={2.5} animate="mount" />
                       ) : null}
                     </Pressable>
                   );

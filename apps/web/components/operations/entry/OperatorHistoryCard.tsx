@@ -81,12 +81,12 @@ export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
         className={`p-3.5 sm:p-4 rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-1.5 shadow-2xs ${className}`}
       >
         {/* Row 1: Top Header — Exact timestamp date & time (left) + Operating Hours badge & Edit/Lock Action (right) */}
-        <div className="flex items-center justify-between pb-1 text-xs font-mono">
+        <div className="flex items-center justify-between pb-1 text-xs font-mono tabular-nums">
           <span className="text-[var(--color-mute)] font-medium">
             {timestampStr}
           </span>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-bold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 rounded-full shrink-0">
+            <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 px-2.5 py-0.5 rounded-full shrink-0 tabular-nums">
               +{rt.toFixed(1)} hrs
             </span>
             {canEdit ? (
@@ -132,7 +132,7 @@ export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
         </div>
 
         {/* Row 4: HMR: Start -> End */}
-        <div className="text-xs font-mono text-[var(--color-mute)] flex items-center">
+        <div className="text-xs font-mono text-[var(--color-mute)] flex items-center tabular-nums">
           <span>HMR: </span>
           <span className="text-[var(--color-ink)] font-medium ml-1">{startM.toFixed(1)}</span>
           <span className="mx-1.5 text-[var(--color-mute)]">&rarr;</span>
@@ -140,21 +140,21 @@ export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
         </div>
 
         {/* Row 5: Shift Date & Shift Badge */}
-        <div className="text-xs font-mono text-[var(--color-mute)] flex items-center gap-2 flex-wrap">
+        <div className="text-xs font-mono text-[var(--color-mute)] flex items-center gap-2 flex-wrap tabular-nums">
           <span>Shift Date : </span>
           <strong className="text-[var(--color-ink)] font-bold">{formatDate(log.log_date)}</strong>
-          <span className="text-[11px] font-bold text-sky-800 dark:text-sky-200 bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-2 py-0.5 rounded-full">
+          <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/12 px-2 py-0.5 rounded-full">
             {shiftName}
           </span>
           {log.overtime_hours ? (
-            <span className="text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full">
+            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/12 px-2 py-0.5 rounded-full tabular-nums">
               +{log.overtime_hours}h OT
             </span>
           ) : null}
         </div>
 
         {/* Row 6: Divider Line */}
-        <div className="pt-1.5 border-t border-[var(--color-hairline)]" />
+        <div className="pt-1.5 border-t border-[var(--color-hairline)]/60" />
 
         {/* Row 7: Breakdown: 0 (Normal) or Breakdown: [Reason] */}
         <div>

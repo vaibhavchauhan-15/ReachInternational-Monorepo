@@ -37,6 +37,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.9,
     },
     {
+      url: `${baseUrl}/services`,
+      lastModified: new Date(),
+      changeFrequency: "weekly",
+      priority: 0.9,
+    },
+    {
       url: `${baseUrl}/equipment/awp`,
       lastModified: new Date(),
       changeFrequency: "weekly",
@@ -53,6 +59,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.9,
+    },
+    {
+      url: `${baseUrl}/request-a-quote`,
+      lastModified: new Date(),
+      changeFrequency: "weekly",
+      priority: 0.9,
+    },
+    {
+      url: `${baseUrl}/download-app`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.75,
     },
     {
       url: `${baseUrl}/login`,
@@ -106,10 +124,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .select(`
         slug,
         updated_at,
-        category:equipment_categories!inner(
-          slug,
-          segment:equipment_segments!inner(slug)
-        )
+        category:equipment_categories!inner(slug)
       `)
       .eq("is_published", true);
 

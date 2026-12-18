@@ -17,7 +17,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import {
@@ -66,7 +66,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   const resolvedActionLabel = actionLabel || action?.label;
   const resolvedOnAction = onAction || action?.onPress;
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   // Semantic variant defaults
   const variantConfig = (() => {
@@ -75,28 +76,28 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         return {
           defaultTitle: 'No Matching Results',
           defaultDesc: 'Try adjusting your search terms or clearing keywords.',
-          icon: <Search size={compact ? 20 : 26} color={theme.colors.mute} />,
+          icon: <Search size={compact ? 20 : 26} color={colors.mute} />,
           badgeBg: isDark ? '#262626' : '#f4f4f5',
         };
       case 'filtered':
         return {
           defaultTitle: 'No Records for Selected Filters',
           defaultDesc: 'Reset your active filter criteria to see all available records.',
-          icon: <SlidersHorizontal size={compact ? 20 : 26} color={theme.colors.mute} />,
+          icon: <SlidersHorizontal size={compact ? 20 : 26} color={colors.mute} />,
           badgeBg: isDark ? '#262626' : '#f4f4f5',
         };
       case 'offline':
         return {
           defaultTitle: 'Offline — No Local Data',
           defaultDesc: 'Connect to cellular or Wi-Fi to load and sync these records.',
-          icon: <WifiOff size={compact ? 20 : 26} color={theme.colors.mute} />,
+          icon: <WifiOff size={compact ? 20 : 26} color={colors.mute} />,
           badgeBg: isDark ? '#78350f' : '#fef3c7',
         };
       case 'unauthorized':
         return {
           defaultTitle: 'Access Restricted',
           defaultDesc: 'Your account role does not have authorization to view this data.',
-          icon: <ShieldAlert size={compact ? 20 : 26} color={theme.colors.mute} />,
+          icon: <ShieldAlert size={compact ? 20 : 26} color={colors.mute} />,
           badgeBg: isDark ? '#450a0a' : '#fee2e2',
         };
       case 'empty':
@@ -104,7 +105,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         return {
           defaultTitle: 'No Records Found',
           defaultDesc: 'There are currently no items recorded in this section.',
-          icon: <ClipboardList size={compact ? 20 : 26} color={theme.colors.mute} />,
+          icon: <ClipboardList size={compact ? 20 : 26} color={colors.mute} />,
           badgeBg: isDark ? '#262626' : '#f4f4f5',
         };
     }
@@ -123,8 +124,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       style={[
         compact ? styles.compactContainer : styles.fullContainer,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -138,7 +139,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           compact ? styles.compactIconBox : styles.iconBox,
           {
             backgroundColor: variantConfig.badgeBg,
-            borderColor: theme.colors.hairline,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -148,7 +149,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       {/* Title & Description */}
       <Text
         variant={compact ? 'subheading' : 'heading'}
-        style={[styles.titleText, { color: theme.colors.ink }]}
+        style={[styles.titleText, { color: colors.ink }]}
         numberOfLines={2}
       >
         {title}
@@ -157,7 +158,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       {description ? (
         <Text
           variant="body"
-          style={[styles.descText, { color: theme.colors.mute }]}
+          style={[styles.descText, { color: colors.mute }]}
           numberOfLines={compact ? 3 : 4}
         >
           {description}
@@ -174,12 +175,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
               onPress={handleAction}
               style={[
                 styles.primaryBtn,
-                { backgroundColor: theme.colors.ink },
+                { backgroundColor: colors.ink },
               ]}
               accessibilityRole="button"
               accessibilityLabel={resolvedActionLabel}
             >
-              <Text variant="label" style={{ color: theme.colors.canvas }}>
+              <Text variant="label" style={{ color: colors.canvas }}>
                 {resolvedActionLabel}
               </Text>
             </Pressable>
@@ -195,7 +196,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
               accessibilityRole="button"
               accessibilityLabel={secondaryActionLabel}
             >
-              <Text variant="label" style={{ color: theme.colors.ink }}>
+              <Text variant="label" style={{ color: colors.ink }}>
                 {secondaryActionLabel}
               </Text>
             </Pressable>

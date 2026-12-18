@@ -6,6 +6,7 @@
  */
 
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { fetchProfileDocumentUploadUrl } from "@reachinternational/utils";
 
 // ─── File validation ────────────────────────────────────────────────
 
@@ -101,27 +102,53 @@ export async function uploadFileWithProgress(
   file: File,
   onProgress: (percent: number) => void
 ): Promise<string> {
-  const supabase = createSupabaseBrowserClient();
+  let signedUrl: string;
+  let token: string | undefined;
+  let targetPath = storagePath;
 
-  // Get signed upload URL from Supabase — this validates auth + storage policies
-  const { data, error } = await supabase.storage
-    .from(bucket)
-    .createSignedUploadUrl(storagePath);
+  // `user_files` is read-only for authenticated clients under storage RLS.
+  // Obtain a server-signed upload URL scoped to the authenticated caller.
+  if (bucket === "user_files" && storagePath.startsWith("documents/")) {
+    const fileName = storagePath.split("/").pop() || file.name;
+    const ext = (fileName.split(".").pop() || file.name.split(".").pop() || "jpg").toLowerCase();
+    const rawDocType = fileName.split("_pending_")[0].split(".")[0] || "aadhaar";
+    const purpose = storagePath.includes("_pending_") ? "profile_edit" : "onboarding";
 
-  if (error || !data) {
-    throw new Error(error?.message || "Failed to get upload URL");
+    const signedRes = await fetchProfileDocumentUploadUrl({
+      docType: rawDocType,
+      fileExt: ext,
+      purpose,
+    });
+    if (!signedRes?.signedUrl) {
+      throw new Error(signedRes?.error || "Failed to get upload URL");
+    }
+    signedUrl = signedRes.signedUrl;
+    token = signedRes.token;
+    targetPath = signedRes.path || storagePath;
+  } else {
+    const supabase = createSupabaseBrowserClient();
+
+    // Get signed upload URL from Supabase — this validates auth + storage policies
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUploadUrl(storagePath);
+
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to get upload URL");
+    }
+
+    signedUrl = data.signedUrl;
+    token = data.token;
   }
-
-  const { signedUrl, token } = data;
 
   // PUT the file via XHR for real progress — NOT fetch (fetch has no upload progress)
   return new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", signedUrl);
-    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
 
-    // ponytail: Supabase signed upload URLs include the token in the URL itself,
-    // but we also send it as a header for compatibility with different Supabase versions
+    // Supabase signed upload URLs include the token in the URL itself,
+    // and we also send x-upsert for safe replacement semantics.
     if (token) {
       xhr.setRequestHeader("x-upsert", "true");
     }
@@ -135,7 +162,7 @@ export async function uploadFileWithProgress(
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress(100);
-        resolve(storagePath);
+        resolve(targetPath);
       } else {
         reject(new Error(`Upload failed with status ${xhr.status}`));
       }

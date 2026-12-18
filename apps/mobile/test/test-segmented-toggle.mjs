@@ -85,15 +85,20 @@ assert.ok(
   'Standard size must enforce minimum 44dp hit area for touch ergonomics'
 );
 
-// Check APK shrink prevention styles
+// Check UI-thread Reanimated sliding pill architecture & container safety
 assert.ok(
-  toggleSwitchSource.includes("minWidth: '100%'") && toggleSwitchSource.includes('flexGrow: 1'),
-  'ToggleSwitch styles enforce minWidth: "100%" and flexGrow: 1 on container'
+  toggleSwitchSource.includes("from 'react-native-reanimated'") &&
+    toggleSwitchSource.includes('useSharedValue') &&
+    toggleSwitchSource.includes('withSpring') &&
+    toggleSwitchSource.includes('slidingPill'),
+  'ToggleSwitch must use Reanimated UI-thread sliding pill animation'
 );
 
 assert.ok(
-  toggleSwitchSource.includes('minWidth: 64'),
-  'ToggleSwitch enforces minWidth: 64 for inline touch targets'
+  toggleSwitchSource.includes("width: '100%'") &&
+    toggleSwitchSource.includes("alignSelf: 'flex-start'") &&
+    toggleSwitchSource.includes('minWidth: 64'),
+  'ToggleSwitch fullWidth uses width: 100%, inline keeps natural intrinsic width with minWidth: 64 touch targets'
 );
 
 // Check haptics integration
@@ -102,9 +107,9 @@ assert.ok(
   'Must trigger haptic feedback on tab selection'
 );
 
-// Check clean flexbox layout (no overlapping or measurement race conditions)
+// Check clean flexbox layout (equal segments on fullWidth)
 assert.ok(
-  toggleSwitchSource.includes('optionFullWidth: {') && toggleSwitchSource.includes('flex: 1'),
+  toggleSwitchSource.includes('optionWrapperFull: {') && toggleSwitchSource.includes('flex: 1'),
   'Full width options must divide width equally via flex: 1'
 );
 
@@ -200,42 +205,66 @@ console.log('  ✓ Distribution math, duplicate-tap prevention, and rapid-switch
 // ─── 5. Consumer Integration Verification ───
 console.log('\n--- 5. Consumer Integration Verification ---');
 
-// Check operations.tsx (Shift & Log History buttons verified)
+// Check operations.tsx (Reanimated SegmentedToggle verified)
 const opsSource = fs.readFileSync(
   path.join(MOBILE_ROOT, 'app/(app)/operations.tsx'),
   'utf8'
 );
 assert.ok(
-  opsSource.includes('tabOptionBtn'),
-  'operations.tsx must use dedicated tabOptionBtn for Shift and Log History selection'
+  opsSource.includes('<SegmentedToggle'),
+  'operations.tsx must use redesigned SegmentedToggle for Shift, Log History, and Today switching'
+);
+assert.ok(
+  !opsSource.includes('tabOptionBtn'),
+  'operations.tsx must not retain legacy static tabOptionBtn styling'
 );
 assert.ok(
   opsSource.includes('handleTabChange'),
   'operations.tsx must bind memoized handleTabChange'
 );
 
-// Check running-logs.tsx (Static View Mode buttons verified)
+// Check running-logs.tsx (Reanimated SegmentedToggle verified)
 const runningLogsSource = fs.readFileSync(
   path.join(MOBILE_ROOT, 'app/(app)/running-logs.tsx'),
   'utf8'
 );
 assert.ok(
-  runningLogsSource.includes('tabOptionBtn'),
-  'running-logs.tsx must use dedicated tabOptionBtn for static view mode buttons'
+  runningLogsSource.includes('<SegmentedToggle'),
+  'running-logs.tsx must use redesigned SegmentedToggle for view mode selection'
+);
+assert.ok(
+  runningLogsSource.includes('tone="ink"'),
+  'running-logs.tsx SegmentedToggle must use tone="ink" matching Web OperationsLogsTab'
+);
+assert.ok(
+  !runningLogsSource.includes('tabOptionBtn'),
+  'running-logs.tsx must remove legacy static tabOptionBtn styling'
 );
 assert.ok(
   !runningLogsSource.includes('<ToggleSwitch'),
-  'running-logs.tsx must completely eradicate ToggleSwitch'
+  'running-logs.tsx must not use legacy ToggleSwitch'
 );
 assert.ok(
   runningLogsSource.includes('setLogsViewMode'),
-  'running-logs.tsx must bind setLogsViewMode for static view mode selection'
+  'running-logs.tsx must bind setLogsViewMode for SegmentedToggle selection'
 );
 
-// Check preferences/index.tsx (Theme buttons verified)
+// Check preferences/index.tsx (Theme segmented toggle switch verified)
 const prefsSource = fs.readFileSync(
   path.join(MOBILE_ROOT, 'app/(app)/settings/preferences/index.tsx'),
   'utf8'
+);
+assert.ok(
+  prefsSource.includes('<ToggleSwitch'),
+  'preferences/index.tsx must reuse ToggleSwitch for Theme Mode selection'
+);
+assert.ok(
+  prefsSource.includes('themeToggleOptions'),
+  'preferences/index.tsx must define themeToggleOptions for ToggleSwitch'
+);
+assert.ok(
+  !prefsSource.includes('themeOptionBtn'),
+  'preferences/index.tsx must not retain legacy static themeOptionBtn buttons'
 );
 assert.ok(
   prefsSource.includes('THEME_OPTIONS'),
@@ -244,10 +273,6 @@ assert.ok(
 assert.ok(
   prefsSource.includes('useCallback'),
   'preferences/index.tsx must memoize handleThemeChange'
-);
-assert.ok(
-  prefsSource.includes('themeOptionBtn'),
-  'preferences/index.tsx must use dedicated themeOptionBtn for theme selection'
 );
 
 // Check MachineDetailView.tsx (Tab buttons verified)

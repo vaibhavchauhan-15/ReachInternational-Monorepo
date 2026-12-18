@@ -51,12 +51,7 @@ import {
 import { postNotification } from '../../lib/notifications/postNotification';
 
 export default function MotionLabScreen() {
-  // Restrict development diagnostic lab from production release builds
-  if (!__DEV__) {
-    return <Redirect href="/dashboard" />;
-  }
-
-  const router = useRouter();
+  const _router = useRouter();
   const { theme, isDark } = useTheme();
   const { isReduced, SPATIAL, EFFECTS, DUR } = useMotion();
   const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
@@ -78,6 +73,11 @@ export default function MotionLabScreen() {
 
   const popoverAnchorRef = useRef<any>(null);
   const [popoverAnchor, setPopoverAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+
+  // Restrict development diagnostic lab from production release builds
+  if (!__DEV__) {
+    return <Redirect href="/dashboard" />;
+  }
 
   const openPopover = () => {
     if (popoverAnchorRef.current) {

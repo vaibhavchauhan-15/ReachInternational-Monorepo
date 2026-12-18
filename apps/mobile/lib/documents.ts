@@ -7,7 +7,9 @@
 import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import { fetchProfileDocumentUploadUrl, uploadToSignedUrl } from '@reachinternational/utils';
 import { supabase } from './supabase';
+import { getAppUrl } from './env';
 
 export interface MobilePickedDocument {
   name: string;
@@ -151,7 +153,57 @@ export async function getDocumentBinary(
 }
 
 /**
- * Upload a document directly to Supabase storage and upsert user_documents row
+ * Upload binary document payload using a server-signed `user_files` upload URL.
+ * `user_files` is read-only for authenticated clients under storage RLS, so all
+ * client writes stream via pre-signed upload URLs issued by `/api/documents/profile-upload-url`.
+ */
+async function uploadViaSignedProfileUrl(params: {
+  documentTypeCode: string;
+  doc: MobilePickedDocument;
+  purpose: 'onboarding' | 'profile_edit';
+  binaryData: Uint8Array | Blob | File;
+}): Promise<{ path: string }> {
+  const { documentTypeCode, doc, purpose, binaryData } = params;
+  const extMatch = doc.name.match(/\.([a-zA-Z0-9]+)$/);
+  const ext = extMatch ? extMatch[1].toLowerCase() : doc.mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData?.session?.access_token;
+
+  const signedRes = await fetchProfileDocumentUploadUrl({
+    baseUrl: getAppUrl(),
+    docType: documentTypeCode,
+    fileExt: ext,
+    purpose,
+    token,
+  });
+
+  if (!signedRes.signedUrl || !signedRes.path) {
+    throw new Error(signedRes.error || 'Failed to obtain secure upload URL');
+  }
+
+  let uploadBody: ArrayBuffer | Blob | Uint8Array;
+  if (typeof File !== 'undefined' && binaryData instanceof File) {
+    uploadBody = await binaryData.arrayBuffer();
+  } else {
+    uploadBody = binaryData as ArrayBuffer | Blob | Uint8Array;
+  }
+
+  const uploaded = await uploadToSignedUrl(
+    signedRes.signedUrl,
+    uploadBody,
+    doc.mimeType || 'application/octet-stream'
+  );
+
+  if (!uploaded) {
+    throw new Error('Failed to upload document binary to storage');
+  }
+
+  return { path: signedRes.path };
+}
+
+/**
+ * Upload an onboarding document via server-signed upload URL and upsert user_documents row.
  */
 export async function uploadUserDocumentDirect(params: {
   userId: string;
@@ -167,33 +219,14 @@ export async function uploadUserDocumentDirect(params: {
     const binaryData = await getDocumentBinary(doc);
     if (onProgress) onProgress(40);
 
-    const extMatch = doc.name.match(/\.([a-zA-Z0-9]+)$/);
-    const ext = extMatch ? extMatch[1].toLowerCase() : doc.mimeType === 'application/pdf' ? 'pdf' : 'jpg';
-    const filePath = `documents/${userId}/${documentTypeCode}.${ext}`;
+    const { path: finalStoragePath } = await uploadViaSignedProfileUrl({
+      documentTypeCode,
+      doc,
+      purpose: 'onboarding',
+      binaryData,
+    });
 
-    // Upload to user_files bucket
-    const { data: uploadData, error: uploadErr } = await supabase.storage
-      .from('user_files')
-      .upload(filePath, binaryData, {
-        contentType: doc.mimeType,
-        upsert: true,
-      });
-
-    if (uploadErr) {
-      console.error('[Document Upload] Storage error:', uploadErr);
-      return { success: false, error: uploadErr.message };
-    }
-
-    if (onProgress) onProgress(70);
-
-    const finalStoragePath = uploadData?.path || filePath;
-
-    // Clean up alternate extension files for this document slot asynchronously (non-blocking)
-    const otherExts = ['pdf', 'png', 'jpg', 'jpeg', 'webp'].filter((e) => e !== ext);
-    const stalePaths = otherExts.map((e) => `documents/${userId}/${documentTypeCode}.${e}`);
-    void supabase.storage.from('user_files').remove(stalePaths).catch(() => {});
-
-    if (onProgress) onProgress(85);
+    if (onProgress) onProgress(75);
 
     // Upsert into user_documents table with file_name and uploaded_by
     const docPayload = {
@@ -203,7 +236,8 @@ export async function uploadUserDocumentDirect(params: {
       mime_type: doc.mimeType,
       file_size_bytes: doc.size,
       file_name: doc.name,
-      status: 'verified',
+      status: 'pending',
+      verification_status: 'pending',
       uploaded_by: userId,
       updated_at: new Date().toISOString(),
     };
@@ -250,8 +284,8 @@ export async function uploadUserDocumentDirect(params: {
 }
 
 /**
- * Upload a pending replacement document to storage only without touching user_documents table.
- * Used for change requests where the document awaits management review.
+ * Upload a pending replacement document via server-signed URL without touching user_documents table.
+ * Used for profile change requests where the document awaits management review.
  */
 export async function uploadPendingDocumentToStorage(params: {
   userId: string;
@@ -268,7 +302,7 @@ export async function uploadPendingDocumentToStorage(params: {
   };
   error?: string;
 }> {
-  const { userId, documentTypeCode, doc, onProgress } = params;
+  const { documentTypeCode, doc, onProgress } = params;
 
   try {
     if (onProgress) onProgress(20);
@@ -276,28 +310,19 @@ export async function uploadPendingDocumentToStorage(params: {
     const binaryData = await getDocumentBinary(doc);
     if (onProgress) onProgress(40);
 
-    const extMatch = doc.name.match(/\.([a-zA-Z0-9]+)$/);
-    const ext = extMatch ? extMatch[1].toLowerCase() : doc.mimeType === 'application/pdf' ? 'pdf' : 'jpg';
-    const filePath = `documents/${userId}/${documentTypeCode}_pending_${Date.now()}.${ext}`;
-
-    const { data: uploadData, error: uploadErr } = await supabase.storage
-      .from('user_files')
-      .upload(filePath, binaryData, {
-        contentType: doc.mimeType,
-        upsert: true,
-      });
-
-    if (uploadErr) {
-      console.error('[Pending Document Upload] Storage error:', uploadErr);
-      return { success: false, error: uploadErr.message };
-    }
+    const { path: finalStoragePath } = await uploadViaSignedProfileUrl({
+      documentTypeCode,
+      doc,
+      purpose: 'profile_edit',
+      binaryData,
+    });
 
     if (onProgress) onProgress(100);
 
     return {
       success: true,
       docInfo: {
-        storage_path: uploadData?.path || filePath,
+        storage_path: finalStoragePath,
         file_name: doc.name,
         file_size_bytes: doc.size,
         mime_type: doc.mimeType,
@@ -401,39 +426,25 @@ export async function fetchUserDocuments(
 }
 
 /**
- * Delete a user document from storage and database
+ * Delete a user document record from database.
+ * Note: `user_files` storage bucket is read-only for authenticated clients under
+ * RLS; orphaned objects in `user_files` are swept by the server cleanup cron.
  */
 export async function deleteUserDocument(
   userId: string,
   documentTypeCode: string,
-  storagePath: string
+  _storagePath: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    // 1. Delete all possible file variations from storage (current path + common extensions)
-    const pathsToRemove = [
-      storagePath,
-      `documents/${userId}/${documentTypeCode}.pdf`,
-      `documents/${userId}/${documentTypeCode}.png`,
-      `documents/${userId}/${documentTypeCode}.jpg`,
-      `documents/${userId}/${documentTypeCode}.jpeg`,
-      `documents/${userId}/${documentTypeCode}.webp`,
-    ].filter(Boolean);
+    const { error: dbErr } = await supabase
+      .from('user_documents')
+      .delete()
+      .eq('user_id', userId)
+      .eq('document_type_code', documentTypeCode);
 
-    const uniquePaths = Array.from(new Set(pathsToRemove));
-
-    // Run DB deletion and storage removal concurrently for instant response
-    const [dbResult] = await Promise.all([
-      supabase
-        .from('user_documents')
-        .delete()
-        .eq('user_id', userId)
-        .eq('document_type_code', documentTypeCode),
-      supabase.storage.from('user_files').remove(uniquePaths).catch(() => {}),
-    ]);
-
-    if (dbResult.error) {
-      console.error('[Document Delete] DB delete error:', dbResult.error);
-      return { success: false, error: dbResult.error.message };
+    if (dbErr) {
+      console.error('[Document Delete] DB delete error:', dbErr);
+      return { success: false, error: dbErr.message };
     }
 
     return { success: true };

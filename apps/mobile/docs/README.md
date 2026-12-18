@@ -11,7 +11,8 @@ apps/mobile/docs/
 ├── release-notes/                         ← Version Release Notes & Changelogs
 │   ├── RELEASE_NOTES_v1.3.0.md            ← v1.3.0: Unified approvals & offline sync
 │   ├── RELEASE_NOTES_v1.4.0.md            ← v1.4.0: Date-aware shifts & push notifications
-│   └── RELEASE_NOTES_v1.5.0.md            ← v1.5.0: Native machines RBAC & operations parity
+│   ├── RELEASE_NOTES_v1.5.0.md            ← v1.5.0: Native machines RBAC & operations parity
+│   └── RELEASE_NOTES_v1.6.0.md            ← v1.6.0: Live analytics, new modules, push & security hardening
 │
 ├── store/                                 ← App Store & Google Play Store Submission
 │   ├── PLAY_STORE_SUBMISSION_CHECKLIST.md ← Step-by-step console setup, track management & AAB upload

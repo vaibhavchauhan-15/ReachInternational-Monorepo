@@ -36,6 +36,8 @@ export interface ChartAnchorRect {
   height: number;
 }
 
+export type ChartAnchorTarget = Element | ChartAnchorRect | null | undefined;
+
 function MarkerSwatch({
   color,
   marker = "dot",
@@ -92,11 +94,11 @@ export function ChartTooltipCard({ title, subtitle, rows, totalRow }: ChartToolt
     <div
       role="status"
       aria-live="polite"
-      className="rounded-[var(--radius-sm)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] px-3 py-2 shadow-[var(--shadow-floating)] text-xs w-max max-w-[calc(100vw-24px)] pointer-events-none select-none"
+      className="rounded-[var(--radius-sm)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-[var(--shadow-floating)] text-[11px] sm:text-xs w-max max-w-[calc(100vw-24px)] pointer-events-none select-none"
     >
       {title ? (
-        <div className="mb-1.5 pb-1.5 border-b border-[var(--color-hairline)]">
-          <div className="font-semibold text-[11px] text-[var(--color-ink)] whitespace-nowrap">
+        <div className="mb-1 pb-1 sm:mb-1.5 sm:pb-1.5 border-b border-[var(--color-hairline)]">
+          <div className="font-semibold text-[10px] sm:text-[11px] text-[var(--color-ink)] whitespace-nowrap">
             {title}
           </div>
           {subtitle ? (
@@ -108,7 +110,7 @@ export function ChartTooltipCard({ title, subtitle, rows, totalRow }: ChartToolt
       ) : null}
 
       <div
-        className={`grid items-center gap-x-3 gap-y-1 ${
+        className={`grid items-center gap-x-2.5 sm:gap-x-3 gap-y-0.5 sm:gap-y-1 ${
           hasAnyPct
             ? "grid-cols-[auto_auto_auto_auto]"
             : "grid-cols-[auto_auto_auto]"
@@ -170,7 +172,18 @@ export interface ChartTooltipPortalProps extends ChartTooltipProps {
   open: boolean;
   anchorRect: ChartAnchorRect | null;
   preferredSide?: "top" | "bottom" | "right" | "left";
+  boundsRect?: ChartAnchorRect | null;
 }
+
+const OPPOSITE_SIDE: Record<
+  "top" | "bottom" | "right" | "left",
+  "top" | "bottom" | "right" | "left"
+> = {
+  top: "bottom",
+  bottom: "top",
+  right: "left",
+  left: "right",
+};
 
 /**
  * Viewport-clamped portal tooltip that guarantees:
@@ -181,6 +194,7 @@ export function ChartTooltipPortal({
   open,
   anchorRect,
   preferredSide = "top",
+  boundsRect = null,
   ...cardProps
 }: ChartTooltipPortalProps) {
   const tipRef = useRef<HTMLDivElement>(null);
@@ -201,13 +215,24 @@ export function ChartTooltipPortal({
     const vwW = window.innerWidth;
     const vwH = window.innerHeight;
     const margin = 12;
+    const bottomNavSafeMargin = vwW < 768 ? 72 : margin;
     const gap = 10;
 
     const clampX = (x: number) => Math.max(margin, Math.min(x, vwW - tipW - margin));
-    const clampY = (y: number) => Math.max(margin, Math.min(y, vwH - tipH - margin));
+    const clampY = (y: number) =>
+      Math.max(margin, Math.min(y, vwH - tipH - bottomNavSafeMargin));
+
+    const minYBound = boundsRect
+      ? Math.max(margin, boundsRect.top)
+      : margin;
+    const maxYBound = boundsRect
+      ? Math.min(vwH - tipH - bottomNavSafeMargin, boundsRect.bottom - tipH)
+      : vwH - tipH - bottomNavSafeMargin;
+    const clampSideY = (y: number) =>
+      maxYBound >= minYBound ? Math.max(minYBound, Math.min(y, maxYBound)) : clampY(y);
 
     const centerX = clampX(anchorRect.left + anchorRect.width / 2 - tipW / 2);
-    const centerY = clampY(anchorRect.top + anchorRect.height / 2 - tipH / 2);
+    const centerY = clampSideY(anchorRect.top + anchorRect.height / 2 - tipH / 2);
 
     const candidates: Record<"top" | "bottom" | "right" | "left", { left: number; top: number }> = {
       top: { left: centerX, top: anchorRect.top - tipH - gap },
@@ -217,34 +242,71 @@ export function ChartTooltipPortal({
     };
 
     const order: Array<"top" | "bottom" | "right" | "left"> = Array.from(
-      new Set([preferredSide, "top", "bottom", "right", "left"])
+      new Set([preferredSide, OPPOSITE_SIDE[preferredSide], "top", "bottom", "right", "left"])
     );
 
-    let chosen: { left: number; top: number } | null = null;
-    for (const side of order) {
-      const pos = candidates[side];
+    const fitsInViewportAndAnchor = (
+      side: "top" | "bottom" | "right" | "left",
+      pos: { left: number; top: number },
+      requireInsideBoundsY: boolean,
+      respectBottomSafe: boolean
+    ) => {
       const box = {
         left: pos.left,
         top: pos.top,
         right: pos.left + tipW,
         bottom: pos.top + tipH,
       };
+      const maxBottom = respectBottomSafe ? vwH - bottomNavSafeMargin : vwH - margin;
       const fitsViewport =
         box.left >= margin &&
         box.top >= margin &&
         box.right <= vwW - margin &&
-        box.bottom <= vwH - margin;
+        box.bottom <= maxBottom;
+      if (!fitsViewport || rectsOverlap(box, anchorRect)) {
+        return false;
+      }
+      if (requireInsideBoundsY && boundsRect && (side === "top" || side === "bottom")) {
+        return box.top >= boundsRect.top - 12 && box.bottom <= boundsRect.bottom + 28;
+      }
+      return true;
+    };
 
-      if (fitsViewport && !rectsOverlap(box, anchorRect)) {
-        chosen = pos;
-        break;
+    let chosen: { left: number; top: number } | null = null;
+    if (boundsRect) {
+      for (const side of order) {
+        const pos = candidates[side];
+        if (fitsInViewportAndAnchor(side, pos, true, true)) {
+          chosen = pos;
+          break;
+        }
+      }
+    }
+
+    if (!chosen) {
+      for (const side of order) {
+        const pos = candidates[side];
+        if (fitsInViewportAndAnchor(side, pos, false, true)) {
+          chosen = pos;
+          break;
+        }
+      }
+    }
+
+    if (!chosen) {
+      for (const side of order) {
+        const pos = candidates[side];
+        if (fitsInViewportAndAnchor(side, pos, false, false)) {
+          chosen = pos;
+          break;
+        }
       }
     }
 
     if (!chosen) {
       // Fallback: pick whichever vertical side has more clearance and clamp inside viewport
       const spaceAbove = anchorRect.top - margin;
-      const spaceBelow = vwH - margin - anchorRect.bottom;
+      const spaceBelow = vwH - bottomNavSafeMargin - anchorRect.bottom;
       const fallbackTop =
         spaceAbove >= spaceBelow
           ? clampY(anchorRect.top - tipH - gap)
@@ -252,8 +314,23 @@ export function ChartTooltipPortal({
       chosen = { left: centerX, top: fallbackTop };
     }
 
-    setCoords({ left: chosen.left, top: chosen.top, ready: true });
-  }, [open, anchorRect, preferredSide, cardProps.title, cardProps.rows.length]);
+    setCoords((prev) =>
+      prev.ready &&
+      Math.abs(prev.left - chosen.left) < 0.5 &&
+      Math.abs(prev.top - chosen.top) < 0.5
+        ? prev
+        : { left: chosen.left, top: chosen.top, ready: true }
+    );
+  }, [
+    open,
+    anchorRect,
+    preferredSide,
+    boundsRect,
+    cardProps.title,
+    cardProps.subtitle,
+    cardProps.rows.length,
+    cardProps.totalRow?.value,
+  ]);
 
   if (!open || !anchorRect || typeof document === "undefined") {
     return null;
@@ -301,9 +378,35 @@ export function rectFromElement(el: Element | null | undefined): ChartAnchorRect
   };
 }
 
+function resolveAnchorRect(target: ChartAnchorTarget): ChartAnchorRect | null {
+  if (!target) return null;
+  if (typeof (target as Element).getBoundingClientRect === "function") {
+    return rectFromElement(target as Element);
+  }
+  const rect = target as ChartAnchorRect;
+  if (
+    Number.isFinite(rect.left) &&
+    Number.isFinite(rect.top) &&
+    Number.isFinite(rect.right) &&
+    Number.isFinite(rect.bottom)
+  ) {
+    return rect;
+  }
+  return null;
+}
+
+function rectsNearlyEqual(a: ChartAnchorRect, b: ChartAnchorRect): boolean {
+  return (
+    Math.abs(a.left - b.left) < 0.75 &&
+    Math.abs(a.top - b.top) < 0.75 &&
+    Math.abs(a.width - b.width) < 0.75 &&
+    Math.abs(a.height - b.height) < 0.75
+  );
+}
+
 /**
  * Shared interaction controller supporting:
- * - Desktop hover (mouseenter / mouseleave)
+ * - Desktop hover (mouseenter / mouseleave / continuous line scrubbing)
  * - Desktop keyboard focus (focus / blur / Escape)
  * - Mobile tap + tap-outside-to-close
  */
@@ -319,13 +422,21 @@ export function useInteractiveChartTooltip(scopeKey?: string | number) {
   }, []);
 
   const showHover = useCallback(
-    (index: number, el: Element | null | undefined) => {
-      const rect = rectFromElement(el);
+    (index: number, target: ChartAnchorTarget) => {
+      const rect = resolveAnchorRect(target);
       if (!rect) return;
       setActive((prev) => {
         const prevMatchesScope =
           prev && (scopeKey === undefined || prev.scopeKey === scopeKey);
         if (prevMatchesScope && prev.mode === "tap" && prev.index !== index) return prev;
+        if (
+          prevMatchesScope &&
+          prev.mode === "hover" &&
+          prev.index === index &&
+          rectsNearlyEqual(prev.anchorRect, rect)
+        ) {
+          return prev;
+        }
         return { index, anchorRect: rect, mode: "hover", scopeKey };
       });
     },
@@ -337,8 +448,8 @@ export function useInteractiveChartTooltip(scopeKey?: string | number) {
   }, []);
 
   const showFocus = useCallback(
-    (index: number, el: Element | null | undefined) => {
-      const rect = rectFromElement(el);
+    (index: number, target: ChartAnchorTarget) => {
+      const rect = resolveAnchorRect(target);
       if (!rect) return;
       setActive({ index, anchorRect: rect, mode: "focus", scopeKey });
     },
@@ -350,14 +461,35 @@ export function useInteractiveChartTooltip(scopeKey?: string | number) {
   }, []);
 
   const toggleTap = useCallback(
-    (index: number, el: Element | null | undefined) => {
-      const rect = rectFromElement(el);
+    (index: number, target: ChartAnchorTarget) => {
+      const rect = resolveAnchorRect(target);
       if (!rect) return;
       setActive((prev) => {
         const prevMatchesScope =
           prev && (scopeKey === undefined || prev.scopeKey === scopeKey);
         if (prevMatchesScope && prev.mode === "tap" && prev.index === index) {
           return null;
+        }
+        return { index, anchorRect: rect, mode: "tap", scopeKey };
+      });
+    },
+    [scopeKey]
+  );
+
+  const setTap = useCallback(
+    (index: number, target: ChartAnchorTarget) => {
+      const rect = resolveAnchorRect(target);
+      if (!rect) return;
+      setActive((prev) => {
+        const prevMatchesScope =
+          prev && (scopeKey === undefined || prev.scopeKey === scopeKey);
+        if (
+          prevMatchesScope &&
+          prev.mode === "tap" &&
+          prev.index === index &&
+          rectsNearlyEqual(prev.anchorRect, rect)
+        ) {
+          return prev;
         }
         return { index, anchorRect: rect, mode: "tap", scopeKey };
       });
@@ -407,6 +539,7 @@ export function useInteractiveChartTooltip(scopeKey?: string | number) {
     showFocus,
     hideFocus,
     toggleTap,
+    setTap,
   };
 }
 

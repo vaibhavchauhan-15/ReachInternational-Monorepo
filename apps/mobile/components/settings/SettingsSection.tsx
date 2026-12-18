@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Card } from '../ui/Card';
 import { Text } from '../ui/Text';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeColors } from '../ui/ThemeProvider';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 
 export interface SettingsSectionProps {
@@ -20,7 +20,7 @@ export function SettingsSection({
   style,
   cardStyle,
 }: SettingsSectionProps) {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
 
   return (
     <View style={[styles.sectionContainer, style]}>
@@ -29,14 +29,14 @@ export function SettingsSection({
           <Text
             variant="caption"
             weight="semibold"
-            style={[styles.title, { color: theme.colors.mute }]}
+            style={[styles.title, { color: colors.mute }]}
           >
             {title.toUpperCase()}
           </Text>
           {description ? (
             <Text
               variant="caption"
-              style={[styles.description, { color: theme.colors.mute }]}
+              style={[styles.description, { color: colors.mute }]}
             >
               {description}
             </Text>
@@ -48,8 +48,8 @@ export function SettingsSection({
         style={[
           styles.card,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
           cardStyle,
         ]}

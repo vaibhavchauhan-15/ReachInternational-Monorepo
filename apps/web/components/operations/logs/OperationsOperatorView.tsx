@@ -121,7 +121,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 pt-0.5">
                 <div
                   data-hover-parent
-                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] space-y-1 transition-colors cursor-default select-none"
+                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] space-y-1 transition-colors cursor-default select-none"
                 >
                   <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
                     <Clock size={16} className="w-4 h-4 text-sky-500 shrink-0" />
@@ -130,7 +130,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
                       <span className="hidden sm:inline">Run Hours</span>
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-600 dark:text-sky-400">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-600 dark:text-sky-400 tabular-nums">
                     {Math.round(totalFilteredRunHours * 10) / 10}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       hrs
@@ -140,7 +140,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
 
                 <div
                   data-hover-parent
-                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] space-y-1 transition-colors cursor-default select-none"
+                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] space-y-1 transition-colors cursor-default select-none"
                 >
                   <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
                     <Zap size={16} className="w-4 h-4 text-amber-500 shrink-0" />
@@ -149,7 +149,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
                       <span className="hidden sm:inline">Overtime</span>
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-amber-600 dark:text-amber-400">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-amber-600 dark:text-amber-400 tabular-nums">
                     {Math.round(totalFilteredOtHours * 10) / 10}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       hrs
@@ -159,7 +159,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
 
                 <div
                   data-hover-parent
-                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] space-y-1 transition-colors cursor-default select-none"
+                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] space-y-1 transition-colors cursor-default select-none"
                 >
                   <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
                     <AlertTriangle size={16} className="w-4 h-4 text-rose-500 shrink-0" />
@@ -168,7 +168,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
                       <span className="hidden sm:inline">Breakdowns</span>
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-rose-600 dark:text-rose-400">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-rose-600 dark:text-rose-400 tabular-nums">
                     {totalFilteredBreakdowns}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       {totalFilteredBreakdowns === 1 ? "Event" : "Events"}
@@ -178,7 +178,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
 
                 <div
                   data-hover-parent
-                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] space-y-1 transition-colors cursor-default select-none"
+                  className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] space-y-1 transition-colors cursor-default select-none"
                 >
                   <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
                     <FileText size={16} className="w-4 h-4 text-[var(--color-mute)] shrink-0" />
@@ -186,7 +186,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
                       Logs
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-[var(--color-ink)]">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-[var(--color-ink)] tabular-nums">
                     {totalMatchingLogs}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       {totalMatchingLogs === 1 ? "Record" : "Records"}

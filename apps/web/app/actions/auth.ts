@@ -16,7 +16,9 @@ import {
   getStateByName,
   DOC_UPLOAD,
   normalizeMachineCategory,
+  sanitizeUserErrorMessage,
 } from "@reachinternational/utils";
+import { ChangeEmailSchema } from "@reachinternational/validation";
 import { isSupervisedRole, getRoleHomeRoute } from "@reachinternational/permissions";
 import { verifyUploadSessionToken } from "@/lib/security/upload-session";
 import { finalizeStagedSignupDocuments } from "@/lib/server/finalize-signup-documents";
@@ -34,16 +36,20 @@ export interface AuthFormState {
 }
 
 export async function login(state: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  const email = ((formData.get("email") as string) || "").trim();
+  const email = ((formData.get("email") as string) || "").trim().toLowerCase();
   const password = (formData.get("password") as string) || "";
 
   const fieldErrors: Record<string, string> = {};
-  if (!email) fieldErrors.email = "Email is required.";
+  if (!email) {
+    fieldErrors.email = "Email is required.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.email = "Enter a valid email address.";
+  }
   if (!password) fieldErrors.password = "Password is required.";
 
   if (Object.keys(fieldErrors).length > 0) {
     return {
-      error: "Email and password are required.",
+      error: !email || !password ? "Email and password are required." : fieldErrors.email,
       fieldErrors,
       fieldValues: { email },
     };
@@ -75,11 +81,10 @@ export async function login(state: AuthFormState, formData: FormData): Promise<A
   });
 
   if (error) {
-    // Distinguish between unconfirmed email, server errors, and invalid credentials
-    if (error.message.toLowerCase().includes("email not confirmed")) {
+    // Generic error response preserves user enumeration resistance before password verification
+    if (error.status === 429 || error.message.toLowerCase().includes("rate limit")) {
       return {
-        error: "Account pending administrator approval.",
-        fieldErrors: { email: "Pending administrator approval." },
+        error: "Too many sign-in attempts. Please wait a minute and try again.",
         fieldValues: { email },
       };
     }
@@ -93,23 +98,29 @@ export async function login(state: AuthFormState, formData: FormData): Promise<A
 
     return {
       error: "Invalid email or password.",
-      fieldErrors: { email: "Invalid email or password.", password: "Invalid email or password." },
       fieldValues: { email },
     };
   }
 
   // Check if user has a profile and is active — select minimal role, status, and onboarding status
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("users")
     .select("role, status, complete_profile")
     .eq("id", data.user.id)
     .single();
 
+  if (profileError && profileError.code !== "PGRST116") {
+    await supabase.auth.signOut();
+    return {
+      error: "Service unavailable. Try again shortly.",
+      fieldValues: { email },
+    };
+  }
+
   if (!profile) {
     await supabase.auth.signOut();
     return {
       error: "Profile not found. Contact administrator.",
-      fieldErrors: { email: "Profile not found." },
       fieldValues: { email },
     };
   }
@@ -118,7 +129,6 @@ export async function login(state: AuthFormState, formData: FormData): Promise<A
     await supabase.auth.signOut();
     return {
       error: "Account deactivated. Contact administrator.",
-      fieldErrors: { email: "Account is deactivated." },
       fieldValues: { email },
     };
   }
@@ -127,7 +137,14 @@ export async function login(state: AuthFormState, formData: FormData): Promise<A
     await supabase.auth.signOut();
     return {
       error: "Account pending administrator approval.",
-      fieldErrors: { email: "Pending administrator approval." },
+      fieldValues: { email },
+    };
+  }
+
+  if (profile.status !== "active") {
+    await supabase.auth.signOut();
+    return {
+      error: "Account is not active. Contact administrator.",
       fieldValues: { email },
     };
   }
@@ -1249,25 +1266,8 @@ export async function getSupervisorsAction(): Promise<
   Array<{ value: string; label: string }>
 > {
   try {
-    const adminSupabase = createSupabaseAdminClient();
-    const { data, error } = await adminSupabase
-      .from("users")
-      .select("id, full_name")
-      .eq("role", "supervisor")
-      .eq("status", "active")
-      .order("full_name", { ascending: true })
-      .limit(200);
-
-    if (error || !data) {
-      console.error("Error fetching supervisors list:", error);
-      return [];
-    }
-
-    // SECURITY: Only return ID and name — no email, no description
-    return data.map((s) => ({
-      value: s.id,
-      label: s.full_name,
-    }));
+    const { getSupervisorSelectOptions } = await import("@/lib/data/users");
+    return await getSupervisorSelectOptions();
   } catch (err) {
     console.error("Exception in getSupervisorsAction:", err);
     return [];
@@ -1289,6 +1289,130 @@ export async function getWorkingLocationsAction(): Promise<
  * Authenticated server action to change the current user's password.
  * Optionally verifies current password if provided, then updates password and logs audit.
  */
+export async function changeEmailAction(params: {
+  newEmail: string;
+  currentPassword: string;
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const parsed = ChangeEmailSchema.safeParse(params);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error:
+          parsed.error.issues[0]?.message ||
+          "Please enter a valid email address and current password.",
+      };
+    }
+
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user || !user.email) {
+      return { success: false, error: "Not authenticated. Please log in again." };
+    }
+
+    let clientIp = "127.0.0.1";
+    let originBase = getAppUrl();
+    try {
+      const reqHeaders = await headers();
+      clientIp = getClientIpFromHeaders(reqHeaders);
+      const fwdHost = reqHeaders.get("x-forwarded-host") || reqHeaders.get("host");
+      const fwdProto = reqHeaders.get("x-forwarded-proto") || "https";
+      if (fwdHost) {
+        const candidateOrigin = `${fwdProto.split(",")[0].trim()}://${fwdHost.split(",")[0].trim()}`;
+        if (isAllowedCorsOrigin(candidateOrigin)) {
+          originBase = candidateOrigin.replace(/\/$/, "");
+        }
+      }
+    } catch {
+      // fallback to getAppUrl() / 127.0.0.1
+    }
+
+    const rateLimit = await checkRateLimitAsync(
+      `auth:email-change:${user.id}:${clientIp}`,
+      RATE_LIMIT_PROFILES.AUTH_STRICT
+    );
+    if (!rateLimit.success) {
+      return {
+        success: false,
+        error: "Too many email change attempts. Please wait a few minutes and try again.",
+      };
+    }
+
+    const normalizedNewEmail = parsed.data.newEmail;
+    if (normalizedNewEmail === user.email.trim().toLowerCase()) {
+      return {
+        success: false,
+        error: "New email address must be different from your current verified email.",
+      };
+    }
+
+    // Re-authenticate with current password before initiating email transfer
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: parsed.data.currentPassword,
+    });
+    if (signInError) {
+      return { success: false, error: "Current password is incorrect." };
+    }
+
+    const emailRedirectTo = `${originBase}/api/auth/callback?next=${encodeURIComponent("/settings/account")}`;
+    const { error: updateError } = await supabase.auth.updateUser(
+      { email: normalizedNewEmail },
+      { emailRedirectTo }
+    );
+    if (updateError) {
+      return { success: false, error: sanitizeUserErrorMessage(updateError.message) };
+    }
+
+    await logAudit({
+      action: "auth.email_change_requested",
+      entity_type: "user",
+      entity_id: user.id,
+      user_id: user.id,
+      metadata: {
+        previous_email: user.email,
+        requested_email: normalizedNewEmail,
+      },
+    });
+
+    // Enqueue SEC1 security alert (critical priority, ignores quiet hours/preferences)
+    try {
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.rpc("enqueue_notification", {
+        p_user_id: user.id,
+        p_category: "security",
+        p_priority: "critical",
+        p_title: "Security Alert: Email Change Requested",
+        p_body: `A request was initiated to change your sign-in email to ${normalizedNewEmail}. Check your inbox to confirm. If you did not request this, secure your account immediately.`,
+        p_deep_link: "/settings/account",
+        p_dedupe_key: `sec-email:${user.id}:${Math.floor(Date.now() / 1000)}`,
+        p_source: "action:change_email",
+      });
+    } catch (notifErr) {
+      console.warn("[changeEmailAction] Failed to enqueue security notification:", notifErr);
+    }
+
+    revalidatePath("/settings");
+    revalidatePath("/settings/account");
+    revalidatePath("/settings/account/change-email");
+
+    return {
+      success: true,
+      message: `Confirmation links sent to confirm your update to ${normalizedNewEmail}. Check both your inbox and spam folder to complete verification.`,
+    };
+  } catch (err: unknown) {
+    console.error("Exception in changeEmailAction:", err);
+    return {
+      success: false,
+      error: "Unable to request email update right now. Please try again.",
+    };
+  }
+}
+
 export async function changePasswordAction(params: {
   currentPassword: string;
   newPassword: string;

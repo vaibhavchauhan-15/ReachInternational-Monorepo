@@ -324,13 +324,13 @@ export async function importLogsheetAction(
     severity: "warning",
   });
 
-  revalidateTag(TAGS.operationsLogs, "max");
-  revalidateTag(TAGS.operations, "max");
-  revalidateTag(TAGS.todayShiftMonitor, "max");
-  revalidateTag(TAGS.machines, "max");
-  revalidateTag(TAGS.dashboard, "max");
-  revalidateTag(TAGS.hourLogs, "max");
-  revalidateTag(TAGS.machineOperations(plan.machine.id), "max");
+  revalidateTag(TAGS.operationsLogs, { expire: 0 });
+  revalidateTag(TAGS.operations, { expire: 0 });
+  revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+  revalidateTag(TAGS.machines, { expire: 0 });
+  revalidateTag(TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.hourLogs, { expire: 0 });
+  revalidateTag(TAGS.machineOperations(plan.machine.id), { expire: 0 });
   revalidatePath("/operations");
   revalidatePath("/running-logs");
   revalidatePath("/dashboard");

@@ -88,6 +88,7 @@ export function PullToRefresh({
   const hasVibratedThreshold = useRef(false);
   const isMountedRef = useRef(true);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const scrollableAncestorsRef = useRef<HTMLElement[]>([]);
 
   const radius = 7;
   const circumference = 2 * Math.PI * radius;
@@ -158,50 +159,70 @@ export function PullToRefresh({
     };
   }, []);
 
-  // Strict check if page and all scrollable ancestors are at top (AC-04)
-  const isStrictlyAtScrollTop = useCallback((target: EventTarget | null, primaryContainer: HTMLElement | Window | null): boolean => {
-    if (typeof window === "undefined") return false;
+  // Resolve scrollable ancestors once on touchstart so touchmove never calls getComputedStyle per frame.
+  const collectScrollableAncestors = useCallback(
+    (target: EventTarget | null, primaryContainer: HTMLElement | Window | null): HTMLElement[] | null => {
+      if (typeof window === "undefined") return null;
 
-    // 1. Window & document scroll check (must be <= 0.5px)
-    const windowScrollTop =
-      window.scrollY ||
-      document.documentElement.scrollTop ||
-      document.body.scrollTop ||
-      0;
+      const windowScrollTop =
+        window.scrollY ||
+        document.documentElement.scrollTop ||
+        document.body.scrollTop ||
+        0;
+      if (windowScrollTop > 0.5) return null;
 
-    if (windowScrollTop > 0.5) return false;
-
-    // 2. Primary container scroll check if it is a specific scrollable element
-    if (primaryContainer && primaryContainer !== window && (primaryContainer as HTMLElement).scrollTop > 0.5) {
-      return false;
-    }
-
-    // 3. Check if touch is inside excluded interactive or horizontal/nested elements
-    if (target && target instanceof HTMLElement) {
-      const isExcluded = target.closest(
-        'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"], [role="option"], [data-portal-dropdown], [data-portal-select], [data-portal-menu], [data-prevent-pull-to-refresh], .overflow-x-auto, [data-horizontal-scroll]'
-      );
-      if (isExcluded) return false;
-
-      // 4. Check all scrollable ancestor containers between target and primaryContainer
-      let currentEl: HTMLElement | null = target;
-      while (currentEl && currentEl !== document.body && currentEl !== document.documentElement) {
-        const style = window.getComputedStyle(currentEl);
-        const overflowY = style.overflowY;
-        if (
-          (overflowY === "auto" || overflowY === "scroll") &&
-          currentEl.scrollHeight > currentEl.clientHeight &&
-          currentEl.scrollTop > 0.5
-        ) {
-          return false;
-        }
-        if (currentEl === primaryContainer) break;
-        currentEl = currentEl.parentElement;
+      if (primaryContainer && primaryContainer !== window && (primaryContainer as HTMLElement).scrollTop > 0.5) {
+        return null;
       }
-    }
 
-    return true;
-  }, []);
+      const ancestors: HTMLElement[] = [];
+      if (target && target instanceof HTMLElement) {
+        const isExcluded = target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"], [role="option"], [data-portal-dropdown], [data-portal-select], [data-portal-menu], [data-prevent-pull-to-refresh], .overflow-x-auto, [data-horizontal-scroll]'
+        );
+        if (isExcluded) return null;
+
+        let currentEl: HTMLElement | null = target;
+        while (currentEl && currentEl !== document.body && currentEl !== document.documentElement) {
+          const style = window.getComputedStyle(currentEl);
+          const overflowY = style.overflowY;
+          if (overflowY === "auto" || overflowY === "scroll") {
+            if (currentEl.scrollHeight > currentEl.clientHeight && currentEl.scrollTop > 0.5) {
+              return null;
+            }
+            ancestors.push(currentEl);
+          }
+          if (currentEl === primaryContainer) break;
+          currentEl = currentEl.parentElement;
+        }
+      }
+
+      return ancestors;
+    },
+    []
+  );
+
+  // Fast per-frame scroll-top guard using ancestors collected on touchstart (zero getComputedStyle).
+  const isAtScrollTopFast = useCallback(
+    (primaryContainer: HTMLElement | Window | null): boolean => {
+      if (typeof window === "undefined") return false;
+      const windowScrollTop =
+        window.scrollY ||
+        document.documentElement.scrollTop ||
+        document.body.scrollTop ||
+        0;
+      if (windowScrollTop > 0.5) return false;
+      if (primaryContainer && primaryContainer !== window && (primaryContainer as HTMLElement).scrollTop > 0.5) {
+        return false;
+      }
+      const ancestors = scrollableAncestorsRef.current;
+      for (let i = 0; i < ancestors.length; i++) {
+        if (ancestors[i].scrollTop > 0.5) return false;
+      }
+      return true;
+    },
+    []
+  );
 
   const executeRefresh = useCallback(async () => {
     if (abortControllerRef.current) {
@@ -314,26 +335,29 @@ export function PullToRefresh({
 
     if (!primaryScrollEl) return;
 
-    let targetElement: EventTarget | null = null;
-
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || isRefreshing) {
         canPullRef.current = false;
+        scrollableAncestorsRef.current = [];
         return;
       }
 
       const touch = e.touches[0];
       touchStartY.current = touch.clientY;
       touchStartX.current = touch.clientX;
-      targetElement = e.target;
       isTouchActive.current = true;
       hasVibratedThreshold.current = false;
 
       // ACCIDENTAL REFRESH PREVENTION:
-      // The touch MUST strictly begin while scroll is at the top (AC-04).
-      // If the user touched the screen while scrolled down (even slightly),
-      // this touch gesture is permanently disqualified from pulling to refresh.
-      canPullRef.current = isStrictlyAtScrollTop(targetElement, primaryScrollEl);
+      // Collect scrollable ancestors once so touchmove verifies scrollTop without getComputedStyle.
+      const ancestors = collectScrollableAncestors(e.target, primaryScrollEl);
+      if (ancestors === null) {
+        canPullRef.current = false;
+        scrollableAncestorsRef.current = [];
+      } else {
+        scrollableAncestorsRef.current = ancestors;
+        canPullRef.current = true;
+      }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -366,7 +390,7 @@ export function PullToRefresh({
       }
 
       // Verify that page is still strictly at scroll top
-      if (!isStrictlyAtScrollTop(targetElement, primaryScrollEl)) {
+      if (!isAtScrollTopFast(primaryScrollEl)) {
         canPullRef.current = false;
         if (isPullingRef.current) {
           updatePullDom(0, false);
@@ -440,7 +464,8 @@ export function PullToRefresh({
     isEffectivelyDisabled,
     isRefreshing,
     threshold,
-    isStrictlyAtScrollTop,
+    collectScrollableAncestors,
+    isAtScrollTopFast,
     executeRefresh,
     updatePullDom,
   ]);

@@ -80,7 +80,7 @@ export function isDirectUrl(url?: string): boolean {
  */
 export async function resolveDocumentUrl(
   rawPathOrUrl: string,
-  bucket = 'user_files'
+  bucket?: string
 ): Promise<string> {
   const trimmed = (rawPathOrUrl || '').trim();
   if (!trimmed) return '';
@@ -91,7 +91,15 @@ export async function resolveDocumentUrl(
   }
 
   const cleanPath = trimmed.replace(/^\/+/, '');
-  const cacheKey = `${bucket}:${cleanPath}`;
+  const resolvedBucket =
+    !bucket ||
+    (bucket === 'user_files' &&
+      (cleanPath.startsWith('replace/') || cleanPath.startsWith('signup/')))
+      ? cleanPath.startsWith('replace/') || cleanPath.startsWith('signup/')
+        ? 'doc_staging'
+        : 'user_files'
+      : bucket;
+  const cacheKey = `${resolvedBucket}:${cleanPath}`;
 
   // Check valid cache entry (valid for 50 min)
   const cached = signedUrlCache.get(cacheKey);
@@ -107,7 +115,7 @@ export async function resolveDocumentUrl(
   const promise = (async () => {
     try {
       const { data, error } = await supabase.storage
-        .from(bucket)
+        .from(resolvedBucket)
         .createSignedUrl(cleanPath, 3600);
 
       if (error || !data?.signedUrl) {

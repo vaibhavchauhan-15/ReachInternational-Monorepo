@@ -18,6 +18,7 @@ import {
 import { markMobileNavIntent } from "@/lib/navigation/mobileTransitionStore";
 import { showMobileScrollChrome } from "@/lib/navigation/mobileScrollChromeStore";
 import { isRedirectError } from "@/lib/utils";
+import { resolveWebCanonicalHref } from "@/lib/navigation";
 import { MobileMenuOverlay } from "./MobileMenuOverlay";
 import { NAV_ICONS } from "./navIcons";
 
@@ -178,7 +179,7 @@ export const BottomNav = memo(function BottomNav({
       ...nav.primary.map((i) => ({
         key: i.key,
         label: labelFor(i, normalizedRole),
-        href: i.href,
+        href: resolveWebCanonicalHref(i.href),
         icon: i.icon,
         match: i.match,
       })),
@@ -258,7 +259,7 @@ export const BottomNav = memo(function BottomNav({
         }}
       >
         <ul
-          className="flex items-center justify-around h-14 max-w-md mx-auto px-2"
+          className="flex items-center justify-around min-h-14 py-0.5 max-w-md mx-auto px-2"
           role="tablist"
         >
           {tabs.map((tab) => {

@@ -6,7 +6,8 @@
  * renders at the same width. One subscription serves the whole tree instead of one
  * useWindowDimensions per card.
  */
-import { useWindowDimensions } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { Dimensions, useWindowDimensions, type ScaledSize } from 'react-native';
 
 export type DashboardBreakpoint = 'mobile' | 'tablet' | 'desktop';
 
@@ -35,8 +36,9 @@ const GAP_BY_BREAKPOINT: Record<DashboardBreakpoint, number> = {
   desktop: 16,
 };
 
-export function useDashboardBreakpoints(): DashboardBreakpoints {
-  const { width } = useWindowDimensions();
+const DashboardBreakpointsContext = createContext<DashboardBreakpoints | null>(null);
+
+function computeDashboardBreakpoints(width: number): DashboardBreakpoints {
   const breakpoint: DashboardBreakpoint =
     width >= 1024 ? 'desktop' : width > 640 ? 'tablet' : 'mobile';
 
@@ -48,6 +50,35 @@ export function useDashboardBreakpoints(): DashboardBreakpoints {
     isDesktop: breakpoint === 'desktop',
     columnsFor: (columns) => COLUMN_MAP[columns][breakpoint],
   };
+}
+
+export const DashboardBreakpointsProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const { width } = useWindowDimensions();
+  const value = useMemo(() => computeDashboardBreakpoints(width), [width]);
+  return React.createElement(DashboardBreakpointsContext.Provider, { value }, children);
+};
+
+export function useDashboardBreakpoints(): DashboardBreakpoints {
+  const ctx = useContext(DashboardBreakpointsContext);
+  const [fallbackWidth, setFallbackWidth] = useState<number>(() =>
+    ctx ? 0 : Dimensions.get('window').width
+  );
+
+  useEffect(() => {
+    if (ctx) return;
+    setFallbackWidth(Dimensions.get('window').width);
+    const sub = Dimensions.addEventListener('change', ({ window: nextWindow }: { window: ScaledSize }) => {
+      setFallbackWidth(nextWindow.width);
+    });
+    return () => sub?.remove?.();
+  }, [ctx]);
+
+  return useMemo(
+    () => ctx ?? computeDashboardBreakpoints(fallbackWidth || Dimensions.get('window').width),
+    [ctx, fallbackWidth]
+  );
 }
 
 export function dashboardGap(breakpoint: DashboardBreakpoint): number {

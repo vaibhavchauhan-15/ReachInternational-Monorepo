@@ -4,6 +4,12 @@ import React, { ReactNode, forwardRef, useState, useRef } from "react";
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
+import {
+  getWebHapticAttemptSeq,
+  haptics,
+  suppressWebHapticEvent,
+  type HapticKind,
+} from "@/lib/haptics";
 
 export type ButtonVariant =
   | "primary"
@@ -12,6 +18,7 @@ export type ButtonVariant =
   | "ghost-sm"
   | "danger"
   | "danger-sm"
+  | "danger-outline"
   | "destructive"
   | "success"
   | "success-sm"
@@ -31,6 +38,8 @@ interface BaseProps {
   fullWidth?: boolean;
   responsive?: boolean;
   mobileIconOnly?: boolean;
+  /** Semantic haptic kind on click; false suppresses press-down haptic (submit buttons are silent by default). */
+  haptic?: HapticKind | false;
   children?: ReactNode;
   className?: string;
 }
@@ -65,6 +74,8 @@ const variantClasses: Record<ButtonVariant, string> = {
     "bg-rose-600 hover:bg-rose-700 text-white shadow-xs font-semibold motion-press cursor-pointer",
   "danger-sm":
     "bg-rose-600 hover:bg-rose-700 text-white shadow-xs text-xs font-semibold motion-press cursor-pointer",
+  "danger-outline":
+    "border border-rose-500/30 bg-rose-500/[0.07] hover:bg-rose-500/[0.13] hover:border-rose-500/45 text-rose-700 dark:text-rose-400 font-medium motion-press cursor-pointer focus-visible:ring-rose-500/40",
   destructive:
     "bg-rose-600 hover:bg-rose-700 text-white shadow-xs font-semibold motion-press cursor-pointer",
   success:
@@ -98,6 +109,7 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
       fullWidth = false,
       responsive = false,
       mobileIconOnly = false,
+      haptic,
       children,
       className = "",
       ...rest
@@ -209,17 +221,47 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
       </>
     );
 
+    const triggerButtonHaptic = (
+      e: React.MouseEvent<HTMLElement>,
+      seqBefore: number,
+      isOutcomeButton: boolean
+    ) => {
+      if (haptic === false || haptic === "none") {
+        suppressWebHapticEvent(e);
+        return;
+      }
+      if (haptic) {
+        if (getWebHapticAttemptSeq() === seqBefore) {
+          haptics[haptic]();
+        }
+        suppressWebHapticEvent(e);
+        return;
+      }
+      if (isOutcomeButton) {
+        suppressWebHapticEvent(e);
+        return;
+      }
+      if (getWebHapticAttemptSeq() === seqBefore) {
+        haptics.tap();
+      } else {
+        suppressWebHapticEvent(e);
+      }
+    };
+
     if ("href" in props && props.href !== undefined) {
       const { href, disabled, target, rel, title, onClick } = rest as LinkProps;
       const handleLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
         if (disabled || effectiveLoading || isExecutingRef.current) {
           e.preventDefault();
           e.stopPropagation();
+          suppressWebHapticEvent(e);
           return;
         }
+        const seqBefore = getWebHapticAttemptSeq();
         if (onClick) {
           try {
             const result: unknown = (onClick as (event: React.MouseEvent<HTMLAnchorElement>) => unknown)(e);
+            triggerButtonHaptic(e, seqBefore, false);
             if (result && typeof (result as { then?: unknown }).then === "function") {
               isExecutingRef.current = true;
               setInternalLoading(true);
@@ -229,6 +271,8 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
             isExecutingRef.current = false;
             setInternalLoading(false);
           }
+        } else {
+          triggerButtonHaptic(e, seqBefore, false);
         }
       };
 
@@ -257,12 +301,15 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
       if (disabled || effectiveLoading || isExecutingRef.current) {
         e.preventDefault();
         e.stopPropagation();
+        suppressWebHapticEvent(e);
         return;
       }
 
+      const seqBefore = getWebHapticAttemptSeq();
       if (onClick) {
         try {
           const result: unknown = (onClick as (event: React.MouseEvent<HTMLButtonElement>) => unknown)(e);
+          triggerButtonHaptic(e, seqBefore, isSubmitType);
           if (result && typeof (result as { then?: unknown }).then === "function") {
             isExecutingRef.current = true;
             setInternalLoading(true);
@@ -272,6 +319,8 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
           isExecutingRef.current = false;
           setInternalLoading(false);
         }
+      } else {
+        triggerButtonHaptic(e, seqBefore, isSubmitType);
       }
     };
 

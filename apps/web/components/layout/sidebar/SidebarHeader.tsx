@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import Link from "next/link";
 import { PanelLeftOpen, PanelLeftClose } from "lucide-react";
 import { ReachLogo } from "@/components/branding/ReachLogo";
@@ -47,7 +49,10 @@ export function SidebarHeader({ collapsed, onToggleCollapse }: SidebarHeaderProp
       >
         <button
           type="button"
-          onClick={onToggleCollapse}
+          onClick={() => {
+            haptics.tap();
+            onToggleCollapse();
+          }}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           className="group/toggle relative flex h-9 w-10 shrink-0 items-center justify-center rounded-sm text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:ring-1 hover:ring-inset hover:ring-[var(--color-hairline)] active:scale-90 transition-[background-color,color,scale,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"

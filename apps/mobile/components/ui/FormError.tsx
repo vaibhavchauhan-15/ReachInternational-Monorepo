@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { useThemeColor } from './ThemeProvider';
 import { Text } from './Text';
 import { AlertCircle } from './icon';
 
@@ -22,7 +22,7 @@ export const FormError: React.FC<FormErrorProps> = ({
   style,
   testID = 'form-field-error',
 }) => {
-  const { theme } = useTheme();
+  const errorColor = useThemeColor('error');
 
   if (!message) return null;
 
@@ -33,10 +33,10 @@ export const FormError: React.FC<FormErrorProps> = ({
       accessibilityLabel={message}
       testID={testID}
     >
-      <AlertCircle size={12} color={theme.colors.error} style={styles.errorIcon} />
+      <AlertCircle size={12} color={errorColor} style={styles.errorIcon} />
       <Text
         variant="caption"
-        style={[styles.errorText, { color: theme.colors.error }]}
+        style={[styles.errorText, { color: errorColor }]}
         numberOfLines={2}
       >
         {message}

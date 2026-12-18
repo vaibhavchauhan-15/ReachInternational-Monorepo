@@ -4,13 +4,15 @@
  */
 
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
-import { TextClassContext } from '@/components/ui/Text';
+import { TextClassContext, TextColorContext } from '@/components/ui/Text';
 import { cn } from '@/lib/utils';
 import * as TooltipPrimitive from '@rn-primitives/tooltip';
 import * as React from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { FadeInDown, FadeInUp, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { FullWindowOverlay as RNFullWindowOverlay } from 'react-native-screens';
+import { radiusNumeric } from '@reachinternational/design-tokens';
+import { useThemeColors } from '../../lib/theming';
 
 const Tooltip = TooltipPrimitive.Root;
 const TooltipTrigger = TooltipPrimitive.Trigger;
@@ -22,10 +24,13 @@ function TooltipContent({
   sideOffset = 4,
   portalHost,
   side = 'top',
+  style,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content> & {
   portalHost?: string;
 }) {
+  const colors = useThemeColors();
+
   return (
     <TooltipPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>
@@ -46,31 +51,53 @@ function TooltipContent({
             exiting={FadeOut.reduceMotion(ReduceMotion.System)}
             as="Pressable"
           >
-            <TextClassContext.Provider value="text-xs text-primary-foreground">
-              <TooltipPrimitive.Content
-                sideOffset={sideOffset}
-                className={cn(
-                  'bg-primary z-50 rounded-md px-3 py-2 sm:py-1.5',
-                  Platform.select({
-                    web: cn(
-                      'animate-in fade-in-0 zoom-in-95 origin-(--radix-tooltip-content-transform-origin) w-fit text-balance',
-                      side === 'bottom' && 'slide-in-from-top-2',
-                      side === 'left' && 'slide-in-from-right-2',
-                      side === 'right' && 'slide-in-from-left-2',
-                      side === 'top' && 'slide-in-from-bottom-2'
-                    ),
-                  }),
-                  className
-                )}
-                side={side}
-                {...props}
-              />
-            </TextClassContext.Provider>
+            <TextColorContext.Provider value={colors.onPrimary || '#ffffff'}>
+              <TextClassContext.Provider
+                value={Platform.OS === 'web' ? 'text-xs text-primary-foreground' : undefined}
+              >
+                <TooltipPrimitive.Content
+                  sideOffset={sideOffset}
+                  className={
+                    Platform.OS === 'web'
+                      ? cn(
+                          'bg-primary z-50 rounded-md px-3 py-2 sm:py-1.5',
+                          'animate-in fade-in-0 zoom-in-95 origin-(--radix-tooltip-content-transform-origin) w-fit text-balance',
+                          side === 'bottom' && 'slide-in-from-top-2',
+                          side === 'left' && 'slide-in-from-right-2',
+                          side === 'right' && 'slide-in-from-left-2',
+                          side === 'top' && 'slide-in-from-bottom-2',
+                          className
+                        )
+                      : className
+                  }
+                  style={
+                    Platform.OS !== 'web'
+                      ? ([
+                          nativeStyles.content,
+                          { backgroundColor: colors.primary },
+                          style,
+                        ] as any)
+                      : style
+                  }
+                  side={side}
+                  {...props}
+                />
+              </TextClassContext.Provider>
+            </TextColorContext.Provider>
           </NativeOnlyAnimatedView>
         </TooltipPrimitive.Overlay>
       </FullWindowOverlay>
     </TooltipPrimitive.Portal>
   );
 }
+
+const nativeStyles = StyleSheet.create({
+  content: {
+    zIndex: 50,
+    borderRadius: radiusNumeric.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+});
 
 export { Tooltip, TooltipContent, TooltipTrigger };

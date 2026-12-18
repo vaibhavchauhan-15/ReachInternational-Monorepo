@@ -46,25 +46,27 @@ try {
   const skeletonsPath = path.join(__dirname, 'components', 'users', 'UserDetailSkeletons.tsx');
   const skeletonsCode = fs.readFileSync(skeletonsPath, 'utf8');
 
-  // --- 1. Header Banner & Profile Ergonomics (Feedback: Edit Btn, Address, Emp ID, Avatar) ---
+  // --- 1. Header Banner & Profile Ergonomics ---
   console.log('--- 1. Header Banner & Profile Ergonomics ---');
   assert(
-    !userDetailCode.includes('accessibilityLabel="Edit Profile"') &&
+    userDetailCode.includes('accessibilityLabel="Edit Profile"') &&
+      userDetailCode.includes('styles.heroEditProfileBtn') &&
       userDetailCode.includes("label: 'Edit Profile'"),
-    'Edit Profile button is removed from hero card banner; managed cleanly via header 3-dot actions'
+    'Edit Profile CTA is exposed on both the hero banner action bar and header 3-dot menu'
   );
 
   assert(
-    !userDetailCode.includes('[user.city, user.district, user.state].filter(Boolean)') &&
-      userDetailCode.includes('LOCATION & ADDRESS'),
-    'Address is removed from the header hero card and presented cleanly in the Location card'
+    userDetailCode.includes('Address') &&
+      userDetailCode.includes('PROFILE DETAILS') &&
+      userDetailCode.includes('styles.heroMetadataGrid'),
+    'Structured Location metadata is shown in heroMetadataGrid and full Street/City/State in Address section'
   );
 
   assert(
-    userDetailCode.includes('styles.heroEmpId') &&
+    userDetailCode.includes('styles.empIdBadge') &&
       userDetailCode.includes('styles.heroDetails') &&
-      !userDetailCode.includes('styles.empIdBadge'),
-    'Employee ID is placed directly below user name with small typography, low opacity, and zero copy icon'
+      userDetailCode.includes('accessibilityLabel="Copy Employee ID"'),
+    'Copyable Employee ID pill badge is rendered cleanly inside the hero banner details row'
   );
 
   assert(
@@ -81,12 +83,12 @@ try {
     'Avatar is 100% black and white, optimized for light and dark theme, using first name and surname initials'
   );
 
-  // --- 2. SegmentedToggle APK Shrink Prevention (Feedback #3 & #6) ---
-  console.log('\n--- 2. SegmentedToggle APK Shrink Prevention ---');
+  // --- 2. SegmentedToggle Full-Width & Inline Touch Ergonomics ---
+  console.log('\n--- 2. SegmentedToggle Geometry & Ergonomics ---');
   assert(
-    segmentedToggleCode.includes('minWidth: \'100%\'') &&
-      segmentedToggleCode.includes('flexGrow: 1'),
-    'SegmentedToggle styles enforce minWidth: "100%" and flexGrow: 1 on scrollContent and container'
+    segmentedToggleCode.includes("width: '100%'") &&
+      segmentedToggleCode.includes("alignSelf: 'flex-start'"),
+    'SegmentedToggle styles define width: "100%" for container and intrinsic alignSelf: "flex-start" for scrollContent'
   );
 
   assert(

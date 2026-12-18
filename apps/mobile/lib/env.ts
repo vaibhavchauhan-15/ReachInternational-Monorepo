@@ -84,20 +84,40 @@ export function getAppUrl(): string {
   ).trim().replace(/\/$/, "");
 
   if (__DEV__) {
+    const debuggerHost: string | undefined =
+      Constants.expoConfig?.hostUri ||
+      (Constants.manifest2 as any)?.extra?.expoGo?.debuggerHost ||
+      (Constants as any).manifest?.debuggerHost;
+
+    const supabaseUrl = (
+      process.env.EXPO_PUBLIC_SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      ""
+    ).trim();
+    const isDevSupabase =
+      Boolean(supabaseUrl) && !supabaseUrl.includes("dhbbgfzbyatzvqafnsqp");
+    const isProdAppUrl =
+      envUrl.includes("dashboard-reachinternational.vercel.app") ||
+      envUrl.includes("reachinternational.co.in");
+    const isLocalBrowser =
+      Platform.OS === "web" &&
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1");
+
     // If the env URL is localhost/127.0.0.1 (meaningless on a physical device),
-    // override with the LAN IP that Expo Metro exposes via Constants.
+    // or if running locally under Metro/Expo Go against Dev Supabase while envUrl
+    // points to Production Vercel (which rejects Dev JWTs with 401), route to
+    // the local Next.js dev server exposed on the Metro host.
     const isLocalhostUrl =
       !envUrl ||
       envUrl.includes("localhost") ||
       envUrl.includes("127.0.0.1");
 
-    if (isLocalhostUrl) {
-      // Expo Go / Dev Client: Metro bundler exposes the host IP here
-      const debuggerHost: string | undefined =
-        Constants.expoConfig?.hostUri ||
-        (Constants.manifest2 as any)?.extra?.expoGo?.debuggerHost ||
-        (Constants as any).manifest?.debuggerHost;
-
+    if (
+      isLocalhostUrl ||
+      (isDevSupabase && isProdAppUrl && (Boolean(debuggerHost) || isLocalBrowser))
+    ) {
       if (debuggerHost) {
         // debuggerHost is "192.168.x.x:8081" — take the IP, use port 3000
         const hostIp = debuggerHost.split(":")[0];
@@ -111,7 +131,7 @@ export function getAppUrl(): string {
         return "http://10.0.2.2:3000";
       }
 
-      // iOS simulator: host loopback is reachable via localhost
+      // iOS simulator / Web localhost: host loopback is reachable via localhost
       return "http://localhost:3000";
     }
 

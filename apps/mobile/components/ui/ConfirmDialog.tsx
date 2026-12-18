@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { View, StyleSheet, ActivityIndicator, Platform } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, LIGHT_THEME, useThemeSelector } from '../../lib/theming';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { AlertTriangle, Info, LogOut } from './icon';
 import { Text } from './Text';
@@ -39,15 +39,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   icon,
   isLoading = false,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
+  const isDark = colors === DARK_THEME.colors;
 
   const variantColors = {
     danger: {
-      accent: theme.colors.error,
+      accent: colors.error,
       bg: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(239, 68, 68, 0.1)',
       border: isDark ? 'rgba(239, 68, 68, 0.35)' : 'rgba(239, 68, 68, 0.25)',
-      defaultIcon: <LogOut size={22} color={theme.colors.error} animate="mount" />,
-      confirmBtnBg: theme.colors.error,
+      defaultIcon: <LogOut size={22} color={colors.error} animate="mount" />,
+      confirmBtnBg: colors.error,
       confirmTextColor: '#ffffff',
     },
     warning: {
@@ -59,11 +60,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       confirmTextColor: '#ffffff',
     },
     primary: {
-      accent: theme.colors.link,
+      accent: colors.link,
       bg: isDark ? 'rgba(0, 112, 243, 0.16)' : 'rgba(0, 112, 243, 0.1)',
       border: isDark ? 'rgba(0, 112, 243, 0.35)' : 'rgba(0, 112, 243, 0.25)',
-      defaultIcon: <Info size={22} color={theme.colors.link} animate="mount" />,
-      confirmBtnBg: theme.colors.link,
+      defaultIcon: <Info size={22} color={colors.link} animate="mount" />,
+      confirmBtnBg: colors.link,
       confirmTextColor: '#ffffff',
     },
   };
@@ -101,10 +102,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </View>
 
         {/* Title & Description */}
-        <Text variant="heading" style={[styles.title, { color: theme.colors.ink }]}>
+        <Text variant="heading" style={[styles.title, { color: colors.ink }]}>
           {title}
         </Text>
-        <Text variant="body" style={[styles.message, { color: theme.colors.mute }]}>
+        <Text variant="body" style={[styles.message, { color: colors.mute }]}>
           {message}
         </Text>
 
@@ -117,14 +118,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             style={[
               styles.cancelBtn,
               {
-                backgroundColor: theme.colors.canvas,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvas,
+                borderColor: colors.hairline,
               },
             ]}
             accessibilityRole="button"
             accessibilityLabel={cancelText}
           >
-            <Text variant="label" style={[styles.cancelBtnText, { color: theme.colors.ink }]}>
+            <Text variant="label" style={[styles.cancelBtnText, { color: colors.ink }]}>
               {cancelText}
             </Text>
           </Touchable>

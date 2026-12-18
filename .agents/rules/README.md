@@ -14,6 +14,9 @@ This directory contains workspace-level customization rules for AI agents operat
 | [`responsive_cross_platform_design.md`](./responsive_cross_platform_design.md) | Responsive Design | Fluid typography, container constraints, touch targets (≥44px), and adaptive component trees |
 | [`native_backend_architecture.md`](./native_backend_architecture.md) | Native Mobile Backend | TanStack Query server caching, hardware SecureStore tokens, offline mutation queue, and haptics |
 | [`testing_standards_and_enforcement.md`](./testing_standards_and_enforcement.md) | QA Quality Gates | Mandatory adherence to centralized testing standards in `rules/testing/` |
+| [`post_change_5_stage_ui_qa.md`](./post_change_5_stage_ui_qa.md) | 5-Stage UI/UX QA | Risk-tiered post-change UI/UX, Browser, Visual, Android Emulator/Maestro, and Accessibility & UX audit (`pnpm qa:ui`) |
+| [`external_ui_component_theming.md`](./external_ui_component_theming.md) | External UI & MCPs | Tech-stack compatibility filter (`apps/web` + `apps/mobile`), connected MCPs/CLIs, and Geist theme normalization |
+| [`find_the_selected_component_workflow.md`](./find_the_selected_component_workflow.md) | "Find the selected" | Triggered workflow to search all matching MCPs/registries/CLIs, import reusable code, normalize Geist tokens, and reuse |
 
 ## Relationship to Monorepo Architecture
 

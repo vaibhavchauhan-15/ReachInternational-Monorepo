@@ -5,8 +5,17 @@ import { buildFaqJsonLd } from '@/lib/seo/jsonld'
 import { Button } from '@/components/marketing/ui/button'
 import { BrandsSection } from '@/components/marketing/brands/BrandsSection'
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/Accordion'
-import { ArrowRight, Check, CheckCircle2, Sparkles, ShieldCheck } from 'lucide-react'
-import { LiquidMetalButton } from '@/components/ui'
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Headphones,
+  Leaf,
+  ShieldCheck,
+} from 'lucide-react'
+import { Reveal } from '@/components/motion/Reveal'
+import { HomeScrollWrapper } from '@/components/marketing/home/HomeScrollWrapper'
 import { HeroSection } from '@/components/marketing/hero/HeroSection'
 import { ClientsSection } from '@/components/marketing/client-logos/ClientsSection'
 import { IndustriesSection } from '@/components/marketing/industries/IndustriesSection'
@@ -127,7 +136,7 @@ export default function HomePage() {
   const faqJsonLd = buildFaqJsonLd(faqs)
 
   return (
-    <>
+    <HomeScrollWrapper>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
@@ -139,7 +148,7 @@ export default function HomePage() {
       {/* ── 2. AERIAL WORK PLATFORMS (AWP) ────────────────────────────────────── */}
       <section
         id="awp-section"
-        className="w-full py-12 md:py-16"
+        className="w-full py-14 md:py-20 overflow-x-clip"
         style={{
           backgroundColor: 'var(--surface-sunken)',
           borderBottom: '1px solid var(--border-subtle)',
@@ -147,97 +156,99 @@ export default function HomePage() {
       >
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
+          <Reveal className="flex flex-col md:flex-row md:items-end justify-between mb-8 md:mb-10 gap-4">
             <div>
-              <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                01 / Aerial Work Platforms
+              </p>
+              <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>
                 Aerial Work Platforms (AWP)
               </h2>
-              <p className="text-base mt-2 max-w-xl" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-base mt-2 max-w-xl leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 High-reach access platforms engineered for worker safety and elevated job-site productivity.
               </p>
             </div>
             <Link
-              href="/equipment/"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold transition-colors"
+              href="/equipment"
+              className="group inline-flex items-center gap-1.5 min-h-[44px] text-sm font-semibold transition-colors"
               style={{ color: 'var(--text-link)' }}
             >
               <span>View All Equipment</span>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
+              <ChevronRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
-          </div>
+          </Reveal>
 
           {/* Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {awpEquipment.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="group flex flex-col rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-1.5 shadow-sm hover:shadow-md cursor-pointer block"
-                style={{
-                  backgroundColor: 'var(--surface-base)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                {/* Image */}
-                <div className="relative w-full aspect-[4/3] overflow-hidden" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                  <Image
-                    src={item.image}
-                    alt={item.label}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  />
-                  <div
-                    className="absolute top-3 left-3 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-xs"
-                    style={{
-                      backgroundColor: 'var(--surface-raised)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    {item.reach}
-                  </div>
-                </div>
-
-                {/* Content */}
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <h3
-                        className="text-lg font-bold transition-colors group-hover:text-[#008CFC]"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {item.label}
-                      </h3>
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" style={{ color: 'var(--brand-blue, #008CFC)' }} />
+            {awpEquipment.map((item, idx) => (
+              <Reveal key={item.label} delay={idx * 75} className="h-full">
+                <Link
+                  href={item.href}
+                  className="group h-full flex flex-col rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_-8px_rgba(2,132,199,0.12)] hover:border-sky-500/40 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--surface-base)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {/* Image */}
+                  <div className="relative w-full aspect-[4/3] overflow-hidden" style={{ backgroundColor: 'var(--surface-sunken)' }}>
+                    <Image
+                      src={item.image}
+                      alt={item.label}
+                      fill
+                      className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    />
+                    <div
+                      className="absolute top-3 left-3 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold shadow-2xs"
+                      style={{
+                        backgroundColor: 'var(--surface-raised)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      {item.reach}
                     </div>
-                    <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-muted)' }}>
-                      {item.desc}
-                    </p>
                   </div>
 
-                  <div className="pt-2 flex items-center justify-between text-xs">
-                    <span className="font-medium" style={{ color: 'var(--text-muted)' }}>Brands:</span>
-                    <div className="flex items-center gap-1.5">
-                      {item.brands.map((b) => (
-                        <span
-                          key={b}
-                          className="px-2 py-0.5 rounded font-semibold text-[10px]"
-                          style={{
-                            backgroundColor: 'var(--surface-sunken)',
-                            color: 'var(--text-secondary)',
-                            border: '1px solid var(--border-subtle)',
-                          }}
+                  {/* Content */}
+                  <div className="p-5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <h3
+                          className="text-lg font-semibold tracking-tight transition-colors group-hover:text-sky-700 dark:group-hover:text-[#38bdf8]"
+                          style={{ color: 'var(--text-primary)' }}
                         >
-                          {b}
-                        </span>
-                      ))}
+                          {item.label}
+                        </h3>
+                        <ArrowRight className="size-4 text-sky-700 dark:text-[#38bdf8] transition-transform duration-300 group-hover:translate-x-1" />
+                      </div>
+                      <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-muted)' }}>
+                        {item.desc}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 flex items-center justify-between text-xs">
+                      <span className="font-medium" style={{ color: 'var(--text-muted)' }}>Brands:</span>
+                      <div className="flex items-center gap-1.5">
+                        {item.brands.map((b) => (
+                          <span
+                            key={b}
+                            className="px-2 py-0.5 rounded font-semibold text-[10px]"
+                            style={{
+                              backgroundColor: 'var(--surface-sunken)',
+                              color: 'var(--text-secondary)',
+                              border: '1px solid var(--border-subtle)',
+                            }}
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </Link>
+                </Link>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -246,7 +257,7 @@ export default function HomePage() {
       {/* ── 3. MATERIAL HANDLING EQUIPMENT (MHE) ───────────────────────────────── */}
       <section
         id="mhe-section"
-        className="w-full py-12 md:py-16"
+        className="w-full py-14 md:py-20 overflow-x-clip"
         style={{
           backgroundColor: 'var(--surface-base)',
           borderBottom: '1px solid var(--border-subtle)',
@@ -254,97 +265,99 @@ export default function HomePage() {
       >
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
+          <Reveal className="flex flex-col md:flex-row md:items-end justify-between mb-8 md:mb-10 gap-4">
             <div>
-              <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                02 / Material Handling Equipment
+              </p>
+              <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>
                 Material Handling Equipment (MHE)
               </h2>
-              <p className="text-base mt-2 max-w-xl" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-base mt-2 max-w-xl leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 Heavy-duty forklifts and reach trucks engineered for warehouse and plant logistics.
               </p>
             </div>
             <Link
-              href="/equipment/"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold transition-colors"
+              href="/equipment"
+              className="group inline-flex items-center gap-1.5 min-h-[44px] text-sm font-semibold transition-colors"
               style={{ color: 'var(--text-link)' }}
             >
               <span>Explore MHE Inventory</span>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
+              <ChevronRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
-          </div>
+          </Reveal>
 
           {/* Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {mheEquipment.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="group flex flex-col rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-1.5 shadow-sm hover:shadow-md cursor-pointer block"
-                style={{
-                  backgroundColor: 'var(--surface-base)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                {/* Image */}
-                <div className="relative w-full aspect-[4/3] overflow-hidden" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                  <Image
-                    src={item.image}
-                    alt={item.label}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  />
-                  <div
-                    className="absolute top-3 left-3 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-xs"
-                    style={{
-                      backgroundColor: 'var(--surface-raised)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    {item.spec}
-                  </div>
-                </div>
-
-                {/* Content */}
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <h3
-                        className="text-lg font-bold transition-colors group-hover:text-[#008CFC]"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {item.label}
-                      </h3>
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" style={{ color: 'var(--brand-blue, #008CFC)' }} />
+            {mheEquipment.map((item, idx) => (
+              <Reveal key={item.label} delay={idx * 75} className="h-full">
+                <Link
+                  href={item.href}
+                  className="group h-full flex flex-col rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_-8px_rgba(2,132,199,0.12)] hover:border-sky-500/40 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--surface-base)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {/* Image */}
+                  <div className="relative w-full aspect-[4/3] overflow-hidden" style={{ backgroundColor: 'var(--surface-sunken)' }}>
+                    <Image
+                      src={item.image}
+                      alt={item.label}
+                      fill
+                      className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    />
+                    <div
+                      className="absolute top-3 left-3 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold shadow-2xs"
+                      style={{
+                        backgroundColor: 'var(--surface-raised)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      {item.spec}
                     </div>
-                    <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-muted)' }}>
-                      {item.desc}
-                    </p>
                   </div>
 
-                  <div className="pt-2 flex items-center justify-between text-xs">
-                    <span className="font-medium" style={{ color: 'var(--text-muted)' }}>Brands:</span>
-                    <div className="flex items-center gap-1.5">
-                      {item.brands.map((b) => (
-                        <span
-                          key={b}
-                          className="px-2 py-0.5 rounded font-semibold text-[10px]"
-                          style={{
-                            backgroundColor: 'var(--surface-sunken)',
-                            color: 'var(--text-secondary)',
-                            border: '1px solid var(--border-subtle)',
-                          }}
+                  {/* Content */}
+                  <div className="p-5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <h3
+                          className="text-lg font-semibold tracking-tight transition-colors group-hover:text-sky-700 dark:group-hover:text-[#38bdf8]"
+                          style={{ color: 'var(--text-primary)' }}
                         >
-                          {b}
-                        </span>
-                      ))}
+                          {item.label}
+                        </h3>
+                        <ArrowRight className="size-4 text-sky-700 dark:text-[#38bdf8] transition-transform duration-300 group-hover:translate-x-1" />
+                      </div>
+                      <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-muted)' }}>
+                        {item.desc}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 flex items-center justify-between text-xs">
+                      <span className="font-medium" style={{ color: 'var(--text-muted)' }}>Brands:</span>
+                      <div className="flex items-center gap-1.5">
+                        {item.brands.map((b) => (
+                          <span
+                            key={b}
+                            className="px-2 py-0.5 rounded font-semibold text-[10px]"
+                            style={{
+                              backgroundColor: 'var(--surface-sunken)',
+                              color: 'var(--text-secondary)',
+                              border: '1px solid var(--border-subtle)',
+                            }}
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </Link>
+                </Link>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -362,7 +375,7 @@ export default function HomePage() {
       {/* ── 7. MOBILIZATION / QUOTE PROMO ────────────────────────────────────── */}
       <section
         id="quote-promo"
-        className="w-full py-12 md:py-16"
+        className="w-full py-14 md:py-20 overflow-x-clip"
         style={{
           backgroundColor: 'var(--surface-sunken)',
           borderBottom: '1px solid var(--border-subtle)',
@@ -371,108 +384,118 @@ export default function HomePage() {
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
             {/* Card 1: Equipment Rental Options */}
-            <div
-              className="lg:col-span-7 rounded-3xl p-6 md:p-8 flex flex-col justify-between relative overflow-hidden shadow-xs border"
-              style={{
-                backgroundColor: 'var(--surface-base)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              <div>
-                <h3 className="text-2xl md:text-3xl font-extrabold mb-3" style={{ color: 'var(--text-primary)' }}>
-                  Tailored Equipment Rental Options
-                </h3>
-                <p className="text-sm md:text-base leading-relaxed mb-6" style={{ color: 'var(--text-secondary)' }}>
-                  Whether you need single-day maintenance access or multi-year industrial plant deployment, Reach International offers flexible rental contracts with certified operator options, preventive maintenance, and under 5% breakdown SLAs across all Indian states.
-                </p>
+            <Reveal variant="scale" delay={0} className="lg:col-span-7 flex">
+              <div
+                className="w-full rounded-3xl p-6 md:p-8 flex flex-col justify-between relative overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_-8px_rgba(2,132,199,0.10)] transition-shadow duration-300 border"
+                style={{
+                  backgroundColor: 'var(--surface-base)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div>
+                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                    Commercial Flexibility
+                  </p>
+                  <h3 className="text-2xl md:text-3xl font-semibold tracking-[-0.025em] mb-3" style={{ color: 'var(--text-primary)' }}>
+                    Tailored Equipment Rental Options
+                  </h3>
+                  <p className="text-sm md:text-base leading-relaxed mb-6" style={{ color: 'var(--text-secondary)' }}>
+                    Whether you need single-day maintenance access or multi-year industrial plant deployment, Reach International offers flexible rental contracts with certified operator options, preventive maintenance, and under 5% breakdown SLAs across all Indian states.
+                  </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Short-Term</p>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Daily &bull; Weekly &bull; Monthly</p>
-                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Shutdowns &amp; turnarounds</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Long-Term</p>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Annual &bull; Multi-Year</p>
-                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Warehouse &amp; factory leases</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                    <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-link, #005aa3)' }}>Direct Purchase</p>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Capital Sales</p>
-                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Certified OEM machines</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
+                    <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Short-Term</p>
+                      <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Daily &bull; Weekly &bull; Monthly</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Shutdowns &amp; turnarounds</p>
+                    </div>
+                    <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Long-Term</p>
+                      <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Annual &bull; Multi-Year</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Warehouse &amp; factory leases</p>
+                    </div>
+                    <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Direct Purchase</p>
+                      <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Capital Sales</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Certified OEM machines</p>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <Button
-                  href="/equipment/"
-                  color="primary"
-                  size="md"
-                  className="rounded-full px-7 shadow-xs group"
-                  iconTrailing={<ArrowRight className="size-4" />}
-                >
-                  Explore Options
-                </Button>
+                <div>
+                  <Button
+                    href="/equipment"
+                    color="primary"
+                    size="md"
+                    className="rounded-full min-h-[44px] px-7 shadow-xs group"
+                    iconTrailing={<ArrowRight className="size-4" />}
+                  >
+                    Explore Options
+                  </Button>
+                </div>
               </div>
-            </div>
+            </Reveal>
 
             {/* Card 2: Need a Quote? */}
-            <div
-              className="lg:col-span-5 rounded-3xl p-6 md:p-8 flex flex-col justify-between relative overflow-hidden shadow-xs border"
-              style={{
-                backgroundColor: 'var(--surface-base)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              <div>
-                <h3 className="text-2xl font-extrabold mb-2" style={{ color: 'var(--text-primary)' }}>
-                  Need a Quote?
-                </h3>
-                <p className="text-sm mb-5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  Get a customized quote for your equipment requirements with guaranteed under 2 hours response SLA across India.
-                </p>
+            <Reveal variant="scale" delay={100} className="lg:col-span-5 flex">
+              <div
+                className="w-full rounded-3xl p-6 md:p-8 flex flex-col justify-between relative overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_-8px_rgba(2,132,199,0.10)] transition-shadow duration-300 border"
+                style={{
+                  backgroundColor: 'var(--surface-base)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div>
+                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                    Rapid Dispatch &middot; &lt;2 Hr SLA
+                  </p>
+                  <h3 className="text-2xl font-semibold tracking-[-0.025em] mb-2" style={{ color: 'var(--text-primary)' }}>
+                    Need a Quote?
+                  </h3>
+                  <p className="text-sm mb-5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    Get a customized quote for your equipment requirements with guaranteed under 2 hours response SLA across India.
+                  </p>
 
-                <div className="space-y-2.5 mb-6 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--action-primary-bg)' }} />
-                    <span>Free technical site evaluation</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--action-primary-bg)' }} />
-                    <span>Certified operators available on request</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--action-primary-bg)' }} />
-                    <span>Direct phone hotlines: +91 9910221405 / +91 9958199513</span>
+                  <div className="space-y-3 mb-6 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="size-4 text-sky-700 dark:text-sky-400 shrink-0" aria-hidden="true" />
+                      <span>Free technical site evaluation</span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="size-4 text-sky-700 dark:text-sky-400 shrink-0" aria-hidden="true" />
+                      <span>Certified operators available on request</span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="size-4 text-sky-700 dark:text-sky-400 shrink-0" aria-hidden="true" />
+                      <span>Direct phone hotlines: +91 9910221405 / +91 9958199513</span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  href="/request-a-quote/"
-                  color="secondary"
-                  size="md"
-                  className="rounded-full px-6 shadow-xs group"
-                  iconTrailing={<ArrowRight className="size-4" />}
-                >
-                  Request a Quote
-                </Button>
-                <a
-                  href="tel:+919910221405"
-                  className="inline-flex items-center justify-center px-5 h-10 rounded-full text-xs font-bold transition-colors"
-                  style={{
-                    backgroundColor: 'var(--surface-sunken)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  Call +91 9910221405
-                </a>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    href="/request-a-quote"
+                    color="secondary"
+                    size="md"
+                    className="rounded-full min-h-[44px] px-6 shadow-xs group"
+                    iconTrailing={<ArrowRight className="size-4" />}
+                  >
+                    Request a Quote
+                  </Button>
+                  <a
+                    href="tel:+919910221405"
+                    className="inline-flex items-center justify-center px-5 min-h-[44px] rounded-full text-xs font-semibold transition-colors hover:border-sky-500/40"
+                    style={{
+                      backgroundColor: 'var(--surface-sunken)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    Call +91 9910221405
+                  </a>
+                </div>
               </div>
-            </div>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -480,7 +503,7 @@ export default function HomePage() {
       {/* ── 8. WHY REACH (Value Bar) ─────────────────────────────────────────── */}
       <section
         id="why-reach"
-        className="w-full py-10 md:py-12"
+        className="w-full py-12 md:py-16 overflow-x-clip"
         style={{
           backgroundColor: 'var(--surface-base)',
           borderBottom: '1px solid var(--border-subtle)',
@@ -489,92 +512,80 @@ export default function HomePage() {
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
             {/* 1. Safety First */}
-            <div className="flex items-start gap-3.5">
+            <Reveal delay={0} className="group flex items-start gap-3.5">
               <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-105 group-hover:border-sky-500/40 text-sky-700 dark:text-sky-400"
                 style={{
                   backgroundColor: 'var(--surface-tint)',
-                  color: 'var(--brand-blue, #008CFC)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h4 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Safety First</h4>
+                <h4 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Safety First</h4>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                   Our top priority is a safe work environment with certified machines.
                 </p>
               </div>
-            </div>
+            </Reveal>
 
             {/* 2. Expert Support */}
-            <div className="flex items-start gap-3.5">
+            <Reveal delay={75} className="group flex items-start gap-3.5">
               <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-105 group-hover:border-sky-500/40 text-sky-700 dark:text-sky-400"
                 style={{
                   backgroundColor: 'var(--surface-tint)',
-                  color: 'var(--brand-blue, #008CFC)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z" />
-                </svg>
+                <Headphones className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h4 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Expert Support</h4>
+                <h4 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Expert Support</h4>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                   Dedicated team for all your operational and on-site support needs.
                 </p>
               </div>
-            </div>
+            </Reveal>
 
             {/* 3. Reliable Equipment */}
-            <div className="flex items-start gap-3.5">
+            <Reveal delay={150} className="group flex items-start gap-3.5">
               <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-105 group-hover:border-sky-500/40 text-sky-700 dark:text-sky-400"
                 style={{
                   backgroundColor: 'var(--surface-tint)',
-                  color: 'var(--brand-blue, #008CFC)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+                <Clock className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h4 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Reliable Equipment</h4>
+                <h4 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Reliable Equipment</h4>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                   Well-maintained and ready when you are, from leading global OEMs.
                 </p>
               </div>
-            </div>
+            </Reveal>
 
             {/* 4. Sustainable Future */}
-            <div className="flex items-start gap-3.5">
+            <Reveal delay={225} className="group flex items-start gap-3.5">
               <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-105 group-hover:border-sky-500/40 text-sky-700 dark:text-sky-400"
                 style={{
                   backgroundColor: 'var(--surface-tint)',
-                  color: 'var(--brand-blue, #008CFC)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+                <Leaf className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h4 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Sustainable Future</h4>
+                <h4 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Sustainable Future</h4>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                   Greener electric and lithium-ion solutions for zero-emission projects.
                 </p>
               </div>
-            </div>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -585,7 +596,7 @@ export default function HomePage() {
       {/* ── 10. FAQ SECTION ────────────────────────────────────────────────────── */}
       <section
         id="faq"
-        className="w-full py-12 md:py-16"
+        className="w-full py-14 md:py-20 overflow-x-clip"
         style={{
           backgroundColor: 'var(--surface-sunken)',
           borderBottom: '1px solid var(--border-subtle)',
@@ -593,69 +604,98 @@ export default function HomePage() {
       >
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           <div className="max-w-3xl mx-auto">
-            <div className="text-center mb-8">
-              <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            <Reveal className="text-center mb-8 md:mb-10">
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                07 / Common Questions
+              </p>
+              <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>
                 Frequently Asked Questions
               </h2>
-            </div>
+            </Reveal>
 
-            <Accordion type="single" collapsible variant="card">
-              {faqs.map((faq, i) => (
-                <AccordionItem key={i} value={`faq-${i}`}>
-                  <AccordionTrigger>{faq.q}</AccordionTrigger>
-                  <AccordionContent>{faq.a}</AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
+            <Reveal delay={100} variant="scale">
+              <Accordion type="single" collapsible variant="card">
+                {faqs.map((faq, i) => (
+                  <AccordionItem key={i} value={`faq-${i}`}>
+                    <AccordionTrigger>{faq.q}</AccordionTrigger>
+                    <AccordionContent>{faq.a}</AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            </Reveal>
           </div>
         </div>
       </section>
 
       {/* ── 11. INVERSE QUOTE CTA ─────────────────────────────────────────────── */}
       <section
-        className="w-full py-14 md:py-16 relative overflow-hidden"
+        className="w-full py-16 md:py-24 relative overflow-hidden"
         style={{
           backgroundColor: '#09101D',
           borderTop: '1px solid rgba(255, 255, 255, 0.08)',
         }}
       >
+        {/* Architectural Hairline Dot Grid Overlay */}
         <div
-          className="absolute -top-32 -left-32 w-96 h-96 rounded-full blur-3xl pointer-events-none opacity-20"
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none opacity-[0.06]"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.9) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+          }}
+        />
+
+        {/* Animated Ambient Radial Orbs */}
+        <div
+          aria-hidden="true"
+          className="cta-glow-animate absolute -top-32 -left-32 w-96 h-96 rounded-full blur-3xl pointer-events-none opacity-25"
           style={{ backgroundColor: 'var(--brand-blue, #008CFC)' }}
+        />
+        <div
+          aria-hidden="true"
+          className="cta-glow-animate absolute -bottom-32 -right-32 w-96 h-96 rounded-full blur-3xl pointer-events-none opacity-20"
+          style={{ backgroundColor: '#0ea5e9', animationDelay: '3.5s' }}
         />
 
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8 text-center relative z-10">
-          <h2 className="text-3xl md:text-5xl font-extrabold mb-4 text-white tracking-tight">
-            Ready to find the right equipment for your project?
-          </h2>
+          <Reveal delay={0}>
+            <p className="text-xs font-mono font-medium uppercase tracking-[0.16em] text-sky-400 mb-3">
+              Ready to Mobilize
+            </p>
+            <h2 className="text-3xl md:text-5xl font-semibold mb-4 text-white tracking-[-0.03em] max-w-3xl mx-auto">
+              Ready to find the right equipment for your project?
+            </h2>
+          </Reveal>
 
-          <p className="text-base md:text-lg mb-8 mx-auto text-gray-300 max-w-xl leading-relaxed">
-            Connect with our heavy machinery specialists. We will recommend the exact machine, working height, payload, and commercial model for your timeline.
-          </p>
+          <Reveal delay={90}>
+            <p className="text-base md:text-lg mb-8 mx-auto text-neutral-300 max-w-xl leading-relaxed">
+              Connect with our heavy machinery specialists. We will recommend the exact machine, working height, payload, and commercial model for your timeline.
+            </p>
+          </Reveal>
 
-          <div className="flex flex-wrap items-center justify-center gap-4">
+          <Reveal delay={160} className="flex flex-wrap items-center justify-center gap-4">
             <Button
-              href="/request-a-quote/"
+              href="/request-a-quote"
               color="primary"
               size="lg"
-              className="rounded-full px-8 shadow-lg group"
+              className="rounded-full min-h-[44px] px-8 shadow-lg group"
               iconTrailing={<ArrowRight className="size-4" />}
             >
               Request a Quote
             </Button>
 
             <Button
-              href="/contact/"
+              href="/contact"
               variant="outline"
               size="lg"
-              className="rounded-full px-8 shadow-xs group text-white border-white/20 hover:bg-white/10 hover:border-white/40"
+              className="rounded-full min-h-[44px] px-8 shadow-xs group text-white border-white/25 hover:bg-white/10 hover:border-white/45"
               iconTrailing={<ArrowRight className="size-4" />}
             >
               Contact Us
             </Button>
-          </div>
+          </Reveal>
         </div>
       </section>
-    </>
+    </HomeScrollWrapper>
   )
 }

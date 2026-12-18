@@ -72,13 +72,12 @@ export const OperationLogCardSkeleton: React.FC<OperationLogCardSkeletonProps> =
         />
       </View>
 
-      {/* Middle Specs Box */}
+      {/* Middle Specs Well (borderless tonal surface matching MobileOperatorHistoryCard) */}
       <View
         style={[
           styles.logDetailsBox,
           {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
+            backgroundColor: theme.colors.hairlineSoft,
           },
         ]}
       >
@@ -211,8 +210,7 @@ export const ShiftRosterCardSkeleton: React.FC<ShiftRosterCardSkeletonProps> = (
         style={[
           styles.logDetailsBox,
           {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
+            backgroundColor: theme.colors.hairlineSoft,
           },
         ]}
       >
@@ -275,9 +273,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   logDetailsBox: {
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
-    padding: 10,
+    borderRadius: radiusNumeric.md,
+    padding: 12,
     gap: 6,
   },
   twoColRow: {
@@ -297,9 +294,10 @@ const styles = StyleSheet.create({
     marginVertical: 1,
   },
   entryOuterCard: {
+    marginHorizontal: spacingNumeric.md,
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    padding: spacingNumeric.lg,
+    padding: spacingNumeric.md,
     marginBottom: spacingNumeric.md,
   },
   entryTitleBlock: {
@@ -311,15 +309,7 @@ const styles = StyleSheet.create({
   },
   entrySectionBox: {
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     padding: spacingNumeric.md,
-  },
-  entryInfoCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacingNumeric.sm,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
   },
 });
 
@@ -350,52 +340,20 @@ export const OperatorEntrySkeleton: React.FC<OperatorEntrySkeletonProps> = ({
 
       <View style={[styles.entryDivider, { backgroundColor: theme.colors.hairline }]} />
 
-      {/* 1. ASSIGNED MACHINE & SITE SECTION */}
+      {/* 1. SELECT MACHINE SECTION */}
       <View
         style={[
           styles.entrySectionBox,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
-            borderColor: theme.colors.hairline,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : theme.colors.canvas,
           },
         ]}
       >
-        <Skeleton width={150} height={12} borderRadius={radiusNumeric.xs} animate={animate} style={{ marginBottom: 10 }} />
-
-        {/* Machine Card */}
-        <View
-          style={[
-            styles.entryInfoCard,
-            {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <Skeleton width={36} height={36} borderRadius={radiusNumeric.full} animate={animate} />
-          <View style={{ flex: 1, gap: 6, marginLeft: 10 }}>
-            <Skeleton width="70%" height={16} borderRadius={radiusNumeric.xs} animate={animate} />
-            <Skeleton width={110} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
-          </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <Skeleton width={130} height={12} borderRadius={radiusNumeric.xs} animate={animate} style={styles.noMargin} />
+          <Skeleton width={95} height={20} borderRadius={radiusNumeric.full} animate={animate} style={styles.noMargin} />
         </View>
-
-        {/* Site Card */}
-        <View
-          style={[
-            styles.entryInfoCard,
-            {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-              marginTop: 8,
-            },
-          ]}
-        >
-          <Skeleton width={36} height={36} borderRadius={radiusNumeric.full} animate={animate} />
-          <View style={{ flex: 1, gap: 6, marginLeft: 10 }}>
-            <Skeleton width="60%" height={16} borderRadius={radiusNumeric.xs} animate={animate} />
-            <Skeleton width="85%" height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-          </View>
-        </View>
+        <Skeleton width="100%" height={46} borderRadius={radiusNumeric.md} animate={animate} style={styles.noMargin} />
       </View>
 
       {/* 2. HMR SECTION */}
@@ -403,34 +361,32 @@ export const OperatorEntrySkeleton: React.FC<OperatorEntrySkeletonProps> = ({
         style={[
           styles.entrySectionBox,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
-            borderColor: theme.colors.hairline,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : theme.colors.canvas,
             marginTop: 12,
           },
         ]}
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <Skeleton width={60} height={12} borderRadius={radiusNumeric.xs} animate={animate} />
-          <Skeleton width={90} height={20} borderRadius={radiusNumeric.full} animate={animate} />
+          <Skeleton width={48} height={12} borderRadius={radiusNumeric.xs} animate={animate} style={styles.noMargin} />
+          <Skeleton width={76} height={20} borderRadius={radiusNumeric.full} animate={animate} style={styles.noMargin} />
         </View>
 
-        {/* Start Meter Field */}
-        <View style={{ gap: 6, marginBottom: 12 }}>
-          <Skeleton width={120} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
-          <Skeleton width="100%" height={44} borderRadius={radiusNumeric.md} animate={animate} />
-        </View>
-
-        {/* End Meter Field */}
-        <View style={{ gap: 6 }}>
-          <Skeleton width={120} height={14} borderRadius={radiusNumeric.xs} animate={animate} />
-          <Skeleton width="100%" height={44} borderRadius={radiusNumeric.md} animate={animate} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Skeleton width={64} height={14} borderRadius={radiusNumeric.xs} animate={animate} style={styles.noMargin} />
+            <Skeleton width="100%" height={46} borderRadius={radiusNumeric.md} animate={animate} style={styles.noMargin} />
+          </View>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Skeleton width={88} height={14} borderRadius={radiusNumeric.xs} animate={animate} style={styles.noMargin} />
+            <Skeleton width="100%" height={46} borderRadius={radiusNumeric.md} animate={animate} style={styles.noMargin} />
+          </View>
         </View>
       </View>
 
       {/* 3. ACTIONS SKELETON */}
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-        <Skeleton width="48%" height={44} borderRadius={radiusNumeric.full} animate={animate} />
-        <Skeleton width="48%" height={44} borderRadius={radiusNumeric.full} animate={animate} />
+        <Skeleton width="42%" height={46} borderRadius={radiusNumeric.md} animate={animate} style={styles.noMargin} />
+        <Skeleton width="55%" height={46} borderRadius={radiusNumeric.md} animate={animate} style={styles.noMargin} />
       </View>
     </View>
   );

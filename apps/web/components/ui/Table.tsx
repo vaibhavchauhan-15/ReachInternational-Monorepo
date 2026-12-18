@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { haptics } from "@/lib/haptics";
 
 interface TableProps {
   children: ReactNode;
@@ -139,7 +140,10 @@ export function Pagination({
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => onPageChange(1)}
+          onClick={() => {
+            haptics.select();
+            onPageChange(1);
+          }}
           disabled={page <= 1}
           className="h-11 sm:h-8 px-2 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer font-mono text-xs"
           title="First Page"
@@ -149,7 +153,10 @@ export function Pagination({
         </button>
         <button
           type="button"
-          onClick={() => onPageChange(page - 1)}
+          onClick={() => {
+            haptics.select();
+            onPageChange(page - 1);
+          }}
           disabled={page <= 1}
           className="h-11 sm:h-8 px-2.5 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer font-medium text-xs"
         >
@@ -162,7 +169,10 @@ export function Pagination({
 
         <button
           type="button"
-          onClick={() => onPageChange(page + 1)}
+          onClick={() => {
+            haptics.select();
+            onPageChange(page + 1);
+          }}
           disabled={page >= totalPages}
           className="h-11 sm:h-8 px-2.5 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer font-medium text-xs"
         >
@@ -170,7 +180,10 @@ export function Pagination({
         </button>
         <button
           type="button"
-          onClick={() => onPageChange(totalPages)}
+          onClick={() => {
+            haptics.select();
+            onPageChange(totalPages);
+          }}
           disabled={page >= totalPages}
           className="h-11 sm:h-8 px-2 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer font-mono text-xs"
           title="Last Page"

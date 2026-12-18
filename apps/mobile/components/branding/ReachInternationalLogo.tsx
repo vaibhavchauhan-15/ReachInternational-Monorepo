@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import { View, StyleSheet, type ViewStyle } from 'react-native';
 import { Text } from '../ui/Text';
 import Svg, { Rect, Circle, Path, Line, G } from 'react-native-svg';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeSelector } from '../ui/ThemeProvider';
 
 export interface ScissorLiftLogoIconProps {
   size?: number;
@@ -29,7 +29,8 @@ export const ScissorLiftLogoIcon = memo(function ScissorLiftLogoIcon({
   variant = 'auto',
   withArrow = false,
 }: ScissorLiftLogoIconProps) {
-  const { isDark } = useTheme();
+  const isDark =
+    useThemeSelector((t) => t.colors === DARK_THEME.colors, variant === 'auto') ?? false;
 
   // In dark theme use light logo, in light theme use dark logo
   const useLightIcon =
@@ -223,7 +224,8 @@ export const ReachBrandEmblem = memo(function ReachBrandEmblem({
   variant = 'auto',
   bordered = true,
 }: ReachBrandEmblemProps) {
-  const { isDark } = useTheme();
+  const isDark =
+    useThemeSelector((t) => t.colors === DARK_THEME.colors, variant === 'auto') ?? false;
 
   // Polarity: In dark theme use dark container/light marks, in light theme use light container/dark marks
   const useLightEmblem =
@@ -333,9 +335,6 @@ export const ReachInternationalLogo = memo(function ReachInternationalLogo({
   withArrow = false,
   alt = 'Reach International — Reaching All Heights',
 }: ReachInternationalLogoProps) {
-  const { isDark } = useTheme();
-
-  // Resolve layout variant vs theme variant gracefully
   const isThemePolarityString =
     variant === 'light' || variant === 'dark' || variant === 'auto';
   const effectiveLayoutVariant: LogoVariant = isThemePolarityString
@@ -343,6 +342,8 @@ export const ReachInternationalLogo = memo(function ReachInternationalLogo({
     : (variant as LogoVariant) || 'full';
   const effectiveTheme: ThemePolarity =
     themeVariant || (isThemePolarityString ? (variant as ThemePolarity) : 'auto');
+  const isDark =
+    useThemeSelector((t) => t.colors === DARK_THEME.colors, effectiveTheme === 'auto') ?? false;
 
   const useLightLogo =
     effectiveTheme === 'light' ? true : effectiveTheme === 'dark' ? false : isDark;

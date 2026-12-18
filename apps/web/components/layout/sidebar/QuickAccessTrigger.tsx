@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useSyncExternalStore } from "react";
 import { AnimatedSearch } from "@/components/ui/animated-icons";
 import { SidebarTooltip } from "@/components/ui";
@@ -37,7 +39,10 @@ export function QuickAccessTrigger({ collapsed, onOpenCommandPalette }: QuickAcc
       <SidebarTooltip content={`Quick Access (${shortcutLabel})`} enabled={collapsed}>
         <button
           type="button"
-          onClick={onOpenCommandPalette}
+          onClick={() => {
+            haptics.tap();
+            onOpenCommandPalette();
+          }}
           className={cn(
             "group/search interactive-parent flex items-center h-9 rounded-sm bg-[var(--color-canvas)] border border-[var(--color-hairline)] text-[13px] text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:border-[var(--color-faint)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[var(--shadow-whisper)] active:scale-[0.98] cursor-pointer overflow-hidden touch-manipulation motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]",
             collapsed ? "w-10" : "w-[186px]",
@@ -64,7 +69,7 @@ export function QuickAccessTrigger({ collapsed, onOpenCommandPalette }: QuickAcc
                 : "opacity-100 translate-x-0 duration-[260ms] delay-[80ms]"
             )}
           >
-            <span className="font-medium text-[var(--color-body)] group-hover/search:text-[var(--color-ink)] transition-colors duration-150">
+            <span className="min-w-0 truncate font-medium text-[var(--color-body)] group-hover/search:text-[var(--color-ink)] transition-colors duration-150">
               Quick Access
             </span>
             <kbd

@@ -29,7 +29,7 @@ export function HMRInputs({
   const isOver24Hours = runningHours > 24;
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]/50 space-y-3">
+    <div className="p-3.5 sm:p-4 rounded-xl border border-transparent bg-[var(--color-canvas)] space-y-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-[var(--color-mute)] font-mono">
           HMR
@@ -39,12 +39,12 @@ export function HMRInputs({
         <div
           className={`inline-flex items-center shrink-0 whitespace-nowrap px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums leading-none transition-colors ${
             isMeterRegressed
-              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 gap-1"
+              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 gap-1"
               : isOver24Hours
-              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 gap-1"
+              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 gap-1"
               : runningHours > 0
-              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-              : "bg-[var(--color-canvas-elevated)] text-[var(--color-mute)] border border-[var(--color-hairline)]"
+              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              : "bg-[var(--color-canvas-elevated)] text-[var(--color-mute)]"
           }`}
         >
           {isMeterRegressed ? (

@@ -248,8 +248,8 @@ export function ShiftInputs({
   return (
     <div className={`p-3.5 sm:p-4 rounded-xl border transition-all ${
       isStandby
-        ? "border-amber-500/40 bg-amber-500/5 dark:bg-amber-500/10"
-        : "border-[var(--color-hairline)] bg-[var(--color-canvas)]/50"
+        ? "border-amber-500/30 bg-amber-500/[0.07] dark:bg-amber-500/10"
+        : "border-transparent bg-[var(--color-canvas)]"
     } space-y-3`}>
       {/* Top Section Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -455,8 +455,8 @@ export function ShiftInputs({
                   </div>
                 )}
                 {!isShiftLocked && isCurrentShiftUnassigned && (
-                  <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md flex items-center gap-1.5">
-                    <span>⚠️</span>
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                    <AlertTriangle size={13} className="h-3.5 w-3.5 shrink-0" />
                     <span>Assigned to Shift {assignedShiftCodes.join(", ")} · Logging Shift {selectedShiftCode} (client scope).</span>
                   </p>
                 )}

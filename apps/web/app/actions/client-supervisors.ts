@@ -65,9 +65,11 @@ export async function assignClientSupervisorAction(payload: {
     }
 
     // Invalidate client caches
-    revalidateTag(TAGS.clientDetail(parsed.data.clientId), "max");
-    revalidateTag(TAGS.clients, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.clientDetail(parsed.data.clientId), { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidatePath(`/clients/${parsed.data.clientId}`);
 
     // Fetch full supervisor details for client-side state update
@@ -143,9 +145,11 @@ export async function removeClientSupervisorAction(payload: {
       };
     }
 
-    revalidateTag(TAGS.clientDetail(parsed.data.clientId), "max");
-    revalidateTag(TAGS.clients, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.clientDetail(parsed.data.clientId), { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidatePath(`/clients/${parsed.data.clientId}`);
 
     return {

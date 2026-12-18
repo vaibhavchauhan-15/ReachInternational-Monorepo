@@ -7,6 +7,7 @@
  */
 
 import { Platform, PermissionsAndroid } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type PermissionStatus = 'granted' | 'denied' | 'undetermined';
@@ -38,17 +39,11 @@ const DISMISSAL_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
  */
 export async function getNotificationPermissionStatus(): Promise<PermissionStatus> {
   try {
-    // 1. Android Native Check
+    // 1. Native Android / iOS Check via OS & expo-notifications
     if (Platform.OS === 'android') {
       const androidVersion = typeof Platform.Version === 'number' ? Platform.Version : parseInt(String(Platform.Version), 10);
-      
-      // Android < 13 (API < 33) grants notification permission automatically upon install
-      if (androidVersion < 33) {
-        return 'granted';
-      }
 
-      // Android 13+ requires POST_NOTIFICATIONS runtime check
-      if (PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+      if (androidVersion >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
         const hasPermission = await PermissionsAndroid.check(
           PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
         );
@@ -57,6 +52,14 @@ export async function getNotificationPermissionStatus(): Promise<PermissionStatu
           return 'granted';
         }
       }
+    }
+
+    if (Platform.OS !== 'web' && typeof Notifications.getPermissionsAsync === 'function') {
+      const { status } = await Notifications.getPermissionsAsync();
+      const mapped: PermissionStatus =
+        status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+      await AsyncStorage.setItem(STORAGE_KEY_STATUS, mapped);
+      return mapped;
     }
 
     // 2. Web Browser Notification API Check
@@ -90,16 +93,11 @@ export async function getNotificationPermissionStatus(): Promise<PermissionStatu
  */
 export async function requestNotificationPermission(): Promise<PermissionStatus> {
   try {
-    // 1. Android Native Request
+    // 1. Native Android / iOS Request
     if (Platform.OS === 'android') {
       const androidVersion = typeof Platform.Version === 'number' ? Platform.Version : parseInt(String(Platform.Version), 10);
 
-      if (androidVersion < 33) {
-        await AsyncStorage.setItem(STORAGE_KEY_STATUS, 'granted');
-        return 'granted';
-      }
-
-      if (PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+      if (androidVersion >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
         const result = await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
           {
@@ -117,6 +115,14 @@ export async function requestNotificationPermission(): Promise<PermissionStatus>
         await AsyncStorage.setItem(STORAGE_KEY_STATUS, status);
         return status;
       }
+    }
+
+    if (Platform.OS !== 'web' && typeof Notifications.requestPermissionsAsync === 'function') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      const mapped: PermissionStatus =
+        status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+      await AsyncStorage.setItem(STORAGE_KEY_STATUS, mapped);
+      return mapped;
     }
 
     // 2. Web Browser Notification Request

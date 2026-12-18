@@ -13,7 +13,6 @@ import { DashboardHeader } from "../shared";
 import {
   ChartCard,
   DailyTrendAreaChart,
-  ShiftOutcomesBarChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   CoverageRadialGauge,
@@ -45,16 +44,17 @@ export async function OperatorDashboardView({
     data?.today?.totalAssignedCount ?? (data?.assigned_shifts ? data.assigned_shifts.length : 0);
   const totalRunningHoursToday = data?.today?.totalRunningHoursToday ?? 0;
   const lastHmr = data?.today?.lastHmr ?? null;
-  const hasMachine = Boolean(data?.machine);
-  const hasClient = Boolean(data?.client);
+  const hasMachine = data?.hasMachine ?? Boolean(data?.machine);
+  const hasClient = data?.hasClient ?? Boolean(data?.client);
   const hasNoAssignments = !hasShifts && !hasMachine && !hasClient;
   const analytics = data?.analytics;
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const shiftMix = analytics?.shiftMix ?? [];
-  const pending7d = analytics?.pending7d ?? 0;
-  const total30dHours = dailyTrend.reduce((sum, d) => sum + d.runningHours, 0);
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const shiftMix = monthSlice?.shiftMix ?? analytics?.shiftMix ?? [];
+  const pending7d = monthSlice?.summary?.pending7d ?? analytics?.pending7d ?? 0;
+  const total30dHours = dailyTrend.reduce((sum, d) => sum + d.runningHours, 0);
 
   const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
   const shiftHistByTf = pickTimeframeField(byTf, "shiftDurationHistogram");
@@ -359,7 +359,7 @@ export async function OperatorDashboardView({
                 ? [{ label: "Last HMR", value: `${lastHmr.toFixed(1)} h`, tone: "neutral" as const }]
                 : []),
             ]}
-            className="md:col-span-2 lg:col-span-5"
+            className="md:col-span-1 lg:col-span-5"
           >
             <CoverageRadialGauge
               completed={submittedCount}
@@ -372,7 +372,7 @@ export async function OperatorDashboardView({
             />
           </ChartCard>
 
-          {/* 3. Stacked Bar Chart: Personal Entries & Breakdown Incidents */}
+          {/* 3. Dual-Line Chart: Personal Entries & Breakdown Incidents */}
           <ChartCard
             title="My Entries & Breakdown Incidents"
             total={monthSummary?.logs ?? 0}
@@ -392,9 +392,10 @@ export async function OperatorDashboardView({
                 tone: (monthSummary?.standbyEntries ?? 0) > 0 ? "warning" : "neutral",
               },
             ]}
-            className="md:col-span-2 lg:col-span-6 xl:col-span-4"
+            className="md:col-span-1 lg:col-span-6 xl:col-span-4"
           >
-            <ShiftOutcomesBarChart
+            <DailyTrendAreaChart
+              mode="outcomes"
               data={dailyTrend}
               byTimeframe={dailyTrendByTf}
               height={172}
@@ -409,7 +410,7 @@ export async function OperatorDashboardView({
             href="/attendance"
             showTimeframeSelector
             kpiByTimeframe={shiftMixKpiByTf}
-            className="md:col-span-2 lg:col-span-6 xl:col-span-4"
+            className="md:col-span-1 lg:col-span-6 xl:col-span-4"
           >
             <CompositionDonutChart
               items={shiftMix}
@@ -429,7 +430,7 @@ export async function OperatorDashboardView({
             href="/operations?tab=history"
             showTimeframeSelector
             kpiByTimeframe={histKpiByTf}
-            className="md:col-span-2 lg:col-span-12 xl:col-span-4"
+            className="md:col-span-1 lg:col-span-12 xl:col-span-4"
           >
             <DistributionHistogramChart
               bins={shiftHistogram}

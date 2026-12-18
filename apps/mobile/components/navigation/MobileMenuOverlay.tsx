@@ -15,7 +15,17 @@
  * - Strict Vercel Geist tokens (DESIGN.md) & zero raw typography properties
  */
 
-import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Platform,
   ScrollView,
@@ -48,16 +58,25 @@ import { project, rubberband } from '../../lib/motion/springs';
 import { closeMenu, useIsMenuOpen } from '../../lib/navigation/menuStore';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { LIGHT_THEME, DARK_THEME } from '../../lib/theming/palettes';
+import {
+  SceneThemeStoreContext,
+  createSceneThemeStore,
+  useSetThemeMode,
+} from '../../lib/theming/store';
 import { toneColors, withAlpha } from '../../lib/theming/tone';
 import { Badge } from '../ui/Badge';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Text } from '../ui/Text';
-import { useTheme, useThemeMotion } from '../ui/ThemeProvider';
+import { useThemeMotion } from '../ui/ThemeProvider';
 
 const LIGHT_PANEL_SURFACE = LIGHT_THEME.colors.canvasElevated;
 const DARK_PANEL_SURFACE = DARK_THEME.colors.canvasElevated;
 const LIGHT_PANEL_BORDER = LIGHT_THEME.colors.hairline;
 const DARK_PANEL_BORDER = DARK_THEME.colors.hairline;
+const LIGHT_ACTIVE_ROW_BG = withAlpha(LIGHT_THEME.colors.primary, 0.08);
+const DARK_ACTIVE_ROW_BG = withAlpha(DARK_THEME.colors.primary, 0.14);
+const LIGHT_ACTIVE_ICON_BG = withAlpha(LIGHT_THEME.colors.primary, 0.14);
+const DARK_ACTIVE_ICON_BG = withAlpha(DARK_THEME.colors.primary, 0.22);
 import { getIconDescriptor } from '../ui/icon';
 import { useOverlayHost } from '../ui/overlay/OverlayHost';
 import { Pressable } from '../ui/touch/Pressable';
@@ -253,7 +272,23 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-    const { theme, isDark, setMode } = useTheme();
+    const menuThemeStore = useMemo(() => createSceneThemeStore(), []);
+    useLayoutEffect(() => {
+      menuThemeStore.setActive(isOpen);
+    }, [isOpen, menuThemeStore]);
+    useEffect(() => () => menuThemeStore.setActive(false), [menuThemeStore]);
+
+    const isDark = useSyncExternalStore(
+      menuThemeStore.subscribe,
+      menuThemeStore.getIsDark,
+      menuThemeStore.getIsDark
+    );
+    const colors = useSyncExternalStore(
+      menuThemeStore.subscribe,
+      menuThemeStore.getColors,
+      menuThemeStore.getColors
+    );
+    const setMode = useSetThemeMode();
     const themeMotion = useThemeMotion();
     const { user, role, signOut, userProfile } = useAuth();
     const { registerOverlay, unregisterOverlay } = useOverlayHost();
@@ -399,11 +434,10 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
     const panelWidth = isWide ? 360 : Math.min(screenWidth - 24, 420);
     const maxListHeight = Math.max(160, Math.min(360, screenHeight - insets.top - insets.bottom - 240));
 
-    const colors = theme.colors;
-    const infoTone = useMemo(() => toneColors('info', colors), [colors]);
-    const dangerTone = useMemo(() => toneColors('danger', colors), [colors]);
-    const activeRowBg = useMemo(() => withAlpha(colors.primary, isDark ? 0.14 : 0.08), [colors.primary, isDark]);
-    const activeIconBg = useMemo(() => withAlpha(colors.primary, isDark ? 0.22 : 0.14), [colors.primary, isDark]);
+    const infoTone = toneColors('info', colors);
+    const dangerTone = toneColors('danger', colors);
+    const activeRowBg = isDark ? DARK_ACTIVE_ROW_BG : LIGHT_ACTIVE_ROW_BG;
+    const activeIconBg = isDark ? DARK_ACTIVE_ICON_BG : LIGHT_ACTIVE_ICON_BG;
     const scrimMaxOpacity = isDark ? 0.62 : 0.42;
 
     // UI-thread swipe-down gesture on handle/header to dismiss
@@ -568,7 +602,7 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
     );
 
     return (
-      <>
+      <SceneThemeStoreContext.Provider value={menuThemeStore}>
         {isOpen ? (
           <MenuPathnameSync
             onPathSync={setCurrentNormalizedPath}
@@ -713,7 +747,7 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
             isLoading={isLoggingOut}
           />
         ) : null}
-      </>
+      </SceneThemeStoreContext.Provider>
     );
   }
 );

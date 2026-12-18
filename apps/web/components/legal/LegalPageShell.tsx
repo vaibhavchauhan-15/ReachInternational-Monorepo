@@ -5,16 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShellClient } from "@/components/layout/AppShellClient";
 import type { User } from "@/lib/types/database";
-import { ReachInternationalLogo } from "@/components/ui";
-import { AnimatedArrowLeft } from "@/components/ui/animated-icons";
+import { toClientShellUser, type ClientShellUser } from "@/lib/auth/client-shell-user";
+import { Breadcrumb, type BreadcrumbItem, ReachInternationalLogo } from "@/components/ui";
 import { ArrowLeft } from "lucide-react";
 
 export interface LegalPageShellProps {
-  user: User | null;
+  user: User | ClientShellUser | null;
   defaultCollapsed?: boolean;
   title: string;
   lastUpdated?: string;
   backHref?: string;
+  guestBreadcrumbs?: BreadcrumbItem[];
   children: React.ReactNode;
 }
 
@@ -37,6 +38,7 @@ export function LegalPageShell({
   title,
   lastUpdated = "September 21, 2026",
   backHref = "/settings",
+  guestBreadcrumbs,
   children,
 }: LegalPageShellProps) {
   const router = useRouter();
@@ -53,23 +55,19 @@ export function LegalPageShell({
   // 1. Authenticated User Experience (shows desktop sidebar, mobile header + bottom nav)
   if (user) {
     return (
-      <AppShellClient user={user} defaultCollapsed={defaultCollapsed}>
+      <AppShellClient user={toClientShellUser(user)} defaultCollapsed={defaultCollapsed}>
         <div className="w-full max-w-4xl mx-auto space-y-4 sm:space-y-6">
-          {/* In-Page Desktop Breadcrumb & Action Bar */}
-          <div className="hidden md:flex items-center justify-between pb-3.5 border-b border-[var(--color-hairline)] select-none print:hidden">
-            <div className="flex items-center gap-2 text-xs">
-              <Link
-                href={backHref}
-                className="inline-flex items-center gap-1.5 font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors py-1 px-2 rounded-lg hover:bg-[var(--color-canvas-elevated)]"
-              >
-                <AnimatedArrowLeft size={14} />
-                <span>Settings</span>
-              </Link>
-              <span className="text-[var(--color-hairline)]">/</span>
-              <span className="font-semibold text-[var(--color-ink)]">{title}</span>
-            </div>
+          {/* In-Page Desktop/Tablet Breadcrumb & Action Bar */}
+          <div className="hidden md:flex items-center justify-between gap-4 pb-3.5 border-b border-[var(--color-hairline)] select-none print:hidden">
+            <Breadcrumb
+              items={[
+                { label: "Settings", href: backHref },
+                { label: title },
+              ]}
+              homeHref="/dashboard"
+            />
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="text-[11px] text-[var(--color-mute)]">
                 Last updated: {lastUpdated}
               </span>
@@ -134,6 +132,20 @@ export function LegalPageShell({
 
       {/* Centered Document Viewport */}
       <main className="max-w-4xl mx-auto w-full px-3.5 sm:px-6 py-6 sm:py-10 flex-1 space-y-4 sm:space-y-6">
+        <div className="hidden md:flex items-center justify-between gap-4 pb-3.5 border-b border-[var(--color-hairline)] select-none print:hidden">
+          <Breadcrumb
+            items={
+              guestBreadcrumbs && guestBreadcrumbs.length > 0
+                ? guestBreadcrumbs
+                : [{ label: title }]
+            }
+            homeHref="/"
+          />
+          <span className="text-[11px] text-[var(--color-mute)] shrink-0">
+            Last updated: {lastUpdated}
+          </span>
+        </div>
+
         <article className="w-full space-y-4 sm:space-y-6 pb-12 sm:pb-16">
           {children}
         </article>

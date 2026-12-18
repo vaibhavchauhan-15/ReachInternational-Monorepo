@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import type { User } from "@/lib/types/database";
-import { getISTDateString } from "@reachinternational/utils";
+import { getISTDateString, sanitizeSearchInput, tokenizeSearchQuery } from "@reachinternational/utils";
 import { SUPERVISOR_VISIBLE_USER_ROLES } from "@reachinternational/permissions";
 import { getActiveSupervisorsCached } from "./user-shared";
 
@@ -45,16 +45,13 @@ export const USER_LIST_NON_SENSITIVE_COLUMNS =
   "id, employee_id, full_name, email, phone, role, status, street, city, district, state, state_id, aadhaar_number, license_number, machine_category, shift_start_time, shift_end_time, supervisor_id, complete_profile, created_at, updated_at";
 
 export function sanitizeSearchToken(token: string): string {
-  return token
-    .replace(/[,()"]/g, "")
-    .replace(/[\\%_]/g, "\\$&")
-    .trim();
+  return sanitizeSearchInput(token);
 }
 
 /**
  * Applies an optimized, high-performance search query filter to the Supabase query builder.
  * Targets only relevant indexed columns based on input pattern (digits, email, role, multi-token text)
- * and skips single-character queries to prevent heavy unindexed sequential table scans.
+ * and chains `.or(...)` per token so multi-word queries use true AND-across-tokens semantics.
  */
 export function applyOptimizedUserSearch<T extends { or: (filters: string) => T }>(
   query: T,
@@ -68,7 +65,7 @@ export function applyOptimizedUserSearch<T extends { or: (filters: string) => T 
   if (!sanitized) return query;
 
   // Single-character fast prefix search: hits B-Tree index on prefix without full table scan
-  if (trimmed.length === 1) {
+  if (sanitized.length === 1) {
     return query.or(`full_name.ilike.${sanitized}%,email.ilike.${sanitized}%,role.ilike.${sanitized}%,employee_id.ilike.${sanitized}%`);
   }
 
@@ -93,24 +90,26 @@ export function applyOptimizedUserSearch<T extends { or: (filters: string) => T 
     return query.or(conditions.join(","));
   }
 
-  // 2. Email query
-  if (trimmed.includes("@")) {
+  // 2. Pure single email query (no spaces)
+  if (trimmed.includes("@") && !trimmed.includes(" ")) {
     return query.or(`email.ilike.%${sanitized}%`);
   }
 
-  // 3. Multi-token full-text name / role / location search
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  // 3. Multi-token full-text name / email / phone / role / location search (true AND across tokens)
+  const tokens = tokenizeSearchQuery(sanitized);
   if (tokens.length > 1) {
-    const andClauses = tokens.map((t) => {
-      const s = sanitizeSearchToken(t);
-      return `and(or(full_name.ilike.%${s}%,employee_id.ilike.%${s}%,role.ilike.%${s}%,city.ilike.%${s}%,district.ilike.%${s}%,state.ilike.%${s}%))`;
-    });
-    return query.or(andClauses.join(","));
+    let nextQuery = query;
+    for (const token of tokens) {
+      nextQuery = nextQuery.or(
+        `full_name.ilike.%${token}%,employee_id.ilike.%${token}%,email.ilike.%${token}%,phone.ilike.%${token}%,phone_normalized.ilike.%${token}%,role.ilike.%${token}%,city.ilike.%${token}%,district.ilike.%${token}%,state.ilike.%${token}%,street.ilike.%${token}%`
+      );
+    }
+    return nextQuery;
   }
 
-  // 4. Default: single-token broad text search across indexed name, employee_id, email, role, and address
+  // 4. Default: single-token broad text search across indexed name, employee_id, email, phone, role, and address
   return query.or(
-    `full_name.ilike.%${sanitized}%,employee_id.ilike.%${sanitized}%,email.ilike.%${sanitized}%,role.ilike.%${sanitized}%,city.ilike.%${sanitized}%,district.ilike.%${sanitized}%,state.ilike.%${sanitized}%,street.ilike.%${sanitized}%`
+    `full_name.ilike.%${sanitized}%,employee_id.ilike.%${sanitized}%,email.ilike.%${sanitized}%,phone.ilike.%${sanitized}%,phone_normalized.ilike.%${sanitized}%,role.ilike.%${sanitized}%,city.ilike.%${sanitized}%,district.ilike.%${sanitized}%,state.ilike.%${sanitized}%,street.ilike.%${sanitized}%`
   );
 }
 
@@ -121,10 +120,14 @@ export function applyOptimizedUserSearch<T extends { or: (filters: string) => T 
  */
 type CachedSupervisor = Pick<User, "id" | "full_name" | "email" | "phone" | "role">;
 
-export async function hydrateUsersPersonnel(rawUsers: User[]): Promise<User[]> {
+export async function hydrateUsersPersonnel(
+  rawUsers: User[],
+  prefetchedSupervisors?: CachedSupervisor[]
+): Promise<User[]> {
   if (!rawUsers || rawUsers.length === 0) return [];
 
-  const activeSupervisors = await getActiveSupervisorsCached();
+  const activeSupervisors =
+    prefetchedSupervisors ?? (await getActiveSupervisorsCached());
   const supervisorMap = new Map<string, CachedSupervisor>(activeSupervisors.map((s) => [s.id, s]));
 
   // Query user_supervisors junction table for all users
@@ -350,7 +353,10 @@ export async function getUserList(params: UserListParams = {}): Promise<UserList
 
   query = applyOptimizedUserSearch(query, search);
 
-  const { data, count, error } = await query.range(from, to);
+  const [{ data, count, error }, prefetchedSupervisors] = await Promise.all([
+    query.range(from, to),
+    getActiveSupervisorsCached(),
+  ]);
 
   if (error) {
     console.error("[DAL] Error fetching user list:", error.message || error);
@@ -358,7 +364,7 @@ export async function getUserList(params: UserListParams = {}): Promise<UserList
   }
 
   const rawUsers = (data as unknown as User[]) || [];
-  const hydratedUsers = await hydrateUsersPersonnel(rawUsers);
+  const hydratedUsers = await hydrateUsersPersonnel(rawUsers, prefetchedSupervisors);
 
   // Deep defense: ensure compensation fields are completely redacted for non-privileged viewers
   const sanitizedUsers = canViewFinancials

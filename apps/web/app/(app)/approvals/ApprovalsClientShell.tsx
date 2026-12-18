@@ -32,9 +32,10 @@ import {
 } from "@/app/actions/documents";
 import { canDecideApproval } from "@reachinternational/permissions";
 import { FilterToolbar } from "@/components/ui/FilterToolbar";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { sanitizeUserErrorMessage } from "@reachinternational/utils";
+import { mergeHybridSearchDisplay, sanitizeUserErrorMessage } from "@reachinternational/utils";
 import {
   CheckCircle2,
   CheckCheck,
@@ -571,29 +572,26 @@ export function ApprovalsClientShell({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [fetchListReset, status, typeFilter]);
 
-  // ─── Memory Search Filter & Virtualization Safeguard ───────────────────
-  const filteredItems = useMemo(() => {
-    if (!searchQuery.trim()) return items;
-    const q = searchQuery.toLowerCase().trim();
-    return items.filter((i) => {
-      const summaryMatch = i.summary.toLowerCase().includes(q);
-      const nameMatch = i.requester_name?.toLowerCase().includes(q);
-      const labelMatch = i.subject_label?.toLowerCase().includes(q);
-      const emailMatch = i.email?.toLowerCase().includes(q);
-      const phoneMatch = i.phone?.toLowerCase().includes(q);
-      const empIdMatch = i.employee_id?.toLowerCase().includes(q);
-      const roleMatch = i.role?.toLowerCase().includes(q);
-      return (
-        summaryMatch ||
-        nameMatch ||
-        labelMatch ||
-        emailMatch ||
-        phoneMatch ||
-        empIdMatch ||
-        roleMatch
-      );
-    });
-  }, [items, searchQuery]);
+  // ─── Multi-Token Memory Search Filter & Virtualization Safeguard ───────────
+  const filteredItems = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: searchQuery,
+        committedQuery: searchQuery,
+        baseItems: items,
+        extractSearchFields: (i) => [
+          i.summary,
+          i.requester_name,
+          i.subject_label,
+          i.email,
+          i.phone,
+          i.employee_id,
+          i.role,
+        ],
+        getId: (i) => i.id,
+      }).displayItems,
+    [items, searchQuery]
+  );
 
   // Windowed render if list grows past threshold
   const visibleRenderedItems = useMemo(() => {
@@ -791,6 +789,137 @@ export function ApprovalsClientShell({
     setRejectModalOpen(true);
   }, []);
 
+  // Helper: sync single-document verify/reject decision with consolidated/pending queue state
+  const applySingleDocDecisionToQueue = useCallback(
+    (docId: string, decisionStatus: "verified" | "rejected") => {
+      const removedTypeKeys: string[] = [];
+      let closeDetailId: string | null = null;
+
+      setItems((prev) => {
+        const nextList: ApprovalRequestListItem[] = [];
+        for (const item of prev) {
+          const hasDoc = Boolean(
+            item.documents?.some((d) => d.id === docId) ||
+              item.bound_request_ids?.includes(docId)
+          );
+          if (!hasDoc) {
+            nextList.push(item);
+            continue;
+          }
+
+          if (item.type_key === "document_replace" && statusRef.current === "pending") {
+            const nextDocs = (item.documents || []).filter(
+              (d) =>
+                !(
+                  d.id === docId &&
+                  (d.is_replacement || d.label?.includes("(Replacement)"))
+                )
+            );
+            const remainingReps = nextDocs.filter(
+              (d) =>
+                (d.is_replacement || d.label?.includes("(Replacement)")) &&
+                d.verification_status === "pending"
+            );
+            if (remainingReps.length === 0) {
+              removedTypeKeys.push(item.type_key);
+              closeDetailId = item.id;
+              continue;
+            }
+            const nextBound = (item.bound_request_ids || [item.id]).filter(
+              (bid) => bid !== docId
+            );
+            const nextPrimaryId =
+              item.id === docId
+                ? remainingReps[0]?.id || nextBound[0] || item.id
+                : item.id;
+            const repCount = remainingReps.length;
+            const updated: ApprovalRequestListItem = {
+              ...item,
+              id: nextPrimaryId,
+              documents: nextDocs,
+              bound_request_ids: nextBound.length > 0 ? nextBound : [nextPrimaryId],
+              summary:
+                repCount > 1
+                  ? `Document replacement request (${repCount} documents pending)`
+                  : `Document replacement request (${remainingReps[0].label})`,
+              subject_label:
+                repCount > 1
+                  ? `${item.requester_name || "Applicant"} (${repCount} Replacements)`
+                  : item.subject_label,
+            };
+            nextList.push(updated);
+            setDetailModalRequest((curr) =>
+              curr && curr.id === item.id ? updated : curr
+            );
+            continue;
+          }
+
+          const nextDocs = (item.documents || []).map((d) =>
+            d.id === docId ? { ...d, verification_status: decisionStatus } : d
+          );
+
+          if (
+            item.type_key === "document_verify" &&
+            statusRef.current === "pending" &&
+            nextDocs.length > 0 &&
+            nextDocs.every((d) => d.verification_status !== "pending")
+          ) {
+            removedTypeKeys.push(item.type_key);
+            closeDetailId = item.id;
+            continue;
+          }
+
+          const updated = { ...item, documents: nextDocs };
+          nextList.push(updated);
+          setDetailModalRequest((curr) =>
+            curr && curr.id === item.id ? updated : curr
+          );
+        }
+
+        if (
+          removedTypeKeys.length > 0 &&
+          statusRef.current === "pending" &&
+          bufferItemsRef.current.length > 0
+        ) {
+          const [nextBuffered, ...restBuffer] = bufferItemsRef.current;
+          setBufferItems(restBuffer);
+          if (!nextList.some((i) => i.id === nextBuffered.id)) {
+            nextList.push(nextBuffered);
+          }
+          if (restBuffer.length < 5 && hasMoreRef.current) {
+            fetchNextBatch(true);
+          }
+        }
+
+        return nextList;
+      });
+
+      if (closeDetailId) {
+        setDetailModalRequest((curr) =>
+          curr && curr.id === closeDetailId ? null : curr
+        );
+      }
+
+      if (removedTypeKeys.length > 0 && statusRef.current === "pending") {
+        setCounts((prev) => {
+          const nextByType = { ...prev.by_type };
+          let totalDelta = 0;
+          for (const tk of removedTypeKeys) {
+            if (nextByType[tk]) {
+              nextByType[tk] = Math.max(0, nextByType[tk] - 1);
+            }
+            totalDelta += 1;
+          }
+          return {
+            total: Math.max(0, prev.total - totalDelta),
+            by_type: nextByType,
+          };
+        });
+      }
+    },
+    [fetchNextBatch]
+  );
+
   // Action: Verify Single Document
   const handleVerifyDocument = useCallback(
     async (documentId: string, userId?: string) => {
@@ -826,15 +955,17 @@ export function ApprovalsClientShell({
           throw new Error(json.error || "Failed to verify document.");
         }
 
+        applySingleDocDecisionToQueue(documentId, "verified");
         setToastMessage({ type: "success", text: "Document verified successfully." });
         refreshCountsDebounced();
-      } catch (err: unknown) {
+      } catch {
         try {
           const result = await verifyUserDocumentAction({
             documentId,
             userId: userId || "",
           });
           if (result.success) {
+            applySingleDocDecisionToQueue(documentId, "verified");
             setToastMessage({ type: "success", text: "Document verified successfully." });
             refreshCountsDebounced();
             return;
@@ -855,7 +986,7 @@ export function ApprovalsClientShell({
         }
       }
     },
-    [refreshCountsDebounced]
+    [applySingleDocDecisionToQueue, refreshCountsDebounced]
   );
 
   // Action: Prompt Reject Single Document
@@ -1042,6 +1173,12 @@ export function ApprovalsClientShell({
             if (!res.ok) {
               throw new Error(json.error || "Failed to reject document.");
             }
+            applySingleDocDecisionToQueue(target.docId, "rejected");
+            setLightboxDocument((prev) =>
+              prev && prev.id === target.docId
+                ? { ...prev, verification_status: "rejected" as const }
+                : prev
+            );
             setToastMessage({ type: "success", text: "Document rejected." });
             refreshCountsDebounced();
           } catch {
@@ -1051,6 +1188,12 @@ export function ApprovalsClientShell({
               rejectionReason: reason,
             });
             if (result.success) {
+              applySingleDocDecisionToQueue(target.docId, "rejected");
+              setLightboxDocument((prev) =>
+                prev && prev.id === target.docId
+                  ? { ...prev, verification_status: "rejected" as const }
+                  : prev
+              );
               setToastMessage({ type: "success", text: "Document rejected." });
               refreshCountsDebounced();
             } else {
@@ -1068,7 +1211,7 @@ export function ApprovalsClientShell({
         setToastMessage({ type: "error", text: sanitizeUserErrorMessage(msg, "Failed to process request.") });
       }
     },
-    [counts, fetchNextBatch, processingRequestIds, refreshCountsDebounced, rejectTarget]
+    [applySingleDocDecisionToQueue, counts, fetchNextBatch, processingRequestIds, refreshCountsDebounced, rejectTarget]
   );
 
   // ─── Action: Bulk Approve All ──────────────────────────────────────────
@@ -1175,43 +1318,46 @@ export function ApprovalsClientShell({
         )}
       </AnimatePresence>
 
-      {/* ── Desktop Header with Action Bar ── */}
-      <div className="hidden sm:flex sm:items-center sm:justify-between pb-3 border-b border-[var(--color-border)] gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-ink)]">
-            Approvals &amp; Verifications
-          </h1>
-          <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">
-            Single-transaction queue with server-enforced RBAC and keyset streaming
-          </p>
-        </div>
-
-        {canDecide && (
-          <div className="flex items-center gap-2">
-            <motion.button
-              type="button"
-              whileTap={{ scale: prefersReducedMotion ? 1 : 0.98 }}
-              disabled={!canApproveAll || isApprovingAll}
-              onClick={() => setApproveAllModalOpen(true)}
-              className="h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white shadow-xs transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-              title={
-                canApproveAll
-                  ? "Approve all pending user registrations"
-                  : "No pending requests to approve"
-              }
-            >
-              {isApprovingAll ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <CheckCheck size={15} />
-              )}
-              <span>
-                Approve All
-                {pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
-              </span>
-            </motion.button>
+      {/* ── Desktop & Tablet Header with Breadcrumb & Action Bar ── */}
+      <div className="hidden md:flex md:flex-col gap-2 pb-3 border-b border-[var(--color-border)]">
+        <Breadcrumb items={[{ label: "Approvals" }]} homeHref="/dashboard" />
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-ink)]">
+              Approvals &amp; Verifications
+            </h1>
+            <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">
+              Single-transaction queue with server-enforced RBAC and keyset streaming
+            </p>
           </div>
-        )}
+
+          {canDecide && (
+            <div className="flex items-center gap-2 shrink-0">
+              <motion.button
+                type="button"
+                whileTap={{ scale: prefersReducedMotion ? 1 : 0.98 }}
+                disabled={!canApproveAll || isApprovingAll}
+                onClick={() => setApproveAllModalOpen(true)}
+                className="h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white shadow-xs transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                title={
+                  canApproveAll
+                    ? "Approve all pending user registrations"
+                    : "No pending requests to approve"
+                }
+              >
+                {isApprovingAll ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <CheckCheck size={15} />
+                )}
+                <span>
+                  Approve All
+                  {pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
+                </span>
+              </motion.button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Search & Filter Toolbar ── */}
@@ -1674,18 +1820,36 @@ export function ApprovalsClientShell({
           onVerifyDocument={
             canDecide
               ? async (docId) => {
-                const replaceItem = items.find(
-                  (i) =>
-                    i.type_key === "document_replace" &&
-                    (i.id === docId ||
-                      i.subject_id === docId ||
-                      (i.documents && i.documents.some((d) => d.id === docId)))
+                const isReplacementDoc = Boolean(
+                  lightboxDocument.is_replacement ||
+                    lightboxDocument.label?.includes("(Replacement)")
                 );
-                if (replaceItem) {
+                const replaceItem = isReplacementDoc
+                  ? items.find(
+                      (i) =>
+                        i.type_key === "document_replace" &&
+                        (i.id === docId ||
+                          i.subject_id === docId ||
+                          (i.documents && i.documents.some((d) => d.id === docId)))
+                    )
+                  : undefined;
+                const repCount =
+                  replaceItem?.documents?.filter(
+                    (d) => d.is_replacement || d.label?.includes("(Replacement)")
+                  ).length ?? 0;
+                const isSingleReplacement =
+                  Boolean(replaceItem) &&
+                  repCount <= 1 &&
+                  (replaceItem?.bound_request_ids?.length ?? 1) <= 1;
+
+                if (replaceItem && isSingleReplacement) {
                   setLightboxOpen(false);
                   await handleApproveRequest(replaceItem.id);
                 } else {
                   await handleVerifyDocument(docId, lightboxUserId);
+                  if (isReplacementDoc) {
+                    setLightboxOpen(false);
+                  }
                 }
               }
               : undefined
@@ -1693,17 +1857,34 @@ export function ApprovalsClientShell({
           onRejectDocumentPrompt={
             canDecide
               ? (doc) => {
-                const replaceItem = items.find(
-                  (i) =>
-                    i.type_key === "document_replace" &&
-                    (i.id === doc.id ||
-                      i.subject_id === doc.id ||
-                      (i.documents && i.documents.some((d) => d.id === doc.id)))
+                const isReplacementDoc = Boolean(
+                  doc.is_replacement || doc.label?.includes("(Replacement)")
                 );
-                if (replaceItem) {
+                const replaceItem = isReplacementDoc
+                  ? items.find(
+                      (i) =>
+                        i.type_key === "document_replace" &&
+                        (i.id === doc.id ||
+                          i.subject_id === doc.id ||
+                          (i.documents && i.documents.some((d) => d.id === doc.id)))
+                    )
+                  : undefined;
+                const repCount =
+                  replaceItem?.documents?.filter(
+                    (d) => d.is_replacement || d.label?.includes("(Replacement)")
+                  ).length ?? 0;
+                const isSingleReplacement =
+                  Boolean(replaceItem) &&
+                  repCount <= 1 &&
+                  (replaceItem?.bound_request_ids?.length ?? 1) <= 1;
+
+                if (replaceItem && isSingleReplacement) {
                   setLightboxOpen(false);
                   handleRejectPromptRequest(replaceItem.id);
                 } else {
+                  if (isReplacementDoc) {
+                    setLightboxOpen(false);
+                  }
                   handleRejectPromptDocument(doc, lightboxUserId);
                 }
               }
@@ -1748,6 +1929,7 @@ export function ApprovalsClientShell({
               request={detailModalRequest as any}
               onApprove={handleApproveRequest}
               onRejectPrompt={(req) => handleRejectPromptRequest(req.id)}
+              onOpenDocumentLightbox={handleOpenDocumentLightbox}
               onClose={() => setDetailModalRequest(null)}
               canDecide={canDecide}
               isActionLoading={Boolean(processingRequestIds[detailModalRequest.id])}

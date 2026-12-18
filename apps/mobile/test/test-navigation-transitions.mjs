@@ -712,6 +712,7 @@ await (async function verifyLiveFastAppNavigatorRuntime() {
         if (id === '../../lib/theming/store') {
           return {
             SceneThemeStoreContext: React.createContext({}),
+            useThemeColor: () => '#fafafa',
             createSceneThemeStore: () => ({
               subscribe: () => () => {},
               getSnapshot: () => ({}),

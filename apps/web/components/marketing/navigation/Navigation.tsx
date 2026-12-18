@@ -2,7 +2,6 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -17,11 +16,11 @@ import {
   ArrowRight,
   Menu,
   X,
-  Truck,
-  Wrench,
   Lock,
   ChevronRight,
   ChevronDown,
+  ShieldCheck,
+  CalendarCheck,
 } from 'lucide-react'
 import { LiquidMetalButton } from '@/components/ui/liquid-metal-button'
 
@@ -35,30 +34,30 @@ const equipmentLinks = {
     { href: '/equipment/awp/boom-lifts', label: 'Boom Lifts', desc: 'Articulated and telescopic heavy reach.' },
     { href: '/equipment/awp/scissor-lifts', label: 'Scissor Lifts', desc: 'Electric and rough-terrain slab lifts.' },
     { href: '/equipment/awp/vertical-mast-lifts', label: 'Vertical Mast Lifts', desc: 'Zero-tailswing indoor solutions.' },
-    { href: '/equipment/awp', label: 'All AWP Platforms', desc: 'Tracked crawlers for sensitive floors.' },
+    { href: '/equipment/awp', label: 'All AWP Platforms', desc: 'Complete aerial work platform catalogue.' },
   ],
   mhe: [
     { href: '/equipment/mhe/forklifts', label: 'Forklifts', desc: 'Diesel, LPG and electric counterbalanced.' },
     { href: '/equipment/mhe/reach-trucks', label: 'Reach Trucks', desc: 'Narrow-aisle high-density stacking.' },
     { href: '/equipment/awp/material-lifts', label: 'Material Lifts', desc: 'Compact portable crank lifts.' },
-    { href: '/equipment/mhe', label: 'All MHE Fleet', desc: 'Modular mobile tower systems.' },
+    { href: '/equipment/mhe', label: 'All MHE Fleet', desc: 'Complete material handling equipment range.' },
   ],
 }
 
 const serviceLinks = [
   {
-    id: 'equipment-rental',
-    href: '/#quote-promo',
-    label: 'Equipment Rental',
-    desc: 'Flexible short & long term rental across India.',
-    icon: Truck,
+    id: 'field-service',
+    href: '/services',
+    label: 'Machine Service & Warranty',
+    desc: 'Full service on sold machines. Free warranty labor (parts excluded).',
+    icon: ShieldCheck,
   },
   {
-    id: 'equipment-sales',
-    href: '/#quote-promo',
-    label: 'Equipment Sales',
-    desc: 'New and certified pre-owned heavy machinery.',
-    icon: Wrench,
+    id: 'book-service',
+    href: '/services#book-service',
+    label: 'Book Service Engineer',
+    desc: 'Send a certified service engineer directly to your client location.',
+    icon: CalendarCheck,
   },
 ]
 
@@ -288,7 +287,7 @@ export function Navigation() {
               {/* About Link */}
               <li>
                 <Link
-                  href="/about/"
+                  href="/about"
                   className={cn(
                     'inline-flex h-9 items-center justify-center rounded-md px-3.5 py-2 text-sm font-medium transition-colors',
                     'hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-primary outline-none',
@@ -300,7 +299,7 @@ export function Navigation() {
                 </Link>
               </li>
 
-                            {/* Careers Link */}
+              {/* Careers Link */}
               <li>
                 <Link
                   href="/careers"
@@ -315,10 +314,10 @@ export function Navigation() {
                 </Link>
               </li>
 
-{/* Contact Link */}
+              {/* Contact Link */}
               <li>
                 <Link
-                  href="/contact/"
+                  href="/contact"
                   className={cn(
                     'inline-flex h-9 items-center justify-center rounded-md px-3.5 py-2 text-sm font-medium transition-colors',
                     'hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-primary outline-none',
@@ -351,89 +350,69 @@ export function Navigation() {
 
                   {/* 1. EQUIPMENT MEGA-MENU */}
                   {activeMenu === 'equipment' && (
-                    <div className="grid grid-cols-12 gap-5 p-4 w-[760px] xl:w-[840px] max-w-[calc(100vw-48px)]">
-                      {/* Featured Visual Card */}
-                      <div className="col-span-4 rounded-lg overflow-hidden border border-border bg-muted/30 p-3.5 flex flex-col justify-between relative group">
-                        <div className="relative h-28 w-full rounded-md overflow-hidden mb-3">
-                          <Image
-                            src="/images/awp_boom_lift.jpg"
-                            alt="Reach International equipment in operation"
-                            fill
-                            className="object-cover group-hover:scale-105 transition-transform duration-300"
-                            sizes="260px"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-                          <span className="absolute bottom-2 left-2 text-[10px] font-semibold uppercase tracking-wider text-white bg-black/50 px-2 py-0.5 rounded backdrop-blur-xs">
-                            AWP & MHE Fleet
-                          </span>
-                        </div>
+                    <div className="p-4 w-[540px] xl:w-[580px] max-w-[calc(100vw-48px)]">
+                      <div className="grid grid-cols-2 gap-4">
+                        {/* Access Equipment Column */}
                         <div>
-                          <h4 className="text-sm font-semibold text-foreground">Reaching All Heights</h4>
-                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
-                            Certified boom lifts, scissor lifts, reach trucks & forklifts across India.
-                          </p>
+                          <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2.5 py-1.5 mb-1.5 border-b border-border">
+                            Access Equipment
+                          </div>
+                          <ul className="space-y-1">
+                            {equipmentLinks.access.map((item) => (
+                              <li key={item.href}>
+                                <Link
+                                  href={item.href}
+                                  onClick={() => setActiveMenu(null)}
+                                  className="p-2 rounded-lg hover:bg-accent hover:text-accent-foreground block transition-colors group"
+                                >
+                                  <div className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground line-clamp-1">{item.desc}</div>
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <Link
-                          href="/#awp-section"
-                          onClick={() => setActiveMenu(null)}
-                          className="mt-3.5 flex items-center justify-between text-xs font-semibold text-primary hover:underline pt-2.5 border-t border-border"
-                        >
-                          <span>Browse all equipment</span>
-                          <ChevronRight className="size-3.5" />
-                        </Link>
+
+                        {/* Material Handling Column */}
+                        <div>
+                          <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2.5 py-1.5 mb-1.5 border-b border-border">
+                            Material Handling
+                          </div>
+                          <ul className="space-y-1">
+                            {equipmentLinks.mhe.map((item) => (
+                              <li key={item.href}>
+                                <Link
+                                  href={item.href}
+                                  onClick={() => setActiveMenu(null)}
+                                  className="p-2 rounded-lg hover:bg-accent hover:text-accent-foreground block transition-colors group"
+                                >
+                                  <div className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground line-clamp-1">{item.desc}</div>
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       </div>
 
-                      {/* Access Equipment Column */}
-                      <div className="col-span-4">
-                        <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2.5 py-1.5 mb-1.5 border-b border-border">
-                          Access Equipment
-                        </div>
-                        <ul className="space-y-1">
-                          {equipmentLinks.access.map((item) => (
-                            <li key={item.href}>
-                              <Link
-                                href={item.href}
-                                onClick={() => setActiveMenu(null)}
-                                className="p-2 rounded-lg hover:bg-accent hover:text-accent-foreground block transition-colors group"
-                              >
-                                <div className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
-                                  {item.label}
-                                </div>
-                                <div className="text-xs text-muted-foreground line-clamp-1">{item.desc}</div>
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      {/* Material Handling Column */}
-                      <div className="col-span-4">
-                        <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2.5 py-1.5 mb-1.5 border-b border-border">
-                          Material Handling
-                        </div>
-                        <ul className="space-y-1">
-                          {equipmentLinks.mhe.map((item) => (
-                            <li key={item.href}>
-                              <Link
-                                href={item.href}
-                                onClick={() => setActiveMenu(null)}
-                                className="p-2 rounded-lg hover:bg-accent hover:text-accent-foreground block transition-colors group"
-                              >
-                                <div className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
-                                  {item.label}
-                                </div>
-                                <div className="text-xs text-muted-foreground line-clamp-1">{item.desc}</div>
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                      <Link
+                        href="/equipment"
+                        onClick={() => setActiveMenu(null)}
+                        className="mt-3 flex items-center justify-between px-2.5 pt-2.5 text-xs font-semibold text-primary hover:underline border-t border-border"
+                      >
+                        <span>Browse all equipment</span>
+                        <ChevronRight className="size-3.5" />
+                      </Link>
                     </div>
                   )}
 
                   {/* 2. SERVICES DROPDOWN */}
                   {activeMenu === 'services' && (
-                    <div className="w-[360px] p-3">
+                    <div className="w-[400px] p-3">
                       <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2.5 py-1.5 mb-1.5 border-b border-border">
                         Our Services
                       </div>
@@ -454,7 +433,7 @@ export function Navigation() {
                                   <div className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
                                     {service.label}
                                   </div>
-                                  <div className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
+                                  <div className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
                                     {service.desc}
                                   </div>
                                 </div>
@@ -488,7 +467,7 @@ export function Navigation() {
           {/* Premium Liquid Metal CTA for Clients */}
           <div className="hidden sm:inline-flex items-center">
             <LiquidMetalButton
-              href="/request-a-quote/"
+              href="/request-a-quote"
               label="Request a Quote"
               icon={<ArrowRight className="size-3.5" />}
             />
@@ -631,7 +610,7 @@ export function Navigation() {
 
                         <Dialog.Close asChild>
                           <Link
-                            href="/#awp-section"
+                            href="/equipment"
                             className="flex items-center justify-between px-2.5 py-2.5 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10 transition-colors border-t border-border min-h-[44px]"
                           >
                             <span>Browse all equipment</span>
@@ -689,7 +668,7 @@ export function Navigation() {
               {/* Direct Links: About Us & Contact */}
               <Dialog.Close asChild>
                 <Link
-                  href="/about/"
+                  href="/about"
                   className={cn(
                     'flex items-center min-h-[44px] px-3.5 rounded-xl text-sm font-semibold transition-colors',
                     pathname.startsWith('/about') ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted active:bg-muted/70'
@@ -699,7 +678,7 @@ export function Navigation() {
                 </Link>
               </Dialog.Close>
 
-                            <Dialog.Close asChild>
+              <Dialog.Close asChild>
                 <Link
                   href="/careers"
                   className={cn(
@@ -711,9 +690,9 @@ export function Navigation() {
                 </Link>
               </Dialog.Close>
 
-<Dialog.Close asChild>
+              <Dialog.Close asChild>
                 <Link
-                  href="/contact/"
+                  href="/contact"
                   className={cn(
                     'flex items-center min-h-[44px] px-3.5 rounded-xl text-sm font-semibold transition-colors',
                     pathname.startsWith('/contact') ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted active:bg-muted/70'
@@ -728,7 +707,7 @@ export function Navigation() {
             <div className="p-4 space-y-3 shrink-0" style={{ borderTop: '1px solid var(--border-subtle)' }}>
               <Dialog.Close asChild>
                 <Button
-                  href="/request-a-quote/"
+                  href="/request-a-quote"
                   color="primary"
                   size="lg"
                   className="w-full rounded-xl shadow-xs min-h-[48px]"

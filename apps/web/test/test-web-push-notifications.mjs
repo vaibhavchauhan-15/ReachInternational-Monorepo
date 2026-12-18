@@ -86,28 +86,41 @@ console.log('  ✓ OperatorEntryClient.tsx handles date/shift/machine deep link 
 
 // 5. Settings Screen Preference Synchronization Verification
 console.log('5. Verifying Settings Notification UI & Preferences...');
-const settingsClientPath = path.resolve(webDir, 'components/settings/SettingsClient.tsx');
-assert(fs.existsSync(settingsClientPath), 'SettingsClient.tsx must exist');
-const settingsContent = fs.readFileSync(settingsClientPath, 'utf-8');
+const notificationSettingsPath = path.resolve(webDir, 'components/settings/NotificationSettingsClient.tsx');
+assert(fs.existsSync(notificationSettingsPath), 'NotificationSettingsClient.tsx must exist');
+const settingsContent = fs.readFileSync(notificationSettingsPath, 'utf-8');
 
 // Verify Web Push toggle & preference toggles
-assert(settingsContent.includes('pushEnabled'), 'SettingsClient must maintain pushEnabled state');
-assert(settingsContent.includes('shiftReminders'), 'SettingsClient must maintain shiftReminders state');
-assert(settingsContent.includes('breakdownAlerts'), 'SettingsClient must maintain breakdownAlerts state');
-assert(settingsContent.includes('assignmentAlerts'), 'SettingsClient must maintain assignmentAlerts state');
-assert(settingsContent.includes('adminAlerts'), 'SettingsClient must maintain adminAlerts state');
-assert(settingsContent.includes('payrollAlerts'), 'SettingsClient must maintain payrollAlerts state');
-assert(settingsContent.includes('quietHoursEnabled'), 'SettingsClient must maintain quietHoursEnabled state');
-
-// Verify removal of dead Overtime toggle
+assert(settingsContent.includes('pushEnabled'), 'NotificationSettingsClient must maintain pushEnabled state');
+assert(settingsContent.includes('shiftReminders'), 'NotificationSettingsClient must maintain shiftReminders state');
+assert(settingsContent.includes('breakdownAlerts'), 'NotificationSettingsClient must maintain breakdownAlerts state');
+assert(settingsContent.includes('assignmentAlerts'), 'NotificationSettingsClient must maintain assignmentAlerts state');
+assert(settingsContent.includes('adminAlerts'), 'NotificationSettingsClient must maintain adminAlerts state');
+assert(settingsContent.includes('payrollAlerts'), 'NotificationSettingsClient must maintain payrollAlerts state');
+assert(settingsContent.includes('quietHoursEnabled'), 'NotificationSettingsClient must maintain quietHoursEnabled state');
 assert(
-  !settingsContent.includes('overtimeAlerts'),
-  'SettingsClient must NOT contain dead overtimeAlerts toggle'
+  settingsContent.includes('updateNotificationPreferencesAction'),
+  'NotificationSettingsClient must persist toggles via updateNotificationPreferencesAction'
 );
 
-// Verify Always On Security card
-assert(settingsContent.includes('Always On') || settingsContent.includes('ALWAYS ON'), 'SettingsClient must display Always On security banner');
-console.log('  ✓ SettingsClient.tsx synchronizes with user_notification_preferences and removes dead overtime toggle');
+// Verify direct browser permission push toggle & removal of dead/redundant elements
+assert(
+  settingsContent.includes('Enable Push Notifications'),
+  'NotificationSettingsClient must expose Enable Push Notifications control'
+);
+assert(
+  settingsContent.includes('Notification.requestPermission'),
+  'NotificationSettingsClient must request browser notification permission when enabled'
+);
+assert(
+  !settingsContent.includes('overtimeAlerts'),
+  'NotificationSettingsClient must NOT contain dead overtimeAlerts toggle'
+);
+assert(
+  !settingsContent.includes('Always On') && !settingsContent.includes('ALWAYS ON'),
+  'NotificationSettingsClient must omit the removed static Always On box per settings redesign'
+);
+console.log('  ✓ NotificationSettingsClient.tsx synchronizes with user_notification_preferences, requests permission directly, and omits legacy clutter');
 
 // 6. Web Push Dispatcher & 2KB Payload Limit Verification
 console.log('6. Verifying Web Push Dispatcher format & limits...');

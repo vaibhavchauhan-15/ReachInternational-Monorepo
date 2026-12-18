@@ -14,8 +14,8 @@ import {
   ArrowRight,
   AlertTriangle,
   Sparkles,
-  ChevronRight,
 } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { CareersApplyForm } from "./CareersApplyForm";
 import type { PublicJobDetail } from "@reachinternational/types";
 import { cn } from "@/lib/utils";
@@ -40,7 +40,7 @@ export function CareersJobDetailView({ job, isPreview = false }: CareersJobDetai
   }
 
   return (
-    <div className="py-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div className="py-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-8">
       {/* Draft Preview Warning Header */}
       {isPreview && (
         <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-semibold flex items-center justify-between gap-3">
@@ -79,19 +79,13 @@ export function CareersJobDetailView({ job, isPreview = false }: CareersJobDetai
       )}
 
       {/* Breadcrumb Navigation */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Link href="/" className="hover:text-foreground transition-colors">
-          Home
-        </Link>
-        <ChevronRight className="size-3.5" />
-        <Link href="/careers" className="hover:text-foreground transition-colors">
-          Careers
-        </Link>
-        <ChevronRight className="size-3.5" />
-        <span className="text-foreground font-semibold truncate max-w-[200px] sm:max-w-none">
-          {job.title}
-        </span>
-      </nav>
+      <Breadcrumb
+        items={[
+          { label: "Careers", href: "/careers" },
+          { label: job.title },
+        ]}
+        homeHref="/"
+      />
 
       {/* Role Header Banner */}
       <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#171717] border border-black/[0.06] dark:border-white/[0.08] shadow-xs space-y-4">

@@ -1,4 +1,5 @@
-import type { User, UserRole } from "@/lib/types/database";
+import type { UserRole } from "@/lib/types/database";
+import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 
 export interface SubNavItem {
   label: string;
@@ -18,7 +19,7 @@ export interface NavItem {
 }
 
 export interface AppSidebarProps {
-  user: User;
+  user: ClientShellUser;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }

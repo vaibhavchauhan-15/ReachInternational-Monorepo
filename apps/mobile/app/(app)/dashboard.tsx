@@ -151,17 +151,10 @@ export default function DashboardScreen() {
     }
   }, [refetch]);
 
-  const handleScreenSyncRefresh = useCallback(async () => {
-    try {
-      await refetch();
-    } catch {
-      // Screen sync background refetch fails silently to avoid interrupting the user
-    }
-  }, [refetch]);
-
+  // Screen-sync Step 1 already fetches matching ['dashboard'] queries cleanly;
+  // omit custom onRefresh to prevent duplicate simultaneous refetch calls on reconnect.
   useScreenSync({
     screen: 'dashboard',
-    onRefresh: handleScreenSyncRefresh,
   });
 
   // Extra functions for 3-dot more menu on Home screen
@@ -243,7 +236,7 @@ export default function DashboardScreen() {
             role={(['super_admin', 'admin', 'manager', 'supervisor', 'hr', 'operator'].includes(activeRole)
               ? activeRole
               : 'operator') as DashboardRole}
-            kpiCount={activeRole === 'super_admin' ? 6 : activeRole === 'admin' ? 5 : 4}
+            kpiCount={activeRole === 'sales' || activeRole === 'marketing' ? 2 : 6}
           />
         </View>
       ) : isError && !dashboardData ? (
@@ -335,10 +328,10 @@ export default function DashboardScreen() {
             <HRDashboardCard data={hrData} />
           )}
           {activeRole === 'sales' && (
-            <SalesDashboardCard data={salesData} />
+            <SalesDashboardCard data={salesData} isLoading={isLoading} />
           )}
           {activeRole === 'marketing' && (
-            <MarketingDashboardCard data={marketingData} />
+            <MarketingDashboardCard data={marketingData} isLoading={isLoading} />
           )}
           {activeRole === 'operator' && (
             <OperatorDashboardCard

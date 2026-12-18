@@ -27,6 +27,7 @@ import {
   unlockMobileScrollChrome,
 } from "@/lib/navigation/mobileScrollChromeStore";
 import { getNavIcon } from "./navIcons";
+import { resolveWebCanonicalHref } from "@/lib/navigation";
 
 interface OverlayNavItem {
   key: string;
@@ -137,7 +138,7 @@ const MenuOverlayRow = memo(function MenuOverlayRow({
       </span>
 
       <span
-        className={`flex-1 min-w-0 truncate text-sm leading-5 ${
+        className={`flex-1 min-w-0 truncate text-sm leading-snug ${
           isActive
             ? "font-semibold text-[#0284c7] dark:text-[#0ea5e9]"
             : "font-medium text-[var(--color-ink)]"
@@ -270,7 +271,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
       .map((item) => ({
         key: item.key,
         label: labelFor(item, normalizedRole),
-        href: item.href,
+        href: resolveWebCanonicalHref(item.href),
         icon: item.icon,
         match: item.match,
       }));
@@ -469,17 +470,17 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
                   <span className="flex items-center gap-1.5 min-w-0">
                     <span
                       id={headingId}
-                      className="text-[15px] font-semibold leading-5 tracking-tight text-[var(--color-ink)] truncate"
+                      className="text-[15px] font-semibold leading-snug tracking-tight text-[var(--color-ink)] truncate"
                     >
                       {userName}
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2 py-[1px] text-[11px] font-semibold leading-4 whitespace-nowrap shrink-0 ${roleBadge.className}`}
+                      className={`inline-flex items-center rounded-full border px-2 py-[1px] text-[11px] font-semibold leading-snug whitespace-nowrap shrink-0 ${roleBadge.className}`}
                     >
                       {roleBadge.label}
                     </span>
                   </span>
-                  <span className="text-xs leading-4 text-[var(--color-mute)] truncate">
+                  <span className="text-xs leading-snug text-[var(--color-mute)] truncate">
                     {userEmail || "View profile & credentials"}
                   </span>
                 </span>

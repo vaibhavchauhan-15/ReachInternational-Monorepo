@@ -15,7 +15,6 @@ import {
   AnalyticsGrid,
   AnalyticsGridItem,
   DailyTrendAreaChart,
-  ShiftOutcomesBarChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -25,7 +24,7 @@ export interface ManagerDashboardCardProps {
   data: ManagerDashboardDTO | null;
 }
 
-export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
+export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = React.memo(({
   data,
 }) => {
   const router = useRouter();
@@ -37,14 +36,16 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
   const activeAssignments = data?.activeAssignments ?? 0;
   const todayLogs = data?.operationsToday?.totalLogs ?? 0;
   const todayHours = data?.operationsToday?.totalHours ?? 0;
+  const totalClients = data?.totalClients ?? 0;
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const meterAgeHistogram = analytics?.meterAgeHistogram ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topClients = analytics?.topClients ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const meterAgeHistogram = monthSlice?.meterAgeHistogram ?? analytics?.meterAgeHistogram ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
   const fleetByTf = pickTimeframeField(byTf, 'fleetStatus');
@@ -112,7 +113,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
       badges: [
         {
           label: 'Active Clients',
-          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || s.summary.activeClients}`,
+          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || totalClients || s.summary.activeClients}`,
           tone: s.summary.activeClients > 0 ? ('info' as const) : ('neutral' as const),
           href: '/clients',
         },
@@ -175,7 +176,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={2}>
             <AnalyticsCard
               title="Fleet Commercial Utilization"
               kpiValue={`${monthSummary?.rentPct ?? rentPct}%`}
@@ -228,7 +229,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
                 },
               ]}
             >
-              <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} />
+              <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} />
             </AnalyticsCard>
           </AnalyticsGridItem>
 
@@ -244,7 +245,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
                   ? [
                       {
                         label: 'Active Clients',
-                        value: `${monthSummary?.activeClients ?? topClients.length}/${topClients.length || monthSummary?.totalClients || topClients.length}`,
+                        value: `${monthSummary?.activeClients ?? topClients.length}/${topClients.length || monthSummary?.totalClients || totalClients || topClients.length}`,
                         tone: (monthSummary?.activeClients ?? topClients.length) > 0 ? 'info' : 'neutral',
                         href: '/clients',
                       },
@@ -303,7 +304,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

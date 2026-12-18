@@ -73,7 +73,9 @@ test.describe("02 — Authentication & 6-Role RBAC Enforcement", () => {
     }
   });
 
-  test("login rejects invalid credentials with visible error feedback", async ({ page }) => {
+  test("login rejects invalid credentials with single alert banner and highlights inputs", async ({
+    page,
+  }) => {
     const monitor = attachErrorMonitors(page);
     await page.goto("/login", { waitUntil: "domcontentloaded" });
 
@@ -81,13 +83,78 @@ test.describe("02 — Authentication & 6-Role RBAC Enforcement", () => {
     await page.locator("#login-password").fill("WrongPassword#999");
     await page.getByRole("button", { name: /^sign in$/i }).click();
 
-    await expect(
-      page.getByText(/invalid email or password|too many requests|service unavailable/i).first()
-    ).toBeVisible({ timeout: 15_000 });
+    const errorMatches = page.getByText(/invalid email or password|too many (requests|sign-in attempts)|service unavailable/i);
+    await expect(errorMatches.first()).toBeVisible({ timeout: 15_000 });
+    expect(await errorMatches.count()).toBe(1);
+
+    await expect(page.locator("#login-email")).toHaveClass(/border-rose-500/);
+    await expect(page.locator("#login-password")).toHaveClass(/border-rose-500/);
     expect(new URL(page.url()).pathname).toBe("/login");
 
     monitor.assertClean("invalid-login");
   });
+
+  for (const account of [
+    {
+      role: "super_admin",
+      email: "superadmin@reachinternational.co.in",
+    },
+    {
+      role: "admin",
+      email: "admin@reachinternational.co.in",
+    },
+  ]) {
+    test(`login succeeds via web form with ${account.role} credentials and Remember Me`, async ({
+      browser,
+      browserName,
+    }) => {
+      test.skip(
+        browserName !== "chromium",
+        "Live credential POST tests run in Chromium to avoid tripping the 10 req/min AUTH_STRICT rate limit."
+      );
+      test.skip(
+        !hasDevAdminCredentials(),
+        "Dev Supabase credentials missing; skipping live credential login test."
+      );
+
+      const password = process.env.DEV_QA_PASSWORD || "Password@123456";
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const monitor = attachErrorMonitors(page);
+
+      try {
+        await page.goto("/login", { waitUntil: "domcontentloaded" });
+        const loginHtml = await page.content();
+        expect(loginHtml).not.toContain("dhbbgfzbyatzvqafnsqp");
+
+        await page.locator("#login-email").fill(account.email);
+        await page.locator("#login-password").fill(password);
+        await page.locator('input[name="remember"]').check();
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+
+        await page.waitForURL((url) => new URL(url).pathname === "/dashboard", {
+          timeout: 45_000,
+          waitUntil: "domcontentloaded",
+        });
+        expect(new URL(page.url()).pathname).toBe("/dashboard");
+
+        const rememberedEmail = await page.evaluate(() =>
+          window.localStorage.getItem("reach_remembered_email")
+        );
+        expect(rememberedEmail).toBe(account.email);
+
+        // Verify Remember Me hydrates email cleanly on subsequent /login visit after cookies cleared
+        await context.clearCookies();
+        await page.goto("/login", { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#login-email")).toHaveValue(account.email);
+        await expect(page.locator('input[name="remember"]')).toBeChecked();
+
+        monitor.assertClean(`credential-login-${account.role}`);
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   for (const spec of ROLE_MATRIX) {
     test(`role ${spec.role} enforces allowed and forbidden routes`, async ({ browser }) => {

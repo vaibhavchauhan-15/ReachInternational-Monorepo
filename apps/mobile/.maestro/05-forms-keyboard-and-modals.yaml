@@ -1,0 +1,38 @@
+appId: com.reachinternational.app
+name: "05 — Forms, Software Keyboard & Bottom Sheets"
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "Welcome back|Home|Operations|Shift"
+    timeout: 15000
+
+# Verify Login/Signup keyboard avoidance and touch usability when unauthenticated
+- runFlow:
+    when:
+      visible: "Welcome back"
+    commands:
+      - tapOn: "Request access"
+      - extendedWaitUntil:
+          visible:
+            text: "Create Account|SETUP PROGRESS|Request Access"
+          timeout: 10000
+      - scroll
+      - hideKeyboard
+      - back
+
+# Verify authenticated scrolling, bottom sheet / modal filters & dismissal
+- runFlow:
+    when:
+      visible:
+        text: "Home|Operations|Shift"
+    commands:
+      - tapOn:
+          text: "Operations|Shift"
+          optional: true
+      - scroll
+      - tapOn:
+          text: "Filters"
+          optional: true
+      - hideKeyboard
+      - back

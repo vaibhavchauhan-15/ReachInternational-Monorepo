@@ -77,9 +77,9 @@ export async function createClientSite(
   });
 
   // Invalidate caches
-  revalidateTag(TAGS.clientSites(clientId), "max");
-  revalidateTag(TAGS.clientDetail(clientId), "max");
-  revalidateTag(TAGS.clients, "max");
+  revalidateTag(TAGS.clientSites(clientId), { expire: 0 });
+  revalidateTag(TAGS.clientDetail(clientId), { expire: 0 });
+  revalidateTag(TAGS.clients, { expire: 0 });
 
   return {
     success: true,
@@ -142,8 +142,8 @@ export async function updateClientSite(
     user_id: session.userId,
   });
 
-  revalidateTag(TAGS.clientSites(clientId), "max");
-  revalidateTag(TAGS.clientDetail(clientId), "max");
+  revalidateTag(TAGS.clientSites(clientId), { expire: 0 });
+  revalidateTag(TAGS.clientDetail(clientId), { expire: 0 });
 
   return { success: true, site: data };
 }
@@ -184,8 +184,8 @@ export async function deactivateClientSite(siteId: string, clientId: string) {
     user_id: session.userId,
   });
 
-  revalidateTag(TAGS.clientSites(clientId), "max");
-  revalidateTag(TAGS.clientDetail(clientId), "max");
+  revalidateTag(TAGS.clientSites(clientId), { expire: 0 });
+  revalidateTag(TAGS.clientDetail(clientId), { expire: 0 });
 
   return { success: true };
 }

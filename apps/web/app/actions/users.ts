@@ -24,6 +24,12 @@ export interface UserFormState {
   message?: string;
 }
 
+function revalidateUserDirectoryAndDashboardTags() {
+  revalidateTag(CACHE_TAGS.users, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
+}
+
 /**
  * Generates a human-friendly, secure temporary password formatted as:
  * `<UserFirstName>@<4DigitRandomNumber>` (e.g. "Vaibhav@2026", "Aman@8341")
@@ -210,9 +216,9 @@ export async function approveUser(userId: string): Promise<UserFormState> {
 
     // 4. Invalidate relevant caches
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
 
     return { message: `User ${updatedUser.full_name} has been approved.` };
   } catch (error) {
@@ -302,8 +308,7 @@ export async function rejectUser(userId: string): Promise<UserFormState> {
 
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
 
     return { message: `User ${targetUserName} has been rejected.` };
   } catch (error) {
@@ -557,8 +562,7 @@ export async function createUser(formData: FormData): Promise<UserFormState> {
     });
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
     return { message: `User ${fullName} has been created successfully with active access. Credentials sent to email.` };
   } catch (error) {
     console.error("Error in createUser:", error);
@@ -625,7 +629,8 @@ export async function resetUserPassword(userId: string): Promise<{ formState: Us
     });
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
     return { 
       formState: { message: `Password for ${targetUser.full_name} has been reset successfully.` },
       newPassword,
@@ -662,9 +667,9 @@ export async function toggleUserStatus(userId: string): Promise<UserFormState> {
 
     revalidatePath("/users");
     revalidatePath(`/users/${userId}`);
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
 
     return { message: rpcData?.message || `User status successfully updated to ${rpcData?.status || "updated"}.` };
   } catch (error: any) {
@@ -700,8 +705,7 @@ export async function updateUserRole(userId: string, newRole: UserRole): Promise
 
     revalidatePath("/users");
     revalidatePath(`/users/${userId}`);
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
     return { message: rpcData?.message || `User role has been updated to ${newRole}.` };
   } catch (error) {
     console.error("Error in updateUserRole:", error);
@@ -834,7 +838,7 @@ export async function updateUserSupervisor(
     });
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateUserDirectoryAndDashboardTags();
     return { message: `Supervisor assignment for ${targetUser.full_name} updated successfully.` };
   } catch (error) {
     console.error("Error in updateUserSupervisor:", error);
@@ -893,8 +897,7 @@ export async function deleteUser(userId: string): Promise<UserFormState> {
     }
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
 
     return {
       message: rpcData?.message || `User ${targetUser.full_name} has been processed.`,
@@ -1146,8 +1149,7 @@ export async function editUser(userId: string, formData: FormData): Promise<User
     });
     
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
     return { message: `User ${fullName} has been updated successfully.` };
   } catch (error) {
     console.error("Error in editUser:", error);
@@ -1240,8 +1242,7 @@ export async function bulkDeleteUsers(userIds: string[]): Promise<BulkDeleteResu
     });
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateUserDirectoryAndDashboardTags();
 
     if (successCount === 0) {
       return { error: "Failed to delete the selected users. Please try again." };
@@ -1331,9 +1332,9 @@ export async function bulkApproveUsers(userIds: string[]): Promise<BulkActionRes
 
     // 4. Cache revalidation
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
 
     return {
       successCount: updatedUsers.length,
@@ -1404,9 +1405,9 @@ export async function bulkRejectUsers(userIds: string[]): Promise<BulkActionResu
     }).catch((err) => console.error("Error logging bulk reject audit:", err));
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
-    revalidateTag(CACHE_TAGS.machineMeta, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
 
     return {
       successCount,

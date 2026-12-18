@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import type { ApprovalRequest } from "@reachinternational/types";
+import type {
+  ApprovalRequest,
+  ApprovalRequestListItem,
+  AttachedDocumentSummary,
+} from "@reachinternational/types";
 import { ApprovalTypeBadge } from "./ApprovalTypeBadge";
 import { ApprovalStatusBadge } from "./ApprovalStatusBadge";
 import { Button } from "@/components/ui/Button";
@@ -31,10 +35,15 @@ import {
 } from "lucide-react";
 
 export interface ApprovalDetailPanelProps {
-  request: ApprovalRequest | null;
+  request: (ApprovalRequest & Partial<ApprovalRequestListItem>) | null;
   isLoading?: boolean;
   onApprove: (requestId: string) => Promise<void>;
   onRejectPrompt: (request: ApprovalRequest) => void;
+  onOpenDocumentLightbox?: (
+    doc: AttachedDocumentSummary,
+    userName?: string,
+    userId?: string
+  ) => void;
   isActionLoading?: boolean;
   onClose?: () => void;
   canDecide?: boolean;
@@ -58,12 +67,15 @@ function ApprovalDetailPanelInner({
   isLoading = false,
   onApprove,
   onRejectPrompt,
+  onOpenDocumentLightbox,
   isActionLoading = false,
   onClose,
   canDecide = true,
 }: ApprovalDetailPanelProps) {
   // Single document URL state (for document_verify & document_replace)
   const [docSignedUrl, setDocSignedUrl] = useState<string | null>(null);
+  const [docThumbUrl, setDocThumbUrl] = useState<string | null>(null);
+  const [docMimeType, setDocMimeType] = useState<string>("image/jpeg");
   const [isSigningDoc, setIsSigningDoc] = useState(false);
 
   // Registration attached documents state
@@ -72,6 +84,27 @@ function ApprovalDetailPanelInner({
 
   const payload = (request?.payload || {}) as Record<string, any>;
   const isPending = request?.status === "pending";
+  const attachedListDocs: AttachedDocumentSummary[] = Array.isArray(request?.documents)
+    ? request.documents
+    : [];
+  const replacementDocs = attachedListDocs.filter(
+    (d) => d.id === request?.id || d.is_replacement || d.label?.includes("(Replacement)")
+  );
+  const activeDocBeingReplaced =
+    request?.type_key === "document_replace"
+      ? attachedListDocs.find(
+          (d) =>
+            !replacementDocs.includes(d) &&
+            d.document_type_code === payload.document_type_code
+        ) || null
+      : null;
+  const requesterDisplayName =
+    request?.requester_name ||
+    request?.requester?.full_name ||
+    payload.full_name ||
+    request?.subject_label ||
+    undefined;
+  const targetUserId = payload.user_id || request?.subject_id || request?.requested_by;
 
   useEffect(() => {
     if (!request) {
@@ -81,20 +114,66 @@ function ApprovalDetailPanelInner({
     let isMounted = true;
     const supabase = createSupabaseBrowserClient();
 
-    // 1. Resolve signed URL for single document verification or replacement
+    // 1. Resolve fresh signed URL for single document verification or replacement
     async function resolveSingleDocUrl() {
       const storagePath =
         request?.type_key === "document_replace"
           ? payload.staging_path
           : payload.storage_path;
 
-      if (!storagePath) {
+      const listPrimaryDoc =
+        request?.type_key === "document_replace"
+          ? replacementDocs[0]
+          : attachedListDocs[0];
+
+      if (!storagePath && !listPrimaryDoc?.signed_url && !listPrimaryDoc?.thumb_signed_url) {
         setDocSignedUrl(null);
+        setDocThumbUrl(null);
         return;
       }
 
       setIsSigningDoc(true);
       try {
+        const qs = new URLSearchParams();
+        if (targetUserId) qs.set("userId", String(targetUserId));
+        if (payload.document_type_code) {
+          qs.set("docType", String(payload.document_type_code));
+        }
+        if (request?.type_key === "document_replace") qs.set("isReplacement", "1");
+
+        const apiRes = await fetch(
+          `/api/approvals/documents/${encodeURIComponent(request!.id)}/view?${qs.toString()}`,
+          { cache: "no-store" }
+        ).catch(() => null);
+
+        if (apiRes?.ok) {
+          const viewData = (await apiRes.json().catch(() => null)) as {
+            signedUrl?: string | null;
+            thumbSignedUrl?: string | null;
+            mimeType?: string | null;
+          } | null;
+          if (isMounted && (viewData?.signedUrl || viewData?.thumbSignedUrl)) {
+            setDocSignedUrl(viewData.signedUrl || viewData.thumbSignedUrl || null);
+            setDocThumbUrl(viewData.thumbSignedUrl || viewData.signedUrl || null);
+            if (viewData.mimeType) setDocMimeType(viewData.mimeType);
+            return;
+          }
+        }
+
+        if (listPrimaryDoc?.signed_url || listPrimaryDoc?.thumb_signed_url) {
+          if (isMounted) {
+            setDocSignedUrl(listPrimaryDoc.signed_url || listPrimaryDoc.thumb_signed_url || null);
+            setDocThumbUrl(listPrimaryDoc.thumb_signed_url || listPrimaryDoc.signed_url || null);
+            if (listPrimaryDoc.mime_type) setDocMimeType(listPrimaryDoc.mime_type);
+          }
+          return;
+        }
+
+        if (!storagePath) {
+          if (isMounted) setDocSignedUrl(null);
+          return;
+        }
+
         const bucket =
           request?.type_key === "document_replace" ? "doc_staging" : "user_files";
         const cleanPath = String(storagePath).replace(/^\/+/, "");
@@ -105,12 +184,17 @@ function ApprovalDetailPanelInner({
         if (isMounted) {
           if (!error && data?.signedUrl) {
             setDocSignedUrl(data.signedUrl);
+            setDocThumbUrl(data.signedUrl);
           } else {
             setDocSignedUrl(null);
+            setDocThumbUrl(null);
           }
         }
       } catch {
-        if (isMounted) setDocSignedUrl(null);
+        if (isMounted) {
+          setDocSignedUrl(listPrimaryDoc?.signed_url || listPrimaryDoc?.thumb_signed_url || null);
+          setDocThumbUrl(listPrimaryDoc?.thumb_signed_url || listPrimaryDoc?.signed_url || null);
+        }
       } finally {
         if (isMounted) setIsSigningDoc(false);
       }
@@ -290,30 +374,87 @@ function ApprovalDetailPanelInner({
                 <div className="space-y-3">
                   <div className="relative mx-auto max-w-sm h-52 rounded-xl overflow-hidden border border-[var(--color-border)] bg-[var(--color-canvas-elevated)] group">
                     <img
-                      src={docSignedUrl}
+                      src={docThumbUrl || docSignedUrl}
                       alt="Document preview"
                       className="w-full h-full object-contain"
                     />
-                    <a
-                      href={docSignedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity"
-                    >
-                      <Eye size={16} />
-                      View Fullscreen
-                    </a>
+                    {onOpenDocumentLightbox ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDocumentLightbox(
+                            {
+                              id: attachedListDocs[0]?.id || payload.document_id || request.id,
+                              document_type_code: payload.document_type_code || "document",
+                              label:
+                                attachedListDocs[0]?.label ||
+                                (payload.document_type_code || "Document").replace(/_/g, " "),
+                              signed_url: docSignedUrl,
+                              thumb_signed_url: docThumbUrl || docSignedUrl,
+                              verification_status: request.status || "pending",
+                              mime_type: docMimeType,
+                              is_replacement: false,
+                            },
+                            requesterDisplayName || undefined,
+                            targetUserId || undefined
+                          )
+                        }
+                        className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity cursor-pointer"
+                      >
+                        <Eye size={16} />
+                        Inspect Original
+                      </button>
+                    ) : (
+                      <a
+                        href={docSignedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity"
+                      >
+                        <Eye size={16} />
+                        View Fullscreen
+                      </a>
+                    )}
                   </div>
                   <div className="flex justify-center">
-                    <a
-                      href={docSignedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-colors"
-                    >
-                      <ExternalLink size={14} />
-                      Open Full Document
-                    </a>
+                    {onOpenDocumentLightbox ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        icon={<Eye size={14} />}
+                        onClick={() =>
+                          onOpenDocumentLightbox(
+                            {
+                              id: attachedListDocs[0]?.id || payload.document_id || request.id,
+                              document_type_code: payload.document_type_code || "document",
+                              label:
+                                attachedListDocs[0]?.label ||
+                                (payload.document_type_code || "Document").replace(/_/g, " "),
+                              signed_url: docSignedUrl,
+                              thumb_signed_url: docThumbUrl || docSignedUrl,
+                              verification_status: request.status || "pending",
+                              mime_type: docMimeType,
+                              is_replacement: false,
+                            },
+                            requesterDisplayName || undefined,
+                            targetUserId || undefined
+                          )
+                        }
+                      >
+                        Inspect Original Document
+                      </Button>
+                    ) : (
+                      <a
+                        href={docSignedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-colors"
+                      >
+                        <ExternalLink size={14} />
+                        Open Full Document
+                      </a>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -473,7 +614,30 @@ function ApprovalDetailPanelInner({
                           </div>
                         </div>
 
-                        {rd.signedUrl && (
+                        {onOpenDocumentLightbox ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenDocumentLightbox(
+                                {
+                                  id: rd.id,
+                                  document_type_code: rd.document_type_code,
+                                  label: docLabel,
+                                  signed_url: rd.signedUrl || null,
+                                  thumb_signed_url: rd.signedUrl || null,
+                                  verification_status: rd.verification_status,
+                                  is_replacement: false,
+                                },
+                                requesterDisplayName || undefined,
+                                targetUserId || undefined
+                              )
+                            }
+                            className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 rounded-md text-[11px] font-medium bg-[var(--color-canvas)] border border-[var(--color-border)] hover:bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] transition-colors cursor-pointer"
+                          >
+                            <Eye size={12} />
+                            Inspect Full Document
+                          </button>
+                        ) : rd.signedUrl ? (
                           <a
                             href={rd.signedUrl}
                             target="_blank"
@@ -483,7 +647,7 @@ function ApprovalDetailPanelInner({
                             <Eye size={12} />
                             View Full Document
                           </a>
-                        )}
+                        ) : null}
                       </div>
                     );
                   })}
@@ -497,67 +661,221 @@ function ApprovalDetailPanelInner({
         {request.type_key === "document_replace" && (
           <div className="space-y-4 text-xs">
             <div className="p-3.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] space-y-1.5">
-              <div className="text-[var(--color-ink-muted)]">Replacing Document</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-ink-muted)]">
+                  {replacementDocs.length > 1
+                    ? "Consolidated Document Replacements"
+                    : "Replacing Document"}
+                </span>
+                {activeDocBeingReplaced && onOpenDocumentLightbox && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenDocumentLightbox(
+                        activeDocBeingReplaced,
+                        requesterDisplayName || undefined,
+                        targetUserId || undefined
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline cursor-pointer"
+                  >
+                    <Eye size={12} />
+                    Compare Current Active
+                  </button>
+                )}
+              </div>
               <div className="font-semibold capitalize text-sm text-[var(--color-ink)]">
-                {(payload.document_type_code || "").replace(/_/g, " ")}
+                {replacementDocs.length > 1
+                  ? `${replacementDocs.length} replacement documents queued`
+                  : (payload.document_type_code || "").replace(/_/g, " ")}
               </div>
               <p className="text-[var(--color-ink-muted)] text-[11px]">
-                Upon approval, this staged file will overwrite the canonical user document.
+                Upon approval, each verified staged file replaces its canonical vault document.
               </p>
             </div>
 
-            <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] space-y-3">
-              <div className="text-xs font-semibold text-[var(--color-ink)] tracking-wide uppercase">
-                Staged Replacement Preview
+            {replacementDocs.length > 1 ? (
+              <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] space-y-3">
+                <div className="text-xs font-semibold text-[var(--color-ink)] tracking-wide uppercase">
+                  Staged Replacement Documents
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {replacementDocs.map((rep) => {
+                    const previewThumb = rep.thumb_signed_url || rep.signed_url || null;
+                    return (
+                      <div
+                        key={rep.id}
+                        className="p-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas-elevated)] space-y-2 flex flex-col justify-between"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-12 h-12 rounded-md overflow-hidden border border-[var(--color-border)] bg-[var(--color-canvas)] shrink-0 flex items-center justify-center">
+                            {previewThumb ? (
+                              <img
+                                src={previewThumb}
+                                alt={rep.label}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <FileText size={18} className="text-[var(--color-ink-muted)]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-[var(--color-ink)] truncate text-xs">
+                              {rep.label}
+                            </p>
+                            <Badge variant="warning" className="mt-1 text-[10px]">
+                              {(rep.verification_status || "pending").toUpperCase()}
+                            </Badge>
+                          </div>
+                        </div>
+                        {onOpenDocumentLightbox && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenDocumentLightbox(
+                                rep,
+                                requesterDisplayName || undefined,
+                                targetUserId || undefined
+                              )
+                            }
+                            className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 rounded-md text-[11px] font-medium bg-[var(--color-canvas)] border border-[var(--color-border)] hover:bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] transition-colors cursor-pointer"
+                          >
+                            <Eye size={12} />
+                            Inspect & Decide
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
+            ) : (
+              <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] space-y-3">
+                <div className="text-xs font-semibold text-[var(--color-ink)] tracking-wide uppercase">
+                  Staged Replacement Preview
+                </div>
 
-              {isSigningDoc ? (
-                <div className="flex flex-col items-center justify-center p-6 text-[var(--color-ink-muted)]">
-                  <Loader2 size={20} className="animate-spin mb-2 text-sky-600" />
-                  <p className="text-xs">Generating secure preview...</p>
-                </div>
-              ) : docSignedUrl ? (
-                <div className="space-y-3">
-                  <div className="relative mx-auto max-w-sm h-48 rounded-xl overflow-hidden border border-[var(--color-border)] bg-[var(--color-canvas-elevated)] group">
-                    <img
-                      src={docSignedUrl}
-                      alt="Staged document preview"
-                      className="w-full h-full object-contain"
-                    />
-                    <a
-                      href={docSignedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity"
-                    >
-                      <Eye size={16} />
-                      Inspect Fullscreen
-                    </a>
+                {isSigningDoc ? (
+                  <div className="flex flex-col items-center justify-center p-6 text-[var(--color-ink-muted)]">
+                    <Loader2 size={20} className="animate-spin mb-2 text-sky-600" />
+                    <p className="text-xs">Generating secure preview...</p>
                   </div>
-                  <div className="flex justify-center">
-                    <a
-                      href={docSignedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors"
-                    >
-                      <ExternalLink size={14} />
-                      Inspect Staged Replacement
-                    </a>
+                ) : docSignedUrl || docThumbUrl ? (
+                  <div className="space-y-3">
+                    <div className="relative mx-auto max-w-sm h-48 rounded-xl overflow-hidden border border-[var(--color-border)] bg-[var(--color-canvas-elevated)] group">
+                      <img
+                        src={docThumbUrl || docSignedUrl || ""}
+                        alt="Staged document preview"
+                        className="w-full h-full object-contain"
+                      />
+                      {onOpenDocumentLightbox ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenDocumentLightbox(
+                              replacementDocs[0] || {
+                                id: request.id,
+                                document_type_code: payload.document_type_code || "document",
+                                label: `${(payload.document_type_code || "Document").replace(/_/g, " ")} (Replacement)`,
+                                signed_url: docSignedUrl,
+                                thumb_signed_url: docThumbUrl || docSignedUrl,
+                                verification_status: request.status || "pending",
+                                mime_type: docMimeType,
+                                is_replacement: true,
+                              },
+                              requesterDisplayName || undefined,
+                              targetUserId || undefined
+                            )
+                          }
+                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity cursor-pointer"
+                        >
+                          <Eye size={16} />
+                          Inspect Original Fullscreen
+                        </button>
+                      ) : docSignedUrl ? (
+                        <a
+                          href={docSignedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium gap-1.5 transition-opacity"
+                        >
+                          <Eye size={16} />
+                          Inspect Fullscreen
+                        </a>
+                      ) : null}
+                    </div>
+                    <div className="flex justify-center">
+                      {onOpenDocumentLightbox ? (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          icon={<Eye size={14} />}
+                          onClick={() =>
+                            onOpenDocumentLightbox(
+                              replacementDocs[0] || {
+                                id: request.id,
+                                document_type_code: payload.document_type_code || "document",
+                                label: `${(payload.document_type_code || "Document").replace(/_/g, " ")} (Replacement)`,
+                                signed_url: docSignedUrl,
+                                thumb_signed_url: docThumbUrl || docSignedUrl,
+                                verification_status: request.status || "pending",
+                                mime_type: docMimeType,
+                                is_replacement: true,
+                              },
+                              requesterDisplayName || undefined,
+                              targetUserId || undefined
+                            )
+                          }
+                        >
+                          Inspect Original Replacement
+                        </Button>
+                      ) : docSignedUrl ? (
+                        <a
+                          href={docSignedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors"
+                        >
+                          <ExternalLink size={14} />
+                          Inspect Staged Replacement
+                        </a>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-lg bg-[var(--color-canvas-elevated)] text-center text-xs text-[var(--color-ink-muted)]">
-                  <FileText size={20} className="mx-auto mb-1 opacity-50" />
-                  <p>Staged document held in doc_staging.</p>
-                  {payload.staging_path && (
-                    <p className="mt-1 font-mono text-[11px] opacity-70 truncate">
-                      {payload.staging_path}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="p-4 rounded-lg bg-[var(--color-canvas-elevated)] text-center text-xs text-[var(--color-ink-muted)] space-y-2">
+                    <FileText size={20} className="mx-auto opacity-50" />
+                    <p>Staged document held in doc_staging.</p>
+                    {onOpenDocumentLightbox && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          onOpenDocumentLightbox(
+                            replacementDocs[0] || {
+                              id: request.id,
+                              document_type_code: payload.document_type_code || "document",
+                              label: `${(payload.document_type_code || "Document").replace(/_/g, " ")} (Replacement)`,
+                              signed_url: null,
+                              thumb_signed_url: null,
+                              verification_status: request.status || "pending",
+                              mime_type: docMimeType,
+                              is_replacement: true,
+                            },
+                            requesterDisplayName || undefined,
+                            targetUserId || undefined
+                          )
+                        }
+                      >
+                        Load Preview in Viewer
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

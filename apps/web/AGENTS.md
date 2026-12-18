@@ -168,11 +168,13 @@ Before modifying any web code, every AI agent MUST:
    - Structured audit logging via `logAudit()` in `lib/audit.ts` for elevated mutations.
    - Secrets isolated via `import "server-only"` in `lib/env/server.ts`.
 
-### 11. Strict Monorepo Cross-Platform Parity Contract
+### 11. Strict Monorepo Cross-Platform Parity Contract & 5-Stage UI/UX QA
 
 > **ABSOLUTE RULE**: Any change that affects shared product functionality, business logic, UI/UX, user workflows, API integration, data handling, validation, permissions, or application behavior in Web MUST be evaluated and implemented consistently in Native Mobile (`apps/mobile`).
 >
 > Follow the 10-point directive in `AI/RULES/WEB-MOBILE-PARITY.md` and `.agents/rules/web_mobile_parity.md`. Web and Native Mobile must remain 100% functionally equivalent, visually consistent, and behaviorally aligned.
+>
+> **Mandatory 5-Stage Post-Change UI/UX QA**: After any Web UI/UX, layout, form, or route edit, execute `.agents/rules/post_change_5_stage_ui_qa.md` (`pnpm qa:ui` fast loop across Desktop/Tablet/Mobile × Light/Dark, interactive Playwright, visual screenshot inspection, `@axe-core/playwright`, keyboard/focus-trap, and UX audit; or `pnpm qa:ui:full` / `pnpm qa:l2` / `pnpm qa:l3` for feature completion/release).
 
 
 

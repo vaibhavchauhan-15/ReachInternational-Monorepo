@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Icon } from './icon';
 import { AppModal } from './AppModal';
@@ -43,7 +43,8 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
   asModal = false,
   visible = true,
 }: SharedLinkPreviewCardProps) {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -91,8 +92,8 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
       style={[
         styles.cardContainer,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -102,12 +103,12 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
         <View style={styles.headerLeft}>
           <ReachBrandEmblem size={28} />
           <View style={styles.headerTextWrap}>
-            <Text variant="label" style={[styles.brandTitle, { color: theme.colors.ink }]}>
+            <Text variant="label" style={[styles.brandTitle, { color: colors.ink }]}>
               REACH INTERNATIONAL
             </Text>
             <View style={styles.domainRow}>
               <View style={[styles.liveDot, { backgroundColor: '#10b981' }]} />
-              <Text variant="caption" style={[styles.domainText, { color: theme.colors.mute }]}>
+              <Text variant="caption" style={[styles.domainText, { color: colors.mute }]}>
                 {domain}
               </Text>
             </View>
@@ -121,12 +122,12 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
             style={[
               styles.closeBtn,
               {
-                backgroundColor: theme.colors.canvas,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvas,
+                borderColor: colors.hairline,
               },
             ]}
           >
-            <Icon name={X} variant="body" color={theme.colors.mute} />
+            <Icon name={X} variant="body" color={colors.mute} />
           </Touchable>
         )}
       </View>
@@ -137,7 +138,7 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
           styles.previewBanner,
           {
             backgroundColor: isDark ? '#09090b' : '#f8fafc',
-            borderColor: theme.colors.hairline,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -152,14 +153,14 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
       <View style={styles.bodyWrap}>
         <Text
           variant="subheading"
-          style={[styles.contentTitle, { color: theme.colors.ink }]}
+          style={[styles.contentTitle, { color: colors.ink }]}
           numberOfLines={2}
         >
           {title}
         </Text>
         <Text
           variant="caption"
-          style={[styles.contentDesc, { color: theme.colors.mute }]}
+          style={[styles.contentDesc, { color: colors.mute }]}
           numberOfLines={2}
         >
           {description}
@@ -171,14 +172,14 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
         style={[
           styles.urlPill,
           {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvas,
+            borderColor: colors.hairline,
           },
         ]}
       >
         <Text
           variant="mono"
-          style={[styles.urlText, { color: theme.colors.link }]}
+          style={[styles.urlText, { color: colors.link }]}
           numberOfLines={1}
         >
           {url}
@@ -201,8 +202,8 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
                 ? isDark
                   ? '#064e3b'
                   : '#d1fae5'
-                : theme.colors.canvas,
-              borderColor: copied ? '#10b981' : theme.colors.hairline,
+                : colors.canvas,
+              borderColor: copied ? '#10b981' : colors.hairline,
             },
           ]}
         >
@@ -215,10 +216,10 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
             </>
           ) : (
             <>
-              <Icon name={Copy} variant="caption" color={theme.colors.ink} />
+              <Icon name={Copy} variant="caption" color={colors.ink} />
               <Text
                 variant="label"
-                style={[styles.actionBtnText, { color: theme.colors.ink }]}
+                style={[styles.actionBtnText, { color: colors.ink }]}
               >
                 Copy Link
               </Text>
@@ -235,7 +236,7 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
           style={[
             styles.actionBtn,
             styles.shareBtn,
-            { backgroundColor: theme.colors.link },
+            { backgroundColor: colors.link },
           ]}
         >
           <Icon name={Share2} variant="caption" color="#ffffff" />

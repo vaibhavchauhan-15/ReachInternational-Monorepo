@@ -14,7 +14,12 @@ import { Pressable } from '../ui/touch/Pressable';
 import { SearchInput } from '../ui/SearchInput';
 import { haptics } from '../../lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { filterItemsBySearch } from '@reachinternational/utils';
 import { Check, X, UserCheck, Clock } from '../ui/icon';
+
+function extractSelectableUserFields(u: SelectableUser) {
+  return [u.full_name, u.phone, u.email, u.shift_time, u.role];
+}
 
 export interface SelectableUser {
   id: string;
@@ -73,15 +78,8 @@ export const MultiUserSelectModal: React.FC<MultiUserSelectModalProps> = ({
   };
 
   const filteredUsers = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return users;
-    return users.filter((u) => {
-      return (
-        u.full_name?.toLowerCase().includes(q) ||
-        u.phone?.toLowerCase().includes(q) ||
-        u.shift_time?.toLowerCase().includes(q)
-      );
-    });
+    if (!search.trim()) return users;
+    return filterItemsBySearch(users, search, extractSelectableUserFields);
   }, [users, search]);
 
   const handleSave = () => {

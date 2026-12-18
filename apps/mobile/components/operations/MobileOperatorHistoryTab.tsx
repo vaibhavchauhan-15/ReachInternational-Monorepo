@@ -18,8 +18,6 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
-  ScrollView,
-  FlatList,
   RefreshControl,
 } from 'react-native';
 import { haptics } from '../../lib/haptics';
@@ -68,14 +66,8 @@ function loadHistoryExportModules(): HistoryExportModules {
 import {
   FileSpreadsheet,
   Printer,
-  X,
-  SlidersHorizontal,
-  Calendar,
-  AlertTriangle,
   AlertCircle,
   RotateCcw,
-  Check,
-  ChevronDown,
 } from '../ui/icon';
 import {
   formatDate,
@@ -84,9 +76,11 @@ import {
   parseBreakdownDetails,
   addDaysToDateStr,
   getISTDateString,
+  DEFAULT_SEARCH_DEBOUNCE_MS,
 } from '@reachinternational/utils';
 import { isAdminRole } from '@reachinternational/permissions';
 import { Text } from '../ui/Text';
+import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 import { useOperatorHistoryInfiniteQuery, type HourLogRecord } from '../../lib/hooks/useOperationsData';
 import { fetchOperationsExportLogs } from '../../lib/queries/operationsExport';
 import { OperationsExportModal } from './OperationsExportModal';
@@ -142,7 +136,70 @@ const SORT_OPTIONS: FilterOption[] = [
   { id: 'meter_asc', label: 'End Meter: Low to High' },
 ];
 
+const HISTORY_MONTH_NAMES = [
+  'january', 'february', 'march', 'april', 'may', 'june',
+  'july', 'august', 'september', 'october', 'november', 'december',
+];
+const HISTORY_MONTH_SHORT = [
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+  'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+];
 
+function extractOperatorHistorySearchFields(log: HourLogRecord): Array<string | null | undefined> {
+  const fields: Array<string | null | undefined> = [
+    log.machine?.machine_id,
+    log.machine_code,
+    log.machine?.model,
+    log.machine?.serial_number,
+    (log.machine as { manufacturer?: string | null } | undefined)?.manufacturer,
+    log.client?.company_name,
+    (log.client as { name?: string | null } | undefined)?.name,
+    log.client?.city,
+    log.location,
+    log.shift_code,
+    log.shift,
+    log.remarks,
+    (log as { breakdown_reason?: string | null }).breakdown_reason,
+    log.breakdown_duration,
+    log.is_breakdown ? 'breakdown fault issue' : 'normal working',
+  ];
+
+  const rawDateStr = (log.log_date || '').split('T')[0];
+  if (rawDateStr) {
+    fields.push(rawDateStr, formatDate(log.log_date));
+    const istToday = getISTDateString();
+    if (rawDateStr === istToday) fields.push('today');
+    if (rawDateStr === addDaysToDateStr(istToday, -1)) fields.push('yesterday');
+
+    const [y, m, d] = rawDateStr.split('-');
+    const monthNum = parseInt(m || '0', 10);
+    const dayNum = parseInt(d || '0', 10);
+    if (y && monthNum >= 1 && monthNum <= 12 && dayNum >= 1) {
+      const fullMonth = HISTORY_MONTH_NAMES[monthNum - 1] || '';
+      const shortMonth = HISTORY_MONTH_SHORT[monthNum - 1] || '';
+      fields.push(
+        `${d}-${m}-${y}`,
+        `${d}/${m}/${y}`,
+        `${dayNum}/${monthNum}/${y}`,
+        `${dayNum}-${monthNum}-${y}`,
+        `${d} ${shortMonth} ${y}`,
+        `${d} ${fullMonth} ${y}`,
+        `${d} ${shortMonth}`,
+        `${shortMonth} ${d}`,
+        `${d}-${shortMonth}`,
+        `${shortMonth}-${d}`,
+        fullMonth,
+        shortMonth
+      );
+    }
+  }
+
+  if (log.created_at) {
+    fields.push(formatExactTimestamp(log.created_at, false));
+  }
+
+  return fields;
+}
 
 export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> = React.memo(
   function MobileOperatorHistoryTab({
@@ -167,12 +224,12 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     const [showExportModal, setShowExportModal] = useState(false);
     const [isExportingExcel, setIsExportingExcel] = useState(false);
 
-    // Debounced search input (280ms) to eliminate per-keystroke querying and UI thread hitching
+    // Debounced search input to eliminate per-keystroke querying and UI thread hitching
     const [debouncedSearch, setDebouncedSearch] = useState('');
     useEffect(() => {
       const timer = setTimeout(() => {
         setDebouncedSearch(search);
-      }, 280);
+      }, DEFAULT_SEARCH_DEBOUNCE_MS);
       return () => clearTimeout(timer);
     }, [search]);
 
@@ -183,6 +240,8 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       hasNextPage,
       isFetchingNextPage,
       isLoading,
+      isFetching,
+      isPlaceholderData,
       isError,
       error,
       refetch,
@@ -288,8 +347,28 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       return [...pendingNonDuplicates, ...serverLogs];
     }, [queuedShiftLogs, serverLogs]);
 
-    const filteredLogs = combinedLogs;
-    const totalCount = (infiniteData?.pages[0]?.totalCount ?? 0) + queuedShiftLogs.length;
+    const historyScopeKey = `${user?.id || ''}:${dateFilter}:${conditionFilter}:${sortBy}`;
+
+    const hybridHistorySearch = useHybridSearch<HourLogRecord>({
+      searchQuery: search,
+      committedQuery: debouncedSearch,
+      baseItems: combinedLogs,
+      filterKey: historyScopeKey,
+      serverItems: debouncedSearch.trim() ? combinedLogs : null,
+      serverQuery: infiniteData?.pages?.[0]?.searchQuery ?? '',
+      isPlaceholderData,
+      isFetching: isFetching && !isFetchingNextPage,
+      extractSearchFields: extractOperatorHistorySearchFields,
+      getId: (l) => l.id,
+    });
+
+    const filteredLogs = hybridHistorySearch.displayItems;
+    const serverTotal = (infiniteData?.pages[0]?.totalCount ?? 0) + queuedShiftLogs.length;
+    const totalCount = hybridHistorySearch.isSearchActive
+      ? hybridHistorySearch.isShowingServerResults
+        ? serverTotal
+        : filteredLogs.length
+      : serverTotal;
 
     // Calculate active sidebar filter count
     const activeFilterCount = useMemo(() => {
@@ -506,20 +585,19 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
               style={[
                 styles.cachedErrorBanner,
                 {
-                  backgroundColor: isDark ? '#450a0a' : '#fef2f2',
-                  borderColor: isDark ? '#991b1b' : '#fecaca',
+                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(239, 68, 68, 0.08)',
                 },
               ]}
             >
-              <AlertCircle size={15} color={isDark ? '#f87171' : '#dc2626'} />
+              <AlertCircle size={15} color={theme.colors.error} />
               <Text
                 variant="caption"
-                style={[styles.cachedErrorText, { color: isDark ? '#fca5a5' : '#b91c1c' }]}
+                style={[styles.cachedErrorText, { color: theme.colors.error }]}
               >
                 Displaying cached shift logs. Unable to refresh records.
               </Text>
               <Pressable
-                variant="chip"
+                variant="buttonSecondary"
                 haptic="tap"
                 hitSlopToMin48
                 onPress={() => {
@@ -528,15 +606,15 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                 style={[
                   styles.cachedRetryChip,
                   {
-                    backgroundColor: isDark ? '#7f1d1d' : '#fee2e2',
-                    borderColor: isDark ? '#ef4444' : '#dc2626',
+                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.18)' : 'rgba(239, 68, 68, 0.12)',
                   },
                 ]}
               >
-                <RotateCcw size={12} color={isDark ? '#f87171' : '#dc2626'} />
+                <RotateCcw size={12} color={theme.colors.error} />
                 <Text
                   variant="caption"
-                  style={{ color: isDark ? '#f87171' : '#dc2626' }}
+                  weight="semibold"
+                  style={{ color: theme.colors.error }}
                 >
                   Retry
                 </Text>
@@ -544,16 +622,8 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
             </View>
           )}
 
-          {/* 1. Header Card Container (Screenshot 4) */}
-          <View
-            style={[
-              styles.headerCard,
-              {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
-              },
-            ]}
-          >
+          {/* 1. Header & Unified Filter Section (Single-layer, no double card nesting) */}
+          <View style={styles.headerBlock}>
             <View style={styles.headerTopRow}>
               <View style={styles.headerTitleWrap}>
                 <Text variant="heading" style={[styles.headerTitle, { color: theme.colors.ink }]}>
@@ -566,19 +636,18 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                 </Text>
               </View>
 
-              {/* Action CTAs: Export to Excel and Print/PDF Buttons (Screenshot 4) */}
+              {/* Action CTAs: Export to Excel and Print/PDF Tonal Pills (>=44px touch targets) */}
               <View style={styles.headerActionsWrap}>
                 <Pressable
-                  variant="iconButton"
+                  variant="buttonSecondary"
                   haptic="tap"
                   hitSlopToMin48
                   onPress={handleExportExcel}
                   disabled={isExportingExcel}
                   style={[
-                    styles.iconCtaBtn,
+                    styles.actionPillBtn,
                     {
-                      backgroundColor: isDark ? '#064e3b' : '#ecfdf5',
-                      borderColor: isDark ? '#059669' : '#a7f3d0',
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
                     },
                   ]}
                   accessibilityLabel="Export Shift Logs to Excel"
@@ -586,25 +655,38 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                   {isExportingExcel ? (
                     <ActivityIndicator size="small" color={isDark ? '#34d399' : '#059669'} />
                   ) : (
-                    <FileSpreadsheet size={16} color={isDark ? '#34d399' : '#059669'} />
+                    <FileSpreadsheet size={15} color={isDark ? '#34d399' : '#059669'} />
                   )}
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: isDark ? '#34d399' : '#059669' }}
+                  >
+                    Export
+                  </Text>
                 </Pressable>
 
                 <Pressable
-                  variant="iconButton"
+                  variant="buttonSecondary"
                   haptic="tap"
                   hitSlopToMin48
                   onPress={() => setShowExportModal(true)}
                   style={[
-                    styles.iconCtaBtn,
+                    styles.actionPillBtn,
                     {
-                      backgroundColor: isDark ? '#0c4a6e' : '#e0f2fe',
-                      borderColor: isDark ? '#0284c7' : '#bae6fd',
+                      backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : 'rgba(2, 132, 199, 0.10)',
                     },
                   ]}
                   accessibilityLabel="Print or Export Shift Logs to PDF"
                 >
-                  <Printer size={16} color={isDark ? '#38bdf8' : '#0284c7'} />
+                  <Printer size={15} color={theme.colors.link} />
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: theme.colors.link }}
+                  >
+                    Print
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -614,6 +696,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
               searchQuery={search}
               onSearchChange={setSearch}
               placeholder="Search date (e.g. 19 Sep, today, remarks)..."
+              isLoading={hybridHistorySearch.isAwaitingServerFirstHit}
               activeFilterCount={activeFilterCount}
               activeFilters={activeFilterChips}
               onResetFilters={handleResetFilters}
@@ -646,6 +729,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       handleExportExcel,
       isExportingExcel,
       search,
+      hybridHistorySearch.isAwaitingServerFirstHit,
       activeFilterCount,
       activeFilterChips,
       isFilterModalOpen,
@@ -653,7 +737,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     ]);
 
     const listEmptyElement = useMemo(() => {
-      if (isLoading) {
+      if (isLoading || (hybridHistorySearch.isAwaitingServerFirstHit && filteredLogs.length === 0)) {
         return <OperationLogListSkeleton count={4} />;
       }
 
@@ -706,6 +790,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       return null;
     }, [
       isLoading,
+      hybridHistorySearch.isAwaitingServerFirstHit,
       isError,
       filteredLogs.length,
       search,
@@ -918,27 +1003,20 @@ const styles = StyleSheet.create({
     height: 1,
   },
   endOfListText: {},
-  headerCard: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+  headerBlock: {
+    marginHorizontal: spacingNumeric.md,
+    marginBottom: spacingNumeric.sm,
+    paddingTop: spacingNumeric.xs,
+    gap: spacingNumeric.sm,
   },
   headerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: spacingNumeric.sm,
   },
   headerTitleWrap: {
     flex: 1,
-    marginRight: 8,
   },
   headerTitle: {
   },
@@ -950,112 +1028,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  iconCtaBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchFilterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchContainer: {
-    flex: 1,
-    minWidth: 0,
-  },
-  filterBtn: {
-    height: 38,
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
+  actionPillBtn: {
+    minHeight: 44,
     paddingHorizontal: 12,
+    borderRadius: radiusNumeric.md,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  filterBtnText: {
-  },
-  quickResetBtn: {
-    height: 38,
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 0,
-  },
-  quickResetBtnText: {
-  },
-  activeFilterChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 10,
-    marginTop: 10,
-    borderTopWidth: 1,
-  },
-  activeFilterLabel: {
-  },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  filterChipText: {
-  },
-  resetAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  loadingContainer: {
-    paddingVertical: 36,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  emptyCard: {
-    marginHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: {
-    marginTop: 10,
-  },
-  emptySubtitle: {
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  logsList: {
-    gap: 10,
+    gap: 6,
   },
   historyCardItem: {
-    marginHorizontal: 16,
+    marginHorizontal: spacingNumeric.md,
     marginBottom: 12,
   },
-
   cachedErrorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginHorizontal: spacingNumeric.md,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
+    paddingVertical: 10,
+    borderRadius: radiusNumeric.md,
     marginBottom: spacingNumeric.sm,
   },
   cachedErrorText: {
@@ -1065,10 +1058,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radiusNumeric.sm,
+    minHeight: 36,
   },
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, {
   useState,
   useRef,
@@ -363,11 +365,13 @@ export function CustomDatePicker({
 
   const handlePrevMonth = () => {
     if (!canGoPrevMonth) return;
+    haptics.select();
     setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
   };
 
   const handleNextMonth = () => {
     if (!canGoNextMonth) return;
+    haptics.select();
     setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
@@ -455,6 +459,7 @@ export function CustomDatePicker({
   }, [viewDate, value, today, todayStr, maxDaysOld, allowFutureDays, allowAnyPast, allowAnyFuture]);
 
   const handleSelectDate = (dateStr: string) => {
+    haptics.select();
     onChange(dateStr);
     setIsCalendarOpen(false);
     setHoveredDate(null);
@@ -462,6 +467,7 @@ export function CustomDatePicker({
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isCalendarOpen;
     if (nextState) {
       updatePosition();

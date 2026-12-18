@@ -3,12 +3,11 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Button, Input, Textarea, useToast, ConfirmationDialog } from "@/components/ui";
+import { Breadcrumb, Button, Input, Textarea, useToast, ConfirmationDialog } from "@/components/ui";
 import {
   AnimatedChevronLeft,
   AnimatedPlus,
   AnimatedTrash2,
-  AnimatedEye,
   AnimatedCheck,
   AnimatedSave,
   AnimatedSparkles,
@@ -17,7 +16,6 @@ import {
   createJobAction,
   updateJobAction,
   publishJobAction,
-  generateJobPreviewTokenAction,
 } from "@/app/actions/hiring";
 import { slugify } from "@reachinternational/utils";
 import type { JobPosting, JobDepartment } from "@reachinternational/types";
@@ -198,19 +196,6 @@ export function JobEditorForm({
     });
   }
 
-  async function handlePreview() {
-    if (!initialJob?.id) {
-      toast("info", "Please save this job draft first to generate a live preview");
-      return;
-    }
-    const res = await generateJobPreviewTokenAction(initialJob.id);
-    if (res.success && res.data?.url) {
-      window.open(res.data.url, "_blank", "noopener,noreferrer");
-    } else {
-      toast("error", res.error || "Failed to generate preview");
-    }
-  }
-
   // Pre-publish validation check
   function triggerPublishModal() {
     const activeResp = responsibilities.map((s) => s.trim()).filter(Boolean);
@@ -243,14 +228,30 @@ export function JobEditorForm({
   return (
     <div className="space-y-6 pb-24 max-w-5xl mx-auto">
       {/* Header Bar */}
-      <div className="flex items-center justify-between border-b border-[var(--color-hairline)] pb-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/hiring/jobs"
-            className="p-2 rounded-xl text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
-          >
-            <AnimatedChevronLeft size={20} />
-          </Link>
+      <div className="flex flex-col gap-2 border-b border-[var(--color-hairline)] pb-4">
+        <Breadcrumb
+          items={
+            isEditing && initialJob
+              ? [
+                  { label: "Hiring", href: "/hiring/jobs" },
+                  { label: initialJob.title, href: `/hiring/jobs/${initialJob.id}` },
+                  { label: "Edit" },
+                ]
+              : [
+                  { label: "Hiring", href: "/hiring/jobs" },
+                  { label: "Create Job Posting" },
+                ]
+          }
+          homeHref="/dashboard"
+        />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/hiring/jobs"
+              className="md:hidden p-2 rounded-xl text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
+            >
+              <AnimatedChevronLeft size={20} />
+            </Link>
           <div>
             <h1 className="text-lg font-bold text-[var(--color-ink)]">
               {isEditing ? `Edit Job: ${initialJob?.title}` : "Create Job Posting"}
@@ -262,18 +263,6 @@ export function JobEditorForm({
         </div>
 
         <div className="flex items-center gap-2">
-          {isEditing && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handlePreview}
-              className="gap-2"
-            >
-              <AnimatedEye size={15} />
-              <span>Preview</span>
-            </Button>
-          )}
           <Button
             type="button"
             variant="outline"
@@ -296,6 +285,7 @@ export function JobEditorForm({
             <AnimatedCheck size={15} />
             <span>Publish Job</span>
           </Button>
+        </div>
         </div>
       </div>
 

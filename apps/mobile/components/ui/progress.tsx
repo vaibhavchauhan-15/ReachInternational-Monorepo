@@ -5,7 +5,7 @@
 
 import { cn } from '@/lib/utils';
 import * as ProgressPrimitive from '@rn-primitives/progress';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -13,18 +13,39 @@ import Animated, {
   useDerivedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { DARK_THEME, LIGHT_THEME, useIsDark } from '../../lib/theming';
+import { withAlpha } from '../../lib/theming/tone';
+
+const LIGHT_TRACK_BG = withAlpha(LIGHT_THEME.colors.primary, 0.2);
+const DARK_TRACK_BG = withAlpha(DARK_THEME.colors.primary, 0.2);
 
 function Progress({
   className,
   value,
   indicatorClassName,
+  style,
   ...props
 }: React.ComponentProps<typeof ProgressPrimitive.Root> & {
   indicatorClassName?: string;
 }) {
+  const isDark = useIsDark();
+
   return (
     <ProgressPrimitive.Root
-      className={cn('bg-primary/20 relative h-2 w-full overflow-hidden rounded-full', className)}
+      className={
+        Platform.OS === 'web'
+          ? cn('bg-primary/20 relative h-2 w-full overflow-hidden rounded-full', className)
+          : className
+      }
+      style={
+        Platform.OS !== 'web'
+          ? [
+              nativeStyles.track,
+              { backgroundColor: isDark ? DARK_TRACK_BG : LIGHT_TRACK_BG },
+              style,
+            ]
+          : style
+      }
       {...props}
     >
       <Indicator value={value} className={indicatorClassName} />
@@ -48,6 +69,7 @@ function WebIndicator({ value, className }: { value: number | undefined | null; 
 }
 
 function NativeIndicator({ value, className }: { value: number | undefined | null; className?: string }) {
+  const isDark = useIsDark();
   const progress = useDerivedValue(() => value ?? 0);
 
   const indicator = useAnimatedStyle(() => {
@@ -66,10 +88,30 @@ function NativeIndicator({ value, className }: { value: number | undefined | nul
 
   return (
     <ProgressPrimitive.Indicator asChild>
-      <Animated.View style={indicator} className={cn('bg-primary h-full', className)} />
+      <Animated.View
+        className={className}
+        style={[
+          nativeStyles.indicator,
+          { backgroundColor: isDark ? DARK_THEME.colors.primary : LIGHT_THEME.colors.primary },
+          indicator,
+        ]}
+      />
     </ProgressPrimitive.Indicator>
   );
 }
+
+const nativeStyles = StyleSheet.create({
+  track: {
+    position: 'relative',
+    height: 8,
+    width: '100%',
+    overflow: 'hidden',
+    borderRadius: 9999,
+  },
+  indicator: {
+    height: '100%',
+  },
+});
 
 const Indicator = Platform.select({
   web: WebIndicator,

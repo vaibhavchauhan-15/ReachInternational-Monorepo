@@ -102,7 +102,7 @@ export function OperatorMachineInfo({
     null;
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]/50 space-y-2.5 transition-colors">
+    <div className="p-3.5 sm:p-4 rounded-xl border border-transparent bg-[var(--color-canvas)] space-y-2.5 transition-colors">
       {/* Header: Section Label + Machine Allocation Badge & Client */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
@@ -125,7 +125,7 @@ export function OperatorMachineInfo({
         </div>
 
         {selectedClientName && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[var(--color-ink)] bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] px-2.5 py-0.5 rounded-full max-w-full">
+          <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[var(--color-ink)] bg-[var(--color-canvas-elevated)] px-2.5 py-0.5 rounded-full max-w-full">
             <Building2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="truncate">{selectedClientName}</span>
           </span>

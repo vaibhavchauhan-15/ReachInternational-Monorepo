@@ -1,4 +1,5 @@
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, keepPreviousData } from '@tanstack/react-query';
+import { buildSmartSearchTokenClauses, sanitizeSearchInput } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 export type AuditTab =
@@ -74,7 +75,7 @@ export const EMPTY_AUDIT_TAB_COUNTS: AuditTabCounts = {
 };
 
 function sanitizeSearch(input: string): string {
-  return (input || '').trim().replace(/[,()"\\]/g, '');
+  return sanitizeSearchInput(input);
 }
 
 function applyTabFilter(query: any, tab: AuditTab) {
@@ -173,6 +174,7 @@ export interface AuditPageResult {
   items: AuditLogItem[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export function useAuditLogsInfinite({
@@ -191,6 +193,7 @@ export function useAuditLogsInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -230,9 +233,14 @@ export function useAuditLogsInfinite({
       }
 
       if (cleanSearch) {
-        query = query.or(
-          `action.ilike.%${cleanSearch}%,actor_name.ilike.%${cleanSearch}%,entity_name.ilike.%${cleanSearch}%,entity_type.ilike.%${cleanSearch}%,entity_id.ilike.%${cleanSearch}%`
+        const clauses = buildSmartSearchTokenClauses(
+          cleanSearch,
+          ['action', 'actor_name', 'entity_name', 'entity_type', 'entity_id', 'ip_address'],
+          { prefixColumns: ['action', 'actor_name', 'entity_name'] }
         );
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       const ascending = sortOrder === 'oldest';
@@ -251,6 +259,7 @@ export function useAuditLogsInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });

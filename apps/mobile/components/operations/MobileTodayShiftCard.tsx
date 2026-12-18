@@ -12,7 +12,7 @@
 
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet, Linking } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { HighlightText } from '../ui/HighlightText';
@@ -34,6 +34,8 @@ import {
   buildWhatsAppUrl,
   formatWhatsAppPhone,
   buildShiftReminderMessage,
+  isRosterRowBreakdown,
+  isRosterRowMaintenance,
   type ShiftReminderContext,
 } from '@reachinternational/utils';
 
@@ -133,15 +135,14 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   onEnterLog,
   selectedDate,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const { toast } = useToast();
 
   const isUnassigned = row.status === 'unassigned' || !row.operator_id;
   const isEntered = row.status === 'entered';
-  const isBreakdown = row.machine_health_status === 'breakdown';
-  const isMaintenance =
-    row.machine_health_status === 'under_maintenance' ||
-    row.machine_status === 'under_maintenance';
+  const isBreakdown = isRosterRowBreakdown(row);
+  const isMaintenance = isRosterRowMaintenance(row);
 
   const operatorPhone = row.operator_phone || null;
 
@@ -232,24 +233,15 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
       style={[
         styles.card,
         {
-          backgroundColor: isEntered
-            ? (isDark ? 'rgba(8, 47, 73, 0.25)' : 'rgba(14, 165, 233, 0.03)')
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
+          borderLeftColor: isEntered
+            ? isDark ? '#38bdf8' : '#0284c7'
             : isBreakdown
-            ? (isDark ? 'rgba(76, 5, 25, 0.25)' : 'rgba(244, 63, 94, 0.03)')
-            : isMaintenance
-            ? (isDark ? 'rgba(69, 26, 3, 0.25)' : 'rgba(245, 158, 11, 0.03)')
-            : isUnassigned
-            ? (isDark ? 'rgba(69, 26, 3, 0.20)' : 'rgba(245, 158, 11, 0.02)')
-            : theme.colors.canvasElevated,
-          borderColor: isEntered
-            ? 'rgba(14, 165, 233, 0.30)'
-            : isBreakdown
-            ? 'rgba(244, 63, 94, 0.30)'
-            : isMaintenance
-            ? 'rgba(245, 158, 11, 0.30)'
-            : isUnassigned
-            ? 'rgba(245, 158, 11, 0.30)'
-            : theme.colors.hairline,
+            ? isDark ? '#fb7185' : '#e11d48'
+            : isMaintenance || isUnassigned
+            ? isDark ? '#fbbf24' : '#d97706'
+            : colors.hairline,
         },
       ]}
       accessibilityLabel={`${row.operator_name || 'Unassigned Machine'}, ${row.shift_name || row.shift_code}, Status: ${row.status}`}
@@ -267,15 +259,15 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
               </View>
             ) : isMaintenance ? (
               <View style={styles.unassignedHeaderGroup}>
-                <Wrench size={15} color={isDark ? '#fbbf24' : '#d97706'} />
-                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#d97706' }}>
+                <Wrench size={15} color={isDark ? '#fbbf24' : '#ab570a'} />
+                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#ab570a' }}>
                   Under Maintenance
                 </Text>
               </View>
             ) : (
               <View style={styles.unassignedHeaderGroup}>
-                <AlertCircle size={15} color={isDark ? '#fbbf24' : '#d97706'} />
-                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#d97706' }}>
+                <AlertCircle size={15} color={isDark ? '#fbbf24' : '#ab570a'} />
+                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#ab570a' }}>
                   Unassigned Machine
                 </Text>
               </View>
@@ -286,7 +278,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
               weight="bold"
               text={row.operator_name || 'Operator'}
               query={searchQuery}
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
               numberOfLines={1}
             />
           )}
@@ -343,12 +335,12 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
         </View>
       ) : null}
 
-      {/* 3. DETAILS GRID: All values shifted to the left, well formatted (100% Web Parity) */}
-      <View style={[styles.detailsGrid, { borderTopColor: theme.colors.hairline }]}>
+      {/* 3. DETAILS LIST: Clean borderless key-value rows aligned left */}
+      <View style={[styles.detailsGrid, { borderTopColor: colors.hairlineSoft }]}>
         {/* Row 1: Machine (Model + Serial No) */}
-        <View style={[styles.detailRow, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={styles.detailRow}>
           <View style={styles.labelCol}>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               Machine:
             </Text>
           </View>
@@ -358,7 +350,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
               weight="semibold"
               text={row.machine_model || row.machine_code || '—'}
               query={searchQuery}
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
               numberOfLines={1}
             />
             {(() => {
@@ -370,31 +362,38 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                 serialText.trim().toUpperCase().startsWith('SN') ||
                 serialText.trim().toUpperCase().startsWith('S/N');
               return (
-                <Text variant="micro" style={{ color: theme.colors.mute }}>
+                <Text variant="micro" style={{ color: colors.mute }}>
                   ({hasPrefix ? '' : 'SN: '}
                   <HighlightText
                     variant="mono"
                     weight="medium"
                     text={serialText}
                     query={searchQuery}
-                    style={{ color: theme.colors.mute }}
+                    style={{ color: colors.mute }}
                   />
                   )
                 </Text>
               );
             })()}
+            {isEntered && (isBreakdown || isMaintenance) ? (
+              <Badge
+                status={isBreakdown ? 'breakdown' : 'maintenance'}
+                label={isBreakdown ? 'Breakdown' : 'Maintenance'}
+                size="sm"
+              />
+            ) : null}
           </View>
         </View>
 
         {/* Row 2: Shift */}
-        <View style={[styles.detailRow, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={styles.detailRow}>
           <View style={styles.labelCol}>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               Shift:
             </Text>
           </View>
           <View style={styles.valueCol}>
-            <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+            <Text variant="mono" weight="bold" style={{ color: colors.ink }}>
               {row.client_shift_type === 'variable' || !row.shift_code
                 ? (row.client_shift_type === 'variable' ? 'Variable' : '—')
                 : row.shift_code.trim().toUpperCase().startsWith('SHIFT')
@@ -402,7 +401,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                   : `Shift ${row.shift_code.trim()}`}
             </Text>
             {row.shift_start || row.shift_end ? (
-              <Text variant="micro" style={{ color: theme.colors.mute }}>
+              <Text variant="micro" style={[styles.tabularNums, { color: colors.mute }]}>
                 {' '}({formatTime(row.shift_start)} – {formatTime(row.shift_end)})
               </Text>
             ) : null}
@@ -410,23 +409,23 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
         </View>
 
         {/* Row 4: HMR (Hours) */}
-        <View style={[styles.detailRow, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={styles.detailRow}>
           <View style={styles.labelCol}>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               HMR (Hours):
             </Text>
           </View>
           <View style={styles.valueCol}>
-            <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+            <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: colors.ink }]}>
               {formatMeterText(row)}
             </Text>
           </View>
         </View>
 
         {/* Row 5: Client */}
-        <View style={[styles.detailRow, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={styles.detailRow}>
           <View style={styles.labelCol}>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               Client:
             </Text>
           </View>
@@ -436,16 +435,16 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
               weight="medium"
               text={row.client_name || '—'}
               query={searchQuery}
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
               numberOfLines={1}
             />
           </View>
         </View>
 
         {/* Row 6: Site */}
-        <View style={styles.detailRowLast}>
+        <View style={styles.detailRow}>
           <View style={styles.labelCol}>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               Site:
             </Text>
           </View>
@@ -455,7 +454,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
               weight="medium"
               text={row.client_city || row.site_name || '—'}
               query={searchQuery}
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
               numberOfLines={1}
             />
           </View>
@@ -466,9 +465,9 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
       {isEntered && row.entered_by_name ? (
         <View style={styles.attributionRow}>
           <UserCheck size={13} color={isDark ? '#34d399' : '#059669'} />
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Entered by{' '}
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
               {row.entered_by_name}
             </Text>
           </Text>
@@ -488,7 +487,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
         <View style={styles.actionButtonGroup}>
           {/* Call Button */}
           <Pressable
-            variant="plain"
+            variant="buttonSecondary"
             haptic="select"
             hitSlopToMin48
             disabled={!operatorPhone}
@@ -496,8 +495,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             style={[
               styles.contactActionBtn,
               {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
                 opacity: operatorPhone ? 1 : 0.4,
               },
             ]}
@@ -515,7 +513,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
 
           {/* WhatsApp Button */}
           <Pressable
-            variant="plain"
+            variant="buttonSecondary"
             haptic="select"
             hitSlopToMin48
             disabled={!operatorPhone}
@@ -523,8 +521,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             style={[
               styles.contactActionBtn,
               {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
+                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
                 opacity: operatorPhone ? 1 : 0.4,
               },
             ]}
@@ -543,7 +540,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           {/* Enter / Edit Shift Button */}
           {canEnterLog ? (
             <Pressable
-              variant={isEntered ? 'outline' : 'primary'}
+              variant={isEntered ? 'buttonSecondary' : 'buttonPrimary'}
               haptic="tap"
               hitSlopToMin48
               onPress={() => onEnterLog(row)}
@@ -552,31 +549,22 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                 {
                   backgroundColor: isEntered
                     ? isDark
-                      ? '#082f49'
-                      : '#f0f9ff'
-                    : '#0284c7',
-                  borderColor: isEntered
-                    ? isDark
-                      ? '#0284c7'
-                      : '#7dd3fc'
-                    : '#0284c7',
+                      ? 'rgba(14, 165, 233, 0.16)'
+                      : 'rgba(2, 132, 199, 0.10)'
+                    : colors.primary,
                 },
               ]}
             >
               <Edit2
                 size={14}
-                color={isEntered ? (isDark ? '#38bdf8' : '#0284c7') : '#ffffff'}
+                color={isEntered ? colors.link : colors.onPrimary}
               />
               <Text
                 variant="caption"
                 weight="semibold"
                 numberOfLines={1}
                 style={{
-                  color: isEntered
-                    ? isDark
-                      ? '#38bdf8'
-                      : '#0284c7'
-                    : '#ffffff',
+                  color: isEntered ? colors.link : colors.onPrimary,
                 }}
               >
                 {isEntered ? (isAdmin ? 'Edit Shift' : 'Add Shift') : 'Enter Shift'}
@@ -586,7 +574,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
         </View>
       ) : isUnassigned ? (
         <Pressable
-          variant="primary"
+          variant="buttonPrimary"
           haptic="tap"
           hitSlopToMin48
           onPress={() => onInitiateAssign(row)}
@@ -594,10 +582,10 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             styles.actionRowBtn,
             {
               backgroundColor: isBreakdown
-                ? '#dc2626'
+                ? colors.error
                 : isMaintenance
                 ? '#d97706'
-                : '#0284c7',
+                : colors.primary,
             },
           ]}
         >
@@ -623,8 +611,9 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    padding: 10,
-    gap: 6,
+    borderLeftWidth: 3,
+    padding: spacingNumeric.md - 2,
+    gap: 8,
     marginBottom: spacingNumeric.sm,
   },
   cardHeader: {
@@ -655,25 +644,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 2,
-    marginTop: -2,
+    marginTop: -4,
     marginBottom: 2,
   },
   detailsGrid: {
     borderTopWidth: 1,
-    paddingTop: 6,
-    gap: 2,
+    paddingTop: 8,
+    gap: 4,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    paddingVertical: 3,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-  },
-  detailRowLast: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    paddingVertical: 3,
+    paddingVertical: 2,
     gap: 8,
   },
   labelCol: {
@@ -688,11 +670,14 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 4,
   },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
+  },
   attributionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingTop: 4,
+    paddingTop: 2,
     paddingHorizontal: 2,
   },
   actionButtonGroup: {
@@ -706,7 +691,6 @@ const styles = StyleSheet.create({
     height: 44,
     minHeight: 44,
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -718,7 +702,6 @@ const styles = StyleSheet.create({
     height: 44,
     minHeight: 44,
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

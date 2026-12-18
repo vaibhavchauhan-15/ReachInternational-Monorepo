@@ -34,8 +34,8 @@ export function BreakdownSection({
     <div
       className={`p-3.5 sm:p-4 rounded-xl border transition-colors duration-200 ${
         isBreakdown
-          ? "border-rose-500/30 bg-rose-500/5"
-          : "border-[var(--color-hairline)] bg-[var(--color-canvas)]/40"
+          ? "border-rose-500/25 bg-rose-500/[0.06]"
+          : "border-transparent bg-[var(--color-canvas)]"
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -56,7 +56,7 @@ export function BreakdownSection({
         <button
           type="button"
           onClick={() => onToggleBreakdown(!isBreakdown)}
-          className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-[0.98] ${
+          className={`min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-[0.98] ${
             isBreakdown
               ? "bg-rose-600 text-white shadow-xs hover:bg-rose-700"
               : "bg-[var(--color-canvas-elevated)] text-[var(--color-mute)] hover:text-[var(--color-ink)] border border-[var(--color-hairline)] hover:border-neutral-300 dark:hover:border-neutral-700"
@@ -107,9 +107,9 @@ export function BreakdownSection({
               </div>
 
               {breakdownDurationText && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center justify-between gap-2 leading-tight">
+                <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center justify-between gap-2 leading-tight">
                   <span className="shrink-0 font-medium">Duration:</span>
-                  <span className="font-mono font-semibold truncate text-right">{breakdownDurationText}</span>
+                  <span className="font-mono tabular-nums font-semibold truncate text-right">{breakdownDurationText}</span>
                 </div>
               )}
 

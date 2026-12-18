@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { getUserInitials } from '@reachinternational/utils';
 import { Check, AlertCircle, Phone, Mail, User, Truck } from '../ui/icon';
@@ -62,7 +62,8 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
   emptyDescription = 'No eligible candidates match your search criteria.',
   maxSelectable,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   const handleRowPress = useCallback(
     (item: AssignmentCandidateItem) => {
@@ -78,8 +79,8 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="small" color={theme.colors.primary} />
-        <Text variant="caption" style={{ color: theme.colors.mute }}>
+        <ActivityIndicator size="small" color={colors.primary} />
+        <Text variant="caption" style={{ color: colors.mute }}>
           Loading candidate list...
         </Text>
       </View>
@@ -114,9 +115,9 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                   ? isDark
                     ? 'rgba(2, 132, 199, 0.12)'
                     : 'rgba(2, 132, 199, 0.06)'
-                  : theme.colors.canvasElevated,
+                  : colors.canvasElevated,
                 borderColor: isSelected
-                  ? theme.colors.primary
+                  ? colors.primary
                   : isDark
                   ? '#333333'
                   : '#d4d4d8',
@@ -134,11 +135,11 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                   styles.avatarBox,
                   {
                     backgroundColor: isDark ? '#262626' : '#f5f5f5',
-                    borderColor: theme.colors.hairline,
+                    borderColor: colors.hairline,
                   },
                 ]}
               >
-                <Truck size={16} color={theme.colors.primary} />
+                <Truck size={16} color={colors.primary} />
               </View>
             ) : (
               <View
@@ -146,7 +147,7 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                   styles.avatarBox,
                   {
                     backgroundColor: isDark ? '#ffffff' : '#171717',
-                    borderColor: theme.colors.hairline,
+                    borderColor: colors.hairline,
                   },
                 ]}
               >
@@ -166,7 +167,7 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                 <Text
                   variant="small"
                   weight="medium"
-                  style={{ color: theme.colors.ink }}
+                  style={{ color: colors.ink }}
                   numberOfLines={1}
                 >
                   {item.title}
@@ -176,12 +177,12 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                     style={[
                       styles.codeBadge,
                       {
-                        backgroundColor: theme.colors.canvas,
+                        backgroundColor: colors.canvas,
                         borderColor: isDark ? '#333333' : '#e4e4e7',
                       },
                     ]}
                   >
-                    <Text variant="micro" weight="medium" style={{ color: theme.colors.mute }}>
+                    <Text variant="micro" weight="medium" style={{ color: colors.mute }}>
                       {item.code}
                     </Text>
                   </View>
@@ -211,7 +212,7 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
               </View>
 
               {Boolean(item.subtitle) ? (
-                <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                <Text variant="caption" style={{ color: colors.mute }} numberOfLines={1}>
                   {item.subtitle}
                 </Text>
               ) : null}
@@ -233,8 +234,8 @@ export const AssignmentSelectableList: React.FC<AssignmentSelectableListProps> =
                 styles.indicatorCircle,
                 selectionMode === 'multiple' && styles.indicatorSquare,
                 {
-                  borderColor: isSelected ? theme.colors.primary : theme.colors.hairline,
-                  backgroundColor: isSelected ? theme.colors.primary : 'transparent',
+                  borderColor: isSelected ? colors.primary : colors.hairline,
+                  backgroundColor: isSelected ? colors.primary : 'transparent',
                 },
               ]}
             >

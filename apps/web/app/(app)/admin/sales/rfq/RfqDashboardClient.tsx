@@ -4,14 +4,17 @@ import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RfqListItem } from "@reachinternational/types";
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from "@reachinternational/utils";
 import type { RfqDashboardStats, SalesUserOption } from "@/lib/queries/rfq";
+import { FilterToolbar } from "@/components/ui/FilterToolbar";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   FileText,
   Clock,
   CheckCircle2,
   AlertTriangle,
-  Search,
   Filter,
   Plus,
   LayoutGrid,
@@ -105,7 +108,23 @@ export function RfqDashboardClient({
   const [stats, setStats] = useState<RfqDashboardStats>(initialStats);
   const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
   const [activeTab, setActiveTab] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const hybridRfqSearch = useHybridSearch<RfqListItem>({
+    baseItems: items,
+    extractSearchFields: (item) => [
+      item.rfq_number,
+      item.company_name,
+      item.contact_name,
+      item.project_city,
+      item.headline,
+    ],
+    getId: (item) => item.id,
+    initialQuery: "",
+    debounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
+    skipServerWhenComplete: true,
+    filterKey: `${activeTab}|${items.length}`,
+  });
+  const searchQuery = hybridRfqSearch.searchQuery;
+  const setSearchQuery = hybridRfqSearch.setSearchQuery;
   const [sourceFilter, setSourceFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
   const [newRfqAlert, setNewRfqAlert] = useState<string | null>(null);
@@ -159,7 +178,7 @@ export function RfqDashboardClient({
 
   // Filter items
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    return hybridRfqSearch.displayItems.filter((item) => {
       const isOverdue = checkIsOverdue(item);
 
       // Tab filter
@@ -180,20 +199,9 @@ export function RfqDashboardClient({
         if (assigneeFilter !== "unassigned" && item.assigned_to !== assigneeFilter) return false;
       }
 
-      // Search Query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const rfqMatch = item.rfq_number?.toLowerCase().includes(query);
-        const compMatch = item.company_name?.toLowerCase().includes(query);
-        const contMatch = item.contact_name?.toLowerCase().includes(query);
-        const cityMatch = item.project_city?.toLowerCase().includes(query);
-        const equipMatch = item.headline?.toLowerCase().includes(query);
-        if (!rfqMatch && !compMatch && !contMatch && !cityMatch && !equipMatch) return false;
-      }
-
       return true;
     });
-  }, [items, activeTab, sourceFilter, assigneeFilter, searchQuery, salesUsers]);
+  }, [hybridRfqSearch.displayItems, activeTab, sourceFilter, assigneeFilter, salesUsers]);
 
   return (
     <div className="space-y-6">
@@ -218,41 +226,44 @@ export function RfqDashboardClient({
       )}
 
       {/* Top Header & Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-            Sales & Enquiries — Quote Requests
-          </h1>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-            Manage incoming equipment enquiries, review site feasibility, prepare quotations, and track sales pipeline.
-          </p>
-        </div>
+      <div className="flex flex-col gap-2">
+        <Breadcrumb items={[{ label: "Quote Requests" }]} homeHref="/dashboard" />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+              Sales & Enquiries — Quote Requests
+            </h1>
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+              Manage incoming equipment enquiries, review site feasibility, prepare quotations, and track sales pipeline.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2.5">
-          <Link
-            href="/admin/sales/rfq/clients"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800/60 transition-colors"
-          >
-            <Building2 className="h-3.5 w-3.5" />
-            Clients Directory
-          </Link>
-
-          {["super_admin", "admin"].includes(currentRole) && (
+          <div className="flex items-center gap-2.5">
             <Link
-              href="/admin/sales/rfq/settings"
+              href="/admin/sales/rfq/clients"
               className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800/60 transition-colors"
             >
-              Business Settings
+              <Building2 className="h-3.5 w-3.5" />
+              Clients Directory
             </Link>
-          )}
 
-          <Link
-            href="/admin/sales/rfq/new"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-sky-500 active:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 transition-colors"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Manual RFQ
-          </Link>
+            {["super_admin", "admin"].includes(currentRole) && (
+              <Link
+                href="/admin/sales/rfq/settings"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800/60 transition-colors"
+              >
+                Business Settings
+              </Link>
+            )}
+
+            <Link
+              href="/admin/sales/rfq/new"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-sky-500 active:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Manual RFQ
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -406,14 +417,18 @@ export function RfqDashboardClient({
       {/* Filter and Search Bar */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {/* Search */}
-        <div className="relative sm:col-span-2">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
-          <input
-            type="text"
+        <div className="sm:col-span-2">
+          <FilterToolbar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
             placeholder="Search by RFQ #, company, contact, city, equipment..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-lg border border-neutral-200 bg-white py-2 pl-9 pr-3 text-xs text-neutral-900 shadow-2xs focus:border-sky-500 focus:outline-hidden dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-100"
+            variant="compact"
+            isLoading={hybridRfqSearch.isSyncing}
+            searchStatusHint={
+              searchQuery.trim() && hybridRfqSearch.isSyncing
+                ? "Filtering RFQs..."
+                : undefined
+            }
           />
         </div>
 

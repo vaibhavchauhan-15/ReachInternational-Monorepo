@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Text } from '../../ui/Text';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColor } from '../../ui/ThemeProvider';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 
 export interface SectionEyebrowProps {
@@ -17,13 +17,13 @@ export interface SectionEyebrowProps {
  * near-identical local StyleSheet entries.
  */
 export const SectionEyebrow: React.FC<SectionEyebrowProps> = ({ children }) => {
-  const { theme } = useTheme();
+  const muteColor = useThemeColor('mute');
 
   return (
     <Text
       variant="caption"
       weight="semibold"
-      style={[styles.eyebrow, { color: theme.colors.mute }]}
+      style={[styles.eyebrow, { color: muteColor }]}
       accessibilityRole="header"
     >
       {children}

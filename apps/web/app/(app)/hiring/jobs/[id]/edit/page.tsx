@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
 import { getJobDetailByIdOrCode, getJobFilterOptions } from "@/lib/data/careers";
 import { JobEditorForm } from "@/components/hiring/JobEditorForm";
@@ -11,11 +11,11 @@ interface EditJobPageProps {
 
 export default async function EditJobPage({ params }: EditJobPageProps) {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user || user.status !== "active") redirect("/login");
 
   const canManage = ["super_admin", "admin", "hr"].includes(user.role);
   if (!canManage) {
-    redirect("/hiring/jobs");
+    forbidden();
   }
 
   const { id } = await params;

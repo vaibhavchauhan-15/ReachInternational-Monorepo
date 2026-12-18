@@ -5,9 +5,8 @@
  */
 
 import React from 'react';
-import { View, StyleSheet, ScrollView, Platform } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../ui/ThemeProvider';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { useThemeSelector, LIGHT_THEME } from '../ui/ThemeProvider';
 import { AppModal } from '../ui/AppModal';
 import { Text } from '../ui/Text';
 import { Button } from '../ui/Button';
@@ -34,8 +33,7 @@ export function WhatsNewSheet({
   onViewAllChanges,
   testID = 'whats-new-sheet',
 }: WhatsNewSheetProps) {
-  const { theme, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
 
   if (!release) return null;
 
@@ -63,8 +61,8 @@ export function WhatsNewSheet({
       panelStyle={[
         styles.panel,
         {
-          backgroundColor: isDark ? theme.colors.canvasElevated : '#ffffff',
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
       ]}
     >
@@ -77,11 +75,11 @@ export function WhatsNewSheet({
             isMajor={release.isMajor}
             style={styles.badge}
           />
-          <Text variant="title" style={[styles.title, { color: theme.colors.ink }]}>
+          <Text variant="title" style={[styles.title, { color: colors.ink }]}>
             {release.title}
           </Text>
           {release.subtitle ? (
-            <Text variant="body" style={[styles.subtitle, { color: theme.colors.body }]}>
+            <Text variant="body" style={[styles.subtitle, { color: colors.body }]}>
               {release.subtitle}
             </Text>
           ) : null}
@@ -92,6 +90,8 @@ export function WhatsNewSheet({
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           bounces={true}
+          showsVerticalScrollIndicator={true}
+          nestedScrollEnabled={true}
         >
           {displayHighlights.map((highlight, index) => (
             <ReleaseHighlightRow
@@ -107,8 +107,7 @@ export function WhatsNewSheet({
           style={[
             styles.footer,
             {
-              borderTopColor: theme.colors.hairline,
-              paddingBottom: Math.max(insets.bottom, spacingNumeric.md),
+              borderTopColor: colors.hairline,
             },
           ]}
         >
@@ -149,6 +148,7 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingTop: spacingNumeric.sm,
+    flexShrink: 1,
   },
   header: {
     paddingHorizontal: spacingNumeric.lg,
@@ -165,6 +165,7 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     maxHeight: 380,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingHorizontal: spacingNumeric.lg,
@@ -172,6 +173,7 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingTop: spacingNumeric.md,
+    paddingBottom: spacingNumeric.xs,
     paddingHorizontal: spacingNumeric.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: spacingNumeric.xs,

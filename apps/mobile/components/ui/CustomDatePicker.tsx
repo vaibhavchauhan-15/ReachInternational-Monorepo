@@ -29,10 +29,12 @@ import {
   Keyboard,
 } from 'react-native';
 import { Portal } from '@rn-primitives/portal';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { useOverlayHost } from './overlay/OverlayHost';
+import { MotionPopoverSurface, usePopoverSurfaceMotion } from './overlay/MotionPopoverSurface';
+import { MotionCollapsible } from './MotionCollapsible';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   Calendar as CalendarIcon,
@@ -136,12 +138,15 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   disabled = false,
   placeholder = 'Select date...',
   clearable = false,
-  presentation = 'modal',
+  presentation = 'portal',
 }) => {
   const instanceId = useId();
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [open, setOpen] = useState(false);
+  const { mounted: popoverMounted, animatedStyle: popoverAnimStyle } =
+    usePopoverSurfaceMotion(open && presentation === 'portal', -6);
   const buttonRef = useRef<any>(null);
 
   useEffect(() => {
@@ -460,8 +465,8 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         style={[
           styles.monthHeaderRow,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderBottomColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderBottomColor: colors.hairline,
           },
         ]}
       >
@@ -473,16 +478,16 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           style={[
             styles.navChevronBtn,
             {
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvas,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvas,
             },
           ]}
           accessibilityLabel="Previous month"
         >
-          <ChevronLeft size={16} color={theme.colors.ink} />
+          <ChevronLeft size={16} color={colors.ink} />
         </Pressable>
 
-        <Text variant="subheading" style={[styles.monthHeaderText, { color: theme.colors.ink }]}>
+        <Text variant="subheading" style={[styles.monthHeaderText, { color: colors.ink }]}>
           {MONTH_NAMES[viewMonth.month]} {viewMonth.year}
         </Text>
 
@@ -494,13 +499,13 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           style={[
             styles.navChevronBtn,
             {
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvas,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvas,
             },
           ]}
           accessibilityLabel="Next month"
         >
-          <ChevronRight size={16} color={theme.colors.ink} />
+          <ChevronRight size={16} color={colors.ink} />
         </Pressable>
       </View>
 
@@ -508,7 +513,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       <View style={styles.weekdayRow}>
         {WEEKDAY_NAMES.map((name) => (
           <View key={name} style={styles.weekdayCell}>
-            <Text variant="micro" style={[styles.weekdayText, { color: theme.colors.mute }]}>
+            <Text variant="micro" style={[styles.weekdayText, { color: colors.mute }]}>
               {name}
             </Text>
           </View>
@@ -547,8 +552,8 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     color: isSelected
                       ? '#ffffff'
                       : isCellDisabled
-                      ? theme.colors.mute
-                      : theme.colors.ink,
+                      ? colors.mute
+                      : colors.ink,
                   },
                 ]}
               >
@@ -569,14 +574,14 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         style={[
           styles.calendarFooterRow,
           {
-            borderTopColor: theme.colors.hairline,
+            borderTopColor: colors.hairline,
             backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)',
           },
         ]}
       >
         <View style={styles.footerLegendLeft}>
           <View style={styles.legendDot} />
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Green dot: Today
           </Text>
         </View>
@@ -594,8 +599,8 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               style={styles.clearBtn}
               accessibilityLabel="Clear selected date"
             >
-              <X size={12} color={theme.colors.mute} />
-              <Text variant="label" style={{ color: theme.colors.mute }}>
+              <X size={12} color={colors.mute} />
+              <Text variant="label" style={{ color: colors.mute }}>
                 Clear
               </Text>
             </Pressable>
@@ -624,7 +629,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       {/* Optional Outer Label */}
       {outerLabel ? (
         <View style={styles.outerLabelRow}>
-          <Text variant="label" style={{ color: theme.colors.ink }}>
+          <Text variant="label" style={{ color: colors.ink }}>
             {outerLabel}
           </Text>
         </View>
@@ -645,8 +650,12 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 ? isDark
                   ? 'rgba(2, 132, 199, 0.12)'
                   : 'rgba(2, 132, 199, 0.08)'
-                : theme.colors.canvas,
-              borderColor: isFiltered ? '#0284c7' : theme.colors.hairline,
+                : colors.canvas,
+              borderColor: isFiltered
+                ? isDark
+                  ? 'rgba(56, 189, 248, 0.45)'
+                  : 'rgba(2, 132, 199, 0.38)'
+                : colors.hairline,
             },
           ]}
           accessibilityRole="combobox"
@@ -656,10 +665,10 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           <View style={styles.triggerLeft}>
             <CalendarIcon
               size={13}
-              color={isFiltered || open ? '#0284c7' : theme.colors.mute}
+              color={isFiltered || open ? '#0284c7' : colors.mute}
             />
             {showPrefix && label ? (
-              <Text variant="caption" style={[{ color: theme.colors.mute }]}>
+              <Text variant="caption" style={[{ color: colors.mute }]}>
                 {label}:
               </Text>
             ) : null}
@@ -668,7 +677,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               style={[
                 styles.triggerValue,
                 {
-                  color: isFiltered ? '#0284c7' : theme.colors.ink,
+                  color: isFiltered ? '#0284c7' : colors.ink,
                 },
               ]}
               numberOfLines={1}
@@ -688,34 +697,36 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               style={styles.clearTriggerIcon}
               accessibilityLabel={`Clear ${outerLabel || label || 'date'}`}
             >
-              <X size={13} color={theme.colors.mute} />
+              <X size={13} color={colors.mute} />
             </Pressable>
           ) : (
             <Icon
               name="chevron-down"
               size={13}
-              color={open || isFiltered ? '#0284c7' : theme.colors.mute}
+              color={open || isFiltered ? '#0284c7' : colors.mute}
               state={open ? 'open' : 'closed'}
             />
           )}
         </Pressable>
       </View>
 
-      {/* Calendar presentation: inline accordion, zero-Modal Portal, or native Modal */}
-      {open ? (
-        presentation === 'inline' ? (
+      {/* Calendar presentation: smooth collapsible inline accordion, zero-Modal Portal, or native Modal */}
+      {presentation === 'inline' ? (
+        <MotionCollapsible expanded={open} maxHeight={380}>
           <View
             style={[
               styles.inlineCalendarBox,
               {
-                backgroundColor: theme.colors.canvas,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvas,
+                borderColor: colors.hairline,
               },
             ]}
           >
             {renderCalendarContent()}
           </View>
-        ) : presentation === 'portal' ? (
+        </MotionCollapsible>
+      ) : presentation === 'portal' ? (
+        popoverMounted ? (
           <Portal name={`datepicker-${instanceId}`}>
             <View
               style={[
@@ -732,7 +743,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 <View style={StyleSheet.absoluteFill} />
               </Pressable>
 
-              <View
+              <MotionPopoverSurface
                 style={[
                   styles.calendarPopoverMenu,
                   {
@@ -740,10 +751,11 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     left: coords.left,
                     width: coords.width,
                     maxHeight: coords.maxHeight,
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: colors.canvasElevated,
+                    borderColor: colors.hairline,
                   },
                 ]}
+                animatedStyle={popoverAnimStyle}
               >
                 <ScrollView
                   style={styles.popoverScroll}
@@ -753,10 +765,11 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 >
                   {renderCalendarContent()}
                 </ScrollView>
-              </View>
+              </MotionPopoverSurface>
             </View>
           </Portal>
-        ) : (
+        ) : null
+      ) : open ? (
           <Modal
             visible={open}
             transparent={true}
@@ -782,8 +795,8 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                   left: coords.left,
                   width: coords.width,
                   maxHeight: coords.maxHeight,
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
                 },
               ]}
             >
@@ -797,7 +810,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               </ScrollView>
             </View>
           </Modal>
-        )
       ) : null}
     </View>
   );

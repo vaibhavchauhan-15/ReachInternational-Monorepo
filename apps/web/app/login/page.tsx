@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { LoginFormClient } from "./LoginForm";
-import { ReachInternationalLogo } from "@/components/ui";
+import { Breadcrumb, ReachInternationalLogo } from "@/components/ui";
 import { getCurrentUserOrNull } from "@/lib/dal";
 import { getRoleHomeRoute } from "@reachinternational/permissions";
 
@@ -104,8 +104,10 @@ export default async function LoginPage({
           Clean floating card, responsive single-focus view on mobile
           ============================================================ */}
       <div className="relative flex-1 lg:w-[60%] w-full min-h-screen lg:h-full flex flex-col justify-between items-center px-4 py-6 sm:px-6 sm:py-8 lg:p-8 xl:p-12 overflow-y-auto bg-[var(--color-canvas)]">
-        {/* Top Spacer for balanced desktop vertical distribution */}
-        <div className="hidden lg:block w-full h-2 shrink-0" />
+        {/* Top Breadcrumb (Hidden on mobile < md, shown on tablet & desktop) */}
+        <div className="hidden md:flex w-full max-w-md sm:max-w-[480px] lg:max-w-[500px] items-center shrink-0 mb-2">
+          <Breadcrumb items={[{ label: "Sign In" }]} homeHref="/" />
+        </div>
 
         {/* Center: Floating Authentication Card */}
         <div className="w-full flex items-center justify-center my-auto py-1 sm:py-2 z-10">

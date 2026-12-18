@@ -3,6 +3,7 @@
 import * as React from 'react'
 import * as AccordionPrimitive from '@radix-ui/react-accordion'
 import { ChevronDown } from 'lucide-react'
+import { haptics } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 
 export type AccordionVariant = 'default' | 'card' | 'filled' | 'ghost'
@@ -89,12 +90,16 @@ AccordionItem.displayName = 'AccordionItem'
 const AccordionTrigger = React.forwardRef<
   React.ElementRef<typeof AccordionPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>
->(({ className, children, ...props }, ref) => {
+>(({ className, children, onClick, ...props }, ref) => {
   const { variant, indicator } = React.useContext(AccordionStyleContext)
   return (
     <AccordionPrimitive.Header className="flex">
       <AccordionPrimitive.Trigger
         ref={ref}
+        onClick={(e) => {
+          haptics.select()
+          onClick?.(e)
+        }}
         className={cn(
           'group flex flex-1 items-center justify-between text-left font-medium outline-hidden transition-colors',
           triggerStyles[variant],

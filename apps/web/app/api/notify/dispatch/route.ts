@@ -1,8 +1,8 @@
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { assertBearer } from '@/lib/notifications/auth';
 import { sendAll } from '@/lib/notifications/send-all';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { noCacheJson, safeApiErrorResponse } from '@/lib/security/http';
 import type { ClaimedPushRow } from '@/lib/notifications/types';
 
 const dispatchBodySchema = z.object({
@@ -17,28 +17,29 @@ export async function POST(req: Request) {
     const notifySecret = process.env.NOTIFY_SECRET;
     if (!notifySecret) {
       console.error('[NotifyDispatch] NOTIFY_SECRET is not configured on server');
-      return NextResponse.json(
+      return noCacheJson(
         { error: 'Server misconfigured: missing NOTIFY_SECRET' },
         { status: 500 }
       );
     }
 
     assertBearer(req, notifySecret);
-  } catch (authError: any) {
-    return NextResponse.json(
-      { error: authError?.message || 'Unauthorized' },
+  } catch (authError: unknown) {
+    console.warn('[NotifyDispatch] Auth rejected:', authError);
+    return noCacheJson(
+      { error: 'Unauthorized' },
       { status: 401 }
     );
   }
 
   // Master kill-switch check
   if (process.env.PUSH_ENABLED !== 'true') {
-    return NextResponse.json({ disabled: true, reason: 'PUSH_ENABLED is not true' });
+    return noCacheJson({ disabled: true, reason: 'PUSH_ENABLED is not true' });
   }
 
   const parsedBody = dispatchBodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsedBody.success) {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    return noCacheJson({ error: 'Invalid request body' }, { status: 400 });
   }
   const ids: string[] | undefined = parsedBody.data.ids;
 
@@ -54,10 +55,10 @@ export async function POST(req: Request) {
     });
 
     if (claimErr) {
-      console.error('[NotifyDispatch] Failed to claim push batch:', claimErr);
-      return NextResponse.json(
-        { error: 'Failed to claim push batch', details: claimErr.message },
-        { status: 500 }
+      return safeApiErrorResponse(
+        'NotifyDispatch:claim_push_batch',
+        claimErr,
+        'Failed to claim push batch'
       );
     }
 
@@ -91,7 +92,7 @@ export async function POST(req: Request) {
     }
   }
 
-  return NextResponse.json({
+  return noCacheJson({
     success: true,
     processed: totalProcessed,
     elapsedMs: Date.now() - started,

@@ -39,18 +39,18 @@ export function FormSectionCard({
   return (
     <div
       id={id}
-      className={`rounded-xl border bg-[var(--color-canvas)]/60 p-3 sm:p-4 space-y-2.5 sm:space-y-3 transition-all duration-200 ${
+      className={`rounded-xl border bg-[var(--color-canvas)]/70 p-4 sm:p-5 space-y-3.5 transition-colors duration-200 ${
         isCompleted && !isReadOnly
-          ? "border-emerald-500 dark:border-emerald-400/80 shadow-[0_0_0_1px_rgba(16,185,129,0.35)] dark:shadow-[0_0_0_1px_rgba(52,211,153,0.3)]"
+          ? "border-emerald-500/45 dark:border-emerald-400/40"
           : "border-[var(--color-hairline)]"
       } ${className}`}
     >
       {/* Header Row */}
-      <div className="flex items-center justify-between pb-2 border-b border-[var(--color-hairline)] gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between pb-3 border-b border-[var(--color-hairline)] gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           {/* Step Number Indicator — Always preserves step number */}
           <span
-            className={`flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shrink-0 transition-colors ${
+            className={`flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-mono font-semibold shrink-0 transition-colors ${
               isCompleted && !isReadOnly
                 ? "bg-emerald-500 text-white"
                 : isReadOnly
@@ -69,7 +69,7 @@ export function FormSectionCard({
           )}
 
           <div className="min-w-0">
-            <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[var(--color-ink)] truncate">
+            <h3 className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--color-ink)] truncate">
               {title}
             </h3>
             {description && (
@@ -98,11 +98,12 @@ export function FormSectionCard({
               {/* Completed Green Tick Badge (icon only, no redundant text) */}
               {isCompleted && (
                 <span
+                  role="img"
                   className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0"
                   title="Section Completed"
                   aria-label="Completed"
                 >
-                  <Check className="w-3 h-3 stroke-[2.5]" />
+                  <Check className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
                 </span>
               )}
 

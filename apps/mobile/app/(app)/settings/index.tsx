@@ -96,7 +96,7 @@ function SettingsNavCard({
 
 export default function SettingsHomeScreen() {
   const router = useRouter();
-  const { signOut, userProfile, role } = useAuth();
+  const { signOut } = useAuth();
   const { theme, isDark } = useTheme();
 
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
@@ -119,8 +119,7 @@ export default function SettingsHomeScreen() {
     }
   };
 
-  const roleText = (role || userProfile?.role || 'Operator').toUpperCase();
-  const appVersion = Constants.expoConfig?.version || '1.4.0';
+  const appVersion = Constants.expoConfig?.version || '1.6.0';
 
   return (
     <SettingsScreenContainer
@@ -134,7 +133,7 @@ export default function SettingsHomeScreen() {
         icon={<User size={20} color={isDark ? '#818cf8' : '#4f46e5'} />}
         iconBg={isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff'}
         title="Account"
-        subtitle={`Profile, credentials, KYC & security (${roleText})`}
+        subtitle="Profile, password & email"
         onPress={() => router.push('/settings/account' as any)}
         accessibilityLabel="Navigate to Account Settings"
       />
@@ -144,7 +143,7 @@ export default function SettingsHomeScreen() {
         icon={<Bell size={20} color={isDark ? '#a78bfa' : '#7c3aed'} />}
         iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : '#ede9fe'}
         title="Notifications"
-        subtitle="Shift reminders, machinery alerts & push controls"
+        subtitle="Push alerts & quiet hours"
         onPress={() => router.push('/settings/notifications' as any)}
         accessibilityLabel="Navigate to Notification Settings"
       />
@@ -154,7 +153,7 @@ export default function SettingsHomeScreen() {
         icon={<Sliders size={20} color={isDark ? '#38bdf8' : '#0284c7'} />}
         iconBg={isDark ? 'rgba(2, 132, 199, 0.15)' : '#e0f2fe'}
         title="Preferences"
-        subtitle="Theme mode, font size scaling & haptic feedback"
+        subtitle="Theme, font size & haptics"
         onPress={() => router.push('/settings/preferences' as any)}
         accessibilityLabel="Navigate to Preferences Settings"
       />
@@ -164,7 +163,7 @@ export default function SettingsHomeScreen() {
         icon={<Info size={20} color={isDark ? '#34d399' : '#059669'} />}
         iconBg={isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5'}
         title="About App"
-        subtitle={`Version ${appVersion}, privacy, terms, support & cookies`}
+        subtitle={`v${appVersion}, app info & support`}
         onPress={() => router.push('/settings/about' as any)}
         accessibilityLabel="Navigate to About App"
       />

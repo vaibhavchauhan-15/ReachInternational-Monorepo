@@ -933,7 +933,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       queryClient.invalidateQueries({ queryKey: ['clientDetail', clientId] });
       queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
-      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
     },
   });
@@ -1196,7 +1197,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
-      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
       queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
     },
   });
@@ -1237,7 +1239,8 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
       queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
-      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
       queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
     },
   });

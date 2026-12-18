@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Download, FileSpreadsheet, FileText, Printer, ChevronDown } from "lucide-react";
@@ -44,6 +46,7 @@ export function ExportDropdown({
   }, [isOpen]);
 
   const handleAction = (fn?: () => void) => {
+    haptics.tap();
     if (fn) {
       fn();
     }

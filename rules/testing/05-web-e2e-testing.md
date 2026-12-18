@@ -63,7 +63,8 @@ The purpose of ReachInternational's Web E2E Testing standards is to verify that 
 
 ## 5. Recommended Tools
 
-- **Playwright (`@playwright/test`)**: Configured in `apps/web/playwright.config.ts` across Chromium, Firefox, and WebKit with specs in `apps/web/e2e/01..07` and Dev `storageState` auth helper (`apps/web/e2e/helpers/auth.ts`).
+- **Interactive Stage 2 Verification (Mandatory for Every Web UI Change)**: Never treat static route opening as sufficient. When modifying Web UI, Playwright tests MUST click changed buttons/dropdowns/modals, navigate changed routes, submit valid & invalid Zod form inputs, test search (300ms debounce) & filters/sorting/pagination, check `EnterpriseTable` vs mobile card reflow (`block sm:hidden`), and verify zero `pageerror` / console errors / HTTP 5xx across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`375×812`) in Light & Dark (`QA_SKIP_WEBSERVER=1` when `next dev` is already running on Dev `http://localhost:3000`; never run Dev magiclink specs against `.env.production.local`).
+- **Playwright (`@playwright/test`)**: Configured in `apps/web/playwright.config.ts` across Chromium, Firefox, and WebKit with specs in `apps/web/e2e/01..07` and Dev `storageState` auth helper (`apps/web/e2e/helpers/auth.ts`). Supports `QA_ROUTES=/path1,/path2` for targeted Stage 2/3/5 verification via `pnpm qa:ui`.
 - **Node-based Browser/Workflow Runners**: Specialized verification scripts in `apps/web/scripts/` (e.g. `test-navigation-feedback.mjs`, `verify-landing-feedback.mjs`).
 
 ---

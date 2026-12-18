@@ -230,7 +230,10 @@ async function run() {
       const mobileModal = fs.readFileSync(path.resolve('apps/mobile/components/work/MeterLogModal.tsx'), 'utf8');
       const remarksMatches = mobileModal.match(/label="Remarks \(Optional\)"/g) || [];
       assert.equal(remarksMatches.length, 1, 'Mobile MeterLogModal must render exactly 1 Remarks (Optional) input');
-      const isBkdPos = mobileModal.lastIndexOf('{isBreakdown && (');
+      const isBkdPos = Math.max(
+        mobileModal.lastIndexOf('{isBreakdown && ('),
+        mobileModal.lastIndexOf('<MotionCollapsible expanded={isBreakdown}')
+      );
       const remarksPos = mobileModal.indexOf('label="Remarks (Optional)"');
       const footerPos = mobileModal.indexOf('{/* Footer Actions */}');
       assert(isBkdPos > 0 && remarksPos > isBkdPos && remarksPos < footerPos, 'Mobile Remarks (Optional) must live inside the Breakdown collapsible block');

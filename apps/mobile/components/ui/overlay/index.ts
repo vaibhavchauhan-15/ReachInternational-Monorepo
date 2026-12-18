@@ -10,4 +10,5 @@ export * from './Sheet';
 export * from './Popover';
 export { Popover as OverlayPopover, type PopoverProps as OverlayPopoverProps } from './Popover';
 export * from './Drawer';
+export * from './MotionPopoverSurface';
 export * from './Toast';

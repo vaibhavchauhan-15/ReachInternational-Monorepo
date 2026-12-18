@@ -1,9 +1,12 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getResetPasswordRedirectUrl } from "@/lib/env/client";
 import { isAllowedCorsOrigin } from "@/lib/security/cors";
 import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
+import { noCacheJson } from "@/lib/security/http";
+
+export const dynamic = "force-dynamic";
 
 const GENERIC_RESET_SUCCESS_MESSAGE =
   "If an active account exists for this email address, password reset instructions have been sent. Please check your inbox.";
@@ -13,7 +16,7 @@ export async function POST(request: NextRequest) {
     const clientIp = getClientIp(request);
     const ipLimit = await checkRateLimitAsync(`${clientIp}:forgot_api`, RATE_LIMIT_PROFILES.AUTH_STRICT);
     if (!ipLimit.success) {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Too many password reset requests. Please try again shortly." },
         { status: 429, headers: { "Retry-After": String(ipLimit.resetSeconds) } }
       );
@@ -23,7 +26,7 @@ export async function POST(request: NextRequest) {
     const email = typeof body?.email === "string" ? body.email.trim() : "";
 
     if (!email) {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Email address is required." },
         { status: 400 }
       );
@@ -32,7 +35,7 @@ export async function POST(request: NextRequest) {
     const emailLower = email.toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(emailLower)) {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Please enter a valid email address." },
         { status: 400 }
       );
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     const emailLimit = await checkRateLimitAsync(`forgot_api_email:${emailLower}`, RATE_LIMIT_PROFILES.AUTH_STRICT);
     if (!emailLimit.success) {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Too many password reset requests. Please try again shortly." },
         { status: 429, headers: { "Retry-After": String(emailLimit.resetSeconds) } }
       );
@@ -60,7 +63,7 @@ export async function POST(request: NextRequest) {
 
     // 2. User Enumeration Defense: If user does not exist or is not active, return generic success
     if (!existingUser || existingUser.status !== "active") {
-      return NextResponse.json({
+      return noCacheJson({
         success: true,
         message: GENERIC_RESET_SUCCESS_MESSAGE,
       });
@@ -101,13 +104,13 @@ export async function POST(request: NextRequest) {
       console.error("[ForgotPassword] Supabase resetPasswordForEmail error:", resetError.message);
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       message: GENERIC_RESET_SUCCESS_MESSAGE,
     });
   } catch (err: unknown) {
     console.error("[ForgotPassword] Unexpected exception in /api/auth/forgot-password:", err);
-    return NextResponse.json(
+    return noCacheJson(
       {
         success: false,
         error: "An unexpected error occurred. Please try again.",

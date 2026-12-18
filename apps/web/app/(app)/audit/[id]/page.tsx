@@ -3,10 +3,9 @@ import Link from "next/link";
 import { requirePermission, requireRole } from "@/lib/dal";
 import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button } from "@/components/ui/Button";
 import {
-  AnimatedChevronLeft,
   AnimatedClock,
   AnimatedUser,
 } from "@/components/ui/animated-icons";
@@ -18,6 +17,7 @@ import {
   getAuditCategoryStyle,
   getAuditLogDescription,
 } from "@/lib/audit-helpers";
+import { isValidUuid } from "@/lib/security/http";
 import type { AuditLogWithUser } from "@/lib/types/database";
 
 export const metadata = {
@@ -36,6 +36,9 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
   await requirePermission("audit.view");
 
   const { id } = await params;
+  if (!isValidUuid(id)) {
+    notFound();
+  }
   const supabase = tryCreateSupabaseAdminClient() || (await createSupabaseServerClient());
 
   const { data: rawLog, error } = await supabase
@@ -66,19 +69,18 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
   const allDiffKeys = Array.from(new Set([...beforeKeys, ...afterKeys]));
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-12">
-      {/* Back to Audit Logs */}
-      <div className="hidden sm:block">
-        <Link
-          href="/audit"
-          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-subtle)] hover:text-[var(--color-ink)] transition-colors"
-        >
-          <AnimatedChevronLeft className="w-3.5 h-3.5" />
-          <span>Back to Audit Logs</span>
-        </Link>
-      </div>
+    <div className="max-w-4xl mx-auto pb-12">
+      <Breadcrumb
+        items={[
+          { label: "Audit Logs", href: "/audit" },
+          { label: formatAuditAction(log.action) },
+        ]}
+        homeHref="/dashboard"
+        className="mb-4"
+      />
 
-      {/* Header */}
+      <div className="space-y-6">
+        {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-hairline)]">
         <div>
           <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -280,6 +282,7 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

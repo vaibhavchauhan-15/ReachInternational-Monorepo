@@ -24,19 +24,20 @@ const modalContent = fs.readFileSync(modalPath, 'utf8');
 const hookContent = fs.readFileSync(hookPath, 'utf8');
 
 console.log('--- 1. API & Query Column Selection Invariants ---');
-// Supervisors: Only id, full_name, employee_id
+// Supervisors: Only id, full_name, employee_id, status; Operators: id, full_name, employee_id, role, status, supervisor_id
 assert(
-  hookContent.includes(".select('id, full_name, employee_id')"),
-  'useAssignPersonnelModalData: Explicitly projects only required columns (id, full_name, employee_id)'
+  hookContent.includes(".select('id, full_name, employee_id, status')") &&
+    hookContent.includes(".select('id, full_name, employee_id, role, status, supervisor_id')"),
+  'useAssignPersonnelModalData: Explicitly projects only required columns for supervisors and operators'
 );
-console.log('  ✓ Supervisors & operators query projects only id, full_name, employee_id');
+console.log('  ✓ Supervisors & operators queries explicitly project required minimal columns');
 
-// No phone, email, or role in supervisors select
+// No phone or email in supervisors/operators selects
 assert(
-  !hookContent.includes(".select('id, full_name, phone, email, role"),
-  'useAssignPersonnelModalData: Removed phone, email, and role from supervisor select'
+  !/\.select\([^)]*\b(phone|email)\b/.test(hookContent),
+  'useAssignPersonnelModalData: Excludes phone and email PII from supervisor and operator queries'
 );
-console.log('  ✓ Phone, email, and role removed from supervisor query projections');
+console.log('  ✓ Phone and email excluded from supervisor & operator query projections');
 
 // Lazy loading hooks exported
 assert(

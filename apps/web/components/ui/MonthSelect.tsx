@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -138,6 +140,7 @@ export function MonthSelect({
       nextY -= 1;
     }
     if (nextY >= minYear) {
+      haptics.select();
       const formatted = `${nextY}-${String(nextM + 1).padStart(2, "0")}`;
       onChange(formatted);
     }
@@ -153,6 +156,7 @@ export function MonthSelect({
       nextY += 1;
     }
     if (nextY <= maxYear) {
+      haptics.select();
       const formatted = `${nextY}-${String(nextM + 1).padStart(2, "0")}`;
       onChange(formatted);
     }
@@ -161,6 +165,7 @@ export function MonthSelect({
   // Select a specific month
   const handleSelectMonth = useCallback(
     (monthIdx: number) => {
+      haptics.select();
       const formatted = `${browseYear}-${String(monthIdx + 1).padStart(2, "0")}`;
       onChange(formatted);
       setIsOpen(false);
@@ -170,6 +175,7 @@ export function MonthSelect({
 
   // Jump to current real-world month
   const handleJumpToCurrentMonth = useCallback(() => {
+    haptics.select();
     const now = new Date();
     const formatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     onChange(formatted);
@@ -200,7 +206,12 @@ export function MonthSelect({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!disabled) {
+            haptics.tap();
+            setIsOpen((prev) => !prev);
+          }
+        }}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         className={`inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-lg border text-xs font-semibold select-none shadow-xs motion-press cursor-pointer min-w-0 ${

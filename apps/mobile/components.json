@@ -15,5 +15,8 @@
     "ui": "@/components/ui",
     "lib": "@/lib",
     "hooks": "@/hooks"
+  },
+  "registries": {
+    "@rnr": "https://reactnativereusables.com/r/nativewind/{name}.json"
   }
 }

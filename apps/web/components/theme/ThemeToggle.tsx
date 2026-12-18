@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sun, Moon, Monitor, Check } from "lucide-react";
 import {
@@ -8,21 +8,55 @@ import {
   type Theme,
   type ThemeTransitionOrigin,
 } from "@/components/theme/ThemeProvider";
+import { haptics } from "@/lib/haptics";
 
-import { TooltipWrapper, SegmentedToggle } from "@/components/ui";
+import { TooltipWrapper, SegmentedToggle, type SegmentedToggleSize } from "@/components/ui";
 
 export interface ThemeToggleProps {
   showLabel?: boolean;
   className?: string;
   size?: "sm" | "md" | "lg";
+  segmentedSize?: SegmentedToggleSize;
+  fullWidth?: boolean;
+  itemTestIdPrefix?: string;
   hideAmPm?: boolean;
   variant?: "switch" | "segmented";
 }
 
 const THEME_OPTIONS: readonly { value: Theme; label: string; icon: React.ReactNode }[] = [
-  { value: "light", label: "Light", icon: <Sun size={14} className="text-amber-500" /> },
-  { value: "dark", label: "Dark", icon: <Moon size={14} className="text-sky-400" /> },
-  { value: "system", label: "System", icon: <Monitor size={14} className="text-slate-400" /> },
+  {
+    value: "light",
+    label: "Light",
+    icon: (
+      <Sun
+        size={14}
+        className="text-amber-500 group-aria-selected/tab:text-white transition-colors"
+        aria-hidden="true"
+      />
+    ),
+  },
+  {
+    value: "dark",
+    label: "Dark",
+    icon: (
+      <Moon
+        size={14}
+        className="text-sky-500 dark:text-sky-400 group-aria-selected/tab:text-white transition-colors"
+        aria-hidden="true"
+      />
+    ),
+  },
+  {
+    value: "system",
+    label: "System",
+    icon: (
+      <Monitor
+        size={14}
+        className="text-neutral-500 dark:text-neutral-400 group-aria-selected/tab:text-white transition-colors"
+        aria-hidden="true"
+      />
+    ),
+  },
 ];
 
 const SEGMENTED_ITEMS = THEME_OPTIONS.map((opt) => ({
@@ -59,6 +93,9 @@ export function ThemeToggle({
   showLabel = false,
   className = "",
   size = "sm",
+  segmentedSize = "sm",
+  fullWidth = false,
+  itemTestIdPrefix,
   variant = "switch",
 }: ThemeToggleProps) {
   const { theme, isDark, setTheme } = useTheme();
@@ -69,6 +106,8 @@ export function ThemeToggle({
   const handleToggle = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       const origin: ThemeTransitionOrigin = e;
+      const nextIsDark = !isDark;
+      haptics.toggle(nextIsDark);
       if (theme === "system") {
         setTheme(isDark ? "light" : "dark", origin);
       } else if (theme === "dark") {
@@ -87,15 +126,29 @@ export function ThemeToggle({
     [setTheme]
   );
 
+  const segmentedItems = useMemo(
+    () =>
+      itemTestIdPrefix
+        ? THEME_OPTIONS.map((opt) => ({
+            id: opt.value,
+            label: opt.label,
+            icon: opt.icon,
+            testId: `${itemTestIdPrefix}-${opt.value}`,
+          }))
+        : SEGMENTED_ITEMS,
+    [itemTestIdPrefix]
+  );
+
   if (variant === "segmented") {
     return (
       <SegmentedToggle<Theme>
         value={theme}
         onChange={handleSegmentedChange}
         layoutIdPrefix="theme-segmented-active"
-        size="sm"
+        size={segmentedSize}
+        fullWidth={fullWidth}
         className={className}
-        items={SEGMENTED_ITEMS}
+        items={segmentedItems}
         ariaLabel="Theme preference"
         dataThemeToggle
       />
@@ -202,6 +255,7 @@ export function ThemeToggle({
                   type="button"
                   data-theme-toggle="true"
                   onClick={(e) => {
+                    haptics.select();
                     setTheme(opt.value, e);
                     setIsOpen(false);
                   }}

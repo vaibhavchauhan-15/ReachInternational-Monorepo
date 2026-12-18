@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -50,9 +50,26 @@ import {
   type RfqSortOption,
 } from '../../../../../lib/hooks/useRfqData';
 import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
   formatDate,
 } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../../../lib/hooks/useHybridSearch';
 import { useScreenSync } from '../../../../../lib/offline';
+
+function extractRfqSearchFields(item: RfqListItem) {
+  return [
+    item.rfq_number,
+    item.company_name,
+    item.contact_name,
+    item.phone,
+    item.email,
+    item.project_city,
+    item.project_state_code,
+    item.headline,
+    item.source,
+    item.status,
+  ];
+}
 
 const ALLOWED_RFQ_ROLES = ['super_admin', 'admin', 'sales'];
 
@@ -102,7 +119,15 @@ export default function RfqQueueScreen() {
   const [assignedFilter, setAssignedFilter] = useState('all');
   const [sortBy, setSortBy] = useState<RfqSortOption>('last_activity_desc');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const { data: stats, refetch: refetchStats } = useRfqDashboardStats(canAccessRfq);
   const { data: salesUsers = [] } = useRfqSalesUsers(canAccessRfq);
@@ -111,6 +136,7 @@ export default function RfqQueueScreen() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -122,7 +148,7 @@ export default function RfqQueueScreen() {
     priority: priorityFilter,
     assignedTo: assignedFilter,
     sortBy,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     enabled: canAccessRfq,
   });
 
@@ -130,26 +156,36 @@ export default function RfqQueueScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
-  const totalCount = data?.pages?.[0]?.total ?? 0;
+
+  const rfqScopeKey = `${statusFilter}:${sourceFilter}:${priorityFilter}:${assignedFilter}:${sortBy}`;
+
+  const hybridRfqSearch = useHybridSearch<RfqListItem>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: rfqs,
+    filterKey: rfqScopeKey,
+    serverItems: debouncedSearchQuery.trim() ? rfqs : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractRfqSearchFields,
+    getId: (r) => r.id,
+  });
+
+  const displayedRfqs = hybridRfqSearch.displayItems;
+  const totalCount = hybridRfqSearch.isSearchActive
+    ? hybridRfqSearch.isShowingServerResults
+      ? data?.pages?.[0]?.total ?? displayedRfqs.length
+      : displayedRfqs.length
+    : data?.pages?.[0]?.total ?? 0;
+  const showRfqSkeleton =
+    (isLoading && displayedRfqs.length === 0) || hybridRfqSearch.isAwaitingServerFirstHit;
 
   const handleRefresh = async () => {
     await Promise.all([refetchStats(), refetch()]);
   };
 
   useScreenSync({ screen: 'rfq', onRefresh: handleRefresh });
-
-  if (role && !canAccessRfq) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader title="Quote Requests" showBack={true} backRoute="/dashboard" />
-        <PermissionDeniedView
-          featureName="Quote Requests & Sales Pipeline"
-          currentRole={role}
-          requiredRoles={ALLOWED_RFQ_ROLES}
-        />
-      </View>
-    );
-  }
 
   const assigneeOptions = useMemo<FilterOption[]>(
     () => [
@@ -221,6 +257,19 @@ export default function RfqQueueScreen() {
     return chips;
   }, [statusFilter, priorityFilter, sourceFilter, assignedFilter, assigneeOptions, sortBy]);
 
+  if (role && !canAccessRfq) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+        <MobileHeader title="Quote Requests" showBack={true} backRoute="/dashboard" />
+        <PermissionDeniedView
+          featureName="Quote Requests & Sales Pipeline"
+          currentRole={role}
+          requiredRoles={ALLOWED_RFQ_ROLES}
+        />
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <CollapsibleTopChrome chrome={chrome}>
@@ -264,14 +313,14 @@ export default function RfqQueueScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && rfqs.length === 0 ? (
+      {error && displayedRfqs.length === 0 && !hybridRfqSearch.isAwaitingServerFirstHit ? (
         <View style={[styles.errorWrap, { paddingTop: chrome.topInset + spacingNumeric.md }]}>
           <ErrorState error={error} onRetry={handleRefresh} />
         </View>
       ) : (
         <ScrollAreaFlatList<RfqListItem>
           chrome={chrome}
-          data={isLoading && rfqs.length === 0 ? [] : rfqs}
+          data={showRfqSkeleton ? [] : displayedRfqs}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[
             styles.listContent,
@@ -374,12 +423,12 @@ export default function RfqQueueScreen() {
                 showFilterToggle={true}
                 isFilterOpen={filterOpen}
                 onToggleFilter={() => setFilterOpen(true)}
-                isLoading={isFetching && rfqs.length > 0}
+                isLoading={hybridRfqSearch.isSyncing}
               />
             </View>
           }
           ListEmptyComponent={
-            isLoading ? (
+            showRfqSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2, 3].map((idx) => (
                   <Skeleton key={idx} height={124} borderRadius={radiusNumeric.lg} />

@@ -26,11 +26,11 @@ export const NOTIFICATION_ROUTE_ROLE_ACCESS: Record<NotificationRouteKey, readon
   machines: ["super_admin", "admin", "manager", "supervisor", "operator"],
   users: ["super_admin", "admin", "manager", "hr", "supervisor"],
   approvals: ["super_admin", "admin"],
-  payroll: ["super_admin", "admin", "hr", "manager", "supervisor", "operator"],
+  payroll: ["super_admin", "admin", "hr"],
   attendance: ["super_admin", "admin", "hr", "manager", "supervisor", "operator"],
-  rfq: ["super_admin", "admin"],
-  settings: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
-  dashboard: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+  rfq: ["super_admin", "admin", "sales"],
+  settings: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+  dashboard: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
 };
 
 export interface ResolvedNotificationNav {

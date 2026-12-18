@@ -3,7 +3,7 @@
 import React, { useId } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { haptics } from "@/lib/haptics";
+import { haptics, suppressWebHapticEvent } from "@/lib/haptics";
 
 export interface SegmentedToggleItem<T extends string = string> {
   id: T;
@@ -13,6 +13,7 @@ export interface SegmentedToggleItem<T extends string = string> {
   badge?: React.ReactNode;
   disabled?: boolean;
   title?: string;
+  testId?: string;
 }
 
 export type SegmentedToggleSize = "xs" | "sm" | "md" | "lg";
@@ -63,8 +64,8 @@ const sizeStyles: Record<
   },
   md: {
     container: "p-1 sm:p-1.5 rounded-xl sm:rounded-2xl",
-    item: "py-2 px-3 sm:py-2.5 sm:px-4 rounded-lg sm:rounded-xl min-h-[40px] sm:min-h-[42px]",
-    text: "text-sm sm:text-sm font-semibold sm:font-bold tracking-normal",
+    item: "py-2 px-1 min-[360px]:px-2.5 sm:py-2.5 sm:px-4 rounded-lg sm:rounded-xl min-h-[44px] sm:min-h-[44px]",
+    text: "text-[11px] min-[360px]:text-sm font-semibold sm:font-bold tracking-normal",
     icon: 15,
     badge: "text-xs px-1.5 py-0.5",
   },
@@ -139,14 +140,21 @@ export function SegmentedToggle<T extends string = string>({
             aria-selected={isActive}
             aria-disabled={item.disabled}
             data-theme-toggle={dataThemeToggle ? "true" : undefined}
+            data-testid={item.testId}
             type="button"
             disabled={item.disabled}
             title={item.title}
             whileTap={item.disabled || shouldReduceMotion ? undefined : { scale: 0.98 }}
             onClick={(e) => {
-              if (!item.disabled && item.id !== value) {
+              if (item.disabled) {
+                suppressWebHapticEvent(e);
+                return;
+              }
+              if (item.id !== value) {
                 haptics.select();
                 onChange(item.id, e);
+              } else {
+                suppressWebHapticEvent(e);
               }
             }}
             className={cn(
@@ -178,7 +186,13 @@ export function SegmentedToggle<T extends string = string>({
             <span
               className={cn(
                 "relative z-10 flex items-center justify-center gap-1 leading-none max-w-full min-w-0",
-                isVertical ? "px-0" : size === "xs" ? "px-0.5" : "sm:gap-1.5 px-1 sm:px-2"
+                isVertical
+                  ? "px-0"
+                  : size === "xs"
+                  ? "px-0.5"
+                  : fullWidth
+                  ? "gap-0.5 min-[360px]:gap-1 sm:gap-1.5 px-0 min-[360px]:px-0.5 sm:px-1.5"
+                  : "sm:gap-1.5 px-1 sm:px-2"
               )}
             >
               {item.icon && (

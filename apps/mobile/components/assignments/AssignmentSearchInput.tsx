@@ -10,7 +10,7 @@
  * - Vercel Geist design tokens and Light/Dark theme synchronization
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   TextInput,
@@ -19,6 +19,7 @@ import {
 import { Text } from '../ui/Text';
 import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
 import { Search, X } from '../ui/icon';
 import { Pressable } from '../ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
@@ -38,22 +39,26 @@ export const AssignmentSearchInput: React.FC<AssignmentSearchInputProps> = ({
   placeholder = 'Search by name, employee ID, or model...',
   count,
   totalCount,
-  debounceMs = 250,
+  debounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
 }) => {
   const { theme, isDark } = useTheme();
   const [internalValue, setInternalValue] = useState(value);
+  const lastExternalRef = useRef(value);
 
-  // Sync external changes
+  // Sync external changes only when `value` genuinely changes outside this input
   useEffect(() => {
-    setInternalValue(value);
+    if (value !== lastExternalRef.current) {
+      lastExternalRef.current = value;
+      setInternalValue(value);
+    }
   }, [value]);
 
   // Debounced propagation
   useEffect(() => {
+    if (internalValue === value) return;
     const handler = setTimeout(() => {
-      if (internalValue !== value) {
-        onChange(internalValue);
-      }
+      lastExternalRef.current = internalValue;
+      onChange(internalValue);
     }, debounceMs);
 
     return () => clearTimeout(handler);
@@ -61,6 +66,7 @@ export const AssignmentSearchInput: React.FC<AssignmentSearchInputProps> = ({
 
   const handleClear = () => {
     haptics.select();
+    lastExternalRef.current = '';
     setInternalValue('');
     onChange('');
   };

@@ -132,20 +132,20 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
         </div>
 
         {/* Row 2: Metrics Strip (M/C RT, WH, B/D / Maintenance) */}
-        <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-[var(--color-hairline)] font-mono text-center">
-          <div className="p-1.5 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--color-hairline)]/60 font-mono text-center tabular-nums">
+          <div className="p-2 rounded-lg bg-[var(--color-hairline-soft-surface)]">
             <span className="text-[10px] sm:text-xs text-[var(--color-mute)] block font-sans font-bold">M/C RT</span>
-            <span className="font-bold text-sky-600 dark:text-sky-400 text-sm">
+            <span className="font-bold text-sky-600 dark:text-sky-400 text-sm tabular-nums">
               {formatHoursWithUnit(group.totalRunningHours)}
             </span>
           </div>
-          <div className="p-1.5 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
+          <div className="p-2 rounded-lg bg-[var(--color-hairline-soft-surface)]">
             <span className="text-[10px] sm:text-xs text-[var(--color-mute)] block font-sans font-bold">WH</span>
-            <span className="font-bold text-[var(--color-ink)] text-sm">
+            <span className="font-bold text-[var(--color-ink)] text-sm tabular-nums">
               {formatHoursWithUnit(group.totalWorkingHours)}
             </span>
           </div>
-          <div className="p-1.5 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
+          <div className="p-2 rounded-lg bg-[var(--color-hairline-soft-surface)]">
             {(() => {
               const totalBdMin = Math.round(group.totalBreakdownHours * 60);
               const maintMin = group.totalMaintenanceMinutes;
@@ -214,7 +214,7 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
                     );
 
                     return (
-                      <div className="p-2 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)] space-y-2">
+                      <div className="p-2.5 rounded-lg bg-[var(--color-hairline-soft-surface)] space-y-2">
                         {stoppageLogs.length > 0 && (
                           <div className="space-y-1.5">
                             {stoppageLogs.map((bLog, bIdx) => {

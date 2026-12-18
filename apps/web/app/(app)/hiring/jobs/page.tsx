@@ -1,37 +1,48 @@
 import { Suspense } from "react";
-import { getCurrentUser } from "@/lib/dal";
+import { requireRole } from "@/lib/dal";
 import {
   getAdminJobList,
   getHiringSummary,
   getJobFilterOptions,
 } from "@/lib/data/careers";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { HiringNavigationTabs } from "@/components/hiring/HiringNavigationTabs";
 import { HiringKpiStrip } from "@/components/hiring/HiringKpiStrip";
 import { JobListClient } from "@/components/hiring/JobListClient";
-import { redirect } from "next/navigation";
+import JobsLoading from "./loading";
+
+interface JobsSearchParams {
+  search?: string;
+  status?: string;
+  department?: string;
+  employment_type?: string;
+  workplace_type?: string;
+  state_id?: string;
+  page?: string;
+  pageSize?: string;
+}
 
 interface JobsPageProps {
-  searchParams: Promise<{
-    search?: string;
-    status?: string;
-    department?: string;
-    employment_type?: string;
-    workplace_type?: string;
-    state_id?: string;
-    page?: string;
-    pageSize?: string;
-  }>;
+  searchParams: Promise<JobsSearchParams>;
 }
 
 export default async function JobsPage({ searchParams }: JobsPageProps) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await requireRole("super_admin", "admin", "hr", "manager");
 
-  const allowedRoles = ["super_admin", "admin", "hr", "manager"];
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard");
-  }
+  return (
+    <Suspense fallback={<JobsLoading />}>
+      <JobsPageContent userRole={user.role} searchParams={searchParams} />
+    </Suspense>
+  );
+}
 
+async function JobsPageContent({
+  userRole,
+  searchParams,
+}: {
+  userRole: string;
+  searchParams: Promise<JobsSearchParams>;
+}) {
   const resolved = await searchParams;
   const page = parseInt(resolved.page || "1", 10);
   const pageSize = parseInt(resolved.pageSize || "10", 10);
@@ -57,21 +68,24 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--color-ink)]">
-            Hiring & Careers Management
-          </h1>
-          <p className="text-xs text-[var(--color-mute)] mt-0.5">
-            Manage public job postings, recruitment pipeline, and applicant submissions
-          </p>
-        </div>
+      <div className="flex flex-col gap-2">
+        <Breadcrumb items={[{ label: "Hiring" }]} homeHref="/dashboard" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-[var(--color-ink)]">
+              Hiring & Careers Management
+            </h1>
+            <p className="text-xs text-[var(--color-mute)] mt-0.5">
+              Manage public job postings, recruitment pipeline, and applicant submissions
+            </p>
+          </div>
 
-        <HiringNavigationTabs
-          totalJobs={summary.total_jobs}
-          totalApplications={summary.applications}
-          newApplications={summary.new_applications}
-        />
+          <HiringNavigationTabs
+            totalJobs={summary.total_jobs}
+            totalApplications={summary.applications}
+            newApplications={summary.new_applications}
+          />
+        </div>
       </div>
 
       {/* KPI Overview Strip */}
@@ -85,7 +99,7 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
         pageSize={jobData.pageSize}
         totalPages={jobData.totalPages}
         departments={filterOptions.departments}
-        userRole={user.role}
+        userRole={userRole}
       />
     </div>
   );

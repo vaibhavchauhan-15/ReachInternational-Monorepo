@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { forwardRef, useState, useRef, useEffect, useMemo, ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown } from "lucide-react";
@@ -120,6 +122,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
 
     const handleSelectOption = (opt: SelectOption) => {
       if (opt.disabled || disabled) return;
+      haptics.select();
 
       if (!isControlled) {
         setInternalValue(opt.value);
@@ -223,7 +226,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             type="button"
             disabled={disabled}
             onClick={() => {
-              if (!disabled) setIsOpen((prev) => !prev);
+              if (!disabled) {
+                haptics.tap();
+                setIsOpen((prev) => !prev);
+              }
             }}
             className={`w-full h-[42px] sm:h-[44px] min-h-[42px] sm:min-h-[44px] px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs ${
               error
@@ -291,7 +297,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
                     {searchQuery && (
                       <button
                         type="button"
-                        onClick={() => setSearchQuery("")}
+                        onClick={() => {
+                haptics.tap();
+                setSearchQuery("");
+              }}
                         className="text-[var(--color-mute)] hover:text-[var(--color-ink)] text-xs p-0.5"
                       >
                         <AnimatedX size={12} />

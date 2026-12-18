@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { Clock, Truck, MapPin } from '../ui/icon';
@@ -133,7 +133,8 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
   style,
   testID = 'attendance-day-card',
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   // Derive date metadata if not explicitly provided
   let computedDayNum = dayNum;
@@ -164,8 +165,8 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
       style={[
         styles.dayCard,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: isToday ? theme.colors.link : theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: isToday ? colors.link : colors.hairline,
           opacity: isCardDimmed ? 0.75 : 1,
         },
         style,
@@ -175,19 +176,19 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
       <View
         style={[
           styles.dayCardHeader,
-          { borderBottomColor: theme.colors.hairline },
+          { borderBottomColor: colors.hairline },
         ]}
       >
         <View style={styles.dayCardDateRow}>
           <Text
             variant="label"
-            style={{ color: isToday ? theme.colors.link : theme.colors.ink }}
+            style={{ color: isToday ? colors.link : colors.ink }}
           >
             {computedDayNum} {computedMonthName}
           </Text>
           <Text
             variant="caption"
-            style={{ color: computedIsSunday ? '#ef4444' : theme.colors.mute }}
+            style={{ color: computedIsSunday ? '#ef4444' : colors.mute }}
           >
             • {computedDowShort}{computedIsSunday ? ' (Rest)' : ''}
           </Text>
@@ -208,18 +209,18 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
               styles.dayHoursWell,
               {
                 backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
             <View style={styles.dayPunchesCol}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Clock size={12} color={theme.colors.mute} />
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                <Clock size={12} color={colors.mute} />
+                <Text variant="caption" style={{ color: colors.mute }}>
                   SHIFT
                 </Text>
               </View>
-              <Text variant="small" style={{ color: theme.colors.ink }}>
+              <Text variant="small" style={{ color: colors.ink }}>
                 {day.punch_in && day.punch_out
                   ? `${timeFormatter(day.punch_in ?? null)} – ${timeFormatter(day.punch_out ?? null)}`
                   : employeeShiftStart && employeeShiftEnd
@@ -229,11 +230,11 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
             </View>
 
             <View style={styles.dayWorkedCol}>
-              <Text variant="caption" style={{ color: theme.colors.mute }}>
+              <Text variant="caption" style={{ color: colors.mute }}>
                 WORKED
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text variant="small" style={{ color: theme.colors.ink }}>
+                <Text variant="small" style={{ color: colors.ink }}>
                   {minsFormatter(day.worked_minutes)}
                 </Text>
                 {day.overtime_minutes > 0 && (
@@ -257,14 +258,14 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
                     styles.dayEntryCard,
                     {
                       backgroundColor: isDark ? 'rgba(255,255,255,0.015)' : 'rgba(0,0,0,0.015)',
-                      borderColor: theme.colors.hairline,
+                      borderColor: colors.hairline,
                     },
                   ]}
                 >
                   <View style={styles.dayEntryRow}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                      <Truck size={13} color={theme.colors.link} />
-                      <Text variant="small" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                      <Truck size={13} color={colors.link} />
+                      <Text variant="small" style={{ color: colors.ink }} numberOfLines={1}>
                         {entry.machine_code || 'Machinery'}
                         {entry.machine_name ? ` • ${entry.machine_name}` : entry.model ? ` • ${entry.model}` : ''}
                       </Text>
@@ -281,8 +282,8 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
                   <View style={[styles.dayEntryMetaRow, { marginTop: 4 }]}>
                     {entry.location ? (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
-                        <MapPin size={11} color={theme.colors.mute} />
-                        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                        <MapPin size={11} color={colors.mute} />
+                        <Text variant="caption" style={{ color: colors.mute }} numberOfLines={1}>
                           {entry.location}
                         </Text>
                       </View>
@@ -308,11 +309,11 @@ const AttendanceDayCardComponent: React.FC<AttendanceDayCardProps> = ({
             styles.dayEmptyStateWell,
             {
               backgroundColor: isDark ? 'rgba(255,255,255,0.015)' : 'rgba(0,0,0,0.015)',
-              borderColor: theme.colors.hairline,
+              borderColor: colors.hairline,
             },
           ]}
         >
-          <Text variant="caption" style={{ color: theme.colors.mute, textAlign: 'center' }}>
+          <Text variant="caption" style={{ color: colors.mute, textAlign: 'center' }}>
             {computedEffectiveStatus === 'WEEK_OFF'
               ? 'Scheduled Rest Day — No running log entry required.'
               : isToday

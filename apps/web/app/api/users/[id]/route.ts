@@ -10,13 +10,17 @@ import {
   getUserRunningLogs,
   getUserAssignments,
   getUserAuditLogs,
+  getSupervisorSelectOptions,
 } from "@/lib/data/users";
-import { getUserDocumentsAction, getDocumentTypesAction } from "@/app/actions/documents";
-import { getSupervisorsAction } from "@/app/actions/auth";
+import {
+  getAuthorizedUserDocumentsData,
+  getDocumentTypesData,
+} from "@/lib/data/documents";
 import { generateUserFormattedPassword } from "@/app/actions/users";
 import { logAudit } from "@/lib/audit";
 import { maskAadhaar } from "@reachinternational/utils";
 import { buildCorsHeaders } from "@/lib/security/cors";
+import { NO_CACHE_HEADERS } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +52,7 @@ function createJsonResponse(request: NextRequest) {
     return NextResponse.json(data, {
       status: init?.status ?? 200,
       headers: {
+        ...(init?.headers?.["Cache-Control"] ? {} : NO_CACHE_HEADERS),
         ...corsHeaders,
         ...init?.headers,
       },
@@ -221,8 +226,11 @@ export async function GET(
 
       case "documents": {
         const [documents, docTypes] = await Promise.all([
-          getUserDocumentsAction(userId).catch(() => []),
-          getDocumentTypesAction().catch(() => []),
+          getAuthorizedUserDocumentsData(userId, {
+            userId: callerUser.id,
+            role: callerUser.role,
+          }).catch(() => []),
+          getDocumentTypesData().catch(() => []),
         ]);
         return jsonResponse(
           {
@@ -264,7 +272,7 @@ export async function GET(
 
         const [kpis, supervisors, operators] = await Promise.all([
           getUserSummaryKPIs(userId, user.role),
-          getSupervisorsAction().catch(() => []),
+          getSupervisorSelectOptions().catch(() => []),
           user.role === "supervisor" ? getUserSupervisedOperators(userId).catch(() => []) : Promise.resolve([]),
         ]);
 

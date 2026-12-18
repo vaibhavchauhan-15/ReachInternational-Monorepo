@@ -95,6 +95,8 @@ export async function assignClientOperatorAction(payload: {
     updateTag(TAGS.machines);
     updateTag(TAGS.operations);
     updateTag(TAGS.todayShiftMonitor);
+    updateTag(TAGS.dashboard);
+    updateTag(TAGS.dashboardKpis);
     const relievedClients = rpcResult?.relieved_other_clients?.relieved_clients || [];
     const relievedMachines = rpcResult?.relieved_other_clients?.relieved_machines || [];
     for (const rc of relievedClients) {
@@ -187,6 +189,8 @@ export async function removeClientOperatorAction(payload: {
     updateTag(TAGS.clients);
     updateTag(TAGS.machines);
     updateTag(TAGS.assignments);
+    updateTag(TAGS.dashboard);
+    updateTag(TAGS.dashboardKpis);
     revalidatePath(`/clients/${parsed.data.clientId}`);
 
     return { success: true, data: { success: true } };

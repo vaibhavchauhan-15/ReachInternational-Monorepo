@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { requirePermission, requireRole } from "@/lib/dal";
 import {
   getAuditLogsFiltered,
@@ -5,6 +6,7 @@ import {
   type AuditTab,
 } from "@/lib/queries/audit-logs";
 import { AuditClient } from "@/components/audit/AuditClient";
+import AuditLoading from "./loading";
 
 export const metadata = {
   title: "Audit Logs | ReachInternational",
@@ -32,6 +34,20 @@ export default async function AuditPage({ searchParams }: AuditPageProps) {
   const user = await requireRole("admin", "manager");
   await requirePermission("audit.view");
 
+  return (
+    <Suspense fallback={<AuditLoading />}>
+      <AuditContent userRole={user.role} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function AuditContent({
+  userRole,
+  searchParams,
+}: {
+  userRole: string;
+  searchParams?: Promise<AuditSearchParams>;
+}) {
   const params: AuditSearchParams = searchParams ? await searchParams : {};
 
   // Resolve active tab: explicit tab takes precedence, fallback to category mapping, default to "machine" if no tab/category
@@ -62,7 +78,7 @@ export default async function AuditPage({ searchParams }: AuditPageProps) {
       totalPages={result.totalPages}
       tabCounts={result.tabCounts}
       activeTab={activeTab}
-      userRole={user.role}
+      userRole={userRole}
       volumeAlerts={result.volumeAlerts}
       initialParams={{
         tab: activeTab,

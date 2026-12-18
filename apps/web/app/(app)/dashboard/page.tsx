@@ -1,7 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
-import { DashboardShell } from "@/components/dashboard/shared";
+import { DashboardShell, DashboardShellSkeleton } from "@/components/dashboard/shared";
 import { SuperAdminDashboardView } from "@/components/dashboard/super-admin/SuperAdminDashboardView";
 import { AdminDashboardView } from "@/components/dashboard/admin/AdminDashboardView";
 import { ManagerDashboardView } from "@/components/dashboard/manager/ManagerDashboardView";
@@ -28,27 +29,29 @@ export default async function DashboardPage() {
 
   return (
     <DashboardShell>
-      {role === "super_admin" && (
-        <SuperAdminDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {role === "admin" && (
-        <AdminDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {role === "manager" && (
-        <ManagerDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {role === "supervisor" && (
-        <SupervisorDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {role === "hr" && (
-        <HRDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {role === "operator" && (
-        <OperatorDashboardView userId={user.id} userName={user.full_name} />
-      )}
-      {!["super_admin", "admin", "manager", "supervisor", "hr", "operator"].includes(role) && (
-        <OperatorDashboardView userId={user.id} userName={user.full_name} />
-      )}
+      <Suspense fallback={<DashboardShellSkeleton role={role} kpiCount={6} />}>
+        {role === "super_admin" && (
+          <SuperAdminDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {role === "admin" && (
+          <AdminDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {role === "manager" && (
+          <ManagerDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {role === "supervisor" && (
+          <SupervisorDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {role === "hr" && (
+          <HRDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {role === "operator" && (
+          <OperatorDashboardView userId={user.id} userName={user.full_name} />
+        )}
+        {!["super_admin", "admin", "manager", "supervisor", "hr", "operator"].includes(role) && (
+          <OperatorDashboardView userId={user.id} userName={user.full_name} />
+        )}
+      </Suspense>
     </DashboardShell>
   );
 }

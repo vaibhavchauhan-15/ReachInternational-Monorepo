@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { processPendingApprovalOutboxItems } from "@/lib/server/approvals-outbox";
+import { noCacheJson, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -14,17 +15,24 @@ export async function POST(req: NextRequest) {
     const authHeader = req.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;
     if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const res = await processPendingApprovalOutboxItems(25);
     if (!res.success) {
-      return NextResponse.json({ error: res.error }, { status: 500 });
+      return safeApiErrorResponse(
+        "POST /api/approvals/outbox",
+        res.error,
+        "Failed to process approval outbox."
+      );
     }
-    return NextResponse.json(res);
+    return noCacheJson(res);
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: errorMsg }, { status: 500 });
+    return safeApiErrorResponse(
+      "POST /api/approvals/outbox",
+      err,
+      "Failed to process approval outbox."
+    );
   }
 }
 

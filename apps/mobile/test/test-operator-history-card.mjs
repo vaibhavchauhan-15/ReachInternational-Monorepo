@@ -129,7 +129,8 @@ assert.ok(
 
 // Hairline Divider
 assert.ok(
-  cardSource.includes('borderTopWidth: 1') && cardSource.includes('theme.colors.hairline'),
+  cardSource.includes('borderTopWidth: 1') &&
+    (cardSource.includes('colors.hairline') || cardSource.includes('theme.colors.hairline')),
   'Must render crisp 1px hairline divider above breakdown section'
 );
 

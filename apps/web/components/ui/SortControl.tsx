@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React from "react";
 import { FilterDropdown, FilterDropdownOption } from "./FilterDropdown";
 import { AnimatedArrowUpDown, AnimatedArrowUp, AnimatedArrowDown } from "./animated-icons";
@@ -23,6 +25,7 @@ export function SortControl({
 }: SortControlProps) {
   const toggleDirection = () => {
     if (onDirectionChange) {
+      haptics.select();
       onDirectionChange(direction === "asc" ? "desc" : "asc");
     }
   };

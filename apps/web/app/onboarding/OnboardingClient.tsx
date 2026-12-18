@@ -16,6 +16,7 @@ import {
 import {
   Input,
   Alert,
+  Breadcrumb,
   SearchableSelect,
   CustomTimePicker,
   ReachInternationalLogo,
@@ -467,6 +468,13 @@ export function OnboardingClient({ user }: OnboardingClientProps) {
                 <ReachInternationalLogo variant="full" size={26} />
               </Link>
             </div>
+
+            {/* Desktop & Tablet Breadcrumb */}
+            <Breadcrumb
+              showHome={false}
+              items={[{ label: "Onboarding" }]}
+              className="mb-3"
+            />
 
             {/* Card Header & Setup Progress */}
             <div className="mb-3 sm:mb-3.5">

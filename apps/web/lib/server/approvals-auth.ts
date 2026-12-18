@@ -2,6 +2,9 @@ import "server-only";
 import { NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { NO_CACHE_HEADERS } from "@/lib/security/http";
+
+export { NO_CACHE_HEADERS };
 
 export interface AuthenticatedUser {
   id: string;
@@ -10,12 +13,6 @@ export interface AuthenticatedUser {
   status: string;
   isAdmin: boolean;
 }
-
-export const NO_CACHE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-  Pragma: "no-cache",
-  Expires: "0",
-};
 
 /**
  * Authenticate incoming request via Bearer token (Native Mobile) or Session Cookie (Web).
@@ -87,7 +84,7 @@ export async function authenticateApprovalsRequest(
       status: 200,
     };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { user: null, error: msg, status: 500 };
+    console.error("[authenticateApprovalsRequest] Unexpected error:", err);
+    return { user: null, error: "Authentication check failed.", status: 500 };
   }
 }

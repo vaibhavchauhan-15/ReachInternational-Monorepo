@@ -1,10 +1,11 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   checkRateLimitAsync,
   getClientIp,
   RATE_LIMIT_PROFILES,
 } from "@/lib/security/rate-limiter";
+import { noCacheJson } from "@/lib/security/http";
 import {
   createUploadSessionToken,
   verifyUploadSessionToken,
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
     );
 
     if (!uploadRateLimit.success) {
-      return NextResponse.json(
+      return noCacheJson(
         {
           error: "Too Many Requests",
           message: "Too many upload requests. Please wait a few moments before trying again.",
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
     try {
       rawBody = await request.json();
     } catch {
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Bad Request", message: "Invalid JSON request payload." },
         { status: 400 }
       );
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
     const parseResult = SignupUploadUrlRequestSchema.safeParse(rawBody);
     if (!parseResult.success) {
       const issue = parseResult.error.issues[0];
-      return NextResponse.json(
+      return noCacheJson(
         {
           error: "Bad Request",
           message: issue?.message || DOCUMENT_ERROR_MESSAGES.INVALID_DOC_TYPE,
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest) {
       // 3a. Verify existing staging session token
       const verifyRes = verifyUploadSessionToken(session);
       if (!verifyRes.valid) {
-        return NextResponse.json(
+        return noCacheJson(
           {
             error: "Invalid Session",
             message: verifyRes.error || DOCUMENT_ERROR_MESSAGES.STAGING_SESSION_EXPIRED,
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
       );
 
       if (!sessionRateLimit.success) {
-        return NextResponse.json(
+        return noCacheJson(
           {
             error: "Too Many Requests",
             message: "Too many registration sessions started from your network. Please try again later.",
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
       // Optional abuse control: Cloudflare Turnstile verification
       const turnstileOutcome = await verifyTurnstileToken(turnstileToken, clientIp);
       if (!turnstileOutcome.success) {
-        return NextResponse.json(
+        return noCacheJson(
           {
             error: "Verification Failed",
             message: turnstileOutcome.error || "Abuse protection verification failed.",
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
       sessionToken = createUploadSessionToken();
       const verifiedNew = verifyUploadSessionToken(sessionToken);
       if (!verifiedNew.valid) {
-        return NextResponse.json(
+        return noCacheJson(
           { error: "Internal Error", message: "Failed to initialize staging session." },
           { status: 500 }
         );
@@ -154,7 +155,7 @@ export async function POST(request: NextRequest) {
 
     if (mainResult.error || !mainResult.data) {
       console.error("[SignupUploadUrls] Main signed upload URL error:", mainResult.error);
-      return NextResponse.json(
+      return noCacheJson(
         {
           error: "Storage Error",
           message: "Failed to generate pre-signed upload URL for document.",
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
 
     if (thumbResult.error || !thumbResult.data) {
       console.error("[SignupUploadUrls] Thumbnail signed upload URL error:", thumbResult.error);
-      return NextResponse.json(
+      return noCacheJson(
         {
           error: "Storage Error",
           message: "Failed to generate pre-signed upload URL for thumbnail.",
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 6. Return response to device (< 1 KB JSON payload)
-    return NextResponse.json({
+    return noCacheJson({
       session: sessionToken,
       main: {
         path: mainResult.data.path,
@@ -190,7 +191,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error("[SignupUploadUrls] Unhandled endpoint error:", err);
-    return NextResponse.json(
+    return noCacheJson(
       {
         error: "Internal Error",
         message: "An unexpected error occurred while preparing document upload.",

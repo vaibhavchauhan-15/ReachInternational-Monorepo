@@ -29,12 +29,16 @@ import { LIGHT_THEME, DARK_THEME } from '../../lib/theming/palettes';
 import { withAlpha } from '../../lib/theming/tone';
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, useThemeMotion } from '../ui/ThemeProvider';
+import { useIsDark, useThemeColors, useThemeMotion } from '../ui/ThemeProvider';
 
 const LIGHT_NAV_SURFACE = LIGHT_THEME.colors.canvasElevated;
 const DARK_NAV_SURFACE = DARK_THEME.colors.canvasElevated;
 const LIGHT_NAV_BORDER = LIGHT_THEME.colors.hairline;
 const DARK_NAV_BORDER = DARK_THEME.colors.hairline;
+const LIGHT_ACTIVE_PILL_BG = withAlpha(LIGHT_THEME.colors.primary, 0.1);
+const DARK_ACTIVE_PILL_BG = withAlpha(DARK_THEME.colors.primary, 0.16);
+const LIGHT_PRESSED_BG = withAlpha(LIGHT_THEME.colors.primary, 0.14);
+const DARK_PRESSED_BG = withAlpha(DARK_THEME.colors.primary, 0.2);
 import { Text } from '../ui/Text';
 import { getIconDescriptor } from '../ui/icon';
 import { useAuth } from '../../lib/auth/useAuth';
@@ -162,7 +166,8 @@ export interface MobileBottomNavProps {}
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(
   function MobileBottomNav() {
-    const { theme, isDark } = useTheme();
+    const colors = useThemeColors();
+    const isDark = useIsDark();
     const { role } = useAuth();
     const router = useRouter();
     const pathname = usePathname();
@@ -256,10 +261,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(
       return { hasMore: nav.hasMore, tabs: list };
     }, [normalizedRole]);
 
-    const primaryColor = theme.colors.primary || (isDark ? '#0ea5e9' : '#0284c7');
-    const muteColor = theme.colors.mute;
-    const activePillBg = withAlpha(primaryColor, isDark ? 0.16 : 0.1);
-    const pressedBg = withAlpha(primaryColor, isDark ? 0.2 : 0.14);
+    const primaryColor = colors.primary || (isDark ? '#0ea5e9' : '#0284c7');
+    const muteColor = colors.mute;
+    const activePillBg = isDark ? DARK_ACTIVE_PILL_BG : LIGHT_ACTIVE_PILL_BG;
+    const pressedBg = isDark ? DARK_PRESSED_BG : LIGHT_PRESSED_BG;
 
     const handleSelectTab = useCallback(
       (item: TabItemDescriptor, isActive: boolean, isMenuTab: boolean) => {
@@ -288,8 +293,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(
         style={[
           styles.navBarContainer,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderTopColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderTopColor: colors.hairline,
             paddingBottom: Math.max(insets.bottom, 6),
           },
           navAnimatedStyle,

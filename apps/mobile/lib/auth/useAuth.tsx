@@ -16,6 +16,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../supabase';
+import { queryClient } from '../queryClient';
+import { offlineQueueManager } from '../offline';
 import type { Session, User } from '@supabase/supabase-js';
 import type { UserRole } from '@reachinternational/types';
 import { roleHasPermission, hasAnyPermission, type PermissionCode } from '@reachinternational/permissions';
@@ -76,6 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncingUserIdRef = useRef<string | null>(null);
   const lastSyncTimestampRef = useRef<number>(0);
   const lastSyncUserIdRef = useRef<string | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
   const isSigningInRef = useRef<boolean>(false);
 
   /**
@@ -88,9 +91,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!raw) return false;
       const cached = JSON.parse(raw);
       if (cached?.role) {
+        const sanitizedHint = cached.userProfile
+          ? {
+              id: cached.userProfile.id ?? userId,
+              full_name: cached.userProfile.full_name ?? null,
+              role: cached.userProfile.role ?? cached.role,
+              status: cached.userProfile.status ?? 'active',
+              complete_profile: cached.userProfile.complete_profile ?? cached.isProfileComplete,
+            }
+          : null;
+        // Rewrite legacy cache entries containing statutory/financial PII immediately
+        if (
+          cached.userProfile &&
+          ('aadhaar_number' in cached.userProfile ||
+            'license_number' in cached.userProfile ||
+            'monthly_salary' in cached.userProfile ||
+            'street' in cached.userProfile ||
+            'phone' in cached.userProfile)
+        ) {
+          persistUserProfileCache(userId, sanitizedHint || { id: userId, role: cached.role }, cached.isProfileComplete ?? true).catch(() => {});
+        }
         setRole((current) => current || (cached.role as UserRole));
         setIsProfileComplete(cached.isProfileComplete ?? true);
-        setUserProfile((current: any) => current || cached.userProfile);
+        if (sanitizedHint) {
+          setUserProfile((current: any) => current || sanitizedHint);
+        }
         return true;
       }
       return false;
@@ -100,22 +125,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Save user profile into cache as UI hint for smooth subsequent screen loads
+   * Save minimal non-sensitive profile routing hint into cache for smooth subsequent loads.
+   * Statutory & financial PII (Aadhaar, licence, salary, phone, address) NEVER touch AsyncStorage.
    */
   const persistUserProfileCache = async (userId: string, data: any, complete: boolean) => {
     try {
+      const safeHint = {
+        id: data?.id ?? userId,
+        full_name: data?.full_name ?? null,
+        role: data?.role ?? null,
+        status: data?.status ?? null,
+        complete_profile: data?.complete_profile ?? complete,
+      };
       await AsyncStorage.setItem(
         `${PROFILE_CACHE_PREFIX}${userId}`,
         JSON.stringify({
-          role: data.role,
+          role: safeHint.role,
           isProfileComplete: complete,
-          userProfile: data,
+          userProfile: safeHint,
           cachedAt: Date.now(),
         })
       );
     } catch {
       // Non-fatal
     }
+  };
+
+  const revokeUnusableSession = async (
+    userId: string,
+    status: 'inactive' | 'pending' | 'profile_not_found',
+    errorMsg: string
+  ) => {
+    await supabase.auth.signOut();
+    AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${userId}`).catch(() => {});
+    lastSyncUserIdRef.current = null;
+    lastSyncTimestampRef.current = 0;
+    setSession(null);
+    setUser(null);
+    setRole(null);
+    setIsProfileComplete(true);
+    setUserProfile(null);
+    return { status, error: errorMsg };
   };
 
   /**
@@ -155,7 +205,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const task = (async () => {
       syncingUserIdRef.current = userId;
-      lastSyncTimestampRef.current = now;
 
       try {
         const { data, error } = await supabase
@@ -164,26 +213,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .eq('id', userId)
           .single();
 
+        if (error?.code === 'PGRST116' || (!error && !data)) {
+          // Confirmed missing public.users row: fail closed just like Web
+          return revokeUnusableSession(
+            userId,
+            'profile_not_found',
+            'Profile not found. Contact administrator.'
+          );
+        }
+
         if (error || !data) {
-          // If query failed due to offline/network, preserve verified session from SecureStore
-          const metaRole = currentSession.user.user_metadata?.role as UserRole | undefined;
-          if (metaRole && !role) {
-            setRole(metaRole);
-          }
-          return { error, role: role || metaRole };
+          // Offline / transient network error: preserve verified SecureStore session & local profile hint
+          return { error, role: role ?? undefined };
         }
 
         // Authoritative Account Status Check
         if (data.status === 'inactive' || data.status === 'pending') {
-          // Immediately revoke session
-          await supabase.auth.signOut();
-          AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${userId}`).catch(() => {});
-          setSession(null);
-          setUser(null);
-          setRole(null);
-          setIsProfileComplete(true);
-          setUserProfile(null);
-          return { status: data.status, error: `Account is ${data.status}` };
+          return revokeUnusableSession(userId, data.status, `Account is ${data.status}`);
+        }
+        if (data.status !== 'active') {
+          return revokeUnusableSession(userId, 'inactive', `Account is ${data.status}`);
         }
 
         const userRole = data.role as UserRole;
@@ -210,16 +259,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUserProfile(profileObj);
         setIsProfileComplete(complete);
 
-        // Update persistent cache hint
+        // Update persistent cache hint and record successful sync user for TOKEN_REFRESHED TTL gate
         persistUserProfileCache(userId, profileObj, complete);
+        lastSyncUserIdRef.current = userId;
+        lastSyncTimestampRef.current = Date.now();
 
         return { role: userRole, isProfileComplete: complete, userProfile: profileObj };
       } catch (err) {
-        const metaRole = currentSession.user.user_metadata?.role as UserRole | undefined;
-        if (metaRole && !role) {
-          setRole(metaRole);
-        }
-        return { error: err, role: role || metaRole };
+        return { error: err, role: role ?? undefined };
       } finally {
         setIsLoading(false);
         syncPromiseRef.current = null;
@@ -241,11 +288,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!isMounted) return;
       if (session) {
+        currentUserIdRef.current = session.user.id;
         setSession(session);
         setUser(session.user);
         syncUserProfile(session);
       } else {
         // No valid session stored; unauthenticated
+        currentUserIdRef.current = null;
         setSession(null);
         setUser(null);
         setRole(null);
@@ -254,6 +303,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }).catch(() => {
       if (isMounted) {
+        currentUserIdRef.current = null;
         setSession(null);
         setUser(null);
         setRole(null);
@@ -267,8 +317,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!isMounted) return;
 
       if (event === 'SIGNED_OUT' || !newSession) {
-        if (user?.id) {
-          AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${user.id}`).catch(() => {});
+        const activeUid = currentUserIdRef.current;
+        currentUserIdRef.current = null;
+        syncingUserIdRef.current = null;
+        lastSyncUserIdRef.current = null;
+        lastSyncTimestampRef.current = 0;
+        if (activeUid) {
+          AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${activeUid}`).catch(() => {});
+        }
+        try {
+          queryClient.clear();
+          const { clearPersistedCache } = await import('../optimistic/persist');
+          await clearPersistedCache();
+        } catch {
+          // Best-effort cleanup
         }
         setSession(null);
         setUser(null);
@@ -279,6 +341,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      currentUserIdRef.current = newSession.user.id;
       setSession(newSession);
       setUser(newSession.user);
 
@@ -349,11 +412,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Cryptographic identity established; set session
+      currentUserIdRef.current = data.user.id;
       setSession(data.session);
       setUser(data.user);
 
       // Now authoritatively verify account status from database
       const syncResult = await syncUserProfile(data.session, true);
+
+      if (syncResult?.status === 'profile_not_found') {
+        return {
+          success: false,
+          status: 'profile_not_found',
+          error: syncResult.error || 'Profile not found. Contact administrator.',
+        };
+      }
 
       if (syncResult?.status === 'inactive' || syncResult?.status === 'pending') {
         const statusNotice = formatAccountStatusNotice(syncResult.status);
@@ -369,7 +441,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return {
         success: true,
-        role: syncResult?.role || (data.user.user_metadata?.role as UserRole) || null,
+        role: syncResult?.role || null,
         isProfileComplete: syncResult?.isProfileComplete ?? true,
       };
     } catch (err: unknown) {
@@ -395,6 +467,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async (): Promise<void> => {
+    const activeUid = currentUserIdRef.current || user?.id;
+    currentUserIdRef.current = null;
+
+    try {
+      queryClient.clear();
+    } catch (err) {
+      console.warn('[useAuth] Error clearing in-memory query cache on signout:', err);
+    }
+
     try {
       const { clearPersistedCache } = await import('../optimistic/persist');
       await clearPersistedCache();
@@ -402,6 +483,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('[useAuth] Error purging persisted cache on signout:', err);
     }
 
+    try {
+      await offlineQueueManager.clearQueue();
+    } catch (err) {
+      console.warn('[useAuth] Error clearing offline mutation queue on signout:', err);
+    }
+
+    if (activeUid) {
+      AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${activeUid}`).catch(() => {});
+    }
     if (user?.id) {
       AsyncStorage.removeItem(`${PROFILE_CACHE_PREFIX}${user.id}`).catch(() => {});
     }
@@ -424,6 +514,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshSession = async (): Promise<void> => {
     const { data: { session } } = await supabase.auth.getSession();
+    currentUserIdRef.current = session?.user?.id ?? null;
     setSession(session);
     setUser(session?.user ?? null);
     await syncUserProfile(session, true);

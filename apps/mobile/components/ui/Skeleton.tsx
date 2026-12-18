@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { useIsDark, useThemeColors } from './ThemeProvider';
 
 export interface SkeletonProps extends ViewProps {
   className?: string;
@@ -53,7 +53,7 @@ function Skeleton({
   style,
   ...props
 }: SkeletonProps) {
-  const { theme, isDark } = useTheme();
+  const isDark = useIsDark();
 
   React.useEffect(() => {
     if (animate && Platform.OS !== 'web') {
@@ -95,17 +95,19 @@ function Skeleton({
     );
   }
 
+  const nativeShapeStyle: ViewStyle =
+    variant === 'circle' || variant === 'badge'
+      ? { borderRadius: 9999, ...(variant === 'badge' && !height ? { height: 20 } : {}), ...(variant === 'badge' && !width ? { width: 64 } : {}) }
+      : variant === 'text'
+      ? { borderRadius: 4, ...(height === undefined ? { height: 16 } : {}), ...(width === undefined ? { width: '100%' } : {}) }
+      : { borderRadius: 6 };
+
   return (
     <Animated.View
-      className={cn(
-        'rounded-md',
-        variant === 'circle' && 'rounded-full',
-        variant === 'badge' && 'rounded-full h-5 w-16',
-        variant === 'text' && 'h-4 w-full rounded',
-        className
-      )}
+      className={className}
       style={[
         baseContainerStyle,
+        nativeShapeStyle,
         dynamicStyle,
         animate && { opacity: sharedPulse },
         style,
@@ -181,13 +183,13 @@ export const SkeletonCard: React.FC<SkeletonCardProps> = ({
   children,
   style,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   return (
     <View
       style={[
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
           borderRadius: 16,
           borderWidth: 1,
           padding: 16,

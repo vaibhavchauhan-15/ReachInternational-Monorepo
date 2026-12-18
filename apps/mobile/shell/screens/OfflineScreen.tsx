@@ -12,6 +12,7 @@ import {
 import { WifiOff, RefreshCw } from '../../components/ui/icon';
 import { colorsDark, spacingNumeric, radiusNumeric } from "@reachinternational/design-tokens";
 import { Pressable } from "../../components/ui/touch/Pressable";
+import { SHELL_VERSION } from "../webview-config";
 
 interface OfflineScreenProps {
   onRetry: () => void;
@@ -66,7 +67,7 @@ export function OfflineScreen({ onRetry, isRetrying = false }: OfflineScreenProp
       </View>
 
       <Text style={styles.footerText}>
-        ReachInternational Fleet Enterprise • v1.0.0
+        {`ReachInternational Fleet Enterprise • v${SHELL_VERSION}`}
       </Text>
     </View>
   );

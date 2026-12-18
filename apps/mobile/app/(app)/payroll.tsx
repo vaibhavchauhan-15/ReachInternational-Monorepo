@@ -148,7 +148,7 @@ export default function PayrollScreen() {
     isSavingStatement: savingStatement,
   } = usePayrollData({
     month: selectedMonth,
-    searchQuery: debouncedSearchQuery,
+    searchQuery,
     payoutFilter,
     stateFilter,
     sortBy,

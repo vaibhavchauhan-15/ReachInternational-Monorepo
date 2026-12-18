@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -8,6 +10,7 @@ import {
 } from "./animated-icons";
 import { Search, Clock, Users, UserCheck, ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { filterItemsBySearch } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
 
 export interface MultiUserSelectItem {
@@ -63,6 +66,17 @@ function getRoleBadgeStyle(role?: string | null): string {
     default:
       return "bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] border-[var(--color-hairline)]";
   }
+}
+
+function extractMultiUserOptionFields(u: MultiUserSelectItem) {
+  return [
+    u.full_name || u.name,
+    u.role,
+    formatRoleLabel(u.role),
+    u.shift_time,
+    u.email,
+    u.phone,
+  ];
 }
 
 export function MultiUserSelect({
@@ -126,18 +140,9 @@ export function MultiUserSelect({
 
   // Search filtered candidates (with currently assigned/selected users placed at the top)
   const filteredCandidates = useMemo(() => {
-    let list = eligibleUsers;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = eligibleUsers.filter((u) => {
-        const nameMatch = (u.full_name || u.name)?.toLowerCase().includes(q);
-        const roleMatch = u.role?.toLowerCase().includes(q) || formatRoleLabel(u.role).toLowerCase().includes(q);
-        const shiftMatch = u.shift_time?.toLowerCase().includes(q);
-        const emailMatch = u.email?.toLowerCase().includes(q);
-        const phoneMatch = u.phone?.toLowerCase().includes(q);
-        return nameMatch || roleMatch || shiftMatch || emailMatch || phoneMatch;
-      });
-    }
+    const list = searchQuery.trim()
+      ? filterItemsBySearch(eligibleUsers, searchQuery, extractMultiUserOptionFields)
+      : eligibleUsers;
 
     return [...list].sort((a, b) => {
       const nameA = a.full_name || a.name || "";
@@ -148,6 +153,7 @@ export function MultiUserSelect({
 
   const handleToggleOpen = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -161,6 +167,7 @@ export function MultiUserSelect({
   };
 
   const handleToggleUser = (userId: string) => {
+    haptics.select();
     const currentSet = new Set(values || []);
     if (currentSet.has(userId)) {
       currentSet.delete(userId);
@@ -176,6 +183,7 @@ export function MultiUserSelect({
     e.preventDefault();
     e.stopPropagation();
     if (disabled) return;
+    haptics.tap();
     const newValues = (values || []).filter((id) => id !== userId);
     const newSelected = eligibleUsers.filter((u) => newValues.includes(u.id));
     onChange(newValues, newSelected);
@@ -185,6 +193,7 @@ export function MultiUserSelect({
     e.preventDefault();
     e.stopPropagation();
     if (disabled) return;
+    haptics.tap();
     onChange([], []);
     setSearchQuery("");
   };

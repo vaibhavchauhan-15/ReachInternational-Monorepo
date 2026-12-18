@@ -1,22 +1,24 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, StyleSheet, Platform, type StyleProp, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
+import { Skeleton } from '../../ui/Skeleton';
+import { Button } from '../../ui/Button';
 import { Pressable } from '../../ui/touch/Pressable';
-import { useTheme } from '../../ui/ThemeProvider';
-import { ArrowUpRight } from '../../ui/icon';
+import { useThemeColors } from '../../ui/ThemeProvider';
+import { AlertTriangle, ArrowUpRight, RotateCcw } from '../../ui/icon';
+import { withAlpha } from '../../../lib/theming/tone';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { DashboardChartTone, DashboardTimeframe } from '@reachinternational/types';
-import { formatChartHours, formatChartNumber, parseAnimatedMetric } from '@reachinternational/utils';
 import { toHref } from '../../../lib/routing/dashboardRoutes';
 import { haptics } from '../../../lib/haptics';
 import {
   AnalyticsTimeframeContext,
   resolveChartBadgeTokens,
-  useAnimatedChartNumber,
 } from './chartTheme';
+import { AnimatedChartText } from './AnimatedChartText';
 import { TimeframeDropdown } from './TimeframeDropdown';
 
 export interface AnalyticsKpiBadge {
@@ -43,11 +45,18 @@ export interface AnalyticsCardProps {
   onTimeframeChange?: (timeframe: DashboardTimeframe) => void;
   showTimeframeSelector?: boolean;
   kpiByTimeframe?: Partial<Record<DashboardTimeframe, AnalyticsTimeframeKpi>>;
+  loading?: boolean;
+  empty?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  error?: string | Error | null;
+  onRetry?: () => void;
+  skeletonHeight?: number;
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }
 
-export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
+export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
   title,
   kpiValue,
   kpiUnit,
@@ -58,10 +67,17 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
   onTimeframeChange,
   showTimeframeSelector,
   kpiByTimeframe,
+  loading = false,
+  empty = false,
+  emptyTitle = 'No records available',
+  emptyDescription = 'Analytics populate automatically once activity is logged.',
+  error = null,
+  onRetry,
+  skeletonHeight = 176,
   style,
   children,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
   const [internalTimeframe, setInternalTimeframe] = useState<DashboardTimeframe>(defaultTimeframe);
   const targetRoute = href ? toHref(href) : null;
@@ -70,29 +86,22 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
   const hasTimeframeSelector =
     showTimeframeSelector ?? Boolean(kpiByTimeframe || onTimeframeChange || controlledTimeframe);
 
-  const handleTimeframeChange = (next: DashboardTimeframe) => {
-    if (controlledTimeframe === undefined) {
-      setInternalTimeframe(next);
-    }
-    onTimeframeChange?.(next);
-  };
+  const handleTimeframeChange = useCallback(
+    (next: DashboardTimeframe) => {
+      if (controlledTimeframe === undefined) {
+        setInternalTimeframe(next);
+      }
+      onTimeframeChange?.(next);
+    },
+    [controlledTimeframe, onTimeframeChange]
+  );
 
   const activeSlice = kpiByTimeframe?.[activeTimeframe];
   const resolvedKpiValue = activeSlice?.value ?? kpiValue;
   const resolvedKpiUnit = activeSlice?.unit ?? kpiUnit;
   const resolvedBadges = activeSlice?.badges ?? badges;
-  const parsedMetric = parseAnimatedMetric(resolvedKpiValue);
-  const animatedNumeric = useAnimatedChartNumber(
-    parsedMetric?.numericValue ?? 0,
-    `${activeTimeframe}-${String(resolvedKpiValue)}`,
-    { decimals: parsedMetric?.decimals ?? 0, durationMs: 540 }
-  );
-
-  const displayKpiValue = parsedMetric
-    ? parsedMetric.isHours
-      ? formatChartHours(animatedNumeric)
-      : `${formatChartNumber(animatedNumeric, parsedMetric.decimals)}${parsedMetric.suffix}`
-    : resolvedKpiValue;
+  const errorMessage =
+    error instanceof Error ? error.message : typeof error === 'string' ? error : null;
 
   const handleOpen = () => {
     if (!targetRoute) return;
@@ -107,15 +116,15 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
   return (
     <AnalyticsTimeframeContext.Provider value={activeTimeframe}>
       <Card
-        className="rounded-2xl border border-border bg-card p-3.5 sm:p-4"
-        style={[styles.card, { borderColor: theme.colors.hairline }, style]}
+        className={Platform.OS === 'web' ? 'rounded-2xl border border-border bg-card p-3.5 sm:p-4' : undefined}
+        style={[styles.card, { borderColor: colors.hairline }, style]}
       >
-        <View style={[styles.headerContainer, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={[styles.headerContainer, { borderBottomColor: colors.hairline }]}>
           <View style={styles.titleBlock}>
             <Text
               variant="subheading"
               weight="semibold"
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
               numberOfLines={2}
             >
               {title}
@@ -138,15 +147,15 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
                 style={styles.kpiValueGroup}
               >
                 <View style={styles.kpiNumberRow}>
-                  <Text
+                  <AnimatedChartText
+                    rawValue={resolvedKpiValue}
+                    resetKey={`${activeTimeframe}-${String(resolvedKpiValue)}`}
                     variant="title"
                     weight="bold"
-                    style={[styles.kpiNumber, { color: theme.colors.ink }]}
-                  >
-                    {displayKpiValue}
-                  </Text>
+                    style={[styles.kpiNumber, { color: colors.ink }]}
+                  />
                   {resolvedKpiUnit ? (
-                    <Text variant="title" weight="semibold" style={{ color: theme.colors.body }}>
+                    <Text variant="title" weight="semibold" style={{ color: colors.body }}>
                       {resolvedKpiUnit}
                     </Text>
                   ) : null}
@@ -162,12 +171,12 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
                   style={[
                     styles.openBtn,
                     {
-                      borderColor: theme.colors.hairline,
-                      backgroundColor: theme.colors.canvas,
+                      borderColor: colors.hairline,
+                      backgroundColor: colors.canvas,
                     },
                   ]}
                 >
-                  <ArrowUpRight size={15} color={theme.colors.mute} />
+                  <ArrowUpRight size={15} color={colors.mute} />
                 </Pressable>
               ) : null}
             </View>
@@ -177,7 +186,7 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
         {resolvedBadges && resolvedBadges.length > 0 ? (
           <View style={styles.badgesRow}>
             {resolvedBadges.map((badge, idx) => {
-              const tone = resolveChartBadgeTokens(badge.tone ?? 'neutral', theme.colors);
+              const tone = resolveChartBadgeTokens(badge.tone ?? 'neutral', colors);
               const badgeRoute = badge.href ? toHref(badge.href) : null;
               const inner = (
                 <View
@@ -189,12 +198,18 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
                     },
                   ]}
                 >
-                  <Text variant="micro" style={{ color: theme.colors.mute }}>
+                  <View
+                    style={[
+                      styles.badgeDot,
+                      { backgroundColor: tone.fg },
+                    ]}
+                  />
+                  <Text variant="micro" weight="medium" style={{ color: colors.ink }}>
                     {badge.label}
                   </Text>
                   <Text
                     variant="micro"
-                    weight="semibold"
+                    weight="bold"
                     style={[styles.tabularText, { color: tone.fg }]}
                   >
                     {badge.value}
@@ -206,23 +221,79 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
                 <Pressable
                   key={`${badge.label}-${idx}`}
                   variant="ghost"
+                  hitSlopToMin48
                   onPress={() => router.push(badgeRoute)}
                   accessibilityRole="button"
+                  style={styles.badgePressable}
                 >
                   {inner}
                 </Pressable>
               ) : (
-                <View key={`${badge.label}-${idx}`}>{inner}</View>
+                <View key={`${badge.label}-${idx}`} style={styles.badgeWrapper}>
+                  {inner}
+                </View>
               );
             })}
           </View>
         ) : null}
 
-        <View style={styles.chartBody}>{children}</View>
+        <View style={styles.chartBody}>
+          {loading ? (
+            <Skeleton width="100%" height={skeletonHeight} borderRadius={radiusNumeric.sm} />
+          ) : errorMessage ? (
+            <View
+              style={[
+                styles.stateBox,
+                {
+                  minHeight: skeletonHeight,
+                  borderColor: withAlpha(colors.error, 0.25),
+                  backgroundColor: withAlpha(colors.error, 0.05),
+                },
+              ]}
+            >
+              <AlertTriangle size={18} color={colors.error} />
+              <Text variant="caption" weight="semibold" style={{ color: colors.ink }}>
+                Unable to render {title}
+              </Text>
+              <Text variant="micro" style={[styles.stateMsg, { color: colors.body }]}>
+                {errorMessage}
+              </Text>
+              {onRetry ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onPress={onRetry}
+                  label="Retry"
+                  leftIcon={<RotateCcw size={13} color={colors.ink} />}
+                />
+              ) : null}
+            </View>
+          ) : empty ? (
+            <View
+              style={[
+                styles.emptyBox,
+                {
+                  minHeight: skeletonHeight,
+                  borderColor: colors.hairline,
+                  backgroundColor: colors.canvas,
+                },
+              ]}
+            >
+              <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
+                {emptyTitle}
+              </Text>
+              <Text variant="micro" style={[styles.stateMsg, { color: colors.body }]}>
+                {emptyDescription}
+              </Text>
+            </View>
+          ) : (
+            children
+          )}
+        </View>
       </Card>
     </AnalyticsTimeframeContext.Provider>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -281,22 +352,59 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
-    paddingTop: spacingNumeric.xs + 2,
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: spacingNumeric.sm,
+  },
+  badgeWrapper: {
+    alignSelf: 'flex-start',
+  },
+  badgePressable: {
+    alignSelf: 'flex-start',
+    borderRadius: radiusNumeric.sm,
   },
   badgePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 6,
+    minHeight: 28,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: radiusNumeric.sm,
     borderWidth: 1,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
   },
   tabularText: {
     fontVariant: ['tabular-nums'],
   },
   chartBody: {
     paddingTop: spacingNumeric.sm,
+  },
+  stateBox: {
+    borderWidth: 1,
+    borderRadius: radiusNumeric.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacingNumeric.md,
+    paddingVertical: spacingNumeric.md,
+    gap: spacingNumeric.xs,
+  },
+  emptyBox: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: radiusNumeric.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacingNumeric.md,
+    paddingVertical: spacingNumeric.md,
+    gap: 4,
+  },
+  stateMsg: {
+    textAlign: 'center',
   },
 });

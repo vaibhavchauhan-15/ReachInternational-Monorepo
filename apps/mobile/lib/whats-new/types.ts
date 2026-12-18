@@ -35,9 +35,14 @@ export interface ReleaseItem {
    */
   version: string;
   /**
-   * Native build number / Android versionCode (e.g. 4)
+   * Native build number / Android versionCode (e.g. 30)
    */
   versionCode?: number;
+  /**
+   * When true, strictly require versionCode to match the running build even when
+   * appVersionSource is remote. By default, native releases match on marketing version.
+   */
+  strictVersionCode?: boolean;
   /**
    * EAS Runtime version string
    */

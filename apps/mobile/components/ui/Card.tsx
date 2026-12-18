@@ -9,12 +9,12 @@
  * - Static frozen press contexts
  */
 
-import { Text, TextClassContext } from '@/components/ui/Text';
+import { Text } from '@/components/ui/Text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { View, type ViewProps, Platform, type StyleProp, type ViewStyle } from 'react-native';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { useIsDark, makeStyles } from '../../lib/theming';
+import { makeStyles } from '../../lib/theming';
 import { Pressable } from './touch/Pressable';
 
 export type CardProps = ViewProps & {
@@ -54,7 +54,7 @@ const useCardStyles = makeStyles((theme, isDark) => ({
     padding: spacingNumeric.md,
   },
   pressed: {
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(23, 23, 23, 0.22)',
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(23, 23, 23, 0.10)',
   },
 }));
 
@@ -120,11 +120,11 @@ const Card = React.forwardRef<any, CardProps>(
     return (
       <View
         ref={ref}
-        className={cn(
-          'rounded-xl p-4 shadow-xs',
-          variantClass,
-          className
-        )}
+        className={
+          Platform.OS === 'web'
+            ? cn('rounded-xl p-4', variantClass, className)
+            : className
+        }
         style={[defaultStyle, style as StyleProp<ViewStyle>]}
         {...props}
       >
@@ -139,7 +139,12 @@ const CardHeader = React.forwardRef<
   React.ElementRef<typeof View>,
   ViewProps & { className?: string }
 >(({ className, ...props }, ref) => (
-  <View ref={ref} className={cn('flex flex-col space-y-1.5 pb-3', className)} {...props} />
+  <View
+    ref={ref}
+    className={Platform.OS === 'web' ? cn('flex flex-col space-y-1.5 pb-3', className) : className}
+    style={Platform.OS !== 'web' ? cardPartStyles.header : undefined}
+    {...props}
+  />
 ));
 CardHeader.displayName = 'CardHeader';
 
@@ -150,7 +155,11 @@ const CardTitle = React.forwardRef<
   <Text
     ref={ref}
     variant="heading"
-    className={cn('text-xl font-semibold leading-none tracking-tight text-card-foreground', className)}
+    className={
+      Platform.OS === 'web'
+        ? cn('text-xl font-semibold leading-none tracking-tight text-card-foreground', className)
+        : className
+    }
     {...props}
   />
 ));
@@ -163,7 +172,7 @@ const CardDescription = React.forwardRef<
   <Text
     ref={ref}
     variant="caption"
-    className={cn('text-sm text-muted-foreground', className)}
+    className={Platform.OS === 'web' ? cn('text-sm text-muted-foreground', className) : className}
     {...props}
   />
 ));
@@ -173,7 +182,7 @@ const CardContent = React.forwardRef<
   React.ElementRef<typeof View>,
   ViewProps & { className?: string }
 >(({ className, ...props }, ref) => (
-  <View ref={ref} className={cn('pt-0', className)} {...props} />
+  <View ref={ref} className={Platform.OS === 'web' ? cn('pt-0', className) : className} {...props} />
 ));
 CardContent.displayName = 'CardContent';
 
@@ -181,9 +190,19 @@ const CardFooter = React.forwardRef<
   React.ElementRef<typeof View>,
   ViewProps & { className?: string }
 >(({ className, ...props }, ref) => (
-  <View ref={ref} className={cn('flex flex-row items-center pt-3', className)} {...props} />
+  <View
+    ref={ref}
+    className={Platform.OS === 'web' ? cn('flex flex-row items-center pt-3', className) : className}
+    style={Platform.OS !== 'web' ? cardPartStyles.footer : undefined}
+    {...props}
+  />
 ));
 CardFooter.displayName = 'CardFooter';
+
+const cardPartStyles = {
+  header: Object.freeze({ gap: 6, paddingBottom: spacingNumeric.sm } as ViewStyle),
+  footer: Object.freeze({ flexDirection: 'row' as const, alignItems: 'center' as const, paddingTop: spacingNumeric.sm }),
+};
 
 export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, CardPressContext };
 export default Card;

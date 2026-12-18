@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator, Linking } from 'react-native';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { formatDate } from '@reachinternational/utils';
+import { DEFAULT_SEARCH_DEBOUNCE_MS, formatDate } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -56,6 +57,21 @@ const ENQUIRY_STATUSES: Array<'new' | 'contacted' | 'quoted' | 'closed' | 'rejec
   'rejected',
 ];
 
+function extractEnquirySearchFields(item: EquipmentEnquiryItem) {
+  return [
+    item.customer_name,
+    item.company_name,
+    item.phone,
+    item.email,
+    item.project_location,
+    item.equipment?.model_name,
+    item.equipment?.model_number,
+    item.requirement_type,
+    item.status,
+    item.additional_requirements,
+  ];
+}
+
 export default function MarketingEnquiriesScreen() {
   const { theme } = useTheme();
   const { role } = useAuth();
@@ -67,14 +83,23 @@ export default function MarketingEnquiriesScreen() {
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   // Filter drawer visibility (mounted lazily by FilterSidebar).
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
 
   const {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -82,7 +107,7 @@ export default function MarketingEnquiriesScreen() {
     refetch,
   } = useMarketingEnquiriesInfinite({
     status: statusFilter,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     enabled: canAccessMarketing,
   });
 
@@ -92,6 +117,36 @@ export default function MarketingEnquiriesScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
+
+  const hybridEnquirySearch = useHybridSearch<EquipmentEnquiryItem>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: enquiries,
+    filterKey: statusFilter,
+    serverItems: debouncedSearchQuery.trim() ? enquiries : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractEnquirySearchFields,
+    getId: (e) => e.id,
+  });
+
+  const displayedEnquiries = hybridEnquirySearch.displayItems;
+  const showEnquiriesSkeleton =
+    (isLoading && displayedEnquiries.length === 0) || hybridEnquirySearch.isAwaitingServerFirstHit;
+
+  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
+    if (statusFilter === 'all') return [];
+    const opt = ENQUIRY_STATUS_OPTIONS.find((o) => o.id === statusFilter);
+    return [
+      {
+        id: 'status',
+        label: opt?.label || statusFilter,
+        dotColor: opt?.dotColor,
+        onClear: () => setStatusFilter('all'),
+      },
+    ];
+  }, [statusFilter]);
 
   if (role && !canAccessMarketing) {
     return (
@@ -132,19 +187,6 @@ export default function MarketingEnquiriesScreen() {
     setSearchQuery('');
   };
 
-  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
-    if (statusFilter === 'all') return [];
-    const opt = ENQUIRY_STATUS_OPTIONS.find((o) => o.id === statusFilter);
-    return [
-      {
-        id: 'status',
-        label: opt?.label || statusFilter,
-        dotColor: opt?.dotColor,
-        onClear: () => setStatusFilter('all'),
-      },
-    ];
-  }, [statusFilter]);
-
   const controlsSection = (
     <>
       {/* ── Canonical filter toolbar: search + Filters trigger ── */}
@@ -155,6 +197,7 @@ export default function MarketingEnquiriesScreen() {
         activeFilterCount={activeFilterCount}
         activeFilters={activeFilterChips}
         onResetFilters={handleResetFilters}
+        isLoading={hybridEnquirySearch.isSyncing}
         showFilterToggle
         isFilterOpen={filterPanelOpen}
         onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
@@ -168,7 +211,7 @@ export default function MarketingEnquiriesScreen() {
         activeFilterCount={activeFilterCount}
         onResetAll={handleResetFilters}
         onApply={() => setFilterPanelOpen(false)}
-        applyText={`Show ${enquiries.length} Enquir${enquiries.length === 1 ? 'y' : 'ies'}`}
+        applyText={`Show ${displayedEnquiries.length} Enquir${displayedEnquiries.length === 1 ? 'y' : 'ies'}`}
         testID="enquiries-filter-sidebar"
       >
         <FilterCategoryCard
@@ -210,7 +253,7 @@ export default function MarketingEnquiriesScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && enquiries.length === 0 ? (
+      {error && displayedEnquiries.length === 0 && !hybridEnquirySearch.isAwaitingServerFirstHit ? (
         <View style={[styles.padded, { paddingTop: chrome.topInset + spacingNumeric.sm }]}>
           {controlsSection}
           <ErrorState error={error} onRetry={() => { void refetch(); }} />
@@ -218,7 +261,7 @@ export default function MarketingEnquiriesScreen() {
       ) : (
         <ScrollAreaFlatList<EquipmentEnquiryItem>
           chrome={chrome}
-          data={isLoading && enquiries.length === 0 ? [] : enquiries}
+          data={showEnquiriesSkeleton ? [] : displayedEnquiries}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={controlsSection}
           contentContainerStyle={[
@@ -239,7 +282,7 @@ export default function MarketingEnquiriesScreen() {
             />
           }
           ListEmptyComponent={
-            isLoading ? (
+            showEnquiriesSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2].map((idx) => (
                   <Skeleton key={idx} height={130} borderRadius={radiusNumeric.lg} />

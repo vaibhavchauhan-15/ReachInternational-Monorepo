@@ -51,7 +51,8 @@ import {
   deleteOperatorHourLogAction,
   getOperationsExportLogsAction,
 } from "@/app/actions/operators";
-import { useToast, CustomTimePicker, CustomDatePicker, Modal, MachineSelect, ClientSelect, SegmentedToggle, Button, Pagination } from "@/components/ui";
+import { useToast, CustomTimePicker, CustomDatePicker, Modal, MachineSelect, ClientSelect, SegmentedToggle, Button, Pagination, FilterToolbar } from "@/components/ui";
+import { mergeHybridSearchDisplay } from "@reachinternational/utils";
 import { ScrollArea } from "@/components/ui/scroll";
 import { cn } from "@/lib/utils";
 import {
@@ -223,7 +224,7 @@ export function OperatorDashboard({
     return diffDays <= maxDays;
   };
 
-  const filteredLogs = useMemo(() => {
+  const dateScopedLogs = useMemo(() => {
     return logsList.filter((log) => {
       // Date / Week / Month / Year Filter
       if (historyDateFilter !== "all" && log.log_date) {
@@ -246,27 +247,30 @@ export function OperatorDashboard({
           }
         }
       }
-
-      if (!historySearch.trim()) return true;
-      const q = historySearch.toLowerCase().trim();
-      const mName = log.machine?.machine_name?.toLowerCase() || "";
-      const mCode = log.machine?.machine_code?.toLowerCase() || "";
-      const mSerial = log.machine?.serial_number?.toLowerCase() || "";
-      const mModel = log.machine?.model?.toLowerCase() || "";
-      const dateStr = log.log_date ? formatDate(log.log_date).toLowerCase() : "";
-      const timestampStr = log.created_at ? formatExactTimestamp(log.created_at, true).toLowerCase() : "";
-      const remarksStr = log.remarks?.toLowerCase() || "";
-      return (
-        mName.includes(q) ||
-        mCode.includes(q) ||
-        mSerial.includes(q) ||
-        mModel.includes(q) ||
-        dateStr.includes(q) ||
-        timestampStr.includes(q) ||
-        remarksStr.includes(q)
-      );
+      return true;
     });
-  }, [logsList, historyDateFilter, historySearch]);
+  }, [logsList, historyDateFilter]);
+
+  const filteredLogs = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: historySearch,
+        committedQuery: historySearch,
+        baseItems: dateScopedLogs,
+        extractSearchFields: (log) => [
+          log.machine?.machine_name,
+          log.machine?.machine_code,
+          log.machine?.serial_number,
+          log.machine?.model,
+          log.log_date ? formatDate(log.log_date) : "",
+          log.created_at ? formatExactTimestamp(log.created_at, true) : "",
+          log.remarks,
+          log.shift,
+        ],
+        getId: (log) => log.id,
+      }).displayItems,
+    [dateScopedLogs, historySearch]
+  );
 
   const paginatedLogs = useMemo(() => {
     const from = (historyPage - 1) * historyPageSize;
@@ -1979,66 +1983,58 @@ export function OperatorDashboard({
             </div>
           </div>
 
-          {/* Search & Date Filter Toolbar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[var(--color-canvas)]/60 p-2.5 rounded-xl border border-[var(--color-hairline)]">
-            {/* Search Input Box */}
-            <div className="relative flex-1 min-w-0 w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--color-mute)]" />
-              <input
-                type="text"
-                value={historySearch}
-                onChange={(e) => {
-                  setHistorySearch(e.target.value);
-                  setHistoryPage(1);
-                }}
-                placeholder="Search history by machine name, code, date, remarks..."
-                className="w-full pl-9 pr-8 py-1.5 bg-[var(--color-canvas)] text-xs text-[var(--color-ink)] rounded-lg border border-[var(--color-hairline)] focus:outline-none focus:border-sky-500 placeholder:text-[var(--color-mute)]"
-              />
-              {historySearch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHistorySearch("");
-                    setHistoryPage(1);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--color-mute)] hover:text-[var(--color-ink)] cursor-pointer"
-                >
-                  <AnimatedX size={12} />
-                </button>
-              )}
-            </div>
-
-            {/* Date / Period Filter Pills */}
-            <div className="flex items-center gap-1 bg-[var(--color-canvas)] p-1 rounded-lg border border-[var(--color-hairline)] shrink-0 w-full sm:w-auto">
-              <span className="hidden xs:flex text-[10px] font-extrabold text-[var(--color-mute)] px-1 items-center gap-1 shrink-0">
-                <Calendar size={11} className="text-sky-500" /> Date:
-              </span>
-              {[
-                { id: "all", label: "All" },
-                { id: "today", label: "Today" },
-                { id: "week", label: "Week", fullLabel: "This Week" },
-                { id: "month", label: "Month", fullLabel: "This Month" },
-                { id: "year", label: "Year", fullLabel: "This Year" },
-              ].map((period) => (
-                <button
-                  key={period.id}
-                  type="button"
-                  onClick={() => {
-                    setHistoryDateFilter(period.id);
-                    setHistoryPage(1);
-                  }}
-                  className={`flex-1 sm:flex-none px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer text-center whitespace-nowrap ${
-                    historyDateFilter === period.id
-                      ? "bg-sky-600 text-white shadow-2xs"
-                      : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]"
-                  }`}
-                >
-                  <span className="sm:hidden">{period.label}</span>
-                  <span className="hidden sm:inline">{period.fullLabel || period.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Canonical Search & Date Filter Toolbar */}
+          <FilterToolbar
+            searchQuery={historySearch}
+            onSearchChange={(val) => {
+              setHistorySearch(val);
+              setHistoryPage(1);
+            }}
+            placeholder="Search history by machine name, code, date, remarks..."
+            variant="compact"
+            searchStatusHint={
+              historySearch.trim()
+                ? `${filteredLogs.length} ${filteredLogs.length === 1 ? "log" : "logs"}`
+                : undefined
+            }
+            activeFilterCount={(historySearch.trim() ? 1 : 0) + (historyDateFilter !== "all" ? 1 : 0)}
+            onResetFilters={() => {
+              setHistorySearch("");
+              setHistoryDateFilter("all");
+              setHistoryPage(1);
+            }}
+            actions={
+              <div className="flex items-center gap-1 bg-[var(--color-canvas)] p-1 rounded-lg border border-[var(--color-hairline)] shrink-0 w-full sm:w-auto">
+                <span className="hidden xs:flex text-[10px] font-extrabold text-[var(--color-mute)] px-1 items-center gap-1 shrink-0">
+                  <Calendar size={11} className="text-sky-500" /> Date:
+                </span>
+                {[
+                  { id: "all", label: "All" },
+                  { id: "today", label: "Today" },
+                  { id: "week", label: "Week", fullLabel: "This Week" },
+                  { id: "month", label: "Month", fullLabel: "This Month" },
+                  { id: "year", label: "Year", fullLabel: "This Year" },
+                ].map((period) => (
+                  <button
+                    key={period.id}
+                    type="button"
+                    onClick={() => {
+                      setHistoryDateFilter(period.id);
+                      setHistoryPage(1);
+                    }}
+                    className={`flex-1 sm:flex-none px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer text-center whitespace-nowrap ${
+                      historyDateFilter === period.id
+                        ? "bg-sky-600 text-white shadow-2xs"
+                        : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]"
+                    }`}
+                  >
+                    <span className="sm:hidden">{period.label}</span>
+                    <span className="hidden sm:inline">{period.fullLabel || period.label}</span>
+                  </button>
+                ))}
+              </div>
+            }
+          />
 
           {/* Empty State for Both Mobile and Desktop */}
           {filteredLogs.length === 0 ? (

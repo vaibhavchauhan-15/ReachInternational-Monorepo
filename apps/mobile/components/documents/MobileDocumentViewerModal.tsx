@@ -19,7 +19,7 @@
  * - Min 44px touch targets conforming to mobile responsive rules
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -37,7 +37,7 @@ import {
   FileText,
   Download,
 } from '../ui/icon';
-import { CheckCircle2, XCircle } from 'lucide-react-native';
+import { CheckCircle2, XCircle, RefreshCw } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { useTheme } from '@/components/ui/ThemeProvider';
 import { Pressable } from '@/components/ui/touch/Pressable';
@@ -56,6 +56,9 @@ export interface MobileViewerDoc {
   title: string;
   url?: string;
   uri?: string;
+  thumbUrl?: string | null;
+  storagePath?: string;
+  bucket?: 'user_files' | 'doc_staging';
   mimeType: string;
   fileSizeBytes?: number;
   fileSize?: number;
@@ -66,6 +69,7 @@ export interface MobileViewerDoc {
 export interface MobileDocumentViewerModalProps {
   document: MobileViewerDoc | null;
   onClose: () => void;
+  onRefreshUrl?: (doc: MobileViewerDoc) => Promise<string | null>;
   canDecide?: boolean;
   isPending?: boolean;
   verificationStatus?: string;
@@ -77,6 +81,7 @@ export interface MobileDocumentViewerModalProps {
 export function MobileDocumentViewerModal({
   document: doc,
   onClose,
+  onRefreshUrl,
   canDecide = false,
   isPending = false,
   verificationStatus,
@@ -88,18 +93,28 @@ export function MobileDocumentViewerModal({
 
   const [rotation, setRotation] = useState(0);
   const [imageLoading, setImageLoading] = useState(true);
+  const [imageError, setImageError] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [localPdfUri, setLocalPdfUri] = useState<string>('');
   const [isCachingPdf, setIsCachingPdf] = useState(false);
 
   const rawDocUrl = doc?.url || doc?.uri || '';
-  const docKey = doc ? `${doc.id || ''}_${doc.fileName || ''}_${rawDocUrl}` : '';
+  const docKey = doc
+    ? `${doc.id || ''}_${doc.fileName || ''}_${rawDocUrl}_${doc.storagePath || ''}`
+    : '';
 
   // Synchronous URL initialization to prevent initial empty-state re-render flash
   const initialDirectUrl = isDirectUrl(rawDocUrl) ? rawDocUrl : '';
   const [resolvedDocUrl, setResolvedDocUrl] = useState<string>(initialDirectUrl);
-  const [isResolvingUrl, setIsResolvingUrl] = useState<boolean>(!initialDirectUrl && Boolean(rawDocUrl));
+  const [isResolvingUrl, setIsResolvingUrl] = useState<boolean>(
+    Boolean(doc) &&
+      !initialDirectUrl &&
+      Boolean(rawDocUrl || doc?.storagePath || doc?.thumbUrl || onRefreshUrl)
+  );
   const prevDocKeyRef = useRef<string>('');
+  const hasAutoRefreshedRef = useRef<boolean>(false);
+  const onRefreshUrlRef = useRef(onRefreshUrl);
+  onRefreshUrlRef.current = onRefreshUrl;
 
   const isPdf = Boolean(
     doc?.mimeType?.toLowerCase() === 'application/pdf' ||
@@ -108,27 +123,77 @@ export function MobileDocumentViewerModal({
     /\.pdf$/i.test(doc?.fileName || '')
   );
 
-  const isImage = Boolean(
-    doc?.mimeType?.toLowerCase().startsWith('image/') ||
-    /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(rawDocUrl) ||
-    /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(doc?.fileName || '')
-  );
+  const isImage =
+    !isPdf &&
+    Boolean(
+      doc?.mimeType?.toLowerCase().startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|gif|heic|heif)(\?|$)/i.test(rawDocUrl) ||
+      /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(doc?.fileName || '') ||
+      /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(doc?.storagePath || '')
+    );
 
-  // Synchronize and resolve secure Supabase storage URL when storage path is provided
+  const resolveFreshDocUrl = useCallback(async (targetDoc: MobileViewerDoc): Promise<string> => {
+    const raw = targetDoc.url || targetDoc.uri || '';
+    if (onRefreshUrlRef.current) {
+      const freshFromApi = await onRefreshUrlRef.current(targetDoc).catch(() => null);
+      if (freshFromApi) return freshFromApi;
+    }
+    if (targetDoc.storagePath) {
+      const signed = await resolveDocumentUrl(targetDoc.storagePath, targetDoc.bucket).catch(() => '');
+      if (signed) return signed;
+    }
+    if (raw && !isDirectUrl(raw)) {
+      const signed = await resolveDocumentUrl(raw, targetDoc.bucket).catch(() => '');
+      if (signed) return signed;
+    }
+    if (targetDoc.thumbUrl) {
+      return isDirectUrl(targetDoc.thumbUrl)
+        ? targetDoc.thumbUrl
+        : await resolveDocumentUrl(targetDoc.thumbUrl, targetDoc.bucket).catch(() => '');
+    }
+    return '';
+  }, []);
+
+  const handleRefreshPreview = useCallback(async () => {
+    if (!doc) return;
+    haptics.select();
+    setImageError(false);
+    setIsResolvingUrl(true);
+    setImageLoading(true);
+    try {
+      const freshUrl = await resolveFreshDocUrl(doc);
+      if (freshUrl) {
+        setResolvedDocUrl(freshUrl);
+      } else {
+        setImageLoading(false);
+        setImageError(true);
+      }
+    } catch {
+      setImageLoading(false);
+      setImageError(true);
+    } finally {
+      setIsResolvingUrl(false);
+    }
+  }, [doc, resolveFreshDocUrl]);
+
+  // Synchronize and resolve secure Supabase storage URL when storage path or onRefreshUrl is provided
   useEffect(() => {
     let isCancelled = false;
 
-    if (!doc || !rawDocUrl) {
+    if (!doc) {
       setResolvedDocUrl('');
       setIsResolvingUrl(false);
       setLocalPdfUri('');
+      setImageError(false);
       return;
     }
 
     // Only reset rotation and loader states when document identity changes
     if (prevDocKeyRef.current !== docKey) {
       prevDocKeyRef.current = docKey;
+      hasAutoRefreshedRef.current = false;
       setRotation(0);
+      setImageError(false);
       setImageLoading(true);
       setLocalPdfUri('');
     }
@@ -136,16 +201,27 @@ export function MobileDocumentViewerModal({
     const prepareDocument = async () => {
       let finalUrl = rawDocUrl;
 
-      // 1. Resolve storage path to signed URL if needed
-      if (!isDirectUrl(rawDocUrl)) {
+      // 1. Resolve storage path or missing URL to a fresh signed URL
+      if (!rawDocUrl || !isDirectUrl(rawDocUrl)) {
         setIsResolvingUrl(true);
         try {
-          finalUrl = await resolveDocumentUrl(rawDocUrl);
+          finalUrl = rawDocUrl && !isDirectUrl(rawDocUrl)
+            ? await resolveDocumentUrl(rawDocUrl, doc.bucket)
+            : await resolveFreshDocUrl(doc);
           if (isCancelled) return;
-          setResolvedDocUrl(finalUrl);
+          if (finalUrl) {
+            setResolvedDocUrl(finalUrl);
+          } else {
+            setResolvedDocUrl('');
+            setImageLoading(false);
+            setImageError(true);
+            return;
+          }
         } catch (err: any) {
           if (isCancelled) return;
           setIsResolvingUrl(false);
+          setImageLoading(false);
+          setImageError(true);
           showToast('error', 'Storage Access Error', err?.message || 'Unable to retrieve secure preview link.');
           return;
         } finally {
@@ -185,10 +261,43 @@ export function MobileDocumentViewerModal({
     return () => {
       isCancelled = true;
     };
-  }, [docKey, rawDocUrl, isPdf]);
+  }, [doc, docKey, rawDocUrl, isPdf, resolveFreshDocUrl]);
 
-  const docUrl = resolvedDocUrl || rawDocUrl;
+  const docUrl = resolvedDocUrl || (isDirectUrl(rawDocUrl) ? rawDocUrl : '');
   const activeViewerPdfUri = Platform.OS === 'web' ? docUrl : (localPdfUri || docUrl);
+
+  const handleImageLoadError = useCallback(() => {
+    setImageLoading(false);
+    if (!hasAutoRefreshedRef.current) {
+      hasAutoRefreshedRef.current = true;
+      void (async () => {
+        if (!doc) return;
+        setIsResolvingUrl(true);
+        const fresh = await resolveFreshDocUrl(doc).catch(() => '');
+        setIsResolvingUrl(false);
+        if (fresh && fresh !== docUrl) {
+          setResolvedDocUrl(fresh);
+          setImageLoading(true);
+          setImageError(false);
+          return;
+        }
+        if (doc.thumbUrl && doc.thumbUrl !== docUrl) {
+          setResolvedDocUrl(doc.thumbUrl);
+          setImageLoading(true);
+          setImageError(false);
+          return;
+        }
+        setImageError(true);
+      })();
+      return;
+    }
+    if (doc?.thumbUrl && doc.thumbUrl !== docUrl) {
+      setResolvedDocUrl(doc.thumbUrl);
+      setImageLoading(true);
+      return;
+    }
+    setImageError(true);
+  }, [doc, docUrl, resolveFreshDocUrl]);
 
   // Memoized image source to prevent re-instantiation across renders
   const imageSource = useMemo(() => ({ uri: docUrl }), [docUrl]);
@@ -334,10 +443,51 @@ export function MobileDocumentViewerModal({
             {/* 1. IMAGE VIEWER (Pinch-to-zoom, Pan, and Rotate) */}
             {isImage && (
               <View style={styles.imageWrapper}>
-                {Platform.OS === 'web' ? (
+                {(!docUrl && !isResolvingUrl) || imageError ? (
+                  <View style={styles.externalCard}>
+                    <View
+                      style={[
+                        styles.externalIconBox,
+                        {
+                          backgroundColor: theme.colors.canvasElevated,
+                          borderColor: theme.colors.hairline,
+                        },
+                      ]}
+                    >
+                      <FileText size={40} color={theme.colors.mute} />
+                    </View>
+                    <Text
+                      variant="heading"
+                      style={[styles.externalTitle, { color: theme.colors.ink }]}
+                    >
+                      Document image unavailable or expired
+                    </Text>
+                    <Text
+                      variant="caption"
+                      style={[styles.externalNotice, { color: theme.colors.mute }]}
+                    >
+                      The document is securely encrypted in the vault. Refresh the signed link to retry loading the original image.
+                    </Text>
+                    <Pressable
+                      variant="buttonPrimary"
+                      onPress={handleRefreshPreview}
+                      style={styles.primaryActionBtn}
+                      accessibilityLabel="Refresh document preview"
+                    >
+                      <RefreshCw
+                        size={16}
+                        color="#ffffff"
+                        style={{ marginRight: 8 }}
+                      />
+                      <Text variant="label" style={styles.primaryActionText}>
+                        Refresh Preview
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : Platform.OS === 'web' ? (
                   /* Web Platform: Clean CSS transform zoom & rotation without ScrollView passive listener issues */
                   <View style={styles.webImageContainer}>
-                    {React.createElement('img', {
+                    {docUrl ? React.createElement('img', {
                       key: docUrl,
                       src: docUrl,
                       alt: doc.title,
@@ -349,9 +499,12 @@ export function MobileDocumentViewerModal({
                         transition: 'transform 0.2s ease-out',
                         userSelect: 'none',
                       },
-                      onLoad: () => setImageLoading(false),
-                      onError: () => setImageLoading(false),
-                    })}
+                      onLoad: () => {
+                        setImageLoading(false);
+                        setImageError(false);
+                      },
+                      onError: handleImageLoadError,
+                    }) : null}
                   </View>
                 ) : (
                   /* Native Mobile: Hardware-accelerated ScrollView with native pinch-to-zoom & pan */
@@ -364,23 +517,30 @@ export function MobileDocumentViewerModal({
                     centerContent
                     bouncesZoom
                   >
-                    <Image
-                      key={`${docUrl}_${rotation}`}
-                      source={imageSource}
-                      style={[
-                        styles.image,
-                        {
-                          transform: [{ rotate: `${rotation}deg` }],
-                        },
-                      ]}
-                      resizeMode="contain"
-                      onLoadStart={() => setImageLoading(true)}
-                      onLoadEnd={() => setImageLoading(false)}
-                    />
+                    {docUrl ? (
+                      <Image
+                        key={`${docUrl}_${rotation}`}
+                        source={imageSource}
+                        style={[
+                          styles.image,
+                          {
+                            transform: [{ rotate: `${rotation}deg` }],
+                          },
+                        ]}
+                        resizeMode="contain"
+                        onLoadStart={() => setImageLoading(true)}
+                        onLoad={() => {
+                          setImageLoading(false);
+                          setImageError(false);
+                        }}
+                        onLoadEnd={() => setImageLoading(false)}
+                        onError={handleImageLoadError}
+                      />
+                    ) : null}
                   </ScrollView>
                 )}
 
-                {imageLoading && (
+                {(imageLoading || isResolvingUrl) && !imageError && (
                   <View
                     style={[
                       styles.loaderOverlay,
@@ -397,7 +557,7 @@ export function MobileDocumentViewerModal({
                       variant="caption"
                       style={[styles.loadingText, { color: theme.colors.mute }]}
                     >
-                      Loading image...
+                      Loading secure document...
                     </Text>
                   </View>
                 )}

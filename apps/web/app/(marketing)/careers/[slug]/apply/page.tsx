@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { getPublicJobBySlug } from "@/lib/data/careers";
 import { CareersApplyForm } from "@/components/marketing/careers/CareersApplyForm";
 
@@ -39,40 +40,44 @@ export default async function DedicatedApplyPage({ params }: ApplyPageProps) {
 
   if (job.availability === "closed") {
     return (
-      <div className="py-16 max-w-2xl mx-auto px-4 text-center space-y-4">
-        <h1 className="text-xl font-bold text-foreground">Applications are Closed</h1>
-        <p className="text-xs text-muted-foreground">
-          The opening for &ldquo;{job.title}&rdquo; has recently been filled or closed.
-        </p>
-        <Link
-          href="/careers"
-          className="inline-flex items-center gap-2 text-xs font-bold text-[#008CFC] hover:underline"
-        >
-          <ArrowLeft className="size-4" />
-          <span>Browse Other Open Positions</span>
-        </Link>
+      <div className="py-16 max-w-2xl mx-auto px-4 space-y-4">
+        <Breadcrumb
+          items={[
+            { label: "Careers", href: "/careers" },
+            { label: job.title, href: `/careers/${job.slug}` },
+            { label: "Apply" },
+          ]}
+          homeHref="/"
+          className="mb-4"
+        />
+        <div className="text-center space-y-4">
+          <h1 className="text-xl font-bold text-foreground">Applications are Closed</h1>
+          <p className="text-xs text-muted-foreground">
+            The opening for &ldquo;{job.title}&rdquo; has recently been filled or closed.
+          </p>
+          <Link
+            href="/careers"
+            className="inline-flex items-center gap-2 text-xs font-bold text-[#008CFC] hover:underline"
+          >
+            <ArrowLeft className="size-4" />
+            <span>Browse Other Open Positions</span>
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="py-10 max-w-3xl mx-auto px-4 sm:px-6 space-y-6">
+    <div className="py-10 max-w-3xl mx-auto px-4 sm:px-6 flex flex-col gap-6">
       {/* Breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Link href="/" className="hover:text-foreground">
-          Home
-        </Link>
-        <ChevronRight className="size-3.5" />
-        <Link href="/careers" className="hover:text-foreground">
-          Careers
-        </Link>
-        <ChevronRight className="size-3.5" />
-        <Link href={`/careers/${job.slug}`} className="hover:text-foreground truncate max-w-[150px]">
-          {job.title}
-        </Link>
-        <ChevronRight className="size-3.5" />
-        <span className="text-foreground font-semibold">Apply</span>
-      </nav>
+      <Breadcrumb
+        items={[
+          { label: "Careers", href: "/careers" },
+          { label: job.title, href: `/careers/${job.slug}` },
+          { label: "Apply" },
+        ]}
+        homeHref="/"
+      />
 
       {/* Form Container Card */}
       <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#171717] border border-black/[0.06] dark:border-white/[0.08] shadow-md space-y-6">

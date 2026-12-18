@@ -8,7 +8,7 @@ import { View, StyleSheet, Platform, type StyleProp, type ViewStyle } from 'reac
 import { useRouter } from 'expo-router';
 import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import { CheckCircle2, Clock, AlertTriangle, ArrowRight, Info } from '../../ui/icon';
 import { toneColors, type Tone } from '../../../lib/theming/tone';
@@ -56,9 +56,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   monoValue = false,
   children,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
-  const tone = toneColors(statusTones[status] ?? 'neutral', theme.colors);
+  const tone = toneColors(statusTones[status] ?? 'neutral', colors);
   const Icon = customIcon || statusIcons[status] || statusIcons.default;
   const targetRoute = href ? toHref(href) : null;
 
@@ -69,15 +69,15 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   return (
     <Card
       onPress={targetRoute ? handlePress : undefined}
-      className="p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex-col justify-between"
+      className={Platform.OS === 'web' ? 'p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex-col justify-between' : undefined}
       style={[styles.card, style]}
       accessibilityRole={targetRoute ? 'button' : undefined}
     >
       <View style={styles.topRow}>
-        <Text variant="micro" weight="semibold" style={[styles.eyebrow, { color: theme.colors.mute }]}>
+        <Text variant="micro" weight="semibold" style={[styles.eyebrow, { color: colors.mute }]}>
           {title}
         </Text>
-        {targetRoute ? <ArrowRight size={14} color={theme.colors.mute} /> : null}
+        {targetRoute ? <ArrowRight size={14} color={colors.mute} /> : null}
       </View>
 
       {label ? (
@@ -90,7 +90,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
             <Text
               variant={monoValue ? 'mono' : 'subheading'}
               weight="semibold"
-              style={[styles.label, { color: status === 'default' ? theme.colors.ink : tone.fg }]}
+              style={[styles.label, { color: status === 'default' ? colors.ink : tone.fg }]}
               numberOfLines={1}
             >
               {label}
@@ -98,7 +98,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
             {description ? (
               <Text
                 variant="caption"
-                style={[styles.description, { color: theme.colors.mute }]}
+                style={[styles.description, { color: colors.mute }]}
                 numberOfLines={2}
               >
                 {description}
@@ -112,7 +112,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
         <View
           style={[
             label ? styles.childrenWithLabel : styles.childrenOnly,
-            { borderTopColor: theme.colors.hairline },
+            { borderTopColor: colors.hairline },
           ]}
         >
           {children}

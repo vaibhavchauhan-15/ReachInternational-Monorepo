@@ -17,6 +17,37 @@ import {
 } from "@/components/ui";
 import { trackLogin, trackEvent } from "@/lib/analytics";
 
+const REMEMBERED_EMAIL_STORAGE_KEY = "reach_remembered_email";
+
+function readRememberedEmail(): string | null {
+  try {
+    const savedEmail = window.localStorage.getItem(REMEMBERED_EMAIL_STORAGE_KEY);
+    return savedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(savedEmail) ? savedEmail : null;
+  } catch {
+    return null;
+  }
+}
+
+function syncRememberedEmail(shouldRemember: boolean, value?: string): void {
+  try {
+    if (shouldRemember && value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      window.localStorage.setItem(REMEMBERED_EMAIL_STORAGE_KEY, value);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_EMAIL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsing contexts
+  }
+}
+
+const EMAIL_HIGHLIGHT_ERRORS = new Set([
+  "Invalid email or password.",
+  "Account deactivated. Contact administrator.",
+  "Account pending administrator approval.",
+  "Profile not found. Contact administrator.",
+  "Account is not active. Contact administrator.",
+]);
+
 const ALLOWED_URL_ERROR_MESSAGES: Record<string, string> = {
   account_pending: "Account pending administrator approval.",
   account_inactive: "Account deactivated. Contact administrator.",
@@ -72,10 +103,22 @@ export function LoginFormClient() {
   const isSubmittingRef = useRef(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const savedEmail = readRememberedEmail();
+    if (savedEmail) {
+      setEmail((prev) => prev || savedEmail);
+      setRememberMe(true);
+    }
+  }, []);
 
   const handleEmailChange = (val: string) => {
     setEmail(val);
+    if (state.error) {
+      setState((prev) => ({ ...prev, error: undefined }));
+    }
     if (fieldErrors.email) {
       setFieldErrors((prev) => {
         const copy = { ...prev };
@@ -87,6 +130,9 @@ export function LoginFormClient() {
 
   const handlePasswordChange = (val: string) => {
     setPassword(val);
+    if (state.error) {
+      setState((prev) => ({ ...prev, error: undefined }));
+    }
     if (fieldErrors.password) {
       setFieldErrors((prev) => {
         const copy = { ...prev };
@@ -117,8 +163,19 @@ export function LoginFormClient() {
     setFieldErrors({});
 
     const formData = new FormData(e.currentTarget);
+    const submittedEmail = ((formData.get("email") as string) || "").trim().toLowerCase();
+    const wantsRemember = formData.get("remember") === "on" || rememberMe;
+    const previousRememberedEmail = readRememberedEmail();
+
+    // Persist email prior to Server Action redirect so navigation unmount cannot drop it; restored on failure
+    syncRememberedEmail(wantsRemember, submittedEmail);
+
     try {
       const result = await login({}, formData);
+      if (!result) {
+        trackLogin("credentials");
+        return;
+      }
       setState(result);
 
       if (result.fieldErrors) {
@@ -133,6 +190,7 @@ export function LoginFormClient() {
       }
 
       if (result.error) {
+        syncRememberedEmail(Boolean(previousRememberedEmail), previousRememberedEmail || undefined);
         trackEvent("login_failed", { reason: result.error });
       }
 
@@ -140,11 +198,11 @@ export function LoginFormClient() {
       setPending(false);
     } catch (err: unknown) {
       if (isRedirectError(err)) {
-        // Successful login triggered redirect
         trackLogin("credentials");
-        // Keep pending=true and isSubmittingRef=true so button stays disabled & spinning while redirecting
-        throw err;
+        // Next.js server-action transport handles the redirect; avoid rethrowing an unhandled rejection from DOM submit
+        return;
       }
+      syncRememberedEmail(Boolean(previousRememberedEmail), previousRememberedEmail || undefined);
       trackEvent("login_failed", { reason: "unexpected_exception" });
       isSubmittingRef.current = false;
       setPending(false);
@@ -171,6 +229,9 @@ export function LoginFormClient() {
             <h2 className="text-xl sm:text-2xl md:text-[26px] font-bold tracking-tight text-[var(--color-ink)]">
               Welcome back
             </h2>
+            <p className="mt-1 text-xs sm:text-sm text-[var(--color-mute)]">
+              Sign in to access fleet operations &amp; shift logs
+            </p>
           </div>
 
           {/* Global Error Banner */}
@@ -204,7 +265,14 @@ export function LoginFormClient() {
               placeholder="user@reachinternational.co.in"
               required
               autoComplete="email"
-              error={fieldErrors.email}
+              error={
+                fieldErrors.email ||
+                (Object.keys(fieldErrors).length === 0 &&
+                state.error &&
+                EMAIL_HIGHLIGHT_ERRORS.has(state.error)
+                  ? true
+                  : undefined)
+              }
               icon={<AnimatedMail size={15} />}
             />
 
@@ -219,7 +287,12 @@ export function LoginFormClient() {
               placeholder="••••••••••••"
               required
               autoComplete="current-password"
-              error={fieldErrors.password}
+              error={
+                fieldErrors.password ||
+                (Object.keys(fieldErrors).length === 0 && state.error === "Invalid email or password."
+                  ? true
+                  : undefined)
+              }
               icon={<AnimatedLock size={15} />}
             />
 
@@ -229,6 +302,14 @@ export function LoginFormClient() {
                 <input
                   type="checkbox"
                   name="remember"
+                  checked={rememberMe}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setRememberMe(next);
+                    if (!next) {
+                      syncRememberedEmail(false);
+                    }
+                  }}
                   className="h-4 w-4 rounded-[4px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] accent-sky-600 cursor-pointer focus:ring-0"
                 />
                 <span className="text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors">

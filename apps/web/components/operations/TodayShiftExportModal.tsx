@@ -5,7 +5,12 @@ import { createPortal } from "react-dom";
 import { Modal, Button, useToast, Badge } from "@/components/ui";
 import type { User } from "@/lib/types/database";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
-import { formatDate, getISTDateString } from "@reachinternational/utils";
+import {
+  formatDate,
+  getEffectiveOperationsStatus,
+  getISTDateString,
+  summarizeRoster,
+} from "@reachinternational/utils";
 import {
   handleBrowserPrint,
   PDFReportHeader,
@@ -53,10 +58,8 @@ function TodayShiftsReportContent({
   dateStr: string;
   userName: string;
 }) {
-  const total = rows.length;
-  const entered = rows.filter((r) => r.status === "entered").length;
-  const pending = rows.filter((r) => r.status === "pending").length;
-  const unassigned = rows.filter((r) => r.status === "unassigned" || !r.operator_id).length;
+  const summary = summarizeRoster(rows);
+  const { total, entered, pending, unassigned, breakdown, maintenance } = summary;
   const totalRunningHours = rows.reduce(
     (acc, r) => acc + (typeof r.running_hours === "number" ? r.running_hours : 0),
     0
@@ -67,6 +70,12 @@ function TodayShiftsReportContent({
     { label: "Entered Logs", value: String(entered), valueColor: "text-emerald-700" },
     { label: "Pending Logs", value: String(pending), valueColor: "text-amber-700" },
     { label: "Unassigned", value: String(unassigned), valueColor: "text-red-700" },
+    ...(breakdown > 0
+      ? [{ label: "Breakdown", value: String(breakdown), valueColor: "text-rose-700" }]
+      : []),
+    ...(maintenance > 0
+      ? [{ label: "Maintenance", value: String(maintenance), valueColor: "text-amber-700" }]
+      : []),
     { label: "Total Running Hours", value: `${totalRunningHours.toFixed(1)}h`, valueColor: "text-sky-700" },
   ];
 
@@ -108,8 +117,29 @@ function TodayShiftsReportContent({
           </thead>
           <tbody>
             {rows.map((r, idx) => {
-              const isEntered = r.status === "entered";
-              const isUnassigned = r.status === "unassigned" || !r.operator_id;
+              const effectiveStatus = getEffectiveOperationsStatus(r);
+              const isEntered = effectiveStatus === "entered";
+              const isBreakdown = effectiveStatus === "breakdown";
+              const isMaintenance = effectiveStatus === "maintenance";
+              const isUnassigned = effectiveStatus === "unassigned" || !r.operator_id;
+              const statusLabel = isEntered
+                ? "Entered"
+                : isBreakdown
+                ? "Breakdown"
+                : isMaintenance
+                ? "Maintenance"
+                : isUnassigned
+                ? "Unassigned"
+                : "Pending";
+              const statusColors = isEntered
+                ? { bg: "#ecfdf5", fg: "#059669", bd: "#a7f3d0" }
+                : isBreakdown
+                ? { bg: "#fef2f2", fg: "#dc2626", bd: "#fecaca" }
+                : isMaintenance
+                ? { bg: "#eff6ff", fg: "#2563eb", bd: "#bfdbfe" }
+                : isUnassigned
+                ? { bg: "#fef2f2", fg: "#dc2626", bd: "#fecaca" }
+                : { bg: "#fffbeb", fg: "#d97706", bd: "#fde68a" };
               const timings =
                 r.shift_start && r.shift_end
                   ? `${formatTime12H(r.shift_start)} – ${formatTime12H(r.shift_end)}`
@@ -167,12 +197,12 @@ function TodayShiftsReportContent({
                         fontSize: "10px",
                         fontWeight: 700,
                         textTransform: "uppercase",
-                        backgroundColor: isEntered ? "#ecfdf5" : isUnassigned ? "#fef2f2" : "#fffbeb",
-                        color: isEntered ? "#059669" : isUnassigned ? "#dc2626" : "#d97706",
-                        border: `1px solid ${isEntered ? "#a7f3d0" : isUnassigned ? "#fecaca" : "#fde68a"}`,
+                        backgroundColor: statusColors.bg,
+                        color: statusColors.fg,
+                        border: `1px solid ${statusColors.bd}`,
                       }}
                     >
-                      {isEntered ? "Entered" : isUnassigned ? "Unassigned" : "Pending"}
+                      {statusLabel}
                     </span>
                   </td>
                   <td className="py-2 px-2 text-right font-mono text-xs">
@@ -220,9 +250,10 @@ export function TodayShiftExportModal({
     setMounted(true);
   }, []);
 
-  const total = rows.length;
-  const entered = rows.filter((r) => r.status === "entered").length;
-  const pending = rows.filter((r) => r.status === "pending").length;
+  const { total, entered, pending, unassigned, breakdown, maintenance } = useMemo(
+    () => summarizeRoster(rows),
+    [rows]
+  );
 
   const pdfFileName = `Shift_Monitor_${dateStr}`;
 
@@ -283,7 +314,12 @@ export function TodayShiftExportModal({
         footer={
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full pt-1 no-print">
             <div className="text-xs text-[var(--color-mute)] font-medium text-center sm:text-left">
-              <span>Ready to export <strong>{total}</strong> shifts ({entered} entered, {pending} pending).</span>
+              <span>
+                Ready to export <strong>{total}</strong> shifts ({entered} entered, {pending} pending
+                {unassigned > 0 ? `, ${unassigned} unassigned` : ""}
+                {breakdown > 0 ? `, ${breakdown} breakdown` : ""}
+                {maintenance > 0 ? `, ${maintenance} maintenance` : ""}).
+              </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap justify-end w-full sm:w-auto">
               <Button

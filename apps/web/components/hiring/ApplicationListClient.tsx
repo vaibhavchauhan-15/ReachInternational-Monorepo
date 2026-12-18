@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   EnterpriseTable,
   Button,
-  SearchBox,
+  FilterToolbar,
   ExportButton,
   useToast,
   EmptyState,
   type ColumnDef,
 } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import {
   AnimatedUsers,
   AnimatedEye,
@@ -28,6 +29,18 @@ interface JobOption {
   id: string;
   title: string;
   job_code: string;
+}
+
+function extractApplicationSearchFields(app: JobApplication) {
+  return [
+    app.full_name,
+    app.email,
+    app.phone,
+    app.application_code,
+    app.current_city,
+    app.job_title,
+    app.status,
+  ];
 }
 
 interface ApplicationListClientProps {
@@ -73,6 +86,44 @@ export function ApplicationListClient({
 
   // Drawer state
   const [selectedApp, setSelectedApp] = useState<JobApplication | null>(null);
+
+  const handleSearchUrlCommit = useCallback(
+    (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (trimmed === currentSearch) return;
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.set("page", "1");
+      startTransition(() => {
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+      });
+    },
+    [currentSearch, searchParams, pathname, router]
+  );
+
+  const hybridAppSearch = useHybridSearch<JobApplication>({
+    baseItems: applications,
+    extractSearchFields: extractApplicationSearchFields,
+    getId: (a) => a.id,
+    initialQuery: currentSearch,
+    onDebouncedCommit: handleSearchUrlCommit,
+    filterKey: `${currentStatus}|${currentJobId}|${currentRating}`,
+  });
+
+  useEffect(() => {
+    hybridAppSearch.syncExternalQuery(currentSearch);
+  }, [currentSearch, hybridAppSearch.syncExternalQuery]);
+
+  const displayedApps = hybridAppSearch.displayItems;
+  const activeAppFilterCount =
+    (hybridAppSearch.searchQuery.trim() ? 1 : 0) +
+    (currentJobId ? 1 : 0) +
+    (currentRating ? 1 : 0) +
+    (currentStatus !== "all" ? 1 : 0);
 
   function updateQuery(key: string, value: string | null) {
     const params = new URLSearchParams(searchParams.toString());
@@ -303,21 +354,32 @@ export function ApplicationListClient({
       </div>
 
       {/* Filter toolbar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-[var(--color-canvas-elevated)] p-3 border border-[var(--color-hairline)] rounded-2xl shadow-2xs">
-        <div className="flex-1">
-          <SearchBox
-            value={currentSearch}
-            onChange={(val) => updateQuery("search", val)}
-            placeholder="Search by name, email, phone, application code, city..."
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
+      <FilterToolbar
+        searchQuery={hybridAppSearch.searchQuery}
+        onSearchChange={hybridAppSearch.setSearchQuery}
+        placeholder="Search by name, email, phone, application code, city..."
+        isLoading={isPending || hybridAppSearch.isSyncing}
+        searchStatusHint={
+          hybridAppSearch.isSearchActive
+            ? `${displayedApps.length} ${displayedApps.length === 1 ? "candidate" : "candidates"}`
+            : undefined
+        }
+        activeFilterCount={activeAppFilterCount}
+        onResetFilters={() => {
+          hybridAppSearch.resetSearch();
+          startTransition(() => {
+            router.replace(pathname, { scroll: false });
+          });
+        }}
+        defaultOpen={Boolean(currentJobId || currentRating)}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           {/* Job Filter */}
           <select
             value={currentJobId}
             onChange={(e) => updateQuery("job_id", e.target.value)}
-            className="h-10 px-3 text-xs bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-xl text-[var(--color-ink)] focus:outline-none"
+            aria-label="Filter by job posting"
+            className="h-9 px-3 text-xs bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-[var(--color-ink)] focus:outline-none"
           >
             <option value="">All Jobs</option>
             {jobs.map((j) => (
@@ -331,7 +393,8 @@ export function ApplicationListClient({
           <select
             value={currentRating}
             onChange={(e) => updateQuery("rating", e.target.value)}
-            className="h-10 px-3 text-xs bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-xl text-[var(--color-ink)] focus:outline-none"
+            aria-label="Filter by rating"
+            className="h-9 px-3 text-xs bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-[var(--color-ink)] focus:outline-none"
           >
             <option value="">All Ratings</option>
             <option value="5">5 Stars</option>
@@ -339,15 +402,15 @@ export function ApplicationListClient({
             <option value="3">3+ Stars</option>
           </select>
         </div>
-      </div>
+      </FilterToolbar>
 
       {/* Main Table View */}
-      {applications.length === 0 ? (
+      {displayedApps.length === 0 ? (
         <EmptyState
           icon={<AnimatedUsers size={28} />}
           title="No applications found"
           description={
-            currentSearch || currentStatus !== "all" || currentJobId
+            hybridAppSearch.searchQuery.trim() || currentStatus !== "all" || currentJobId
               ? "Try adjusting your search criteria or status filter."
               : "Applications submitted on the public careers portal will appear here."
           }
@@ -357,15 +420,15 @@ export function ApplicationListClient({
           {/* Desktop Table View */}
           <div className="hidden sm:block">
             <EnterpriseTable
-              data={applications}
+              data={displayedApps}
               columns={columns}
-              loading={isPending}
+              loading={isPending && displayedApps.length === 0}
             />
           </div>
 
           {/* Mobile Touch Cards View */}
           <div className="sm:hidden space-y-3">
-            {applications.map((app) => (
+            {displayedApps.map((app) => (
               <div
                 key={app.id}
                 onClick={() => setSelectedApp(app)}

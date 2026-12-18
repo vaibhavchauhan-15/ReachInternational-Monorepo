@@ -1,16 +1,9 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/dal";
+import { requireRole } from "@/lib/dal";
 import { getEquipmentFilterOptions } from "@/lib/data/equipment-admin";
 import { EquipmentEditorFormClient } from "@/components/equipment-admin/EquipmentEditorFormClient";
 
 export default async function NewEquipmentPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-
-  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard");
-  }
+  await requireRole("super_admin", "admin", "manager", "marketing");
 
   const filterOptions = await getEquipmentFilterOptions();
 

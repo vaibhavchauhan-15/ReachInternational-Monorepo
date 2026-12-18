@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
 import type { JobPostingListItem } from '@reachinternational/types';
+import { useHybridSearch } from '../../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -47,6 +49,18 @@ const JOB_SORT_OPTIONS: FilterOption[] = [
   { id: 'closing_asc', label: 'Apply-By Deadline Soonest' },
 ];
 
+function extractJobSearchFields(j: JobPostingListItem) {
+  return [
+    j.title,
+    j.job_code,
+    j.city,
+    j.department_name,
+    j.employment_type,
+    j.workplace_type,
+    j.status,
+  ];
+}
+
 export default function HiringJobsListScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ status?: string }>();
@@ -62,7 +76,15 @@ export default function HiringJobsListScreen() {
   const [departmentId, setDepartmentId] = useState('all');
   const [sortBy, setSortBy] = useState<JobSortOption>('newest');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const { data: taxonomy } = useHiringTaxonomy(canViewHiring);
 
@@ -70,6 +92,7 @@ export default function HiringJobsListScreen() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -79,7 +102,7 @@ export default function HiringJobsListScreen() {
     status,
     departmentId,
     sortBy,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     enabled: canViewHiring,
   });
 
@@ -89,41 +112,41 @@ export default function HiringJobsListScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
-  const totalCount = data?.pages?.[0]?.total ?? 0;
 
-  if (role && !canViewHiring) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader title="Job Postings" showBack={true} backRoute="/hiring" />
-        <PermissionDeniedView
-          featureName="Job Postings"
-          currentRole={role}
-          requiredRoles={ALLOWED_HIRING_ROLES}
-        />
-      </View>
-    );
-  }
+  const jobsScopeKey = `${status}:${departmentId}:${sortBy}`;
 
-  const departmentOptions = [
-    { id: 'all', label: 'All Departments' },
-    ...(taxonomy?.departments || []).map((d) => ({
-      id: String(d.id),
-      label: d.name,
-    })),
-  ];
+  const hybridJobSearch = useHybridSearch<JobPostingListItem>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: jobs,
+    filterKey: jobsScopeKey,
+    serverItems: debouncedSearchQuery.trim() ? jobs : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractJobSearchFields,
+    getId: (j) => j.id,
+  });
 
-  const activeFilterCount =
-    (status !== 'all' ? 1 : 0) +
-    (departmentId !== 'all' ? 1 : 0) +
-    (sortBy !== 'newest' ? 1 : 0);
+  const displayedJobs = hybridJobSearch.displayItems;
+  const totalCount = hybridJobSearch.isSearchActive
+    ? hybridJobSearch.isShowingServerResults
+      ? data?.pages?.[0]?.total ?? displayedJobs.length
+      : displayedJobs.length
+    : data?.pages?.[0]?.total ?? 0;
+  const showJobsSkeleton =
+    (isLoading && displayedJobs.length === 0) || hybridJobSearch.isAwaitingServerFirstHit;
 
-  const handleResetFilters = () => {
-    chrome.reset();
-    setStatus('all');
-    setDepartmentId('all');
-    setSortBy('newest');
-    setSearchQuery('');
-  };
+  const departmentOptions = useMemo(
+    () => [
+      { id: 'all', label: 'All Departments' },
+      ...(taxonomy?.departments || []).map((d) => ({
+        id: String(d.id),
+        label: d.name,
+      })),
+    ],
+    [taxonomy?.departments]
+  );
 
   const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
     const chips: ActiveFilterChip[] = [];
@@ -153,6 +176,32 @@ export default function HiringJobsListScreen() {
     return chips;
   }, [status, departmentId, departmentOptions, sortBy]);
 
+  if (role && !canViewHiring) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+        <MobileHeader title="Job Postings" showBack={true} backRoute="/hiring" />
+        <PermissionDeniedView
+          featureName="Job Postings"
+          currentRole={role}
+          requiredRoles={ALLOWED_HIRING_ROLES}
+        />
+      </View>
+    );
+  }
+
+  const activeFilterCount =
+    (status !== 'all' ? 1 : 0) +
+    (departmentId !== 'all' ? 1 : 0) +
+    (sortBy !== 'newest' ? 1 : 0);
+
+  const handleResetFilters = () => {
+    chrome.reset();
+    setStatus('all');
+    setDepartmentId('all');
+    setSortBy('newest');
+    setSearchQuery('');
+  };
+
   const controlsSection = (
     <View style={[styles.controlsWrap, { borderBottomColor: theme.colors.hairline }]}>
       <SegmentedToggle
@@ -180,6 +229,7 @@ export default function HiringJobsListScreen() {
         showFilterToggle={true}
         isFilterOpen={filterOpen}
         onToggleFilter={() => setFilterOpen(true)}
+        isLoading={hybridJobSearch.isSyncing}
         actions={
           canManageHiring ? (
             <Button
@@ -228,7 +278,7 @@ export default function HiringJobsListScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && jobs.length === 0 ? (
+      {error && displayedJobs.length === 0 && !hybridJobSearch.isAwaitingServerFirstHit ? (
         <View style={[styles.errorWrap, { paddingTop: chrome.topInset + spacingNumeric.sm }]}>
           {controlsSection}
           <ErrorState error={error} onRetry={() => { void refetch(); }} />
@@ -236,7 +286,7 @@ export default function HiringJobsListScreen() {
       ) : (
         <ScrollAreaFlatList<JobPostingListItem>
           chrome={chrome}
-          data={isLoading && jobs.length === 0 ? [] : jobs}
+          data={showJobsSkeleton ? [] : displayedJobs}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={controlsSection}
           contentContainerStyle={[
@@ -257,7 +307,7 @@ export default function HiringJobsListScreen() {
             />
           }
           ListEmptyComponent={
-            isLoading ? (
+            showJobsSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2, 3].map((idx) => (
                   <Skeleton key={idx} height={116} borderRadius={radiusNumeric.lg} />

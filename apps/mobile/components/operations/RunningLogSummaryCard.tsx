@@ -6,6 +6,8 @@ import Animated, {
   withTiming,
   interpolate,
   Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { Text, Badge, useTheme } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
@@ -80,6 +82,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
   const { theme, isDark } = useTheme();
   const { width } = useWindowDimensions();
   const isTabletOrDesktop = width > 640;
+  const reducedMotion = useReducedMotion();
 
   const [internalExpanded, setInternalExpanded] = useState<boolean>(true);
 
@@ -88,10 +91,11 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
 
   useEffect(() => {
     progress.value = withTiming(isExpanded ? 1 : 0, {
-      duration: 240,
-      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+      duration: reducedMotion ? 0 : 220,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      reduceMotion: ReduceMotion.System,
     });
-  }, [isExpanded, progress]);
+  }, [isExpanded, progress, reducedMotion]);
 
   const chevronAnimatedStyle = useAnimatedStyle(() => {
     return {
@@ -157,7 +161,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
           </View>
 
           <View style={styles.headerRight}>
-            <Text variant="caption" weight="bold" style={{ color: theme.colors.link }}>
+            <Text variant="caption" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
               {roundedRunHours} hrs
             </Text>
             <Animated.View style={chevronAnimatedStyle}>
@@ -167,7 +171,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
         </Pressable>
 
         <Animated.View style={[styles.collapsibleWrapper, collapsibleAnimatedStyle]}>
-          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairline }]}>
+          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairlineSoft }]}>
             {/* Meta Strip: Address & Contact */}
             {(Boolean(address) || Boolean(client.phone) || Boolean(client.email)) && (
               <View style={styles.metaStrip}>
@@ -183,12 +187,13 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   {Boolean(client.phone) && (
                     <Pressable
                       variant="ghost"
+                      hitSlopToMin48
                       onPress={() => Linking.openURL(`tel:${client.phone}`)}
                       style={styles.contactItem}
                       accessibilityLabel={`Call ${client.phone}`}
                     >
                       <Phone size={12} color="#10b981" />
-                      <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+                      <Text variant="caption" weight="medium" style={[{ color: theme.colors.ink }, styles.tabularValue]}>
                         {client.phone}
                       </Text>
                     </Pressable>
@@ -196,6 +201,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   {Boolean(client.email) && (
                     <Pressable
                       variant="ghost"
+                      hitSlopToMin48
                       onPress={() => Linking.openURL(`mailto:${client.email}`)}
                       style={styles.contactItem}
                       accessibilityLabel={`Email ${client.email}`}
@@ -218,8 +224,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -229,7 +234,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     RUN HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.link }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
                   {roundedRunHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -243,8 +248,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -254,7 +258,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     WORK HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: '#10b981' }}>
+                <Text variant="title" weight="bold" style={[{ color: '#10b981' }, styles.tabularValue]}>
                   {roundedWorkingHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -268,8 +272,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -282,9 +285,12 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 <Text
                   variant="title"
                   weight="bold"
-                  style={{
-                    color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
-                  }}
+                  style={[
+                    {
+                      color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
+                    },
+                    styles.tabularValue,
+                  ]}
                 >
                   {totalBreakdowns}
                 </Text>
@@ -296,8 +302,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -307,7 +312,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     LOGGED DAYS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.ink }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.ink }, styles.tabularValue]}>
                   {totalDays}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     {totalDays === 1 ? 'day' : 'days'}
@@ -375,14 +380,13 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
           <View style={styles.headerRight}>
             {onOpenHistoryModal && (
               <Pressable
-                variant="buttonSecondary"
+                variant="chip"
                 haptic="select"
                 onPress={onOpenHistoryModal}
                 style={[
                   styles.historyBtn,
                   {
-                    borderColor: theme.colors.hairline,
-                    backgroundColor: theme.colors.canvas,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -394,7 +398,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
               </Pressable>
             )}
 
-            <Text variant="caption" weight="bold" style={{ color: theme.colors.link }}>
+            <Text variant="caption" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
               {roundedRunHours} hrs
             </Text>
 
@@ -405,7 +409,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
         </Pressable>
 
         <Animated.View style={[styles.collapsibleWrapper, collapsibleAnimatedStyle]}>
-          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairline }]}>
+          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairlineSoft }]}>
             {/* Manufacturer Tag if Available */}
             {Boolean(machine.manufacturer) && (
               <View style={styles.metaRow}>
@@ -425,8 +429,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -436,7 +439,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     RUN HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.link }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
                   {roundedRunHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -449,8 +452,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -460,7 +462,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     WORK HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: '#10b981' }}>
+                <Text variant="title" weight="bold" style={[{ color: '#10b981' }, styles.tabularValue]}>
                   {roundedWorkingHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -473,8 +475,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -487,9 +488,12 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 <Text
                   variant="title"
                   weight="bold"
-                  style={{
-                    color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
-                  }}
+                  style={[
+                    {
+                      color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
+                    },
+                    styles.tabularValue,
+                  ]}
                 >
                   {totalBreakdowns}
                 </Text>
@@ -500,8 +504,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -511,7 +514,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     LOGGED DAYS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.ink }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.ink }, styles.tabularValue]}>
                   {totalDays}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     {totalDays === 1 ? 'day' : 'days'}
@@ -560,7 +563,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
           </View>
 
           <View style={styles.headerRight}>
-            <Text variant="caption" weight="bold" style={{ color: theme.colors.link }}>
+            <Text variant="caption" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
               {roundedRunHours} hrs
             </Text>
             <Animated.View style={chevronAnimatedStyle}>
@@ -570,19 +573,20 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
         </Pressable>
 
         <Animated.View style={[styles.collapsibleWrapper, collapsibleAnimatedStyle]}>
-          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairline }]}>
+          <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairlineSoft }]}>
             {/* Meta Strip: Phone & Email */}
             {(Boolean(operator.phone) || Boolean(operator.email)) && (
               <View style={styles.contactRow}>
                 {Boolean(operator.phone) && (
                   <Pressable
                     variant="ghost"
+                    hitSlopToMin48
                     onPress={() => Linking.openURL(`tel:${operator.phone}`)}
                     style={styles.contactItem}
                     accessibilityLabel={`Call ${operator.phone}`}
                   >
                     <Phone size={12} color="#10b981" />
-                    <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+                    <Text variant="caption" weight="medium" style={[{ color: theme.colors.ink }, styles.tabularValue]}>
                       {operator.phone}
                     </Text>
                   </Pressable>
@@ -590,6 +594,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 {Boolean(operator.email) && (
                   <Pressable
                     variant="ghost"
+                    hitSlopToMin48
                     onPress={() => Linking.openURL(`mailto:${operator.email}`)}
                     style={styles.contactItem}
                     accessibilityLabel={`Email ${operator.email}`}
@@ -610,8 +615,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -621,7 +625,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     RUN HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.link }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
                   {roundedRunHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -634,8 +638,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -645,7 +648,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     WORK HOURS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: '#10b981' }}>
+                <Text variant="title" weight="bold" style={[{ color: '#10b981' }, styles.tabularValue]}>
                   {roundedWorkingHours}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     hrs
@@ -658,8 +661,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -669,7 +671,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     WORKING DAYS
                   </Text>
                 </View>
-                <Text variant="title" weight="bold" style={{ color: theme.colors.ink }}>
+                <Text variant="title" weight="bold" style={[{ color: theme.colors.ink }, styles.tabularValue]}>
                   {totalDays}{' '}
                   <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
                     {totalDays === 1 ? 'day' : 'days'}
@@ -682,8 +684,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                   styles.kpiCard,
                   isTabletOrDesktop ? styles.kpiCardQuarter : styles.kpiCardHalf,
                   {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: theme.colors.hairlineSoft,
                   },
                 ]}
               >
@@ -696,9 +697,12 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 <Text
                   variant="title"
                   weight="bold"
-                  style={{
-                    color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
-                  }}
+                  style={[
+                    {
+                      color: totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
+                    },
+                    styles.tabularValue,
+                  ]}
                 >
                   {totalBreakdowns}
                 </Text>
@@ -751,12 +755,11 @@ const styles = StyleSheet.create({
   historyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
-    minHeight: 32,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radiusNumeric.md,
+    minHeight: 44,
   },
   expandedContent: {
     borderTopWidth: 1,
@@ -781,7 +784,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 2,
+    paddingVertical: 4,
+    minHeight: 36,
   },
   kpiGrid: {
     flexDirection: 'row',
@@ -791,7 +795,6 @@ const styles = StyleSheet.create({
   kpiCard: {
     padding: spacingNumeric.sm + 2,
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     gap: 4,
   },
   kpiCardHalf: {
@@ -807,5 +810,8 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   kpiLabelText: {
+  },
+  tabularValue: {
+    fontVariant: ['tabular-nums'],
   },
 });

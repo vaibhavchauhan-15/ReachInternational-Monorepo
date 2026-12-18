@@ -23,7 +23,7 @@ export interface CoverageRadialGaugeProps {
   size?: number;
 }
 
-export function CoverageRadialGauge({
+export const CoverageRadialGauge = React.memo(function CoverageRadialGauge({
   completed,
   total,
   label,
@@ -114,4 +114,4 @@ export function CoverageRadialGauge({
       </div>
     </div>
   );
-}
+});

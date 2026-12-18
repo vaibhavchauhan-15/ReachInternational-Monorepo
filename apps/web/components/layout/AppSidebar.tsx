@@ -30,7 +30,6 @@ import { SidebarHeader } from "./sidebar/SidebarHeader";
 import { QuickAccessTrigger } from "./sidebar/QuickAccessTrigger";
 import { SidebarNavigation } from "./sidebar/SidebarNavigation";
 import { UserProfileDropdown } from "./sidebar/UserProfileDropdown";
-import { MobileSidebarDrawer } from "./sidebar/MobileSidebarDrawer";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 
 export { SIDEBAR_WIDTH_EXPANDED, SIDEBAR_WIDTH_COLLAPSED };
@@ -41,7 +40,7 @@ export const mainNavItems: NavItem[] = [
     href: "/dashboard",
     label: "Home",
     icon: AnimatedHome,
-    roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+    roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
   },
   {
     href: "/machines",
@@ -125,7 +124,7 @@ export const mainNavItems: NavItem[] = [
         label: "Applications",
         tab: "applications",
         href: "/hiring/applications",
-        roles: ["super_admin", "admin", "hr"],
+        roles: ["super_admin", "admin", "hr", "manager"],
       },
     ],
   },
@@ -146,11 +145,9 @@ export const mainNavItems: NavItem[] = [
 export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProps) {
   const isMobileViewport = useIsMobileViewport();
   const [cmdOpen, setCmdOpen] = useState(false);
-  const { mobileOpen, setMobileOpen } = useSidebar();
 
   const handleOpenCmd = useCallback(() => setCmdOpen(true), []);
   const handleCloseCmd = useCallback(() => setCmdOpen(false), []);
-  const handleCloseMobileDrawer = useCallback(() => setMobileOpen(false), [setMobileOpen]);
 
   // Global Ctrl+K / Cmd+K Quick Access shortcut for desktop & tablet viewports
   useEffect(() => {
@@ -247,14 +244,6 @@ export function AppSidebar({ user, collapsed, onToggleCollapse }: AppSidebarProp
           />
         </SidebarFooter>
       </Sidebar>
-
-      {/* Mobile Drawer (Visible on Viewport < 768px when toggled) */}
-      <MobileSidebarDrawer
-        user={user}
-        items={visibleMainItems}
-        isOpen={mobileOpen}
-        onClose={handleCloseMobileDrawer}
-      />
 
       {/* Global Command Palette */}
       <CommandPalette

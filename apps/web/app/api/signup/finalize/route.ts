@@ -1,11 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { verifyUploadSessionToken } from "@/lib/security/upload-session";
 import { finalizeStagedSignupDocuments } from "@/lib/server/finalize-signup-documents";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { submitToApprovalEngineSafely } from "@/lib/server/approval-engine-bridge";
+import { isValidUuid, noCacheJson } from "@/lib/security/http";
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const dynamic = "force-dynamic";
+
 const MAX_UNAUTH_FINALIZE_AGE_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function POST(req: NextRequest) {
@@ -13,23 +15,23 @@ export async function POST(req: NextRequest) {
     const adminSupabase = createSupabaseAdminClient();
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+      return noCacheJson({ error: "Invalid JSON payload" }, { status: 400 });
     }
 
     const { session, userId } = body as { session?: string; userId?: string };
 
     if (!session || typeof session !== "string") {
-      return NextResponse.json({ error: "Session token is required" }, { status: 400 });
+      return noCacheJson({ error: "Session token is required" }, { status: 400 });
     }
 
-    if (!userId || typeof userId !== "string" || !UUID_REGEX.test(userId.trim())) {
-      return NextResponse.json({ error: "Valid User ID is required" }, { status: 400 });
+    if (!isValidUuid(userId)) {
+      return noCacheJson({ error: "Valid User ID is required" }, { status: 400 });
     }
 
     // Verify session token authenticity and expiry
     const verification = verifyUploadSessionToken(session);
     if (!verification.valid) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: verification.error || "Invalid or expired upload session" },
         { status: 403 }
       );
@@ -89,7 +91,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!userRow) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+      return noCacheJson({ error: "User not found" }, { status: 404 });
     }
 
     // SECURITY: Prevent unauthenticated callers from attaching documents or triggering approvals on arbitrary existing/active accounts
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
         Date.now() - createdAtMs <= MAX_UNAUTH_FINALIZE_AGE_MS;
 
       if (!isFreshPending) {
-        return NextResponse.json(
+        return noCacheJson(
           { error: "Forbidden: signup finalization window expired or account already active" },
           { status: 403 }
         );
@@ -110,12 +112,12 @@ export async function POST(req: NextRequest) {
 
     // Move staging documents to canonical user_files
     const result = await finalizeStagedSignupDocuments({
-      userId,
+      userId: userId.trim(),
       stagingUuid: verification.uuid,
     });
 
     if (!result.success) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: result.error || "Failed to finalize staged documents" },
         { status: 500 }
       );
@@ -171,13 +173,13 @@ export async function POST(req: NextRequest) {
 
     await Promise.allSettled(approvalTasks);
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       finalizedCount: result.finalizedCount,
       documents: result.documents,
     });
   } catch (err: unknown) {
     console.error("[API:signup:finalize] Fatal error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return noCacheJson({ error: "Internal server error" }, { status: 500 });
   }
 }

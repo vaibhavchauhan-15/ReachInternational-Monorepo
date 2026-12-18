@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
@@ -6,6 +6,9 @@ import {
   getClientIp,
   RATE_LIMIT_PROFILES,
 } from "@/lib/security/rate-limiter";
+import { isValidUuid, noCacheJson } from "@/lib/security/http";
+
+export const dynamic = "force-dynamic";
 
 const MIME_TO_SAFE_EXT: Record<string, string> = {
   "application/pdf": "pdf",
@@ -15,7 +18,6 @@ const MIME_TO_SAFE_EXT: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 };
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FILE_SIZE_BYTES = 10485760; // 10MB
 const MAX_FILES_PER_REQUEST = 5;
 
@@ -33,7 +35,7 @@ export async function POST(req: NextRequest) {
       RATE_LIMIT_PROFILES.SIGNUP_SESSION
     );
     if (!rl.success) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Too many upload session requests. Please try again later." },
         { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
       );
@@ -42,17 +44,17 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as { files?: FileRequest[]; draft_id?: string } | null;
     const files: FileRequest[] = body?.files || [];
     const rawDraftId = typeof body?.draft_id === "string" ? body.draft_id.trim() : "";
-    const draftId: string = UUID_REGEX.test(rawDraftId) ? rawDraftId : crypto.randomUUID();
+    const draftId: string = isValidUuid(rawDraftId) ? rawDraftId : crypto.randomUUID();
 
     if (!Array.isArray(files) || files.length === 0) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: "No files specified for upload session." },
         { status: 400 }
       );
     }
 
     if (files.length > MAX_FILES_PER_REQUEST) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: `Maximum ${MAX_FILES_PER_REQUEST} files per quote request.` },
         { status: 400 }
       );
@@ -61,13 +63,13 @@ export async function POST(req: NextRequest) {
     // Validate files
     for (const f of files) {
       if (!f || typeof f.filename !== "string" || typeof f.mime_type !== "string" || typeof f.size_bytes !== "number") {
-        return NextResponse.json(
+        return noCacheJson(
           { error: "Invalid file descriptor in upload session request." },
           { status: 400 }
         );
       }
       if (!MIME_TO_SAFE_EXT[f.mime_type]) {
-        return NextResponse.json(
+        return noCacheJson(
           {
             error: `File "${f.filename}" has unsupported type: ${f.mime_type}. Allowed: PDF, JPG, PNG, DOCX, XLSX.`,
           },
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
         );
       }
       if (f.size_bytes <= 0 || f.size_bytes > MAX_FILE_SIZE_BYTES) {
-        return NextResponse.json(
+        return noCacheJson(
           {
             error: `File "${f.filename}" must be non-empty and under the 10MB limit.`,
           },
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
     for (const item of signedResults) {
       if (item.error || !item.data) {
         console.error("[RFQ Upload Session] Error creating signed upload URL:", item.error);
-        return NextResponse.json(
+        return noCacheJson(
           { error: "Failed to generate upload URL. Please try again." },
           { status: 500 }
         );
@@ -116,13 +118,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       draft_id: draftId,
       uploads,
     });
   } catch (error) {
     console.error("[RFQ Upload Session] Unexpected error:", error);
-    return NextResponse.json(
+    return noCacheJson(
       { error: "Internal server error preparing upload session." },
       { status: 500 }
     );

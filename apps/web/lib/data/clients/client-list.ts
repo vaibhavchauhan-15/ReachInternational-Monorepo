@@ -7,6 +7,7 @@ import {
   CLIENT_KEYS,
   encodeClientCursor,
   decodeClientCursor,
+  buildSmartSearchTokenClauses,
   type ClientDirectoryFilter,
 } from "@reachinternational/utils";
 import type { CRMClient } from "@/lib/types/database";
@@ -140,13 +141,25 @@ function getCachedClientList(filter?: ClientDirectoryFilter) {
         query = query.or("machine_type.eq.fixed,machine_type.is.null");
       }
 
-      // Full-Text Search (Accelerated by PostgreSQL GIN Trigram indexes)
+      // Full-Text Search (Accelerated by PostgreSQL GIN Trigram indexes, 1-char prefix fast path & multi-token AND)
       if (filter?.search && filter.search.trim()) {
-        const s = filter.search.trim().replace(/[,()"\\]/g, "");
-        if (s) {
-          query = query.or(
-            `company_name.ilike.%${s}%,code.ilike.%${s}%,gstin.ilike.%${s}%,pan_number.ilike.%${s}%,contact_person.ilike.%${s}%,phone.ilike.%${s}%,city.ilike.%${s}%,district.ilike.%${s}%,state.ilike.%${s}%`
-          );
+        const clauses = buildSmartSearchTokenClauses(
+          filter.search,
+          [
+            "company_name",
+            "code",
+            "gstin",
+            "pan_number",
+            "contact_person",
+            "phone",
+            "city",
+            "district",
+            "state",
+          ],
+          { prefixColumns: ["company_name", "code", "contact_person", "city"] }
+        );
+        for (const clause of clauses) {
+          query = query.or(clause);
         }
       }
 

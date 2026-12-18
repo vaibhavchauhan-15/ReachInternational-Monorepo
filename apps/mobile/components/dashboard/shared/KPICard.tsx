@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
 import { Skeleton } from '../../ui/Skeleton';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric, type TypeVariant } from '@reachinternational/design-tokens';
 import { haptics } from '../../../lib/haptics';
 import { toneColors, type Tone } from '../../../lib/theming/tone';
@@ -60,7 +60,7 @@ export interface KPICardProps {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
-export const KPICard: React.FC<KPICardProps> = ({
+export const KPICard: React.FC<KPICardProps> = React.memo(({
   label,
   value,
   isLoading = false,
@@ -81,9 +81,9 @@ export const KPICard: React.FC<KPICardProps> = ({
   style,
   containerStyle,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
-  const tone = toneColors(variantTone[variant] ?? 'neutral', theme.colors);
+  const tone = toneColors(variantTone[variant] ?? 'neutral', colors);
   const targetRoute = href ? toHref(href) : null;
   const isInteractive = Boolean(onPress || targetRoute || interactive);
 
@@ -100,21 +100,21 @@ export const KPICard: React.FC<KPICardProps> = ({
     haptics.tap();
   };
 
-  const resolvedLabelColor = labelColor || (variant === 'default' ? theme.colors.mute : tone.fg);
-  const resolvedValueColor = valueColor || (variant === 'default' ? theme.colors.ink : tone.fg);
+  const resolvedLabelColor = labelColor || (variant === 'default' ? colors.mute : tone.fg);
+  const resolvedValueColor = valueColor || (variant === 'default' ? colors.ink : tone.fg);
 
   return (
     <View style={[styles.touchWrapper, containerStyle]}>
       <Card
         interactive={isInteractive}
         onPress={isInteractive ? handlePress : undefined}
-        className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 flex-col justify-between"
+        className={Platform.OS === 'web' ? 'rounded-2xl border border-border bg-card p-3.5 sm:p-4 flex-col justify-between' : undefined}
         style={[
           styles.kpiCard,
           { borderColor: tone.border },
           active && {
-            borderColor: theme.colors.link,
-            borderWidth: 2,
+            borderColor: colors.link,
+            backgroundColor: tone.bg,
           },
           style,
         ]}
@@ -156,13 +156,13 @@ export const KPICard: React.FC<KPICardProps> = ({
                 <View
                   style={[
                     styles.trendPill,
-                    { backgroundColor: toneColors(trend.isUp ? 'success' : 'danger', theme.colors).bg },
+                    { backgroundColor: toneColors(trend.isUp ? 'success' : 'danger', colors).bg },
                   ]}
                 >
                   <Text
                     variant="micro"
                     weight="semibold"
-                    style={{ color: toneColors(trend.isUp ? 'success' : 'danger', theme.colors).fg }}
+                    style={{ color: toneColors(trend.isUp ? 'success' : 'danger', colors).fg }}
                   >
                     {trend.isUp ? '↑' : '↓'} {trend.value}
                   </Text>
@@ -174,7 +174,7 @@ export const KPICard: React.FC<KPICardProps> = ({
             <Text
               variant="micro"
               weight="medium"
-              style={[styles.subtitle, { color: theme.colors.mute }]}
+              style={[styles.subtitle, { color: colors.mute }]}
               numberOfLines={1}
             >
               {subtitle}
@@ -184,7 +184,7 @@ export const KPICard: React.FC<KPICardProps> = ({
       </Card>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   touchWrapper: {

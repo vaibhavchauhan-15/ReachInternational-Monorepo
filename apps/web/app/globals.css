@@ -15,64 +15,80 @@
   --font-sans: var(--font-geist-sans), "Inter", "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-geist-mono), "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
+  /* Dynamic User Typography Scale (small: 0.92, medium: 1, large: 1.2) */
+  --font-scale: 1;
+  --text-scale-xs: calc(0.75rem * var(--font-scale, 1));
+  --text-scale-sm: calc(0.875rem * var(--font-scale, 1));
+  --text-scale-base: calc(1rem * var(--font-scale, 1));
+  --text-scale-lg: calc(1.125rem * var(--font-scale, 1));
+  --text-scale-xl: calc(1.25rem * var(--font-scale, 1));
+  --text-scale-2xl: calc(1.5rem * var(--font-scale, 1));
+  --text-scale-3xl: calc(1.875rem * var(--font-scale, 1));
+  --text-scale-4xl: calc(2.25rem * var(--font-scale, 1));
+  --text-scale-5xl: calc(3rem * var(--font-scale, 1));
+  --text-scale-6xl: calc(3.75rem * var(--font-scale, 1));
+  --text-scale-7xl: calc(4.5rem * var(--font-scale, 1));
+  --text-scale-8xl: calc(6rem * var(--font-scale, 1));
+  --text-scale-9xl: calc(8rem * var(--font-scale, 1));
+
   /* Display XL — Hero headline */
-  --text-display-xl-size: 48px;
-  --text-display-xl-line: 48px;
+  --text-display-xl-size: calc(48px * var(--font-scale, 1));
+  --text-display-xl-line: calc(48px * var(--font-scale, 1));
   --text-display-xl-spacing: -2.4px;
   --text-display-xl-weight: 600;
 
   /* Heading LG — Major section headings */
-  --text-heading-lg-size: 32px;
-  --text-heading-lg-line: 40px;
+  --text-heading-lg-size: calc(32px * var(--font-scale, 1));
+  --text-heading-lg-line: calc(40px * var(--font-scale, 1));
   --text-heading-lg-spacing: -1.28px;
   --text-heading-lg-weight: 600;
 
   /* Heading MD — Sub-section / card headings */
-  --text-heading-md-size: 20px;
-  --text-heading-md-line: 28px;
+  --text-heading-md-size: calc(20px * var(--font-scale, 1));
+  --text-heading-md-line: calc(28px * var(--font-scale, 1));
   --text-heading-md-spacing: -0.4px;
   --text-heading-md-weight: 600;
 
   /* Label SM — Strong labels, nav emphasis */
-  --text-label-sm-size: 14px;
-  --text-label-sm-line: 20px;
+  --text-label-sm-size: calc(14px * var(--font-scale, 1));
+  --text-label-sm-line: calc(20px * var(--font-scale, 1));
   --text-label-sm-spacing: -0.28px;
   --text-label-sm-weight: 500;
 
   /* Mono Eyebrow — Uppercase Geist Mono section eyebrows */
-  --text-mono-eyebrow-size: 12px;
-  --text-mono-eyebrow-line: 16px;
+  --text-mono-eyebrow-size: calc(12px * var(--font-scale, 1));
+  --text-mono-eyebrow-line: calc(16px * var(--font-scale, 1));
   --text-mono-eyebrow-spacing: 0px;
   --text-mono-eyebrow-weight: 500;
 
   /* Body LG — Lead paragraphs, large body */
-  --text-body-lg-size: 16px;
-  --text-body-lg-line: 24px;
+  --text-body-lg-size: calc(16px * var(--font-scale, 1));
+  --text-body-lg-line: calc(24px * var(--font-scale, 1));
   --text-body-lg-weight: 400;
 
   /* Body MD — Default body, nav links, table cells */
-  --text-body-md-size: 14px;
-  --text-body-md-line: 20px;
+  --text-body-md-size: calc(14px * var(--font-scale, 1));
+  --text-body-md-line: calc(20px * var(--font-scale, 1));
   --text-body-md-weight: 400;
 
   /* Body SM — Captions, footnotes, metadata */
-  --text-body-sm-size: 12px;
-  --text-body-sm-line: 16px;
+  --text-body-sm-size: calc(12px * var(--font-scale, 1));
+  --text-body-sm-line: calc(16px * var(--font-scale, 1));
   --text-body-sm-weight: 400;
 
   /* Button LG — Marketing pill button labels */
-  --text-button-lg-size: 16px;
-  --text-button-lg-line: 20px;
+  --text-button-lg-size: calc(16px * var(--font-scale, 1));
+  --text-button-lg-line: calc(20px * var(--font-scale, 1));
   --text-button-lg-weight: 500;
 
   /* Button MD — Nav / app button labels */
-  --text-button-md-size: 14px;
-  --text-button-md-line: 20px;
+  --text-button-md-size: calc(14px * var(--font-scale, 1));
+  --text-button-md-line: calc(20px * var(--font-scale, 1));
   --text-button-md-weight: 500;
 
   /* Code — Code blocks, inline code (Geist Mono) */
-  --text-code-size: 14px;
-  --text-code-line: 20px;
+  --text-code-size: calc(14px * var(--font-scale, 1));
+  --text-code-line: calc(20px * var(--font-scale, 1));
   --text-code-weight: 400;
 
   /* ============================================
@@ -194,10 +210,10 @@
   --bottom-nav-h: 0px;
 
   /* Card Title & Caption tokens */
-  --text-card-title-size: 16px;
-  --text-card-title-line: 22px;
-  --text-caption-size: 12px;
-  --text-caption-line: 16px;
+  --text-card-title-size: calc(16px * var(--font-scale, 1));
+  --text-card-title-line: calc(22px * var(--font-scale, 1));
+  --text-caption-size: calc(12px * var(--font-scale, 1));
+  --text-caption-line: calc(16px * var(--font-scale, 1));
 
   /* ============================================
      Marketing Platform Tokens (Reach International)
@@ -377,43 +393,43 @@
    ============================================ */
 @media (max-width: 640px) {
   :root {
-    /* Primary Tier on Mobile: Headings, Body, Buttons */
-    --text-display-xl-size: 26px;
-    --text-display-xl-line: 32px;
-    --text-heading-lg-size: 22px;
-    --text-heading-lg-line: 28px;
-    --text-heading-md-size: 18px;
-    --text-heading-md-line: 24px;
-    --text-card-title-size: 16px;
-    --text-card-title-line: 22px;
-    --text-body-lg-size: 16px;
-    --text-body-lg-line: 24px;
-    --text-body-md-size: 15px; /* Primary mobile body */
-    --text-body-md-line: 22px;
-    --text-button-lg-size: 16px;
-    --text-button-lg-line: 22px;
-    --text-button-md-size: 15px; /* Primary mobile button */
-    --text-button-md-line: 20px;
+    /* Primary Tier on Mobile: Headings, Body, Buttons (scaled by user --font-scale) */
+    --text-display-xl-size: calc(26px * var(--font-scale, 1));
+    --text-display-xl-line: calc(32px * var(--font-scale, 1));
+    --text-heading-lg-size: calc(22px * var(--font-scale, 1));
+    --text-heading-lg-line: calc(28px * var(--font-scale, 1));
+    --text-heading-md-size: calc(18px * var(--font-scale, 1));
+    --text-heading-md-line: calc(24px * var(--font-scale, 1));
+    --text-card-title-size: calc(16px * var(--font-scale, 1));
+    --text-card-title-line: calc(22px * var(--font-scale, 1));
+    --text-body-lg-size: calc(16px * var(--font-scale, 1));
+    --text-body-lg-line: calc(24px * var(--font-scale, 1));
+    --text-body-md-size: calc(15px * var(--font-scale, 1)); /* Primary mobile body */
+    --text-body-md-line: calc(22px * var(--font-scale, 1));
+    --text-button-lg-size: calc(16px * var(--font-scale, 1));
+    --text-button-lg-line: calc(22px * var(--font-scale, 1));
+    --text-button-md-size: calc(15px * var(--font-scale, 1)); /* Primary mobile button */
+    --text-button-md-line: calc(20px * var(--font-scale, 1));
 
     /* Secondary Tier on Mobile: Subtitles, Labels, Badges, Filter Pills */
-    --text-subtitle-size: 14px;
-    --text-subtitle-line: 20px;
-    --text-label-sm-size: 13.5px;
-    --text-label-sm-line: 18px;
-    --text-body-sm-size: 13px;
-    --text-body-sm-line: 18px;
+    --text-subtitle-size: calc(14px * var(--font-scale, 1));
+    --text-subtitle-line: calc(20px * var(--font-scale, 1));
+    --text-label-sm-size: calc(13.5px * var(--font-scale, 1));
+    --text-label-sm-line: calc(18px * var(--font-scale, 1));
+    --text-body-sm-size: calc(13px * var(--font-scale, 1));
+    --text-body-sm-line: calc(18px * var(--font-scale, 1));
 
-    /* Tertiary Tier on Mobile: Captions, Metadata, Eyebrows (Strict floor: 12px) */
-    --text-caption-size: 12px;
-    --text-caption-line: 16px;
-    --text-mono-eyebrow-size: 12px;
-    --text-mono-eyebrow-line: 16px;
-    --text-code-size: 13px;
-    --text-code-line: 18px;
+    /* Tertiary Tier on Mobile: Captions, Metadata, Eyebrows (Strict floor: 12px * --font-scale) */
+    --text-caption-size: calc(12px * var(--font-scale, 1));
+    --text-caption-line: calc(16px * var(--font-scale, 1));
+    --text-mono-eyebrow-size: calc(12px * var(--font-scale, 1));
+    --text-mono-eyebrow-line: calc(16px * var(--font-scale, 1));
+    --text-code-size: calc(13px * var(--font-scale, 1));
+    --text-code-line: calc(18px * var(--font-scale, 1));
   }
 
   /* Industry Standard Minimum Accessible Font Size on Mobile:
-     Clamp all microscopic 8px/9px/10px/11px utility text to at least 12px-13px */
+     Clamp microscopic 8px/9px/10px/11px utility text while honoring user --font-scale */
   .text-\[8px\],
   .text-\[9px\],
   .text-\[9\.5px\],
@@ -422,23 +438,31 @@
   [class*="text-[9px]"],
   [class*="text-[9.5px]"],
   [class*="text-[10px]"] {
-    font-size: 12px !important;
-    line-height: 16px !important;
+    font-size: calc(12px * var(--font-scale, 1)) !important;
+    line-height: calc(16px * var(--font-scale, 1)) !important;
   }
 
   .text-\[10\.5px\],
   .text-\[11px\],
   [class*="text-[10.5px]"],
   [class*="text-[11px]"] {
-    font-size: 12.5px !important;
-    line-height: 17px !important;
+    font-size: calc(12.5px * var(--font-scale, 1)) !important;
+    line-height: calc(17px * var(--font-scale, 1)) !important;
   }
 
-  /* Mobile Touch Screen Form Inputs: Prevent unwanted iOS Safari viewport auto-zoom */
+  /* Mobile Touch Screen Form Inputs: Scale with --font-scale while preventing iOS Safari auto-zoom */
   input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="hidden"]),
   select,
   textarea {
-    font-size: 16px;
+    font-size: calc(16px * var(--font-scale, 1));
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="hidden"]),
+    select,
+    textarea {
+      font-size: max(16px, calc(16px * var(--font-scale, 1)));
+    }
   }
 }
 
@@ -651,7 +675,33 @@ agentation-toolbar,
   --radius-lg: 16px;
   --radius-xl: 16px;
 
-  /* Text size tokens so `text-body-lg`/`text-heading-md` utilities resolve */
+  /* Text size tokens so `text-body-lg`/`text-heading-md` and standard Tailwind `text-*` scale smoothly */
+  --text-xs: var(--text-scale-xs);
+  --text-xs--line-height: 1.3333;
+  --text-sm: var(--text-scale-sm);
+  --text-sm--line-height: 1.4286;
+  --text-base: var(--text-scale-base);
+  --text-base--line-height: 1.5;
+  --text-lg: var(--text-scale-lg);
+  --text-lg--line-height: 1.5556;
+  --text-xl: var(--text-scale-xl);
+  --text-xl--line-height: 1.4;
+  --text-2xl: var(--text-scale-2xl);
+  --text-2xl--line-height: 1.3333;
+  --text-3xl: var(--text-scale-3xl);
+  --text-3xl--line-height: 1.2;
+  --text-4xl: var(--text-scale-4xl);
+  --text-4xl--line-height: 1.1111;
+  --text-5xl: var(--text-scale-5xl);
+  --text-5xl--line-height: 1.05;
+  --text-6xl: var(--text-scale-6xl);
+  --text-6xl--line-height: 1.05;
+  --text-7xl: var(--text-scale-7xl);
+  --text-7xl--line-height: 1.05;
+  --text-8xl: var(--text-scale-8xl);
+  --text-8xl--line-height: 1;
+  --text-9xl: var(--text-scale-9xl);
+  --text-9xl--line-height: 1;
   --text-display-xl: var(--text-display-xl-size);
   --text-heading-lg: var(--text-heading-lg-size);
   --text-heading-md: var(--text-heading-md-size);
@@ -663,6 +713,21 @@ agentation-toolbar,
   --text-button-lg: var(--text-button-lg-size);
   --text-button-md: var(--text-button-md-size);
   --text-code: var(--text-code-size);
+}
+
+html[data-font-scale="small"],
+[data-font-scale="small"] {
+  --font-scale: 0.92;
+}
+
+html[data-font-scale="medium"],
+[data-font-scale="medium"] {
+  --font-scale: 1;
+}
+
+html[data-font-scale="large"],
+[data-font-scale="large"] {
+  --font-scale: 1.2;
 }
 
 /* ============================================
@@ -735,8 +800,10 @@ agentation-toolbar,
 /* ============================================
    Base Styles
    ============================================ */
-* {
-  border-color: var(--color-hairline);
+@layer base {
+  * {
+    border-color: var(--color-hairline);
+  }
 }
 
 html {
@@ -788,6 +855,7 @@ html.theme-changing *:not([data-theme-toggle]):not([data-theme-toggle] *)::after
 body {
   background-color: var(--color-canvas);
   color: var(--color-ink);
+  font-size: calc(1rem * var(--font-scale, 1));
   -webkit-overflow-scrolling: touch;
   overflow-x: hidden;
 }
@@ -1173,67 +1241,69 @@ body {
   cursor: not-allowed;
 }
 
-/* Inputs — Standardized Cross-Platform Sizing */
-.input-base {
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  border: 1px solid var(--color-hairline);
-  border-radius: 8px;
-  font-size: 15px; /* 15px minimum on mobile for touch clarity */
-  font-weight: 500;
-  height: 42px;
-  min-height: 42px;
-  padding: 0 14px;
-  width: 100%;
-  transition: border-color var(--motion-fast) var(--ease-smooth),
-              box-shadow var(--motion-fast) var(--ease-smooth),
-              background-color var(--motion-fast) var(--ease-smooth);
-}
-
-@media (min-width: 640px) {
+@layer components {
+  /* Inputs — Standardized Cross-Platform Sizing */
   .input-base {
-    font-size: 14px;
-    height: 44px;
-    min-height: 44px;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    border: 1px solid var(--color-hairline);
+    border-radius: 8px;
+    font-size: calc(15px * var(--font-scale, 1)); /* 15px base on mobile for touch clarity */
+    font-weight: 500;
+    height: 42px;
+    min-height: 42px;
+    padding: 0 14px;
+    width: 100%;
+    transition: border-color var(--motion-fast) var(--ease-smooth),
+                box-shadow var(--motion-fast) var(--ease-smooth),
+                background-color var(--motion-fast) var(--ease-smooth);
   }
-}
 
-.input-base:hover {
-  border-color: #cbd5e1;
-}
+  @media (min-width: 640px) {
+    .input-base {
+      font-size: calc(14px * var(--font-scale, 1));
+      height: 44px;
+      min-height: 44px;
+    }
+  }
 
-:is(.dark) .input-base:hover {
-  border-color: #3a3e42;
-}
+  .input-base:hover {
+    border-color: #cbd5e1;
+  }
 
-.input-base:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
-}
+  :is(.dark) .input-base:hover {
+    border-color: #3a3e42;
+  }
 
-.input-base::placeholder {
-  color: var(--color-mute);
-  opacity: 0.7;
-}
+  .input-base:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+  }
 
-/* Badges — Standardized Cross-Platform Status Indicator */
-.badge-base {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2.5px 9px;
-  border-radius: var(--radius-full);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: 0.01em;
-}
+  .input-base::placeholder {
+    color: var(--color-mute);
+    opacity: 0.7;
+  }
 
-@media (min-width: 640px) {
+  /* Badges — Standardized Cross-Platform Status Indicator */
   .badge-base {
-    font-size: 12px;
-    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2.5px 9px;
+    border-radius: var(--radius-full);
+    font-size: calc(12.5px * var(--font-scale, 1));
+    font-weight: 600;
+    line-height: calc(16px * var(--font-scale, 1));
+    letter-spacing: 0.01em;
+  }
+
+  @media (min-width: 640px) {
+    .badge-base {
+      font-size: calc(12px * var(--font-scale, 1));
+      padding: 2px 8px;
+    }
   }
 }
 
@@ -1242,20 +1312,20 @@ body {
    Strictly uniform across all web and mobile pages
    ============================================ */
 .font-mobile-primary {
-  font-size: 15px !important;
-  line-height: 22px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
+  line-height: calc(22px * var(--font-scale, 1)) !important;
   font-weight: 600 !important;
 }
 
 .font-mobile-secondary {
-  font-size: 13.5px !important;
-  line-height: 19px !important;
+  font-size: calc(13.5px * var(--font-scale, 1)) !important;
+  line-height: calc(19px * var(--font-scale, 1)) !important;
   font-weight: 500 !important;
 }
 
 .font-mobile-tertiary {
-  font-size: 12px !important;
-  line-height: 16px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
+  line-height: calc(16px * var(--font-scale, 1)) !important;
   font-weight: 500 !important;
 }
 
@@ -1718,6 +1788,25 @@ body:has(dialog[open]) { overflow: hidden; }
               transform var(--dur-base, 600ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
+.reveal[data-reveal="scale"] {
+  transform: translateY(var(--reveal-y, 16px)) scale(0.97);
+}
+
+.reveal[data-reveal="left"],
+.reveal[data-reveal="right"] {
+  transform: translateY(16px);
+}
+
+@media (min-width: 1024px) {
+  .reveal[data-reveal="left"] {
+    transform: translateX(-20px);
+  }
+
+  .reveal[data-reveal="right"] {
+    transform: translateX(20px);
+  }
+}
+
 .reveal.is-in {
   opacity: 1;
   transform: none;
@@ -1730,7 +1819,8 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal {
+  .reveal,
+  .reveal[data-reveal] {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
@@ -1738,7 +1828,8 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 /* No-JS fallback */
-.no-js .reveal {
+.no-js .reveal,
+.no-js .reveal[data-reveal] {
   opacity: 1;
   transform: none;
 }
@@ -1852,7 +1943,7 @@ body:has(dialog[open]) { overflow: hidden; }
   background-color: var(--color-primary, #0284c7);
   color: #ffffff;
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--font-scale, 1));
   border-radius: 9999px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   transition: top 0.2s cubic-bezier(0.16, 1, 0.3, 1);

@@ -1,5 +1,5 @@
-import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/dal";
+import { notFound } from "next/navigation";
+import { requireRole } from "@/lib/dal";
 import {
   getEquipmentAdminDetail,
   getEquipmentFilterOptions,
@@ -11,13 +11,7 @@ interface EditEquipmentPageProps {
 }
 
 export default async function EditEquipmentPage({ params }: EditEquipmentPageProps) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-
-  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard");
-  }
+  await requireRole("super_admin", "admin", "manager", "marketing");
 
   const { id } = await params;
   const [model, filterOptions] = await Promise.all([

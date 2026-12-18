@@ -26,12 +26,38 @@ import {
   exportClientsToCSV,
   exportClientsToPDF,
 } from "@/lib/utils/clients-export";
-import { serializeClientFilter, type ClientDirectoryFilter } from "@reachinternational/utils";
+import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  mergeHybridSearchDisplay,
+  normalizeSearchQuery,
+  serializeClientFilter,
+  type ClientDirectoryFilter,
+} from "@reachinternational/utils";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import { ClientsHeader } from "./ClientsHeader";
 import { ClientsTable } from "./ClientsTable";
 import { MobileClientCard } from "./MobileClientCard";
 import { MobileClientCardSkeletonList } from "./ClientsSkeletons";
+
+function extractClientSearchFields(c: CRMClient) {
+  return [
+    c.company_name,
+    c.client_id,
+    c.code,
+    c.contact_person,
+    c.phone,
+    c.gstin,
+    c.pan_number,
+    c.city,
+    c.district,
+    c.state,
+    c.address,
+    c.street,
+    c.pincode,
+    c.billing_city,
+    c.billing_state,
+  ];
+}
 
 interface ClientQueryCacheEntry {
   clients: CRMClient[];
@@ -353,7 +379,11 @@ export function ClientsCoordinatorClient({
   const [currentPageSize, setCurrentPageSize] = useState<number>(pageSize);
   const [currentStatus, setCurrentStatus] = useState<"all" | "active" | "inactive">(statusParam);
   const [currentSearch, setCurrentSearch] = useState<string>(searchParam);
+  const [resolvedSearchQuery, setResolvedSearchQuery] = useState<string | null>(() =>
+    searchParam.trim() ? searchParam.trim() : null
+  );
   const [localSearchTerm, setLocalSearchTerm] = useState<string>(searchParam);
+  const lastWrittenSearchRef = useRef<string>(searchParam);
   const [currentCity, setCurrentCity] = useState<string>(cityParam);
   const [currentShiftType, setCurrentShiftType] = useState<"all" | "fixed" | "variable">(shiftTypeParam);
   const [currentMachineType, setCurrentMachineType] = useState<"all" | "fixed" | "variable">(machineTypeParam);
@@ -362,10 +392,15 @@ export function ClientsCoordinatorClient({
   const [isTabLoading, setIsTabLoading] = useState<boolean>(false);
 
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const queryAbortRef = useRef<AbortController | null>(null);
+  const querySeqRef = useRef(0);
+  const baseClientsRef = useRef<CRMClient[]>(!searchParam.trim() ? initialClients : []);
+  const [seenClientsPool, setSeenClientsPool] = useState<CRMClient[]>(initialClients);
 
   useEffect(() => {
     return () => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      if (queryAbortRef.current) queryAbortRef.current.abort();
     };
   }, []);
 
@@ -391,8 +426,16 @@ export function ClientsCoordinatorClient({
   // C9: In-memory session query cache for 0ms sub-tab restorations
   const queryCacheRef = useRef<Map<string, ClientQueryCacheEntry>>(new Map());
 
-  // Synchronize state when SSR props update and seed initial query cache
+  // Synchronize state ONLY when real SSR props change — ignore Next.js async
+  // useSearchParams() echoes triggered by our own window.history.replaceState().
+  const initialClientsPropRef = useRef(initialClients);
   useEffect(() => {
+    const propsChanged = initialClients !== initialClientsPropRef.current;
+    if (!propsChanged && normalizeSearchQuery(searchParam) === normalizeSearchQuery(lastWrittenSearchRef.current)) {
+      return;
+    }
+    initialClientsPropRef.current = initialClients;
+    lastWrittenSearchRef.current = searchParam;
     setClients(initialClients);
     setMobileClientsList(initialClients);
     setMobilePage(page);
@@ -403,12 +446,16 @@ export function ClientsCoordinatorClient({
     setCurrentPageSize(pageSize);
     setCurrentStatus(statusParam);
     setCurrentSearch(searchParam);
+    setResolvedSearchQuery(searchParam.trim() ? searchParam.trim() : null);
     setLocalSearchTerm(searchParam);
     setCurrentCity(cityParam);
     setCurrentShiftType(shiftTypeParam);
     setCurrentMachineType(machineTypeParam);
     setCurrentSort(sortParam);
     setCurrentOrder(orderParam);
+    if (!searchParam.trim()) {
+      baseClientsRef.current = initialClients;
+    }
 
     // Seed query cache with initial dataset
     const initialFilter: ClientDirectoryFilter = {
@@ -507,12 +554,66 @@ export function ClientsCoordinatorClient({
     return isDesktop ? "table" : "cards";
   }, [viewMode, isDesktop]);
 
+  useEffect(() => {
+    const incoming = [...clients, ...baseClientsRef.current];
+    if (incoming.length === 0) return;
+    setSeenClientsPool((prev) => {
+      const map = new Map<string, CRMClient>();
+      for (const item of incoming) map.set(item.id, item);
+      for (const item of prev) {
+        if (map.size >= 1000) break;
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+      return Array.from(map.values());
+    });
+  }, [clients]);
+
+  const hybridSearch = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: localSearchTerm,
+        committedQuery: currentSearch,
+        baseItems: clients,
+        cachedPool: [...mobileClientsList, ...seenClientsPool],
+        serverItems: resolvedSearchQuery ? clients : null,
+        serverQuery: resolvedSearchQuery,
+        extractSearchFields: extractClientSearchFields,
+        getId: (c) => c.id,
+      }),
+    [localSearchTerm, currentSearch, clients, mobileClientsList, seenClientsPool, resolvedSearchQuery]
+  );
+
+  const isSearchActive = hybridSearch.isSearchActive;
+  const hasServerSyncForCurrent =
+    isSearchActive &&
+    normalizeSearchQuery(resolvedSearchQuery) === normalizeSearchQuery(localSearchTerm);
+  const isTypingPendingSync =
+    isSearchActive && normalizeSearchQuery(localSearchTerm) !== normalizeSearchQuery(currentSearch);
+
+  const displayedTableClients = useMemo(
+    () => (isSearchActive ? hybridSearch.displayItems : clients),
+    [isSearchActive, hybridSearch.displayItems, clients]
+  );
+
   const displayedCardsClients = useMemo(() => {
+    if (isSearchActive) {
+      return hybridSearch.displayItems;
+    }
     if (isDesktop && viewMode === "cards") {
       return clients;
     }
     return mobileClientsList;
-  }, [isDesktop, viewMode, clients, mobileClientsList]);
+  }, [isSearchActive, hybridSearch.displayItems, isDesktop, viewMode, clients, mobileClientsList]);
+
+  const isAwaitingFirstSearchHit =
+    isSearchActive &&
+    displayedTableClients.length === 0 &&
+    (isTabLoading || isTypingPendingSync);
+  const activeDisplayTotal = hasServerSyncForCurrent
+    ? totalCount
+    : isSearchActive
+    ? displayedTableClients.length
+    : totalCount;
 
   const currentSortKey = useMemo(() => {
     if (currentSort === "company_name") {
@@ -749,6 +850,7 @@ export function ClientsCoordinatorClient({
 
       const qs = params.toString();
       const newUrl = qs ? `${pathname}?${qs}` : pathname;
+      lastWrittenSearchRef.current = updates.search ?? "";
       window.history.replaceState(null, "", newUrl);
     },
     [pathname]
@@ -758,12 +860,29 @@ export function ClientsCoordinatorClient({
 
   const executeFilterQuery = useCallback(
     async (nextFilter: ClientDirectoryFilter) => {
+      const filterChanged =
+        (nextFilter.status !== undefined && nextFilter.status !== currentStatus) ||
+        (nextFilter.city !== undefined && nextFilter.city !== currentCity) ||
+        (nextFilter.shiftType !== undefined && nextFilter.shiftType !== currentShiftType) ||
+        (nextFilter.machineType !== undefined && nextFilter.machineType !== currentMachineType);
+      if (filterChanged) {
+        baseClientsRef.current = [];
+        setSeenClientsPool([]);
+        setMobileClientsList([]);
+      }
+
       const cacheKey = serializeClientFilter(nextFilter);
       const cached = queryCacheRef.current.get(cacheKey);
 
       if (cached && Date.now() - cached.timestamp < 60000) {
+        if (queryAbortRef.current) queryAbortRef.current.abort();
+        querySeqRef.current++;
+        setIsTabLoading(false);
         setClients(cached.clients);
         setMobileClientsList(cached.clients);
+        if (!nextFilter.search?.trim()) {
+          baseClientsRef.current = cached.clients;
+        }
         setMobilePage(cached.page);
         setMobileHasMore(cached.page < cached.totalPages);
         setLoadMoreMobileError(null);
@@ -773,6 +892,7 @@ export function ClientsCoordinatorClient({
         if (nextFilter.status) setCurrentStatus(nextFilter.status);
         if (nextFilter.search !== undefined) {
           setCurrentSearch(nextFilter.search);
+          setResolvedSearchQuery(nextFilter.search.trim() || null);
           setLocalSearchTerm(nextFilter.search);
         }
         if (nextFilter.city !== undefined) setCurrentCity(nextFilter.city);
@@ -784,47 +904,105 @@ export function ClientsCoordinatorClient({
         return;
       }
 
+      if (queryAbortRef.current) {
+        queryAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      queryAbortRef.current = controller;
+      const seqId = ++querySeqRef.current;
+
       setIsTabLoading(true);
       try {
-        const res = await getClientListAction(nextFilter);
-        if (res.success && res.data) {
-          const entry: ClientQueryCacheEntry = {
-            clients: res.data.clients,
-            total: res.data.total,
-            page: res.data.page,
-            pageSize: res.data.pageSize,
-            totalPages: res.data.totalPages,
-            timestamp: Date.now(),
-          };
-          queryCacheRef.current.set(cacheKey, entry);
-          setClients(entry.clients);
-          setMobileClientsList(entry.clients);
-          setMobilePage(entry.page);
-          setMobileHasMore(entry.page < entry.totalPages);
-          setLoadMoreMobileError(null);
-          setTotalCount(entry.total);
-          setCurrentPage(entry.page);
-          setCurrentPageSize(entry.pageSize);
-          if (nextFilter.status) setCurrentStatus(nextFilter.status);
-          if (nextFilter.search !== undefined) {
-            setCurrentSearch(nextFilter.search);
-            setLocalSearchTerm(nextFilter.search);
-          }
-          if (nextFilter.city !== undefined) setCurrentCity(nextFilter.city);
-          if (nextFilter.shiftType !== undefined) setCurrentShiftType(nextFilter.shiftType);
-          if (nextFilter.machineType !== undefined) setCurrentMachineType(nextFilter.machineType);
-          if (nextFilter.sortField) setCurrentSort(nextFilter.sortField);
-          if (nextFilter.sortOrder) setCurrentOrder(nextFilter.sortOrder);
-          syncUrl(nextFilter);
+        const apiParams = new URLSearchParams({
+          page: String(nextFilter.page || 1),
+          pageSize: String(nextFilter.pageSize || 10),
+        });
+        if (nextFilter.search?.trim()) apiParams.set("search", nextFilter.search.trim());
+        if (nextFilter.status && nextFilter.status !== "all") apiParams.set("status", nextFilter.status);
+        if (nextFilter.city && nextFilter.city !== "all") apiParams.set("city", nextFilter.city);
+        if (nextFilter.shiftType && nextFilter.shiftType !== "all") {
+          apiParams.set("shiftType", nextFilter.shiftType);
         }
-      } catch (err: any) {
-        console.error("Error executing client directory query:", err);
-        toast("error", "Failed to filter clients", err.message || "An unexpected error occurred.");
+        if (nextFilter.machineType && nextFilter.machineType !== "all") {
+          apiParams.set("machineType", nextFilter.machineType);
+        }
+        if (nextFilter.sortField) apiParams.set("sortField", nextFilter.sortField);
+        if (nextFilter.sortOrder) apiParams.set("sortOrder", nextFilter.sortOrder);
+
+        const response = await fetch(`/api/search/clients?${apiParams.toString()}`, {
+          method: "GET",
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error(`Failed to query clients (${response.status})`);
+        }
+
+        const data = (await response.json()) as {
+          clients: CRMClient[];
+          total: number;
+          page: number;
+          pageSize: number;
+          totalPages: number;
+        };
+
+        if (controller.signal.aborted || seqId !== querySeqRef.current) return;
+
+        const entry: ClientQueryCacheEntry = {
+          clients: data.clients ?? [],
+          total: data.total ?? 0,
+          page: data.page ?? 1,
+          pageSize: data.pageSize ?? 10,
+          totalPages: data.totalPages ?? 0,
+          timestamp: Date.now(),
+        };
+        queryCacheRef.current.set(cacheKey, entry);
+        if (!nextFilter.search?.trim()) {
+          baseClientsRef.current = entry.clients;
+        }
+        setClients(entry.clients);
+        setMobileClientsList(entry.clients);
+        setMobilePage(entry.page);
+        setMobileHasMore(entry.page < entry.totalPages);
+        setLoadMoreMobileError(null);
+        setTotalCount(entry.total);
+        setCurrentPage(entry.page);
+        setCurrentPageSize(entry.pageSize);
+        if (nextFilter.status) setCurrentStatus(nextFilter.status);
+        if (nextFilter.search !== undefined) {
+          setCurrentSearch(nextFilter.search);
+          setResolvedSearchQuery(nextFilter.search.trim() || null);
+          if (nextFilter.search === "") {
+            setLocalSearchTerm("");
+          }
+        }
+        if (nextFilter.city !== undefined) setCurrentCity(nextFilter.city);
+        if (nextFilter.shiftType !== undefined) setCurrentShiftType(nextFilter.shiftType);
+        if (nextFilter.machineType !== undefined) setCurrentMachineType(nextFilter.machineType);
+        if (nextFilter.sortField) setCurrentSort(nextFilter.sortField);
+        if (nextFilter.sortOrder) setCurrentOrder(nextFilter.sortOrder);
+        syncUrl(nextFilter);
+      } catch (err: unknown) {
+        const isAbort =
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError");
+        if (!isAbort && seqId === querySeqRef.current) {
+          console.error("Error executing client directory query:", err);
+          toast(
+            "error",
+            "Failed to filter clients",
+            err instanceof Error ? err.message : "An unexpected error occurred."
+          );
+        }
       } finally {
-        setIsTabLoading(false);
+        if (!controller.signal.aborted && seqId === querySeqRef.current) {
+          setIsTabLoading(false);
+        }
       }
     },
-    [syncUrl]
+    [currentStatus, currentCity, currentShiftType, currentMachineType, syncUrl, toast]
   );
 
   // Listen to popstate (browser back/forward button navigation)
@@ -1033,19 +1211,24 @@ export function ClientsCoordinatorClient({
       if (searchTimerRef.current) {
         clearTimeout(searchTimerRef.current);
       }
+      const nextFilter: ClientDirectoryFilter = {
+        status: currentStatus,
+        search: newSearch,
+        city: currentCity,
+        shiftType: currentShiftType,
+        machineType: currentMachineType,
+        sortField: currentSort,
+        sortOrder: currentOrder,
+        page: 1,
+        pageSize: currentPageSize,
+      };
+      if (!newSearch.trim()) {
+        executeFilterQuery(nextFilter);
+        return;
+      }
       searchTimerRef.current = setTimeout(() => {
-        executeFilterQuery({
-          status: currentStatus,
-          search: newSearch,
-          city: currentCity,
-          shiftType: currentShiftType,
-          machineType: currentMachineType,
-          sortField: currentSort,
-          sortOrder: currentOrder,
-          page: 1,
-          pageSize: currentPageSize,
-        });
-      }, 350);
+        executeFilterQuery(nextFilter);
+      }, DEFAULT_SEARCH_DEBOUNCE_MS);
     },
     [executeFilterQuery, currentStatus, currentCity, currentShiftType, currentMachineType, currentSort, currentOrder, currentPageSize]
   );
@@ -1254,7 +1437,10 @@ export function ClientsCoordinatorClient({
 
   const handleResetAllFilters = useCallback(() => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (queryAbortRef.current) queryAbortRef.current.abort();
     setLocalSearchTerm("");
+    setCurrentSearch("");
+    setResolvedSearchQuery(null);
     executeFilterQuery({
       status: "all",
       search: "",
@@ -1519,6 +1705,13 @@ export function ClientsCoordinatorClient({
         onResetFilters={handleResetAllFilters}
         onSubmitSearch={handleSearchSubmit}
         isLoading={isPending || isTabLoading}
+        searchStatusHint={
+          isSearchActive
+            ? isTabLoading
+              ? "Syncing..."
+              : `${activeDisplayTotal} ${activeDisplayTotal === 1 ? "match" : "matches"}`
+            : undefined
+        }
         actions={
           <div className="flex items-center gap-2">
             {/* View Switcher is strictly hidden on mobile viewports (≤640px) */}
@@ -1725,11 +1918,11 @@ export function ClientsCoordinatorClient({
         /* Table Only View */
         <div className="w-full">
           <ClientsTable
-            clients={clients}
-            total={totalCount}
-            page={currentPage}
+            clients={displayedTableClients}
+            total={activeDisplayTotal}
+            page={hasServerSyncForCurrent ? currentPage : isSearchActive ? 1 : currentPage}
             pageSize={currentPageSize}
-            isPending={isPending || isTabLoading}
+            isPending={isPending || (isSearchActive ? isAwaitingFirstSearchHit : isTabLoading)}
             canManageClients={canManageClients}
             sortField={currentSort}
             sortOrder={currentOrder}
@@ -1749,7 +1942,7 @@ export function ClientsCoordinatorClient({
         /* Cards Only View */
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-            {isPending || isTabLoading ? (
+            {isPending || (isSearchActive ? isAwaitingFirstSearchHit : isTabLoading) ? (
               <MobileClientCardSkeletonList count={currentPageSize} />
             ) : displayedCardsClients.length === 0 ? (
               <div className="col-span-full py-12 px-4 text-center rounded-2xl border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] flex flex-col items-center justify-center gap-3">

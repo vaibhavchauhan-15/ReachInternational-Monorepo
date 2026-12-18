@@ -308,7 +308,7 @@ export function LiquidMetalButton({
               <>
                 <span
                   style={{
-                    fontSize: '13.5px',
+                    fontSize: 'calc(13.5px * var(--font-scale, 1))',
                     color: '#ffffff',
                     fontWeight: 600,
                     letterSpacing: '-0.01em',

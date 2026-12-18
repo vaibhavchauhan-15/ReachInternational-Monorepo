@@ -8,7 +8,6 @@ import { OperatorEntryClient } from "@/components/operations/entry/OperatorEntry
 import { MonitorSection } from "@/components/operations/monitor/MonitorSection";
 import { MonitorSkeleton } from "@/components/operations/monitor/MonitorSkeleton";
 import {
-  monitorStateKey,
   parseMonitorTab,
   parseMonitorUrlState,
   type MonitorSearchParams,
@@ -53,12 +52,10 @@ export default async function OperationsPage(props: {
     );
   }
 
-  // Supervisors+ stream the roster inside a Suspense boundary keyed by the DATE / FILTER
-  // tuple. `page` is deliberately excluded: a Load more keeps the mounted table, appends
-  // the next window and shows a loading-more row instead of blanking to the skeleton.
-  // The skeleton shares the loaded layout geometry, so date/filter swaps are CLS 0.
-  // Operators are NOT fetched eagerly: the assign dialog lazy-loads them on first open.
-  const suspenseKey = monitorStateKey({ ...state, page: 1 });
+  // Supervisors+ stream the roster inside a Suspense boundary keyed ONLY by DATE
+  // so typing in Search or switching status/client/shift/sort/page NEVER unmounts
+  // the mounted toolbar/input or flashes back to MonitorSkeleton.
+  const suspenseKey = state.date ?? "today";
   return (
     <OperationsClient userRole={user.role}>
       <Suspense key={suspenseKey} fallback={<MonitorSkeleton />}>

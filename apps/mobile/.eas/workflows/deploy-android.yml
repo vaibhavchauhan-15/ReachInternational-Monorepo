@@ -3,7 +3,7 @@ name: Deploy Android to Play Store (Internal Track)
 on:
   push:
     branches:
-      - main
+      - release/**
     paths:
       - apps/mobile/**
       - packages/**
@@ -12,11 +12,14 @@ on:
 
 jobs:
   quality_gate:
-    name: Quality Gate & Typecheck
+    name: Quality Gate, Typecheck & Mobile Tests
     steps:
       - uses: eas/checkout
       - uses: eas/install_node_modules
+      - run: pnpm qa:secrets
       - run: pnpm typecheck
+      - run: pnpm --filter @reachinternational/mobile test
+      - run: pnpm --filter @reachinternational/mobile test:all
 
   build_android:
     name: Build Production Android AAB

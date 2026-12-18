@@ -8,10 +8,11 @@ import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { toneColors, withAlpha, type Tone } from '../../../lib/theming/tone';
 import { toHref } from '../../../lib/routing/dashboardRoutes';
+import { haptics } from '../../../lib/haptics';
 import type { DashboardAlert } from '@reachinternational/types';
 import {
   AlertCircle,
@@ -50,16 +51,21 @@ const resolveAppRoute = (url?: string): string | null => {
 };
 
 export const AlertItem: React.FC<{ alert: DashboardAlert }> = ({ alert }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
   const severity = severityTones[alert.severity] ? alert.severity : 'info';
-  const tone = toneColors(severityTones[severity], theme.colors);
+  const tone = toneColors(severityTones[severity], colors);
   const Icon = severityIcons[severity];
 
   const targetRoute = resolveAppRoute(alert.actionUrl);
 
   const handlePress = () => {
     if (targetRoute) {
+      try {
+        haptics.tap();
+      } catch {
+        // ignore
+      }
       router.push(toHref(targetRoute));
     }
   };
@@ -67,25 +73,25 @@ export const AlertItem: React.FC<{ alert: DashboardAlert }> = ({ alert }) => {
   return (
     <Card
       onPress={targetRoute ? handlePress : undefined}
-      className="p-3.5 rounded-2xl flex-row items-start justify-between"
-      style={[styles.card, { backgroundColor: tone.soft, borderColor: withAlpha(tone.fg, 0.3) }]}
+      className="p-3.5 rounded-xl flex-row items-start justify-between"
+      style={[styles.card, { backgroundColor: tone.soft, borderColor: withAlpha(tone.fg, 0.25) }]}
     >
       <View style={styles.leftRow}>
- <View style={[styles.iconContainer, { backgroundColor: tone.bg }]}>
- <Icon size={18} color={tone.fg} />
- </View>
+        <View style={[styles.iconContainer, { backgroundColor: tone.bg }]}>
+          <Icon size={16} color={tone.fg} />
+        </View>
         <View style={styles.textContainer}>
           <Text
             variant="subheading"
             weight="semibold"
- style={[styles.alertTitle, { color: theme.colors.ink }]}
+            style={[styles.alertTitle, { color: colors.ink }]}
           >
             {alert.title}
           </Text>
           {alert.description ? (
             <Text
               variant="caption"
- style={[styles.alertDesc, { color: theme.colors.body }]}
+              style={[styles.alertDesc, { color: colors.body }]}
               numberOfLines={2}
             >
               {alert.description}
@@ -96,7 +102,7 @@ export const AlertItem: React.FC<{ alert: DashboardAlert }> = ({ alert }) => {
 
       {targetRoute ? (
         <View style={styles.arrowContainer}>
-          <ArrowUpRight size={16} color={tone.fg} />
+          <ArrowUpRight size={15} color={tone.fg} />
         </View>
       ) : null}
     </Card>
@@ -105,18 +111,18 @@ export const AlertItem: React.FC<{ alert: DashboardAlert }> = ({ alert }) => {
 
 export const AlertWidget: React.FC<AlertWidgetProps> = ({
   alerts,
-  title = 'ALERT',
+  title = 'Operational Alerts',
   showCount = false,
   style,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
 
   if (!alerts || alerts.length === 0) return null;
 
   return (
     <View style={[styles.container, style]}>
       {title ? (
-        <Text variant="caption" weight="semibold" style={[styles.eyebrowHeader, { color: theme.colors.mute }]}>
+        <Text variant="mono" weight="semibold" style={[styles.eyebrowHeader, { color: colors.mute }]}>
           {title}
           {showCount ? ` (${alerts.length})` : ''}
         </Text>
@@ -138,8 +144,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    minHeight: 44,
     padding: spacingNumeric.sm + 4,
-    borderRadius: radiusNumeric.lg,
+    borderRadius: radiusNumeric.md,
     borderWidth: 1,
   },
   eyebrowHeader: {
@@ -158,7 +165,7 @@ const styles = StyleSheet.create({
   iconContainer: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: radiusNumeric.sm + 2,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,

@@ -21,7 +21,7 @@ import {
   SettingsSection,
 } from '../../../../components/settings';
 import { supabase } from '../../../../lib/supabase';
-import { getAppUrl } from '../../../../lib/env';
+import { getAppUrl, getResetPasswordRedirectUrl } from '../../../../lib/env';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 import {
   Mail,
@@ -80,23 +80,36 @@ export default function AccountForgotPasswordScreen() {
         body: JSON.stringify({ email: trimmedEmail }),
       }).catch(() => null);
 
-      if (response && response.ok) {
+      if (response) {
         const data = await response.json().catch(() => ({}));
-        haptics.confirm();
-        setSuccessMessage(data.message || 'Password reset instructions have been sent to your email.');
-        toast('success', 'Reset Link Sent', 'Password reset instructions have been sent.');
-      } else {
-        // Fallback directly to Supabase Auth
-        const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail);
-        if (sbError) {
-          haptics.reject();
-          setFieldError(sbError.message || 'Unable to send reset instructions.');
-          toast('error', 'Reset Failed', sbError.message || 'Unable to send reset email.');
-        } else {
+        if (response.ok && data.success) {
           haptics.confirm();
-          setSuccessMessage('Password reset instructions have been sent to your email.');
+          setSuccessMessage(data.message || 'Password reset instructions have been sent to your email.');
           toast('success', 'Reset Link Sent', 'Password reset instructions have been sent.');
+          return;
         }
+        // Only fall back to direct Supabase call on 5xx server failure; never bypass 4xx security checks
+        if (response.status < 500) {
+          haptics.reject();
+          const errMsg = data.error || data.message || 'Unable to send reset instructions.';
+          setFieldError(errMsg);
+          toast('error', 'Reset Failed', errMsg);
+          return;
+        }
+      }
+
+      // Network or 5xx server fallback directly to Supabase Auth with authoritative redirectTo
+      const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo: getResetPasswordRedirectUrl(),
+      });
+      if (sbError) {
+        haptics.reject();
+        setFieldError(sbError.message || 'Unable to send reset instructions.');
+        toast('error', 'Reset Failed', sbError.message || 'Unable to send reset email.');
+      } else {
+        haptics.confirm();
+        setSuccessMessage('Password reset instructions have been sent to your email.');
+        toast('success', 'Reset Link Sent', 'Password reset instructions have been sent.');
       }
     } catch (err: any) {
       haptics.reject();

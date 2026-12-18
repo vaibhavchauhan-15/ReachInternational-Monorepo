@@ -196,7 +196,7 @@ assert(settingsHub.includes('ConfirmDialog'), 'Settings index must import Confir
 assert(settingsHub.includes('signOut'), 'Settings index must call signOut()');
 assert(settingsHub.includes('variant="danger"'), 'Sign Out button must use variant="danger"');
 assert(settingsHub.includes('appVersion'), 'Settings index must define appVersion');
-assert(settingsHub.includes('Version ${appVersion}'), 'Settings index must display Version ${appVersion}');
+assert(settingsHub.includes('Version {appVersion}'), 'Settings index must display Version {appVersion} footer');
 assert(settingsHub.includes('router.push(\'/settings/account\''), 'Links to /settings/account');
 assert(settingsHub.includes('router.push(\'/settings/notifications\''), 'Links to /settings/notifications');
 assert(settingsHub.includes('router.push(\'/settings/preferences\''), 'Links to /settings/preferences');
@@ -284,29 +284,35 @@ assert(sectionContent.includes('weight="semibold"'), 'SettingsSection must use s
 assert(sectionContent.includes('title.toUpperCase()'), 'SettingsSection must uppercase section titles');
 console.log('  ✓ SettingsSection uses variant="caption" weight="semibold" title.toUpperCase()');
 
-// 3. Notifications Screen: Removed Status Badge & Small Informative Heading
+// 3. Notifications Screen: Streamlined Enable Push Toggle & Short Descriptions
 assert(!notifsScreen.includes('<Badge'), 'Notifications master push card must not render redundant status badge');
-assert(notifsScreen.includes('OPERATIONAL ALERT CHANNELS'), 'Notifications screen must have small informative section title');
-assert(notifsScreen.includes('Configure real-time push alerts'), 'Notifications screen must have informative section subtitle');
-console.log('  ✓ Notifications screen removed status badge and implemented small, informative section heading');
+assert(notifsScreen.includes('Enable Push Notifications'), 'Notifications screen must expose Enable Push Notifications control');
+assert(!notifsScreen.includes('Configure real-time push alerts'), 'Notifications screen must omit removed OPERATIONAL ALERT CHANNELS subtitle');
+assert(notifsScreen.includes('OPERATIONAL ALERT CHANNELS'), 'Notifications screen must include OPERATIONAL ALERT CHANNELS section title');
+console.log('  ✓ Notifications screen uses Enable Push Notifications toggle and streamlined channels');
 
-// 4. About Screen: App Identity Banner & Categorized Sections
+// 4. About Screen: Streamlined Hub without Removed Identity Banner or Section Subtitles
+assert(!aboutIndex.includes('heroCard'), 'About screen must omit removed app identity banner card');
+assert(!aboutIndex.includes('Release notes, corporate background'), 'About screen must omit removed APPLICATION & RELEASE subtitle');
 assert(aboutIndex.includes('APPLICATION & RELEASE'), 'About screen must include APPLICATION & RELEASE section');
 assert(aboutIndex.includes('GOVERNANCE & COMPLIANCE'), 'About screen must include GOVERNANCE & COMPLIANCE section');
 assert(aboutIndex.includes('SUPPORT & OPERATIONS'), 'About screen must include SUPPORT & OPERATIONS section');
-assert(aboutIndex.includes('heroCard'), 'About screen must render app identity banner card');
-console.log('  ✓ About screen includes identity banner and 3 small informative sections');
+console.log('  ✓ About screen omits identity banner and section subtitles with clean categorized sections');
 
-// 5. Account Screen: Profile Identity Card & Categorized Sections
-assert(accountIndex.includes('profileCard'), 'Account screen must render profile identity card');
-assert(accountIndex.includes('PROFILE & CREDENTIALS'), 'Account screen must include PROFILE & CREDENTIALS section');
+// 5. Account Screen: Streamlined Hub without Removed Profile Card or PROFILE & CREDENTIALS Header
+assert(!accountIndex.includes('profileCard'), 'Account screen must omit removed profile identity header card');
+assert(!accountIndex.includes('PROFILE & CREDENTIALS'), 'Account screen must omit removed PROFILE & CREDENTIALS section');
 assert(accountIndex.includes('DANGER ZONE'), 'Account screen must include DANGER ZONE section');
-console.log('  ✓ Account screen includes profile identity card and structured sections');
+console.log('  ✓ Account screen omits removed profile header and PROFILE & CREDENTIALS heading');
 
-// 6. Preferences Screen: Categorized Sections & Ergonomics
-assert(prefsScreen.includes('APPEARANCE & TYPOGRAPHY'), 'Preferences screen must include APPEARANCE & TYPOGRAPHY section');
-assert(prefsScreen.includes('TACTILE & TOUCH ERGONOMICS'), 'Preferences screen must include TACTILE & TOUCH ERGONOMICS section');
-console.log('  ✓ Preferences screen structured into appearance and tactile ergonomics sections');
+// 6. Preferences Screen: Streamlined 3-Card Layout & Responsive Short Copy (Web/Mobile Parity)
+assert(!prefsScreen.includes('APPEARANCE & TYPOGRAPHY'), 'Preferences screen must omit removed APPEARANCE & TYPOGRAPHY header');
+assert(!prefsScreen.includes('TACTILE & TOUCH ERGONOMICS'), 'Preferences screen must omit removed TACTILE & TOUCH ERGONOMICS header');
+assert(prefsScreen.includes('Choose Light, Dark, or System'), 'Preferences screen must show concise Theme Mode description');
+assert(prefsScreen.includes('Adjust display text size'), 'Preferences screen must show concise Font Size description');
+assert(prefsScreen.includes('Tactile vibration on taps'), 'Preferences screen must show concise Haptic Feedback description');
+assert(prefsScreen.includes('minWidth: 0'), 'Preferences screen textColumn must guard against narrow mobile overflow');
+console.log('  ✓ Preferences screen matches streamlined 3-card layout and responsive copy parity');
 
 console.log('\n======================================================');
 console.log('✅ ALL SETTINGS & NAVIGATION VERIFICATION CHECKS PASSED!');

@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,7 +10,20 @@ import {
   AnimatedX,
 } from "./animated-icons";
 import { Search, ChevronDown, Trash2 } from "lucide-react";
+import { filterItemsBySearch } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+
+function extractClientOptionFields(c: ClientSelectItem) {
+  return [
+    c.client_name || c.name,
+    c.company_name,
+    c.client_id || c.code,
+    c.city,
+    c.district,
+    c.state,
+    c.street || c.address,
+  ];
+}
 
 export interface ClientSelectItem {
   id: string;
@@ -122,21 +137,12 @@ export function ClientSelect({
   // Search filter matching client name, company name, code, client_id, city, state, address
   const filteredClients = useMemo(() => {
     if (!searchQuery.trim()) return clients;
-    const q = searchQuery.toLowerCase().trim();
-    return clients.filter((c) => {
-      const nameMatch = (c.client_name || c.name)?.toLowerCase().includes(q);
-      const companyMatch = c.company_name?.toLowerCase().includes(q);
-      const codeMatch = (c.client_id || c.code)?.toLowerCase().includes(q);
-      const cityMatch = c.city?.toLowerCase().includes(q);
-      const stateMatch = c.state?.toLowerCase().includes(q);
-      const addressMatch = (c.street || c.address)?.toLowerCase().includes(q);
-      const districtMatch = c.district?.toLowerCase().includes(q);
-      return nameMatch || companyMatch || codeMatch || cityMatch || stateMatch || districtMatch || addressMatch;
-    });
+    return filterItemsBySearch(clients, searchQuery, extractClientOptionFields);
   }, [clients, searchQuery]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -148,6 +154,7 @@ export function ClientSelect({
   };
 
   const handleSelect = (clientId: string) => {
+    haptics.select();
     if (clientId === "all") {
       onChange("all", null);
     } else {
@@ -162,6 +169,7 @@ export function ClientSelect({
     if (e && "stopPropagation" in e) {
       e.stopPropagation();
     }
+    haptics.tap();
     onChange(allowAll ? "all" : "", null);
     setSearchQuery("");
     // After delete show clients dropdown as requested

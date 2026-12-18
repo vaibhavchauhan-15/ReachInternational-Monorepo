@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/dal";
 import { getSlimEquipmentList } from "@/lib/queries/rfq";
 import { getEquipmentCategories } from "@/lib/queries/equipment";
 import { ManualRfqClient } from "./ManualRfqClient";
+import NewRfqLoading from "./loading";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -15,6 +17,14 @@ export const metadata: Metadata = {
 export default async function NewManualRfqPage() {
   await requireRole("super_admin", "admin", "sales");
 
+  return (
+    <Suspense fallback={<NewRfqLoading />}>
+      <NewManualRfqContent />
+    </Suspense>
+  );
+}
+
+async function NewManualRfqContent() {
   const [slimEquipment, categories] = await Promise.all([
     getSlimEquipmentList(),
     getEquipmentCategories(),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { User } from "@/lib/types/database";
+import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 import { AppSidebar, SIDEBAR_WIDTH_EXPANDED, SIDEBAR_WIDTH_COLLAPSED } from "@/components/layout/AppSidebar";
 import { BottomNav } from "@/components/navigation/BottomNav";
 import { MobileRouteTransitionShell } from "@/components/navigation/MobileRouteTransitionShell";
@@ -17,7 +17,7 @@ export function AppShellClient({
   defaultCollapsed = false,
   children,
 }: {
-  user: User;
+  user: ClientShellUser;
   defaultCollapsed?: boolean;
   children: React.ReactNode;
 }) {
@@ -45,33 +45,21 @@ export function AppShellClient({
       const saved = localStorage.getItem("reachinternational_sidebar_collapsed");
       if (saved !== null) {
         const isSavedCollapsed = saved === "true";
-        document.cookie = `reachinternational_sidebar_collapsed=${isSavedCollapsed}; path=/; max-age=31536000; SameSite=Lax`;
-        if (isSavedCollapsed !== collapsed) {
+        if (isSavedCollapsed !== defaultCollapsed) {
+          document.cookie = `reachinternational_sidebar_collapsed=${isSavedCollapsed}; path=/; max-age=31536000; SameSite=Lax`;
           // eslint-disable-next-line react-hooks/set-state-in-effect
           setCollapsed(isSavedCollapsed);
         }
       } else {
         localStorage.setItem("reachinternational_sidebar_collapsed", String(defaultCollapsed));
-        document.cookie = `reachinternational_sidebar_collapsed=${defaultCollapsed}; path=/; max-age=31536000; SameSite=Lax`;
       }
     } catch {
       // ignore
     }
-
-    // Enable smooth animations for user-initiated clicks only after initial hydration & paint
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setIsInteractive(true);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      if (raf2) cancelAnimationFrame(raf2);
-    };
-  }, [defaultCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [defaultCollapsed]);
 
   const toggleSidebar = useCallback(() => {
+    setIsInteractive(true);
     setCollapsed((prev) => {
       const next = !prev;
       saveSidebarState(next);
@@ -80,6 +68,7 @@ export function AppShellClient({
   }, [saveSidebarState]);
 
   const setCollapsedState = useCallback((collapsedValue: boolean) => {
+    setIsInteractive(true);
     setCollapsed(collapsedValue);
     saveSidebarState(collapsedValue);
   }, [saveSidebarState]);
@@ -130,7 +119,7 @@ export function AppShellClient({
           <main
             id="main-content"
             data-primary-scroll="true"
-            className="flex-1 w-full max-w-full px-3 sm:px-6 pt-2 md:pt-5 pb-28 md:pb-20"
+            className="flex-1 w-full min-w-0 max-w-full px-3 sm:px-6 pt-2 md:pt-5 pb-28 md:pb-20"
           >
             <MobileRouteTransitionShell>
               {children}

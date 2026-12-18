@@ -20,6 +20,11 @@ import {
   normalizeOperationsSearchTerm,
   operationsSearchPattern,
   buildOperationsSearchOrClause,
+  buildSmartSearchTokenClauses,
+  getEffectiveOperationsStatus,
+  summarizeRoster,
+  toTodayShiftSummary,
+  type OperationsStatus,
 } from '@reachinternational/utils';
 import type {
   OperatorEntryContext,
@@ -454,6 +459,16 @@ export function useOperationsLogs(rawFilters?: RawOperationsFilterInput, enabled
         if (normalized.locationId) {
           query = query.eq('location', normalized.locationId);
         }
+        if (normalized.search) {
+          const clauses = buildSmartSearchTokenClauses(
+            normalized.search,
+            ['remarks', 'location', 'shift', 'shift_code'],
+            { prefixColumns: ['shift', 'shift_code'] }
+          );
+          for (const clause of clauses) {
+            query = query.or(clause);
+          }
+        }
         const fromIndex = (normalized.page - 1) * normalized.pageSize;
         const toIndex = fromIndex + normalized.pageSize - 1;
         query = query.order('log_date', { ascending: false }).order('created_at', { ascending: false }).range(fromIndex, toIndex);
@@ -879,15 +894,21 @@ export function useTodayShiftMonitorInfiniteQuery({
         }
 
         const res = data as any;
+        const rows = Array.isArray(res?.rows) ? (res.rows as TodayShiftMonitorRow[]) : [];
         return {
           page: res?.page || page,
-          pageSize: res?.pageSize || pageSize,
-          totalCount: typeof res?.totalCount === 'number' ? res.totalCount : (res?.rows?.length || 0),
-          hasMore: Boolean(res?.hasMore),
+          pageSize: res?.pageSize ?? res?.page_size ?? pageSize,
+          totalCount:
+            typeof res?.totalCount === 'number'
+              ? res.totalCount
+              : typeof res?.total_count === 'number'
+              ? res.total_count
+              : rows.length,
+          hasMore: Boolean(res?.hasMore ?? res?.has_more),
           summary: normalizeTodayShiftSummaryData(res?.summary),
           shiftOptions: Array.isArray(res?.shiftOptions) ? res.shiftOptions : [],
           clientOptions: Array.isArray(res?.clientOptions) ? res.clientOptions : [],
-          rows: Array.isArray(res?.rows) ? (res.rows as TodayShiftMonitorRow[]) : [],
+          rows,
         };
       } catch (err: any) {
         if (isAbortError(err, signal)) {
@@ -917,18 +938,7 @@ export function useTodayShiftMonitorInfiniteQuery({
           pageSize,
           totalCount: all.length,
           hasMore: from + pageSize < all.length,
-          summary: {
-            total: all.length,
-            entered: all.filter((r) => r.status === 'entered').length,
-            pending: all.filter((r) => r.status === 'pending').length,
-            unassigned: all.filter((r) => r.status === 'unassigned').length,
-            breakdown: all.filter((r) => r.machine_health_status === 'breakdown').length,
-            maintenance: all.filter(
-              (r) =>
-                r.machine_health_status === 'under_maintenance' ||
-                r.machine_status === 'under_maintenance'
-            ).length,
-          },
+          summary: toTodayShiftSummary(summarizeRoster(all)),
           shiftOptions: [],
           clientOptions: [],
           rows: slice,
@@ -1063,6 +1073,7 @@ export interface OperatorHistoryPageChunk {
   logs: HourLogRecord[];
   totalCount: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 const OPERATOR_HISTORY_PAGE_SIZE = 12;
@@ -1328,7 +1339,7 @@ export function useOperatorHistoryInfiniteQuery({
 
         if (error) {
           if (isAbortError(error, signal)) {
-            return { logs: [], totalCount: 0, hasMore: false };
+            return { logs: [], totalCount: 0, hasMore: false, searchQuery: trimmedSearch };
           }
           throw error;
         }
@@ -1344,10 +1355,10 @@ export function useOperatorHistoryInfiniteQuery({
         });
 
         const hasMore = to + 1 < totalCount;
-        return { logs, totalCount, hasMore };
+        return { logs, totalCount, hasMore, searchQuery: trimmedSearch };
       } catch (err: any) {
         if (isAbortError(err, signal)) {
-          return { logs: [], totalCount: 0, hasMore: false };
+          return { logs: [], totalCount: 0, hasMore: false, searchQuery: trimmedSearch };
         }
 
         // Fallback to flat query
@@ -1378,11 +1389,13 @@ export function useOperatorHistoryInfiniteQuery({
               [curYear - 1, curYear, curYear + 1].map((yr) => `${yr}-${parsedDate.monthDay!.month}-${parsedDate.monthDay!.day}`)
             );
           } else {
-            const safeSearch = trimmedSearch.replace(/[,()\\"]/g, '');
-            if (safeSearch) {
-              fallbackQuery = fallbackQuery.or(
-                `remarks.ilike.%${safeSearch}%,location.ilike.%${safeSearch}%,shift.ilike.%${safeSearch}%,shift_code.ilike.%${safeSearch}%`
-              );
+            const clauses = buildSmartSearchTokenClauses(
+              trimmedSearch,
+              ['remarks', 'location', 'shift', 'shift_code'],
+              { prefixColumns: ['shift', 'shift_code'] }
+            );
+            for (const clause of clauses) {
+              fallbackQuery = fallbackQuery.or(clause);
             }
           }
         }
@@ -1393,7 +1406,7 @@ export function useOperatorHistoryInfiniteQuery({
 
         if (flatError) {
           if (isAbortError(flatError, signal)) {
-            return { logs: [], totalCount: 0, hasMore: false };
+            return { logs: [], totalCount: 0, hasMore: false, searchQuery: trimmedSearch };
           }
           throw flatError;
         }
@@ -1407,7 +1420,7 @@ export function useOperatorHistoryInfiniteQuery({
         })) as HourLogRecord[];
 
         const hasMore = to + 1 < totalCount;
-        return { logs, totalCount, hasMore };
+        return { logs, totalCount, hasMore, searchQuery: trimmedSearch };
       }
     },
   });
@@ -1627,10 +1640,12 @@ function rosterRowMatches(
   return true;
 }
 
+// Breakdown/maintenance overlays persist when an unlogged slot is entered or unassigned,
+// so log/assignment transitions only shift the entered/pending/unassigned buckets.
 function shiftSummaryForTransition(
   summary: TodayShiftMonitorPaginatedPage['summary'],
-  from: TodayShiftMonitorRow['status'],
-  to: TodayShiftMonitorRow['status']
+  from: OperationsStatus,
+  to: OperationsStatus
 ): TodayShiftMonitorPaginatedPage['summary'] {
   if (from === to) return summary;
   const next = { ...summary };
@@ -1739,7 +1754,11 @@ export function patchTodayShiftMonitorRoster(
       const rows = page.rows.map((row) => {
         const patchedRow = applyRosterEventToRow(row, event, kind);
         if (patchedRow === row) return row;
-        summary = shiftSummaryForTransition(summary, row.status, patchedRow.status);
+        summary = shiftSummaryForTransition(
+          summary,
+          getEffectiveOperationsStatus(row),
+          getEffectiveOperationsStatus(patchedRow)
+        );
         pageChanged = true;
         return patchedRow;
       });

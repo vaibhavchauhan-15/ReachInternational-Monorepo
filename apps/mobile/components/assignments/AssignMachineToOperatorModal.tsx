@@ -505,7 +505,8 @@ export const AssignMachineToOperatorModal: React.FC<AssignMachineToOperatorModal
       // Surgical cache invalidation
       queryClient.invalidateQueries({ queryKey: ['assign-machine-operator-modal', 'assignments', operatorId] });
       queryClient.invalidateQueries({ queryKey: ['userDetail', operatorId] });
-      queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       queryClient.invalidateQueries({ queryKey: ['clientDetail'] });

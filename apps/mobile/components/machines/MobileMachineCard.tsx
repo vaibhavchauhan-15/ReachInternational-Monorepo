@@ -5,7 +5,7 @@ import {
   Platform,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Badge, useTheme, HighlightText, Text, Touchable, showToast } from '../ui';
+import { Badge, DARK_THEME, useThemeColors, HighlightText, Text, Touchable, showToast } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
@@ -59,7 +59,8 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
   onViewDetails,
   onAssignOperator,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [copied, setCopied] = useState(false);
 
   const handleCopyId = async (e?: any) => {
@@ -136,8 +137,8 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
       style={[
         styles.card,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
           borderLeftColor: getAccentBorderColor(),
         },
       ]}
@@ -163,8 +164,8 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
               style={[
                 styles.codeBadge,
                 {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
                   opacity: 1,
                   paddingVertical: 2,
                   paddingHorizontal: 8,
@@ -177,13 +178,13 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
                   text={machine.machine_id}
                   query={searchTerm}
                   variant="mono"
-                  style={{ color: theme.colors.ink }}
+                  style={{ color: colors.ink }}
                   matchStyle={{ color: isDark ? '#3291ff' : '#0070f3' }}
                 />
                 {copied ? (
-                  <Check size={12} color={theme.colors.success} strokeWidth={2.5} />
+                  <Check size={12} color={colors.success} strokeWidth={2.5} />
                 ) : (
-                  <Copy size={12} color={theme.colors.mute} />
+                  <Copy size={12} color={colors.mute} />
                 )}
               </View>
             </Badge>
@@ -222,45 +223,45 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
               text={machine.model}
               query={searchTerm}
               variant="heading"
-              style={[styles.modelText, { color: theme.colors.ink }]}
+              style={[styles.modelText, { color: colors.ink }]}
               matchStyle={{ color: isDark ? '#3291ff' : '#0070f3' }}
               numberOfLines={1}
             />
           )}
           {Boolean(machine.model && (machine.serial_number || machine.manufacturer || machine.year_of_mfg)) && (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               •
             </Text>
           )}
           {Boolean(machine.serial_number) && (
-            <Text variant="caption" style={{ color: theme.colors.body }} numberOfLines={1}>
+            <Text variant="caption" style={{ color: colors.body }} numberOfLines={1}>
               S/N:{' '}
               <HighlightText
                 text={machine.serial_number}
                 query={searchTerm}
                 variant="mono"
-                style={{ color: theme.colors.body }}
+                style={{ color: colors.body }}
                 matchStyle={{ color: isDark ? '#3291ff' : '#0070f3' }}
               />
             </Text>
           )}
           {Boolean(machine.serial_number && machine.manufacturer) && (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               •
             </Text>
           )}
           {Boolean(machine.manufacturer) && (
-            <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+            <Text variant="caption" style={{ color: colors.mute }} numberOfLines={1}>
               {machine.manufacturer}
             </Text>
           )}
           {Boolean((machine.serial_number || machine.manufacturer) && machine.year_of_mfg) && (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               •
             </Text>
           )}
           {Boolean(machine.year_of_mfg) && (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Mfg: {machine.year_of_mfg}
             </Text>
           )}
@@ -272,8 +273,8 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
         style={[
           styles.specsWell,
           {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvas,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -281,49 +282,49 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
           <>
             <View style={styles.twoColGrid}>
               <View style={styles.gridCol}>
-                <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                   Hour Meter (HMR):
                 </Text>
-                <Text variant="mono" weight="bold" style={[styles.specValueHmr, { color: theme.colors.ink }]}>
+                <Text variant="mono" weight="bold" style={[styles.specValueHmr, { color: colors.ink }]}>
                   {machine.hour_meter ?? 0} hrs
                 </Text>
               </View>
 
               <View style={styles.gridCol}>
-                <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                   Worksite:
                 </Text>
                 <Text
                   variant="caption"
                   weight="bold"
-                  style={[styles.specValueClient, { color: theme.colors.ink }]}
+                  style={[styles.specValueClient, { color: colors.ink }]}
                   numberOfLines={1}
                 >
                   {worksiteLabel}
                 </Text>
                 {Boolean(worksiteRegion) && (
-                  <Text variant="micro" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                  <Text variant="micro" style={{ color: colors.mute }} numberOfLines={1}>
                     {worksiteRegion}
                   </Text>
                 )}
               </View>
             </View>
 
-            <View style={[styles.specsDivider, { backgroundColor: theme.colors.hairline }]} />
+            <View style={[styles.specsDivider, { backgroundColor: colors.hairline }]} />
 
             <View style={styles.gridCol}>
               <View style={styles.personnelHeader}>
                 <Shield size={12} color="#0d9488" />
-                <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                   Site Supervisor:
                 </Text>
               </View>
               {supervisors.length === 0 ? (
-                <Text variant="caption" style={[styles.unassignedText, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.unassignedText, { color: colors.mute }]}>
                   Unassigned
                 </Text>
               ) : (
-                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                <Text variant="caption" weight="semibold" style={{ color: colors.ink }} numberOfLines={1}>
                   {supervisors[0].full_name}
                 </Text>
               )}
@@ -333,22 +334,22 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
           <>
             <View style={styles.twoColGrid}>
               <View style={styles.gridCol}>
-                <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                   Hour Meter (HMR):
                 </Text>
-                <Text variant="mono" weight="bold" style={[styles.specValueHmr, { color: theme.colors.ink }]}>
+                <Text variant="mono" weight="bold" style={[styles.specValueHmr, { color: colors.ink }]}>
                   {machine.hour_meter ?? 0} hrs
                 </Text>
               </View>
 
               <View style={styles.gridCol}>
-                <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                   Assigned Client:
                 </Text>
                 <Text
                   variant="caption"
                   weight="bold"
-                  style={[styles.specValueClient, { color: theme.colors.ink }]}
+                  style={[styles.specValueClient, { color: colors.ink }]}
                   numberOfLines={1}
                 >
                   {clientName}
@@ -356,7 +357,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
               </View>
             </View>
 
-            <View style={[styles.specsDivider, { backgroundColor: theme.colors.hairline }]} />
+            <View style={[styles.specsDivider, { backgroundColor: colors.hairline }]} />
 
             {/* Personnel Rows: Supervisor & Operator (24h) */}
             <View style={styles.twoColGrid}>
@@ -364,13 +365,13 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
               <View style={styles.gridCol}>
                 <View style={styles.personnelHeader}>
                   <Shield size={12} color="#0d9488" />
-                  <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                  <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                     Supervisor:
                   </Text>
                 </View>
 
                 {supervisors.length === 0 ? (
-                  <Text variant="caption" style={[styles.unassignedText, { color: theme.colors.mute }]}>
+                  <Text variant="caption" style={[styles.unassignedText, { color: colors.mute }]}>
                     Unassigned
                   </Text>
                 ) : (
@@ -382,7 +383,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
                         <Text
                           variant="caption"
                           weight="semibold"
-                          style={[{ color: theme.colors.ink, flexShrink: 1 }]}
+                          style={[{ color: colors.ink, flexShrink: 1 }]}
                           numberOfLines={1}
                         >
                           {s.full_name}
@@ -402,13 +403,13 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
               <View style={styles.gridCol}>
                 <View style={styles.personnelHeader}>
                   <User size={12} color="#d97706" />
-                  <Text variant="caption" style={[styles.specLabel, { color: theme.colors.mute }]}>
+                  <Text variant="caption" style={[styles.specLabel, { color: colors.mute }]}>
                     Operator (24h):
                   </Text>
                 </View>
 
                 {operators.length === 0 ? (
-                  <Text variant="caption" style={[styles.unassignedText, { color: theme.colors.mute }]}>
+                  <Text variant="caption" style={[styles.unassignedText, { color: colors.mute }]}>
                     Unassigned
                   </Text>
                 ) : (
@@ -420,7 +421,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
                         <Text
                           variant="caption"
                           weight="semibold"
-                          style={[{ color: theme.colors.ink, flexShrink: 1 }]}
+                          style={[{ color: colors.ink, flexShrink: 1 }]}
                           numberOfLines={1}
                         >
                           {o.full_name}
@@ -441,7 +442,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
       </View>
 
       {/* Action Buttons Footer: History on the left, capability-gated primary action on the right */}
-      <View style={[styles.cardFooter, { borderTopColor: theme.colors.hairline }]}>
+      <View style={[styles.cardFooter, { borderTopColor: colors.hairline }]}>
         <View style={styles.footerLeftBtns}>
           <Touchable
             preset="icon"
@@ -458,13 +459,13 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
             style={[
               styles.iconActionBtn,
               {
-                backgroundColor: theme.colors.canvas,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvas,
+                borderColor: colors.hairline,
               },
             ]}
             accessibilityLabel="View Machine Running Logs"
           >
-            <History size={16} color={theme.colors.link} />
+            <History size={16} color={colors.link} />
           </Touchable>
         </View>
 

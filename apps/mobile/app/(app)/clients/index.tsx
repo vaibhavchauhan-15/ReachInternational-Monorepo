@@ -49,10 +49,13 @@ import {
 } from '../../../components/clients';
 import { usePersistentListState } from '../../../lib/hooks/usePersistentListState';
 import {
+  buildSmartSearchTokenClauses,
   DEFAULT_CLIENT_SHIFT_PRESET_ID,
+  DEFAULT_SEARCH_DEBOUNCE_MS,
   getClientShiftPresetById,
   sanitizeDatabaseError,
 } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../lib/hooks/useHybridSearch';
 import { createTempId, reconcileRow, removeTempRow } from '../../../lib/optimistic';
 import * as Clipboard from 'expo-clipboard';
 
@@ -141,6 +144,26 @@ const DEFAULT_CLIENTS_FILTERS = {
   sortBy: 'company_name_asc' as ClientSortOptionType,
 };
 
+function extractClientSearchFields(c: ClientItem) {
+  return [
+    c.company_name,
+    c.client_id,
+    c.code,
+    c.contact_person,
+    c.phone,
+    c.gstin,
+    c.pan_number,
+    c.city,
+    c.district,
+    c.state,
+    c.address,
+    c.street,
+    c.pincode,
+    c.billing_city,
+    c.billing_state,
+  ];
+}
+
 export default function ClientsScreen() {
   const { theme, isDark } = useTheme();
   const { toast } = useToast();
@@ -183,7 +206,7 @@ export default function ClientsScreen() {
     storageKey: 'reach_filters_clients',
     defaultSearch: '',
     defaultFilters: DEFAULT_CLIENTS_FILTERS,
-    debounceMs: 300,
+    debounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
   });
 
   const activeFilter = filters.activeFilter;
@@ -224,6 +247,7 @@ export default function ClientsScreen() {
   );
 
   const [refreshing, setRefreshing] = useState(false);
+  const [resolvedSearchQuery, setResolvedSearchQuery] = useState('');
   const querySeqRef = useRef(0);
   const mobileQueryCacheRef = useRef<Map<string, MobileQueryCacheEntry>>(new Map());
   const onEndReachedCalledDuringMomentum = useRef(true);
@@ -233,10 +257,10 @@ export default function ClientsScreen() {
     if (activeFilter !== 'all') count++;
     if (machineTypeFilter !== 'all') count++;
     if (shiftTypeFilter !== 'all') count++;
-    if (debouncedSearch.trim() !== '') count++;
+    if (search.trim() !== '') count++;
     if (sortBy !== 'company_name_asc') count++;
     return count;
-  }, [activeFilter, machineTypeFilter, shiftTypeFilter, debouncedSearch, sortBy]);
+  }, [activeFilter, machineTypeFilter, shiftTypeFilter, search, sortBy]);
 
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
@@ -351,6 +375,7 @@ export default function ClientsScreen() {
         const cached = mobileQueryCacheRef.current.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < 60000) {
           setClients(cached.clients);
+          setResolvedSearchQuery(searchQuery);
           totalCountRef.current = cached.total;
           setTotalCount(cached.total);
           setIsLoading(false);
@@ -396,12 +421,21 @@ export default function ClientsScreen() {
           dbQuery = dbQuery.or('shift_type.eq.fixed,shift_type.is.null');
         }
 
-        // Server-side full-text search across all indexed dimensions
-        const s = (searchQuery || '').trim().replace(/[,()"\\]/g, '');
-        if (s) {
-          dbQuery = dbQuery.or(
-            `company_name.ilike.%${s}%,client_id.ilike.%${s}%,code.ilike.%${s}%,gstin.ilike.%${s}%,pan_number.ilike.%${s}%,contact_person.ilike.%${s}%,phone.ilike.%${s}%,city.ilike.%${s}%,district.ilike.%${s}%,state.ilike.%${s}%`
-          );
+        // Server-side multi-token search across all indexed dimensions
+        const tokenClauses = buildSmartSearchTokenClauses(searchQuery, [
+          'company_name',
+          'client_id',
+          'code',
+          'gstin',
+          'pan_number',
+          'contact_person',
+          'phone',
+          'city',
+          'district',
+          'state',
+        ]);
+        for (const orClause of tokenClauses) {
+          dbQuery = dbQuery.or(orClause);
         }
 
         const from = (pageNum - 1) * sizeNum;
@@ -477,6 +511,7 @@ export default function ClientsScreen() {
             timestamp: Date.now(),
           });
           setClients(clientData);
+          setResolvedSearchQuery(searchQuery);
           setCurrentPage(1);
         }
         totalCountRef.current = finalCount;
@@ -487,6 +522,7 @@ export default function ClientsScreen() {
         setFetchError(err instanceof Error ? err : new Error(err?.message || 'Failed to fetch client records.'));
         if (!isNextPage) {
           setClients([]);
+          setResolvedSearchQuery('');
           totalCountRef.current = 0;
           setTotalCount(0);
         }
@@ -532,6 +568,29 @@ export default function ClientsScreen() {
 
   const totalFiltered = totalCount;
   const hasNextPage = clients.length < totalFiltered;
+
+  const clientFilterScopeKey = `${activeFilter}:${machineTypeFilter}:${shiftTypeFilter}:${sortBy}`;
+
+  const hybridSearch = useHybridSearch<ClientItem>({
+    searchQuery: search,
+    committedQuery: debouncedSearch,
+    baseItems: clients,
+    filterKey: clientFilterScopeKey,
+    serverItems: debouncedSearch.trim() ? clients : null,
+    serverQuery: resolvedSearchQuery,
+    isFetching: isSearching || (isLoading && !refreshing),
+    extractSearchFields: extractClientSearchFields,
+    getId: (c) => c.id,
+  });
+
+  const displayedClients = hybridSearch.displayItems;
+  const displayedTotalCount = hybridSearch.isSearchActive
+    ? hybridSearch.isShowingServerResults
+      ? totalFiltered
+      : displayedClients.length
+    : totalFiltered;
+  const showInitialSkeleton =
+    (isLoading && displayedClients.length === 0) || hybridSearch.isAwaitingServerFirstHit;
 
   // Infinite Scroll Trigger
   const handleMomentumScrollBegin = useCallback(() => {
@@ -751,7 +810,8 @@ export default function ClientsScreen() {
           queryClient.invalidateQueries({ queryKey: ['clients'] });
           queryClient.invalidateQueries({ queryKey: ['clientDetail', editingClient.id] });
           queryClient.invalidateQueries({ queryKey: ['operations'] });
-          queryClient.invalidateQueries({ queryKey: ['operations-today-shift-monitor'] });
+          queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+          queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
           queryClient.invalidateQueries({ queryKey: ['machines'] });
           queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context'] });
           haptics.confirm();
@@ -1009,7 +1069,7 @@ export default function ClientsScreen() {
         <MobileClientCard
           client={item}
           canManageClients={canManageClients}
-          searchTerm={debouncedSearch}
+          searchTerm={search}
           onViewDetails={handleOpenDetail}
           onEdit={handleOpenEdit}
           onDelete={handleSoftDelete}
@@ -1022,7 +1082,7 @@ export default function ClientsScreen() {
     ),
     [
       canManageClients,
-      debouncedSearch,
+      search,
       handleOpenDetail,
       handleOpenEdit,
       handleSoftDelete,
@@ -1083,7 +1143,7 @@ export default function ClientsScreen() {
           onSearchChange={handleSearchChange}
           placeholder="Search company, code, GST, PAN, city, state..."
           searchVariant="pill"
-          isLoading={isSearching}
+          isLoading={hybridSearch.isSyncing}
           showFilterToggle={true}
           isFilterOpen={filterPanelOpen}
           onToggleFilter={() => {
@@ -1101,11 +1161,11 @@ export default function ClientsScreen() {
                 Active Filters:
               </Text>
 
-              {debouncedSearch.trim() !== '' && (
+              {search.trim() !== '' && (
                 <Badge
                   variant="outline"
                   size="md"
-                  label={`Search: "${debouncedSearch}"`}
+                  label={`Search: "${search.trim()}"`}
                   onRemove={() => handleSearchChange('')}
                 />
               )}
@@ -1244,13 +1304,13 @@ export default function ClientsScreen() {
           <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
             Showing{' '}
             <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-              {clients.length > 0 ? `1–${clients.length}` : 0}
+              {displayedClients.length > 0 ? `1–${displayedClients.length}` : 0}
             </Text>{' '}
             of{' '}
             <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-              {totalFiltered}
+              {displayedTotalCount}
             </Text>{' '}
-            {totalFiltered === 1 ? 'client' : 'clients'}
+            {displayedTotalCount === 1 ? 'client' : 'clients'}
             {activeFilterCount > 0 ? ' (filtered)' : ''}
           </Text>
         </View>
@@ -1260,15 +1320,15 @@ export default function ClientsScreen() {
       kpis,
       activeFilter,
       search,
-      isSearching,
+      hybridSearch.isSyncing,
       filterPanelOpen,
       activeFilterCount,
       debouncedSearch,
       sortBy,
       machineTypeFilter,
       shiftTypeFilter,
-      totalFiltered,
-      clients.length,
+      displayedTotalCount,
+      displayedClients.length,
       theme.colors.hairline,
       theme.colors.mute,
       theme.colors.link,
@@ -1286,7 +1346,7 @@ export default function ClientsScreen() {
   const renderListEmpty = useCallback(() => {
     if (filterPanelOpen) return null;
 
-    if (isLoading || isSearching) {
+    if (showInitialSkeleton) {
       return (
         <View style={styles.skeletonContainer}>
           <ClientListSkeleton count={4} />
@@ -1294,7 +1354,7 @@ export default function ClientsScreen() {
       );
     }
 
-    if (fetchError && clients.length === 0) {
+    if (fetchError && displayedClients.length === 0) {
       return (
         <ErrorState
           error={fetchError}
@@ -1306,12 +1366,12 @@ export default function ClientsScreen() {
       );
     }
 
-    if (debouncedSearch.trim()) {
+    if (search.trim()) {
       return (
         <EmptyState
           variant="no-results"
           title="No Clients Found"
-          description={`No client records matched "${debouncedSearch.trim()}".`}
+          description={`No client records matched "${search.trim()}".`}
           actionLabel="Clear Search"
           onAction={() => handleSearchChange('')}
         />
@@ -1426,7 +1486,7 @@ export default function ClientsScreen() {
       {/* Virtualized Production FlatList with 0ms Static Header & Infinite Scroll */}
       <ScrollAreaFlatList
         chrome={chrome}
-        data={isLoading && clients.length === 0 ? [] : clients}
+        data={showInitialSkeleton ? [] : displayedClients}
         renderItem={renderClientItem}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={renderListHeader}

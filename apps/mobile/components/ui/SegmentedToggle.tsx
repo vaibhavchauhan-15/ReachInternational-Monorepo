@@ -1,22 +1,23 @@
 /**
- * ReachInternational Mobile — SegmentedToggle (Re-exporting ToggleSwitch)
- * Replaced the legacy segmented toggle with the high-performance ToggleSwitch.
- * Retains full backward compatibility, style invariants, and type safety across the monorepo.
+ * ReachInternational Mobile — Canonical SegmentedToggle & SegmentedControl
+ * Re-exports the Reanimated UI-thread sliding ToggleSwitch primitive while preserving
+ * backward-compatible types and helper styles across the monorepo.
  */
 
-import React from 'react';
 import { StyleSheet } from 'react-native';
 import {
   ToggleSwitch,
   type ToggleSwitchOption,
   type ToggleSwitchProps,
   type ToggleSwitchSize,
+  type ToggleSwitchTone,
   areToggleSwitchPropsEqual,
 } from './ToggleSwitch';
 
 export type SegmentedToggleItem<T extends string = string> = ToggleSwitchOption<T>;
 export type SegmentedToggleProps<T extends string = string> = ToggleSwitchProps<T>;
 export type SegmentedToggleSize = ToggleSwitchSize;
+export type SegmentedToggleTone = ToggleSwitchTone;
 
 export const areSegmentedTogglePropsEqual = areToggleSwitchPropsEqual;
 
@@ -27,15 +28,12 @@ export type SegmentedControlProps<T extends string = string> = ToggleSwitchProps
 export type SegmentedControlItem<T extends string = string> = ToggleSwitchOption<T>;
 export type SegmentedControlSize = ToggleSwitchSize;
 
-// Style definitions guaranteeing backward compatibility and APK shrink prevention invariants
 export const segmentedToggleStyles = StyleSheet.create({
   container: {
-    minWidth: '100%',
-    flexGrow: 1,
+    width: '100%',
   },
   scrollContent: {
-    minWidth: '100%',
-    flexGrow: 1,
+    alignSelf: 'flex-start',
   },
   itemInline: {
     minWidth: 64,

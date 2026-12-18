@@ -24,23 +24,26 @@ export interface HRDashboardCardProps {
   data: HRDashboardDTO | null;
 }
 
-export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
+export const HRDashboardCard: React.FC<HRDashboardCardProps> = React.memo(({ data }) => {
   const router = useRouter();
 
   const totalEmployees = data?.totalEmployees ?? 0;
+  const inactiveUsers = data?.inactiveUsers ?? 0;
+  const profileCompletePct = data?.profileCompletePct ?? 0;
   const activeOperators = data?.activeOperators ?? 0;
   const todayLogsCount = data?.todayLogsCount ?? 0;
   const openRoles = data?.openRoles ?? 0;
   const newApplications = data?.newApplications ?? 0;
   const analytics = data?.analytics;
 
-  const dailyAttendance = analytics?.dailyAttendanceTrend ?? [];
-  const roleDistribution = analytics?.roleDistribution ?? [];
-  const documentVerification = analytics?.documentVerification ?? [];
-  const payrollStatus = analytics?.payrollStatus ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const hiringPipeline = analytics?.hiringPipeline ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyAttendance = monthSlice?.dailyAttendanceTrend ?? analytics?.dailyAttendanceTrend ?? [];
+  const roleDistribution = monthSlice?.roleDistribution ?? analytics?.roleDistribution ?? [];
+  const documentVerification = monthSlice?.documentVerification ?? analytics?.documentVerification ?? [];
+  const payrollStatus = monthSlice?.payrollStatus ?? analytics?.payrollStatus ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const hiringPipeline = monthSlice?.hiringPipeline ?? analytics?.hiringPipeline ?? [];
 
   const attendanceByTf = pickTimeframeField(byTf, 'dailyAttendanceTrend');
   const rolesByTf = pickTimeframeField(byTf, 'roleDistribution');
@@ -76,12 +79,12 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
     badges: [
       {
         label: 'Profile Complete',
-        value: `${s.summary.profileCompletePct ?? 0}%`,
-        tone: (s.summary.profileCompletePct ?? 0) >= 85 ? ('success' as const) : ('warning' as const),
+        value: `${s.summary.profileCompletePct ?? profileCompletePct}%`,
+        tone: (s.summary.profileCompletePct ?? profileCompletePct) >= 85 ? ('success' as const) : ('warning' as const),
         href: '/users',
       },
-      ...((s.summary.inactiveUsers ?? 0) > 0
-        ? [{ label: 'Inactive', value: s.summary.inactiveUsers ?? 0, tone: 'neutral' as const }]
+      ...((s.summary.inactiveUsers ?? inactiveUsers) > 0
+        ? [{ label: 'Inactive', value: s.summary.inactiveUsers ?? inactiveUsers, tone: 'neutral' as const }]
         : []),
     ],
   }));
@@ -202,7 +205,7 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={2}>
             <AnalyticsCard
               title="Workforce Composition by Role"
               kpiValue={monthSummary?.usersCount ?? totalEmployees}
@@ -213,12 +216,12 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
               badges={[
                 {
                   label: 'Profile Complete',
-                  value: `${monthSummary?.profileCompletePct ?? 0}%`,
-                  tone: (monthSummary?.profileCompletePct ?? 0) >= 85 ? 'success' : 'warning',
+                  value: `${monthSummary?.profileCompletePct ?? profileCompletePct}%`,
+                  tone: (monthSummary?.profileCompletePct ?? profileCompletePct) >= 85 ? 'success' : 'warning',
                   href: '/users',
                 },
-                ...((monthSummary?.inactiveUsers ?? 0) > 0
-                  ? [{ label: 'Inactive', value: monthSummary?.inactiveUsers ?? 0, tone: 'neutral' as const }]
+                ...((monthSummary?.inactiveUsers ?? inactiveUsers) > 0
+                  ? [{ label: 'Inactive', value: monthSummary?.inactiveUsers ?? inactiveUsers, tone: 'neutral' as const }]
                   : []),
               ]}
             >
@@ -349,7 +352,7 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = ({ data }) => {
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

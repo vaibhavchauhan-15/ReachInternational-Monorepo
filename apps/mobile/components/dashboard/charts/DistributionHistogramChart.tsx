@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Line } from 'react-native-svg';
 import Animated, {
@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
 import { Pressable } from '../../ui/touch/Pressable';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { DashboardHistogramBin, DashboardTimeframe } from '@reachinternational/types';
 import {
@@ -33,7 +33,7 @@ const AnimatedHistRect: React.FC<{
   stroke?: string;
   strokeWidth?: number;
   progress: SharedValue<number>;
-}> = ({ x, baseY, width, targetHeight, fill, opacity, stroke, strokeWidth, progress }) => {
+}> = React.memo(({ x, baseY, width, targetHeight, fill, opacity, stroke, strokeWidth, progress }) => {
   const animatedProps = useAnimatedProps(() => {
     'worklet';
     const h = targetHeight * progress.value;
@@ -55,7 +55,9 @@ const AnimatedHistRect: React.FC<{
       animatedProps={animatedProps}
     />
   );
-};
+});
+
+AnimatedHistRect.displayName = 'AnimatedHistRect';
 
 export interface DistributionHistogramChartProps {
   bins: DashboardHistogramBin[];
@@ -64,26 +66,30 @@ export interface DistributionHistogramChartProps {
   height?: number;
 }
 
-export const DistributionHistogramChart: React.FC<DistributionHistogramChartProps> = ({
+export const DistributionHistogramChart: React.FC<DistributionHistogramChartProps> = React.memo(({
   bins,
   byTimeframe,
   unitLabel = 'entries',
   height = 154,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const timeframe = useAnalyticsTimeframe();
   const [chartWidth, setChartWidth] = useState(280);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const growProgress = useSharedValue(0);
 
-  const activeBins = byTimeframe?.[timeframe] ?? bins;
-  const totalCount = activeBins.reduce((sum, b) => sum + b.count, 0);
-  const sharePcts = allocatePercentagesTo100(activeBins.map((b) => b.count), 1);
-  const maxBin = Math.max(...activeBins.map((b) => b.count), 1);
-  const peakIdx =
-    activeBins.length > 0
-      ? activeBins.reduce((best, b, i) => (b.count > activeBins[best].count ? i : best), 0)
-      : 0;
+  const activeBins = useMemo(() => byTimeframe?.[timeframe] ?? bins, [byTimeframe, timeframe, bins]);
+  const { totalCount, sharePcts, maxBin, peakIdx } = useMemo(() => {
+    const counts = activeBins.map((b) => b.count);
+    const total = counts.reduce((sum, c) => sum + c, 0);
+    const pcts = allocatePercentagesTo100(counts, 1);
+    const maxB = Math.max(...counts, 1);
+    const pIdx =
+      activeBins.length > 0
+        ? activeBins.reduce((best, b, i) => (b.count > activeBins[best].count ? i : best), 0)
+        : 0;
+    return { totalCount: total, sharePcts: pcts, maxBin: maxB, peakIdx: pIdx };
+  }, [activeBins]);
 
   useEffect(() => {
     setSelectedIdx(null);
@@ -95,10 +101,13 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
     });
   }, [timeframe, totalCount, growProgress]);
 
-  const handleLayout = (e: LayoutChangeEvent) => {
-    const w = Math.floor(e.nativeEvent.layout.width);
-    if (w > 40 && w !== chartWidth) setChartWidth(w);
-  };
+  const handleLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = Math.floor(e.nativeEvent.layout.width);
+      if (w > 40 && w !== chartWidth) setChartWidth(w);
+    },
+    [chartWidth]
+  );
 
   if (activeBins.length === 0 || totalCount === 0) {
     return (
@@ -108,15 +117,15 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
             styles.emptyBox,
             {
               height,
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvas,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvas,
             },
           ]}
         >
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.body }}>
+          <Text variant="caption" weight="medium" style={{ color: colors.body }}>
             No distribution data for {getTimeframeEmptyHint(timeframe)}
           </Text>
-          <Text variant="micro" style={{ color: theme.colors.mute }}>
+          <Text variant="micro" style={{ color: colors.mute }}>
             Histogram bins appear once {unitLabel} are recorded.
           </Text>
         </View>
@@ -137,9 +146,9 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
   const barW = Math.max(step - 2, 10);
   const selectedAccentColor = hasSelection
     ? activeBins[selectedIdx].tone
-      ? resolveChartToneColor(activeBins[selectedIdx].tone!, theme.colors)
-      : theme.colors.primary
-    : theme.colors.primary;
+      ? resolveChartToneColor(activeBins[selectedIdx].tone!, colors)
+      : colors.primary
+    : colors.primary;
 
   return (
     <ChartTransition transitionKey={timeframe}>
@@ -149,15 +158,15 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
             style={[
               styles.readoutPill,
               {
-                backgroundColor: theme.colors.hairlineSoft,
-                borderColor: hasSelection ? theme.colors.primary : theme.colors.hairline,
+                backgroundColor: colors.hairlineSoft,
+                borderColor: hasSelection ? colors.primary : colors.hairline,
               },
             ]}
           >
-            <Text variant="mono" style={{ color: theme.colors.mute }}>
+            <Text variant="mono" style={{ color: colors.mute }}>
               {activeDesc.shortLabel}:
             </Text>
-            <Text variant="mono" weight="semibold" style={{ color: theme.colors.ink }}>
+            <Text variant="mono" weight="semibold" style={{ color: colors.ink }}>
               {activeBin.count} ({activePct}%)
             </Text>
           </View>
@@ -174,7 +183,7 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
                   y1={y}
                   x2={chartWidth}
                   y2={y}
-                  stroke={theme.colors.hairline}
+                  stroke={colors.hairline}
                   strokeDasharray="3 3"
                   strokeWidth={1}
                 />
@@ -189,8 +198,8 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
                   width={Math.max(step - 2, 4)}
                   height={plotH}
                   rx={4}
-                  fill={theme.colors.hairlineSoft}
-                  stroke={theme.colors.hairline}
+                  fill={colors.hairlineSoft}
+                  stroke={colors.hairline}
                   strokeWidth={1}
                 />
                 <Rect
@@ -208,8 +217,8 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
               const x = i * step + 1;
               const barH = bin.count > 0 ? Math.max((bin.count / maxBin) * plotH, 4) : 2;
               const fill = bin.tone
-                ? resolveChartToneColor(bin.tone, theme.colors)
-                : theme.colors.primary;
+                ? resolveChartToneColor(bin.tone, colors)
+                : colors.primary;
               const isPeak = i === peakIdx;
               const isSelected = hasSelection && i === selectedIdx;
               const barOpacity =
@@ -232,7 +241,7 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
                   targetHeight={barH}
                   fill={fill}
                   opacity={barOpacity}
-                  stroke={isSelected || (!hasSelection && isPeak) ? theme.colors.ink : 'transparent'}
+                  stroke={isSelected || (!hasSelection && isPeak) ? colors.ink : 'transparent'}
                   strokeWidth={isSelected ? 1.25 : !hasSelection && isPeak ? 0.75 : 0}
                   progress={growProgress}
                 />
@@ -271,7 +280,7 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
                 <Text
                   variant="mono"
                   weight={i === activeIdx ? 'bold' : 'normal'}
-                  style={{ color: i === activeIdx ? theme.colors.ink : theme.colors.mute }}
+                  style={{ color: i === activeIdx ? colors.ink : colors.mute }}
                   numberOfLines={1}
                 >
                   {desc.shortLabel}
@@ -283,7 +292,7 @@ export const DistributionHistogramChart: React.FC<DistributionHistogramChartProp
       </View>
     </ChartTransition>
   );
-};
+});
 
 const styles = StyleSheet.create({
   wrapper: {

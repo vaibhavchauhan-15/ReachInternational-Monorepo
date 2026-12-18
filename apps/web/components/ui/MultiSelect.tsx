@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -86,6 +88,7 @@ export function MultiSelect({
 
   const handleToggleOption = (optValue: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    haptics.select();
     if (disabled) return;
 
     if (value.includes(optValue)) {
@@ -96,17 +99,20 @@ export function MultiSelect({
   };
 
   const handleSelectAll = (e: React.MouseEvent) => {
+    haptics.select();
     e.stopPropagation();
     const allEnabledValues = options.filter((opt) => !opt.disabled).map((opt) => opt.value);
     onChange(allEnabledValues);
   };
 
   const handleClearAll = (e: React.MouseEvent) => {
+    haptics.tap();
     e.stopPropagation();
     onChange([]);
   };
 
   const handleRemoveChip = (optValue: string, e: React.MouseEvent) => {
+    haptics.tap();
     e.stopPropagation();
     onChange(value.filter((v) => v !== optValue));
   };
@@ -139,7 +145,12 @@ export function MultiSelect({
         type="button"
         id={selectId}
         disabled={disabled}
-        onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!disabled) {
+            haptics.tap();
+            setIsOpen((prev) => !prev);
+          }
+        }}
         className={`w-full min-h-[42px] sm:min-h-[44px] px-3 py-1.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between gap-2 transition-all shadow-2xs ${
           error
             ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"

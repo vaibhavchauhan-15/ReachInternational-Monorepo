@@ -2,7 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import fs from "node:fs";
 
 // Parse production environment
-const envFile = fs.readFileSync("apps/web/.env.production.local", "utf-8");
+const prodEnvPath = ["apps/web/.env.production.local", ".env.production"].find((candidate) =>
+  fs.existsSync(candidate)
+);
+if (!prodEnvPath) {
+  throw new Error("Missing .env.production (or apps/web/.env.production.local) for production env loading.");
+}
+const envFile = fs.readFileSync(prodEnvPath, "utf-8");
 const env = {};
 for (const line of envFile.split("\n")) {
   const trimmed = line.trim();

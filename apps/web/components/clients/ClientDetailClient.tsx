@@ -39,7 +39,6 @@ import {
   AnimatedMapPin,
   AnimatedReceipt,
   AnimatedFileText,
-  AnimatedChevronLeft,
   AnimatedCopy,
   AnimatedCheck,
   AnimatedEdit,
@@ -50,6 +49,7 @@ import {
   AnimatedTrash2,
 } from "@/components/ui/animated-icons";
 import {
+  Breadcrumb,
   Button,
   TooltipWrapper,
   EmptyState,
@@ -489,28 +489,14 @@ export function ClientDetailClient({
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6 pb-20 md:pb-8 max-w-7xl mx-auto px-2 sm:px-4 md:px-6 w-full">
-      {/* ─── 1. TOP BREADCRUMB & BACK NAVIGATION (Hidden on mobile, single left breadcrumb on desktop) ─── */}
-      <nav aria-label="Breadcrumb" className="hidden sm:flex items-center gap-1.5 text-xs text-[var(--color-mute)]">
-        <Link
-          href="/clients"
-          className="inline-flex items-center gap-1 font-medium hover:text-[var(--color-ink)] transition-colors group py-1 mr-1 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-        >
-          <AnimatedChevronLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" />
-          <span>Back to Clients</span>
-        </Link>
-        <span>/</span>
-        <Link href="/dashboard" className="hover:text-[var(--color-ink)] transition-colors">
-          Home
-        </Link>
-        <span>/</span>
-        <Link href="/clients" className="hover:text-[var(--color-ink)] transition-colors">
-          Clients
-        </Link>
-        <span>/</span>
-        <span className="text-[var(--color-ink)] font-semibold truncate max-w-[280px]">
-          {client.company_name || client.client_name}
-        </span>
-      </nav>
+      {/* ─── 1. TOP BREADCRUMB (Hidden on mobile < md, shown on tablet & desktop) ─── */}
+      <Breadcrumb
+        items={[
+          { label: "Clients", href: "/clients" },
+          { label: client.company_name || client.client_name || "Client" },
+        ]}
+        homeHref="/dashboard"
+      />
 
       {/* ─── 2. MASTER HERO BANNER CARD (Unified Responsive Design) ─── */}
       <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3 sm:p-5 md:p-6 shadow-2xs relative overflow-hidden transition-all">

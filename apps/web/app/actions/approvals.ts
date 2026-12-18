@@ -38,22 +38,22 @@ export interface PreAuthenticatedUser {
   role: string;
 }
 
-// ⚡ Shared helper: batch revalidate approval-related cache tags
+// ⚡ Shared helper: immediately expire approval-related cache tags
 function revalidateApprovalTags(requestId?: string) {
-  revalidateTag(TAGS.approvals, "max");
-  revalidateTag(TAGS.approvalsList, "max");
-  revalidateTag(TAGS.approvalsCounts, "max");
+  revalidateTag(TAGS.approvals, { expire: 0 });
+  revalidateTag(TAGS.approvalsList, { expire: 0 });
+  revalidateTag(TAGS.approvalsCounts, { expire: 0 });
   if (requestId) {
-    revalidateTag(TAGS.approvalDetail(requestId), "max");
+    revalidateTag(TAGS.approvalDetail(requestId), { expire: 0 });
   }
 }
 
 function revalidateApprovalAndEntityTags(requestId?: string) {
   revalidateApprovalTags(requestId);
-  revalidateTag(TAGS.users, "max");
-  revalidateTag(TAGS.documents, "max");
-  revalidateTag(TAGS.dashboard, "max");
-  revalidateTag(TAGS.dashboardKpis, "max");
+  revalidateTag(TAGS.users, { expire: 0 });
+  revalidateTag(TAGS.documents, { expire: 0 });
+  revalidateTag(TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.dashboardKpis, { expire: 0 });
 }
 
 /**
@@ -261,20 +261,73 @@ export async function decideApprovalAction(
     }
 
     // Grouped requests are resolved atomically inside approval_decide via
-    // approval_requests.parent_id (migration 235/236). `input.bound_request_ids`
-    // stays part of the wire contract for native, but is advisory only — the
-    // database, not the client, decides which rows move together.
+    // approval_requests.parent_id (migration 235/236). In addition, visually consolidated
+    // document_replace / document_verify cards carry sibling top-level IDs for the same
+    // applicant in `bound_request_ids`. We strictly verify same (type_key, requested_by)
+    // and pending status on the server before deciding sibling bound IDs.
     revalidateApprovalAndEntityTags(input.request_id);
+
+    // Query primary request context for synchronous file transfer + verified sibling consolidation
+    const { data: decidedReq } = await adminSupabase
+      .from("approval_requests")
+      .select("id, type_key, payload, requested_by, subject_id")
+      .eq("id", input.request_id)
+      .maybeSingle();
+
+    const siblingBoundIds = Array.from(
+      new Set((input.bound_request_ids || []).filter((id) => id && id !== input.request_id))
+    );
+
+    if (
+      siblingBoundIds.length > 0 &&
+      decidedReq &&
+      (decidedReq.type_key === "document_replace" || decidedReq.type_key === "document_verify")
+    ) {
+      const { data: verifiedSiblings } = await adminSupabase
+        .from("approval_requests")
+        .select("id, type_key, payload, requested_by, subject_id, version")
+        .in("id", siblingBoundIds)
+        .eq("type_key", decidedReq.type_key)
+        .eq("requested_by", decidedReq.requested_by)
+        .eq("status", "pending");
+
+      for (const sib of verifiedSiblings || []) {
+        const { error: sibDecideErr } = await adminSupabase.rpc("approval_decide", {
+          p_request_id: sib.id,
+          p_decision: input.decision,
+          p_note: input.note ?? null,
+          p_expected_version: sib.version,
+          p_actor_id: userId,
+          p_idempotency_key: input.idempotency_key ? `${input.idempotency_key}:${sib.id}` : null,
+        });
+
+        if (!sibDecideErr && input.decision === "approve" && sib.type_key === "document_replace") {
+          const sp = (sib.payload || {}) as Record<string, any>;
+          if (sp.staging_path) {
+            await transferAndApplyDocumentReplacement({
+              userId: sp.user_id || sib.requested_by,
+              documentTypeCode: sp.document_type_code,
+              stagingPath: sp.staging_path,
+              stagingThumbPath: sp.staging_thumb_path,
+              decidedBy: userId,
+              requestId: sp.request_id || sib.subject_id || sib.id,
+              fileSizeBytes: sp.file_size_bytes,
+              mimeType: sp.mime_type,
+              fileName: sp.file_name,
+            });
+          }
+          await adminSupabase
+            .from("approval_outbox")
+            .update({ processed_at: new Date().toISOString() })
+            .eq("topic", "file.transfer_staged_document")
+            .eq("request_id", sib.id);
+        }
+      }
+    }
 
     // ⚡ Synchronously transfer document replacements so user profile immediately reflects new files
     if (input.decision === "approve") {
       try {
-        const { data: decidedReq } = await adminSupabase
-          .from("approval_requests")
-          .select("id, type_key, payload, requested_by")
-          .eq("id", input.request_id)
-          .maybeSingle();
-
         if (decidedReq?.type_key === "document_replace") {
           const p = (decidedReq.payload || {}) as Record<string, any>;
           if (p.staging_path) {
@@ -284,18 +337,23 @@ export async function decideApprovalAction(
               stagingPath: p.staging_path,
               stagingThumbPath: p.staging_thumb_path,
               decidedBy: userId,
-              requestId: decidedReq.id,
+              requestId: p.request_id || decidedReq.subject_id || decidedReq.id,
               fileSizeBytes: p.file_size_bytes,
               mimeType: p.mime_type,
               fileName: p.file_name,
             });
           }
+          await adminSupabase
+            .from("approval_outbox")
+            .update({ processed_at: new Date().toISOString() })
+            .eq("topic", "file.transfer_staged_document")
+            .eq("request_id", decidedReq.id);
         }
 
         // Also check if any bound or child requests of type document_replace need transfer
         const { data: childReplacements } = await adminSupabase
           .from("approval_requests")
-          .select("id, type_key, payload, requested_by")
+          .select("id, type_key, payload, requested_by, subject_id")
           .eq("parent_id", input.request_id)
           .eq("type_key", "document_replace");
 
@@ -308,12 +366,17 @@ export async function decideApprovalAction(
               stagingPath: cp.staging_path,
               stagingThumbPath: cp.staging_thumb_path,
               decidedBy: userId,
-              requestId: child.id,
+              requestId: cp.request_id || child.subject_id || child.id,
               fileSizeBytes: cp.file_size_bytes,
               mimeType: cp.mime_type,
               fileName: cp.file_name,
             });
           }
+          await adminSupabase
+            .from("approval_outbox")
+            .update({ processed_at: new Date().toISOString() })
+            .eq("topic", "file.transfer_staged_document")
+            .eq("request_id", child.id);
         }
       } catch (replaceErr) {
         console.error("[decideApprovalAction] Synchronous replacement transfer error:", replaceErr);

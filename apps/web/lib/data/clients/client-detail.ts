@@ -148,7 +148,7 @@ function isValidUuid(id?: string | null): boolean {
   return UUID_REGEX.test(id.trim());
 }
 
-export async function resolveClientId(idOrCode: string): Promise<string | null> {
+export const resolveClientId = cache(async (idOrCode: string): Promise<string | null> => {
   if (!idOrCode || typeof idOrCode !== "string") return null;
   const trimmed = idOrCode.trim();
   if (isValidUuid(trimmed)) return trimmed;
@@ -161,7 +161,7 @@ export async function resolveClientId(idOrCode: string): Promise<string | null> 
     .maybeSingle();
 
   return data?.id || null;
-}
+});
 
 export interface ClientDetailOverviewPayload {
   client: Record<string, any>;

@@ -172,7 +172,7 @@ async function fetchTodayShiftMonitorPageFromDb({
  */
 const getCachedShiftMonitorPage = unstable_cache(
   fetchTodayShiftMonitorPageFromDb,
-  ["operations-today-shift-monitor-page-v2"],
+  ["operations-today-shift-monitor-page-v3"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 

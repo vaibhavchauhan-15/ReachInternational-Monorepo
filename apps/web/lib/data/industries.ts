@@ -17,6 +17,7 @@ export interface PrimaryIndustry {
 export const primaryIndustries: PrimaryIndustry[] = [
   {
     id: "construction",
+    href: "/equipment",
     label: "Construction & High-Rise",
     eyebrow: "CIVIL & ARCHITECTURE",
     tag: "Commercial & Residential",
@@ -28,6 +29,7 @@ export const primaryIndustries: PrimaryIndustry[] = [
   },
   {
     id: "manufacturing",
+    href: "/equipment",
     label: "Manufacturing & Plants",
     eyebrow: "PRECISION ENGINEERING",
     tag: "Automotive & Heavy Industry",
@@ -39,6 +41,7 @@ export const primaryIndustries: PrimaryIndustry[] = [
   },
   {
     id: "aviation",
+    href: "/equipment",
     label: "Aviation & Aerospace",
     eyebrow: "AIRFIELD & HANGARS",
     tag: "Commercial & Defense Hangars",
@@ -50,6 +53,7 @@ export const primaryIndustries: PrimaryIndustry[] = [
   },
   {
     id: "warehousing-logistics",
+    href: "/equipment",
     label: "Warehousing & Logistics",
     eyebrow: "SUPPLY CHAIN & FULFILLMENT",
     tag: "High-Velocity Logistics",
@@ -61,6 +65,7 @@ export const primaryIndustries: PrimaryIndustry[] = [
   },
   {
     id: "infrastructure",
+    href: "/equipment",
     label: "Infrastructure & Metro Rail",
     eyebrow: "TRANSIT & MEGA-CIVILS",
     tag: "National Transit Corridors",
@@ -72,6 +77,7 @@ export const primaryIndustries: PrimaryIndustry[] = [
   },
   {
     id: "oil-gas",
+    href: "/equipment",
     label: "Oil, Gas & Petrochemicals",
     eyebrow: "HAZARDOUS PROCESS & ENERGY",
     tag: "Refineries & Offshore Terminals",

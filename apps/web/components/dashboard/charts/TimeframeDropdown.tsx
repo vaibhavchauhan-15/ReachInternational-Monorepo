@@ -108,7 +108,7 @@ export function TimeframeDropdown({
         aria-expanded={isOpen}
         aria-label={`${ariaLabel}: ${selected.label}`}
         data-testid="timeframe-dropdown-trigger"
-        className={`inline-flex items-center justify-between gap-1.5 min-h-[36px] sm:min-h-[28px] h-9 sm:h-7 px-2.5 rounded-[var(--radius-sm)] border text-xs sm:text-[11px] font-mono font-semibold select-none touch-manipulation transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+        className={`inline-flex items-center justify-between gap-1.5 min-h-[44px] sm:min-h-[32px] h-11 sm:h-8 px-2.5 rounded-[var(--radius-sm)] border text-xs sm:text-[11px] font-mono font-semibold select-none touch-manipulation transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
           isOpen
             ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)] ring-2 ring-[var(--color-primary)]/15"
             : "border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:border-[var(--color-ink)]/30 hover:bg-[var(--color-hairline-soft)]"

@@ -251,12 +251,26 @@ module.exports = ({ config }) => {
     return plugin;
   });
 
+  // Wire Firebase google-services.json automatically when supplied locally or via EAS File secret
+  const easGoogleServicesPath = process.env.GOOGLE_SERVICES_JSON;
+  const localGoogleServicesPath = path.join(projectRoot, 'google-services.json');
+  const resolvedGoogleServicesFile =
+    easGoogleServicesPath && fs.existsSync(easGoogleServicesPath)
+      ? easGoogleServicesPath
+      : fs.existsSync(localGoogleServicesPath)
+      ? './google-services.json'
+      : undefined;
+
   const finalConfig = {
     ...config,
+    android: {
+      ...(config.android || {}),
+      ...(resolvedGoogleServicesFile ? { googleServicesFile: resolvedGoogleServicesFile } : {}),
+    },
     runtimeVersion:
       typeof config.runtimeVersion === 'string'
         ? config.runtimeVersion
-        : (config.version || '1.2.0'),
+        : (config.version || '1.6.0'),
     plugins,
     updates: isEASBuild
       ? {

@@ -48,8 +48,7 @@ export function OperationsConflictBanner({
       style={[
         styles.conflictBanner,
         {
-          backgroundColor: isDark ? '#451a03' : '#fffbeb',
-          borderColor: isDark ? '#92400e' : '#fde68a',
+          backgroundColor: isDark ? 'rgba(245, 158, 11, 0.10)' : 'rgba(245, 158, 11, 0.08)',
         },
       ]}
     >
@@ -109,7 +108,7 @@ export function OperationsConflictBanner({
               styles.cleanConflictCard,
               {
                 backgroundColor: theme.colors.canvasElevated,
-                borderColor: isDark ? 'rgba(245, 158, 11, 0.25)' : '#fde68a',
+                borderColor: theme.colors.hairline,
                 borderLeftColor: isDark ? '#fbbf24' : '#d97706',
               },
             ]}
@@ -152,12 +151,9 @@ export function OperationsConflictBanner({
                   style={[
                     styles.cleanReviewBtn,
                     {
-                      borderColor: isDark
-                        ? '#92400e'
-                        : '#fde68a',
                       backgroundColor: isDark
-                        ? '#451a03'
-                        : '#fef3c7',
+                        ? 'rgba(245, 158, 11, 0.16)'
+                        : 'rgba(245, 158, 11, 0.12)',
                     },
                   ]}
                   accessibilityRole="button"
@@ -270,7 +266,6 @@ export function OperationsConflictBanner({
 const styles = StyleSheet.create({
   conflictBanner: {
     borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
     padding: spacingNumeric.md,
     marginHorizontal: 16,
     marginBottom: 12,
@@ -327,10 +322,10 @@ const styles = StyleSheet.create({
   cleanReviewBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
   },
   cleanInfoStrip: {
     flexDirection: 'row',

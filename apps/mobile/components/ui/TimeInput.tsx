@@ -10,14 +10,24 @@ import {
   TextInput,
   StyleSheet,
   Platform,
+  type LayoutChangeEvent,
   type ViewStyle,
 } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import Animated, {
+  ReduceMotion,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text, useTypeStyle } from './Text';
 import { haptics } from '../../lib/haptics';
+import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { Pressable } from './touch/Pressable';
 import { Clock } from './icon';
 import { TimePickerDialog } from './TimePickerDialog';
+import { radiusNumeric } from '@reachinternational/design-tokens';
 
 export interface TimeInputProps {
   label?: string;
@@ -36,6 +46,7 @@ export interface TimeInputProps {
   toggleLayout?: 'stacked' | 'side-by-side';
   /** Whether to show the interactive clock picker icon on the right side. Defaults to true. */
   showClockPicker?: boolean;
+  surface?: 'canvas' | 'elevated';
 }
 
 /**
@@ -130,8 +141,10 @@ export const TimeInput: React.FC<TimeInputProps> = ({
   helperText,
   toggleLayout = 'side-by-side',
   showClockPicker = true,
+  surface = 'canvas',
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   const parsed = useMemo(() => parseTimeString(value), [value]);
   const [hour, setHour] = useState<string>(parsed.hour);
@@ -336,15 +349,68 @@ export const TimeInput: React.FC<TimeInputProps> = ({
 
   const hourInputRef = useRef<any>(null);
   const minuteInputRef = useRef<any>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const [periodTrackW, setPeriodTrackW] = useState(0);
+  const periodPillX = useSharedValue(3);
+  const periodPillReady = useRef(false);
+
+  const periodPadding = 3;
+  const periodSegmentW = periodTrackW > periodPadding * 2 ? (periodTrackW - periodPadding * 2) / 2 : 0;
+
+  useEffect(() => {
+    if (periodSegmentW <= 0) return;
+    const targetX = periodPadding + (period === 'PM' ? periodSegmentW : 0);
+    cancelAnimation(periodPillX);
+    if (!periodPillReady.current || prefersReducedMotion) {
+      periodPillX.set(targetX);
+      periodPillReady.current = true;
+    } else {
+      periodPillX.set(
+        withSpring(targetX, {
+          stiffness: 420,
+          damping: 32,
+          mass: 0.75,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+    }
+  }, [period, periodSegmentW, prefersReducedMotion, periodPillX]);
+
+  const handlePeriodTrackLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (w > 0 && Math.abs(w - periodTrackW) > 0.5) {
+        setPeriodTrackW(w);
+      }
+    },
+    [periodTrackW]
+  );
+
+  const periodPillAnimStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      width: Math.max(0, periodSegmentW),
+      opacity: periodSegmentW > 0 ? 1 : 0,
+      transform: [{ translateX: periodPillX.get() }],
+    };
+  });
 
   const containerBorderColor = validation.hasError
     ? '#ef4444'
-    : isDark
-    ? '#262626'
-    : '#ebebeb';
+    : colors.hairline;
 
-  const shellBg = isDark ? '#141414' : '#fafafa';
-  const periodCapsuleBg = isDark ? '#18181b' : '#f3f4f6';
+  const shellBg =
+    surface === 'elevated'
+      ? colors.canvasElevated
+      : isDark
+      ? '#141414'
+      : '#fafafa';
+  const periodCapsuleBg =
+    surface === 'elevated'
+      ? colors.hairlineSoft
+      : isDark
+      ? '#141414'
+      : '#f4f4f5';
 
   const monoStyle = useTypeStyle('mono');
 
@@ -447,17 +513,29 @@ export const TimeInput: React.FC<TimeInputProps> = ({
           )}
         </View>
 
-        {/* 2. Separate AM/PM Segmented Switcher Layout */}
+        {/* 2. Smooth Sliding AM/PM Segmented Switcher */}
         <View
+          onLayout={handlePeriodTrackLayout}
           style={[
             styles.periodContainer,
             toggleLayout === 'side-by-side' ? styles.periodContainerSide : styles.periodContainerStacked,
             {
-              borderColor: isDark ? '#262626' : '#e5e7eb',
+              borderColor: colors.hairline,
               backgroundColor: periodCapsuleBg,
             },
           ]}
         >
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.periodSlidingPill,
+              {
+                backgroundColor: isDark ? '#0ea5e9' : '#0284c7',
+              },
+              periodPillAnimStyle,
+            ]}
+          />
+
           <Pressable
             variant="segmentedOption"
             haptic="select"
@@ -467,20 +545,17 @@ export const TimeInput: React.FC<TimeInputProps> = ({
             accessibilityLabel="Select AM"
             style={[
               styles.periodBtn,
-              period === 'AM' && {
-                backgroundColor: '#0284c7',
-                shadowColor: '#0284c7',
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: 0.25,
-                shadowRadius: 2,
-                elevation: 1,
-              },
+              periodSegmentW <= 0 &&
+                period === 'AM' && {
+                  backgroundColor: isDark ? '#0ea5e9' : '#0284c7',
+                },
             ]}
           >
             <Text
               variant="label"
+              weight={period === 'AM' ? 'semibold' : 'medium'}
               style={{
-                color: period === 'AM' ? '#ffffff' : isDark ? '#a1a1aa' : '#64748b',
+                color: period === 'AM' ? '#ffffff' : colors.mute,
               }}
             >
               AM
@@ -496,20 +571,17 @@ export const TimeInput: React.FC<TimeInputProps> = ({
             accessibilityLabel="Select PM"
             style={[
               styles.periodBtn,
-              period === 'PM' && {
-                backgroundColor: '#0284c7',
-                shadowColor: '#0284c7',
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: 0.25,
-                shadowRadius: 2,
-                elevation: 1,
-              },
+              periodSegmentW <= 0 &&
+                period === 'PM' && {
+                  backgroundColor: isDark ? '#0ea5e9' : '#0284c7',
+                },
             ]}
           >
             <Text
               variant="label"
+              weight={period === 'PM' ? 'semibold' : 'medium'}
               style={{
-                color: period === 'PM' ? '#ffffff' : isDark ? '#a1a1aa' : '#64748b',
+                color: period === 'PM' ? '#ffffff' : colors.mute,
               }}
             >
               PM
@@ -524,7 +596,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
           {validation.errorMessage}
         </Text>
       ) : helperText ? (
-        <Text variant="micro" style={[styles.helperText, { color: theme.colors.mute }]}>
+        <Text variant="micro" style={[styles.helperText, { color: colors.mute }]}>
           {helperText}
         </Text>
       ) : null}
@@ -572,10 +644,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 44,
+    minWidth: 0,
+    height: 46,
     paddingLeft: 12,
     paddingRight: 6,
-    borderRadius: 14,
+    borderRadius: radiusNumeric.md,
     borderWidth: 1,
   },
   digitalCluster: {
@@ -583,6 +656,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    flexShrink: 1,
   },
   digitInput: {
     textAlign: 'center',
@@ -605,18 +679,42 @@ const styles = StyleSheet.create({
   },
   periodContainer: {
     flexDirection: 'row',
+    position: 'relative',
     borderWidth: 1,
-    borderRadius: 9999,
+    borderRadius: radiusNumeric.md,
     padding: 3,
-    gap: 2,
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  periodSlidingPill: {
+    position: 'absolute',
+    left: 0,
+    top: 3,
+    bottom: 3,
+    borderRadius: 9,
+    zIndex: 0,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.12,
+        shadowRadius: 2,
+      },
+      android: {
+        elevation: 1,
+      },
+      web: {
+        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.10)',
+      } as any,
+      default: {},
+    }),
   },
   periodContainerStacked: {
     width: '100%',
-    height: 40,
+    height: 44,
   },
   periodContainerSide: {
-    height: 44,
+    height: 46,
     minWidth: 96,
   },
   periodBtn: {
@@ -625,9 +723,10 @@ const styles = StyleSheet.create({
     minHeight: 34,
     minWidth: 44,
     paddingHorizontal: 10,
-    borderRadius: 9999,
+    borderRadius: 9,
     justifyContent: 'center',
     alignItems: 'center',
+    zIndex: 1,
   },
   errorText: {
     marginTop: 3,

@@ -30,3 +30,14 @@ export function syncAppBadge(): Promise<void> {
   })();
   return inflight;
 }
+
+/**
+ * Resets the OS app icon badge to zero (called on sign-out).
+ */
+export async function clearAppBadge(): Promise<void> {
+  try {
+    await Notifications.setBadgeCountAsync(0);
+  } catch {
+    // Best-effort badge reset.
+  }
+}

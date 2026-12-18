@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator, Linking } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import type { JobApplication, ApplicationStatus } from '@reachinternational/types';
-import { formatDate } from '@reachinternational/utils';
+import { DEFAULT_SEARCH_DEBOUNCE_MS, formatDate } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -75,6 +76,18 @@ const APPLICATION_SORT_OPTIONS: FilterOption[] = [
   { id: 'rating_desc', label: 'Highest Rated First' },
 ];
 
+function extractApplicationSearchFields(a: JobApplication) {
+  return [
+    a.full_name,
+    a.email,
+    a.phone,
+    a.application_code,
+    a.current_city,
+    a.job_title,
+    a.status,
+  ];
+}
+
 export default function HiringApplicationsScreen() {
   const params = useLocalSearchParams<{ job_id?: string; status?: string }>();
   const { theme } = useTheme();
@@ -90,8 +103,16 @@ export default function HiringApplicationsScreen() {
   const [ratingFilter, setRatingFilter] = useState('all');
   const [sortBy, setSortBy] = useState<ApplicationSortOption>('newest');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   // Filter drawer visibility (mounted lazily by FilterSidebar).
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [selectedApp, setSelectedApp] = useState<JobApplication | null>(null);
   const [hrNotesDraft, setHrNotesDraft] = useState('');
   const [ratingDraft, setRatingDraft] = useState<number>(0);
@@ -113,6 +134,7 @@ export default function HiringApplicationsScreen() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -123,7 +145,7 @@ export default function HiringApplicationsScreen() {
     jobId: jobIdFilter,
     rating: ratingFilter,
     sortBy,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     enabled: canViewApplications,
   });
 
@@ -135,7 +157,68 @@ export default function HiringApplicationsScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
-  const totalCount = data?.pages?.[0]?.total ?? 0;
+
+  const appScopeKey = `${statusFilter}:${jobIdFilter}:${ratingFilter}:${sortBy}`;
+
+  const hybridAppSearch = useHybridSearch<JobApplication>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: applications,
+    filterKey: appScopeKey,
+    serverItems: debouncedSearchQuery.trim() ? applications : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractApplicationSearchFields,
+    getId: (a) => a.id,
+  });
+
+  const displayedApplications = hybridAppSearch.displayItems;
+  const totalCount = hybridAppSearch.isSearchActive
+    ? hybridAppSearch.isShowingServerResults
+      ? data?.pages?.[0]?.total ?? displayedApplications.length
+      : displayedApplications.length
+    : data?.pages?.[0]?.total ?? 0;
+  const showAppsSkeleton =
+    (isLoading && displayedApplications.length === 0) || hybridAppSearch.isAwaitingServerFirstHit;
+
+  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (statusFilter !== 'all') {
+      const opt = APPLICATION_STATUS_OPTIONS.find((o) => o.id === statusFilter);
+      chips.push({
+        id: 'status',
+        label: opt?.label || statusFilter,
+        dotColor: opt?.dotColor,
+        onClear: () => setStatusFilter('all'),
+      });
+    }
+    if (jobIdFilter !== 'all') {
+      const opt = jobFilterOptions.find((o) => o.id === jobIdFilter);
+      chips.push({
+        id: 'job',
+        label: opt?.label || 'Job',
+        onClear: () => setJobIdFilter('all'),
+      });
+    }
+    if (ratingFilter !== 'all') {
+      const opt = RATING_FILTER_OPTIONS.find((o) => o.id === ratingFilter);
+      chips.push({
+        id: 'rating',
+        label: opt?.label || `${ratingFilter}+ Stars`,
+        onClear: () => setRatingFilter('all'),
+      });
+    }
+    if (sortBy !== 'newest') {
+      const opt = APPLICATION_SORT_OPTIONS.find((o) => o.id === sortBy);
+      chips.push({
+        id: 'sort',
+        label: `Sort: ${opt?.label || sortBy}`,
+        onClear: () => setSortBy('newest'),
+      });
+    }
+    return chips;
+  }, [statusFilter, jobIdFilter, jobFilterOptions, ratingFilter, sortBy]);
 
   if (role && !canViewApplications) {
     return (
@@ -222,44 +305,6 @@ export default function HiringApplicationsScreen() {
     setSearchQuery('');
   };
 
-  const activeFilterChips: ActiveFilterChip[] = useMemo(() => {
-    const chips: ActiveFilterChip[] = [];
-    if (statusFilter !== 'all') {
-      const opt = APPLICATION_STATUS_OPTIONS.find((o) => o.id === statusFilter);
-      chips.push({
-        id: 'status',
-        label: opt?.label || statusFilter,
-        dotColor: opt?.dotColor,
-        onClear: () => setStatusFilter('all'),
-      });
-    }
-    if (jobIdFilter !== 'all') {
-      const opt = jobFilterOptions.find((o) => o.id === jobIdFilter);
-      chips.push({
-        id: 'job',
-        label: opt?.label || 'Job',
-        onClear: () => setJobIdFilter('all'),
-      });
-    }
-    if (ratingFilter !== 'all') {
-      const opt = RATING_FILTER_OPTIONS.find((o) => o.id === ratingFilter);
-      chips.push({
-        id: 'rating',
-        label: opt?.label || `${ratingFilter}+ Stars`,
-        onClear: () => setRatingFilter('all'),
-      });
-    }
-    if (sortBy !== 'newest') {
-      const opt = APPLICATION_SORT_OPTIONS.find((o) => o.id === sortBy);
-      chips.push({
-        id: 'sort',
-        label: `Sort: ${opt?.label || sortBy}`,
-        onClear: () => setSortBy('newest'),
-      });
-    }
-    return chips;
-  }, [statusFilter, jobIdFilter, jobFilterOptions, ratingFilter, sortBy]);
-
   const controlsSection = (
     <>
       {/* ── Canonical filter toolbar: search + Filters trigger ── */}
@@ -270,6 +315,7 @@ export default function HiringApplicationsScreen() {
         activeFilterCount={activeFilterCount}
         activeFilters={activeFilterChips}
         onResetFilters={handleResetFilters}
+        isLoading={hybridAppSearch.isSyncing}
         showFilterToggle
         isFilterOpen={filterPanelOpen}
         onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
@@ -283,7 +329,7 @@ export default function HiringApplicationsScreen() {
         activeFilterCount={activeFilterCount}
         onResetAll={handleResetFilters}
         onApply={() => setFilterPanelOpen(false)}
-        applyText={`Show ${applications.length} Candidate${applications.length === 1 ? '' : 's'}`}
+        applyText={`Show ${displayedApplications.length} Candidate${displayedApplications.length === 1 ? '' : 's'}`}
         testID="applications-filter-sidebar"
       >
         <FilterCategoryCard
@@ -372,7 +418,7 @@ export default function HiringApplicationsScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && applications.length === 0 ? (
+      {error && displayedApplications.length === 0 && !hybridAppSearch.isAwaitingServerFirstHit ? (
         <View style={[styles.errorWrap, { paddingTop: chrome.topInset + spacingNumeric.sm }]}>
           {controlsSection}
           <ErrorState error={error} onRetry={() => { void refetch(); }} />
@@ -380,7 +426,7 @@ export default function HiringApplicationsScreen() {
       ) : (
         <ScrollAreaFlatList<JobApplication>
           chrome={chrome}
-          data={isLoading && applications.length === 0 ? [] : applications}
+          data={showAppsSkeleton ? [] : displayedApplications}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={controlsSection}
           contentContainerStyle={[
@@ -401,7 +447,7 @@ export default function HiringApplicationsScreen() {
             />
           }
           ListEmptyComponent={
-            isLoading ? (
+            showAppsSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2, 3].map((idx) => (
                   <Skeleton key={idx} height={116} borderRadius={radiusNumeric.lg} />

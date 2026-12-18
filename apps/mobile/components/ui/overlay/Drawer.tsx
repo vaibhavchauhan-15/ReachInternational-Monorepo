@@ -39,7 +39,7 @@ import { useOverlayHost } from './OverlayHost';
 import { useMotion } from '../../../lib/motion/useMotion';
 import { project } from '../../../lib/motion/springs';
 import { lockScrollChrome, unlockScrollChrome } from '../../../lib/navigation/scrollChromeStore';
-import { useTheme } from '../ThemeProvider';
+import { LIGHT_THEME, useThemeSelector } from '../ThemeProvider';
 
 export interface DrawerProps {
   visible: boolean;
@@ -78,10 +78,9 @@ export const Drawer: React.FC<DrawerProps> = ({
   const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { isReduced } = useMotion();
-  const { theme } = useTheme();
-
   const drawerWidth = Math.max(240, Math.min(screenWidth * widthRatio, maxPixelWidth));
   const [mounted, setMounted] = useState(visible);
+  const colors = useThemeSelector((t) => t.colors, mounted) ?? LIGHT_THEME.colors;
 
   const translateX = useSharedValue(visible ? 0 : drawerWidth);
   const contextX = useSharedValue(0);
@@ -330,8 +329,8 @@ export const Drawer: React.FC<DrawerProps> = ({
         styles.drawerPanel,
         {
           width: drawerWidth,
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
           paddingTop: insets.top,
           paddingBottom: insets.bottom,
         },

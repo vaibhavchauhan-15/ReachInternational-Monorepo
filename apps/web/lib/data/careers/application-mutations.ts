@@ -13,9 +13,11 @@ interface MutationResponse<T = any> {
 }
 
 function invalidateApplicationTags(id: string) {
-  revalidateTag(TAGS.hiringApplications, "max");
-  revalidateTag(TAGS.hiringKpis, "max");
-  revalidateTag(TAGS.hiringApplicationDetail(id), "max");
+  revalidateTag(TAGS.hiringApplications, { expire: 0 });
+  revalidateTag(TAGS.hiringKpis, { expire: 0 });
+  revalidateTag(TAGS.hiringApplicationDetail(id), { expire: 0 });
+  revalidateTag(TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.dashboardCharts, { expire: 0 });
 }
 
 export async function updateApplicationStatus(

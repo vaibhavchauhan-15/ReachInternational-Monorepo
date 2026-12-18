@@ -8,7 +8,7 @@ import { Text } from '../ui/Text';
 import React from 'react';
 import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { Clock, Check, AlertTriangle } from '../ui/icon';
-import { useTheme } from '../ui/ThemeProvider';
+import { useIsDark } from '../ui/ThemeProvider';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 import { MutationStatus } from '../../lib/offline/types';
 import { SyncState } from '../../lib/optimistic/syncState';
@@ -19,7 +19,7 @@ export interface SyncStatusBadgeProps {
 }
 
 export const SyncStatusBadge: React.FC<SyncStatusBadgeProps> = ({ status, customLabel }) => {
-  const { isDark } = useTheme();
+  const isDark = useIsDark();
 
   let bg = isDark ? '#451a03' : '#fffbeb';
   let border = isDark ? '#78350f' : '#fef3c7';

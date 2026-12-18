@@ -26,7 +26,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth/useAuth';
-import { Input, TimeInput, SearchableSelect, useTheme, Text, useToast } from '../../components/ui';
+import { Input, TimeInput, SearchableSelect, useIsDark, useSetThemeMode, Text, useToast } from '../../components/ui';
 import { ReachLongLogo } from '../../components/branding/ReachLongLogo';
 import {
   validateAadhaarNumber,
@@ -90,7 +90,8 @@ function formatTimeTo12Hour(timeStr?: string | null): string {
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { theme, isDark, setMode } = useTheme();
+  const isDark = useIsDark();
+  const setMode = useSetThemeMode();
   const { toast } = useToast();
   const { user, userProfile, refreshSession } = useAuth();
   const { width, height } = useWindowDimensions();
@@ -808,6 +809,7 @@ export default function OnboardingScreen() {
                   autoCapitalize="words"
                   autoComplete="name"
                   error={fieldErrors.full_name}
+                  containerStyle={{ marginBottom: 0 }}
                   leftIcon={<User size={15} color={iconColor} />}
                 />
 
@@ -817,6 +819,7 @@ export default function OnboardingScreen() {
                   onChangeText={() => {}}
                   editable={false}
                   autoCapitalize="none"
+                  containerStyle={{ marginBottom: 0 }}
                   leftIcon={<Mail size={15} color={iconColor} />}
                   helperText="Your authenticated corporate email account."
                 />
@@ -832,6 +835,7 @@ export default function OnboardingScreen() {
                   }}
                   keyboardType="phone-pad"
                   autoComplete="tel"
+                  containerStyle={{ marginBottom: 0 }}
                   error={fieldErrors.phone}
                   leftIcon={<Phone size={15} color={iconColor} />}
                 />
@@ -853,7 +857,7 @@ export default function OnboardingScreen() {
                   error={fieldErrors.role}
                   modalTitle="Select Account Role"
                   presentation="dropdown"
-                  containerStyle={{ zIndex: 20 }}
+                  containerStyle={{ marginBottom: 0, zIndex: 20 }}
                 />
 
                 {/* Conditional Supervisor Selector using Reusable SearchableSelect */}
@@ -881,6 +885,7 @@ export default function OnboardingScreen() {
                       searchable
                       searchPlaceholder="Search supervisor..."
                       presentation="dropdown"
+                      containerStyle={{ marginBottom: 0 }}
                     />
                   </View>
                 )}
@@ -924,6 +929,7 @@ export default function OnboardingScreen() {
                   onChange={setShiftStartTime}
                   required
                   toggleLayout="side-by-side"
+                  containerStyle={{ marginBottom: 0 }}
                 />
                 <TimeInput
                   label="Shift End Time"
@@ -931,6 +937,7 @@ export default function OnboardingScreen() {
                   onChange={setShiftEndTime}
                   required
                   toggleLayout="side-by-side"
+                  containerStyle={{ marginBottom: 0 }}
                 />
               </MobileFormSectionCard>
 
@@ -991,6 +998,7 @@ export default function OnboardingScreen() {
                   onChangeText={handleBankAccountChange}
                   keyboardType="numeric"
                   maxLength={18}
+                  containerStyle={{ marginBottom: 0 }}
                   error={fieldErrors.bank_account_number}
                   leftIcon={<CreditCard size={15} color={iconColor} />}
                 />
@@ -1003,6 +1011,7 @@ export default function OnboardingScreen() {
                   onChangeText={handleBankIfscChange}
                   autoCapitalize="characters"
                   maxLength={11}
+                  containerStyle={{ marginBottom: 0 }}
                   error={fieldErrors.bank_ifsc_code}
                   leftIcon={<Building2 size={15} color={iconColor} />}
                 />
@@ -1051,6 +1060,7 @@ export default function OnboardingScreen() {
                   onChangeText={handleAadhaarChange}
                   keyboardType="numeric"
                   maxLength={14}
+                  containerStyle={{ marginBottom: 0 }}
                   error={fieldErrors.aadhaar_number}
                   leftIcon={<ShieldCheck size={15} color={iconColor} />}
                 />
@@ -1064,6 +1074,7 @@ export default function OnboardingScreen() {
                     onChangeText={handleLicenseChange}
                     autoCapitalize="characters"
                     maxLength={25}
+                    containerStyle={{ marginBottom: 0 }}
                     error={fieldErrors.license_number}
                     leftIcon={<CreditCard size={15} color={iconColor} />}
                   />
@@ -1334,13 +1345,16 @@ const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.1,
-        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.04,
+        shadowRadius: 12,
       },
       android: {
-        elevation: 3,
+        elevation: 1,
       },
+      web: {
+        boxShadow: '0 4px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04)',
+      } as any,
     }),
   },
   logoContainer: {

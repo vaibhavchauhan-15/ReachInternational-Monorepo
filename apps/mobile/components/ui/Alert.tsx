@@ -3,12 +3,15 @@
  * Official RNR Alert primitive with AlertTitle and AlertDescription.
  */
 
-import { Text, TextClassContext } from '@/components/ui/Text';
+import { Text, TextColorContext } from '@/components/ui/Text';
 import { cn } from '@/lib/utils';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
-import { View, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, View, type ViewProps } from 'react-native';
 import { AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react-native';
+import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { useThemeColors } from '../../lib/theming';
+import { toneColors } from '../../lib/theming/tone';
 
 const alertVariants = cva(
   'relative w-full rounded-xl border p-4 flex-row items-start gap-3',
@@ -38,7 +41,9 @@ export type AlertProps = ViewProps &
   };
 
 const Alert = React.forwardRef<React.ElementRef<typeof View>, AlertProps>(
-  ({ className, variant, type, title, message, children, ...props }, ref) => {
+  ({ className, style, variant, type, title, message, children, ...props }, ref) => {
+    const colors = useThemeColors();
+
     let effectiveVariant = variant ?? 'default';
     if (!variant && type) {
       if (type === 'error') effectiveVariant = 'destructive';
@@ -47,31 +52,84 @@ const Alert = React.forwardRef<React.ElementRef<typeof View>, AlertProps>(
       else if (type === 'info') effectiveVariant = 'info';
     }
 
+    const tone =
+      effectiveVariant === 'destructive' || effectiveVariant === 'error'
+        ? toneColors('danger', colors)
+        : effectiveVariant === 'success'
+        ? toneColors('success', colors)
+        : effectiveVariant === 'warning'
+        ? toneColors('warning', colors)
+        : effectiveVariant === 'info'
+        ? toneColors('info', colors)
+        : null;
+
     const renderIcon = () => {
       if (effectiveVariant === 'destructive' || effectiveVariant === 'error') {
-        return <AlertCircle size={20} className="text-destructive mt-0.5" color="#ef4444" />;
+        return (
+          <AlertCircle
+            size={20}
+            className={Platform.OS === 'web' ? 'text-destructive mt-0.5' : undefined}
+            color={tone?.fg || colors.error}
+          />
+        );
       }
       if (effectiveVariant === 'success') {
-        return <CheckCircle2 size={20} className="text-emerald-600 mt-0.5" color="#10b981" />;
+        return (
+          <CheckCircle2
+            size={20}
+            className={Platform.OS === 'web' ? 'text-emerald-600 mt-0.5' : undefined}
+            color={tone?.fg || colors.success}
+          />
+        );
       }
       if (effectiveVariant === 'warning') {
-        return <AlertTriangle size={20} className="text-amber-600 mt-0.5" color="#f5a623" />;
+        return (
+          <AlertTriangle
+            size={20}
+            className={Platform.OS === 'web' ? 'text-amber-600 mt-0.5' : undefined}
+            color={tone?.fg || colors.warning}
+          />
+        );
       }
-      return <Info size={20} className="text-primary mt-0.5" color="#0284c7" />;
+      return (
+        <Info
+          size={20}
+          className={Platform.OS === 'web' ? 'text-primary mt-0.5' : undefined}
+          color={tone?.fg || colors.primary}
+        />
+      );
     };
 
     return (
       <View
         ref={ref}
         role="alert"
-        className={cn(alertVariants({ variant: effectiveVariant }), className)}
+        className={Platform.OS === 'web' ? cn(alertVariants({ variant: effectiveVariant }), className) : className}
+        style={
+          Platform.OS !== 'web'
+            ? [
+                nativeStyles.root,
+                {
+                  backgroundColor: tone ? tone.bg : colors.canvasElevated,
+                  borderColor: tone ? tone.border : colors.hairline,
+                },
+                style,
+              ]
+            : style
+        }
         {...props}
       >
-        {renderIcon()}
-        <View className="flex-1 flex-col">
-          {Boolean(title) && <AlertTitle>{title}</AlertTitle>}
-          {Boolean(message) && <AlertDescription>{message}</AlertDescription>}
-          {children}
+        <View style={Platform.OS !== 'web' ? nativeStyles.iconWrap : undefined}>{renderIcon()}</View>
+        <View style={nativeStyles.contentCol}>
+          {Boolean(title) && (
+            <AlertTitle style={tone ? { color: tone.fg } : undefined}>{title}</AlertTitle>
+          )}
+          {Boolean(message) && (
+            <TextColorContext.Provider value={tone ? tone.fg : colors.mute}>
+              <AlertDescription style={tone ? { color: tone.fg } : undefined}>{message}</AlertDescription>
+            </TextColorContext.Provider>
+          )}
+          <TextColorContext.Provider value={tone ? tone.fg : undefined}>{children}</TextColorContext.Provider>
         </View>
       </View>
     );
@@ -82,11 +140,16 @@ Alert.displayName = 'Alert';
 const AlertTitle = React.forwardRef<
   React.ElementRef<typeof Text>,
   React.ComponentPropsWithoutRef<typeof Text>
->(({ className, ...props }, ref) => (
+>(({ className, style, ...props }, ref) => (
   <Text
     ref={ref}
     variant="heading"
-    className={cn('text-base font-semibold leading-none tracking-tight text-foreground mb-1', className)}
+    className={
+      Platform.OS === 'web'
+        ? cn('text-base font-semibold leading-none tracking-tight text-foreground mb-1', className)
+        : className
+    }
+    style={Platform.OS !== 'web' ? [nativeStyles.title, style] : style}
     {...props}
   />
 ));
@@ -99,11 +162,35 @@ const AlertDescription = React.forwardRef<
   <Text
     ref={ref}
     variant="caption"
-    className={cn('text-sm leading-relaxed text-muted-foreground', className)}
+    className={
+      Platform.OS === 'web' ? cn('text-sm leading-relaxed text-muted-foreground', className) : className
+    }
     {...props}
   />
 ));
 AlertDescription.displayName = 'AlertDescription';
+
+const nativeStyles = StyleSheet.create({
+  root: {
+    width: '100%',
+    borderRadius: radiusNumeric.lg,
+    borderWidth: 1,
+    padding: spacingNumeric.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  iconWrap: {
+    marginTop: 2,
+  },
+  contentCol: {
+    flex: 1,
+    flexDirection: 'column',
+  },
+  title: {
+    marginBottom: 4,
+  },
+});
 
 export { Alert, AlertTitle, AlertDescription, alertVariants };
 export default Alert;

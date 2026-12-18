@@ -10,21 +10,9 @@ import {
 } from "@/lib/machines/authorization";
 import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache";
+import { isValidUuid, NO_CACHE_HEADERS, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isValidUuid(id?: string | null): boolean {
-  if (!id || typeof id !== "string") return false;
-  return UUID_REGEX.test(id.trim());
-}
-
-const NO_CACHE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-  Pragma: "no-cache",
-  Expires: "0",
-};
 
 /**
  * GET /api/machines/[id]/supervisors
@@ -78,9 +66,10 @@ export async function GET(
     ]);
 
     if (machineRes.error) {
-      return NextResponse.json(
-        { error: machineRes.error.message || "Failed to load machine." },
-        { status: 500, headers: NO_CACHE_HEADERS }
+      return safeApiErrorResponse(
+        "GET /api/machines/[id]/supervisors:machine",
+        machineRes.error,
+        "Failed to load machine."
       );
     }
 
@@ -127,10 +116,10 @@ export async function GET(
         { status: 403, headers: NO_CACHE_HEADERS }
       );
     }
-    const msg = err instanceof Error ? err.message : "Failed to load machine supervisors.";
-    return NextResponse.json(
-      { error: msg },
-      { status: 500, headers: NO_CACHE_HEADERS }
+    return safeApiErrorResponse(
+      "GET /api/machines/[id]/supervisors",
+      err,
+      "Failed to load machine supervisors."
     );
   }
 }
@@ -177,8 +166,9 @@ export async function POST(
       .eq("id", id);
 
     if (updateError) {
+      console.error("[POST /api/machines/[id]/supervisors] Update failed:", updateError);
       return NextResponse.json(
-        { error: updateError.message || "Failed to update machine supervisors." },
+        { error: "Failed to update machine supervisors." },
         { status: 400, headers: NO_CACHE_HEADERS }
       );
     }
@@ -197,9 +187,9 @@ export async function POST(
 
     // ⚡ Asynchronous cache tag revalidation
     try {
-      revalidateTag(TAGS.machineDetail(id), "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.machines, "max");
+      revalidateTag(TAGS.machineDetail(id), { expire: 0 });
+      revalidateTag(TAGS.machinesList, { expire: 0 });
+      revalidateTag(TAGS.machines, { expire: 0 });
     } catch (tagErr) {
       console.warn("[api/machines/supervisors] Cache tag revalidation warning:", tagErr);
     }
@@ -259,10 +249,10 @@ export async function POST(
         { status: 403, headers: NO_CACHE_HEADERS }
       );
     }
-    const msg = err instanceof Error ? err.message : "Failed to update supervisors.";
-    return NextResponse.json(
-      { error: msg },
-      { status: 500, headers: NO_CACHE_HEADERS }
+    return safeApiErrorResponse(
+      "POST /api/machines/[id]/supervisors",
+      err,
+      "Failed to update supervisors."
     );
   }
 }

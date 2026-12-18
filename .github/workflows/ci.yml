@@ -36,8 +36,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11.21.0
 
       - name: Install Monorepo Dependencies
         run: pnpm install --frozen-lockfile
@@ -71,6 +69,7 @@ jobs:
       - name: Run Mobile Test Suite & Maestro Static Validation
         run: |
           node apps/mobile/test/run-tests.mjs
+          node apps/mobile/test/index.mjs
           node scripts/qa-maestro.mjs
 
       # Full monorepo acceptance battery (static + live Dev DB suites).
@@ -110,8 +109,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11.21.0
 
       - name: Install Monorepo Dependencies
         run: pnpm install --frozen-lockfile

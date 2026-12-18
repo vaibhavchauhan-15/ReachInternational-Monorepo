@@ -1,30 +1,40 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/dal";
+import { Suspense } from "react";
+import { requireRole } from "@/lib/dal";
 import {
   getEquipmentAdminSummary,
   getEquipmentEnquiriesList,
 } from "@/lib/data/equipment-admin";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { EquipmentAdminNavTabs } from "@/components/equipment-admin/EquipmentAdminNavTabs";
 import { EquipmentAdminKpiStrip } from "@/components/equipment-admin/EquipmentAdminKpiStrip";
 import { EquipmentEnquiriesTableClient } from "@/components/equipment-admin/EquipmentEnquiriesTableClient";
+import EquipmentEnquiriesLoading from "./loading";
+
+interface EnquiriesSearchParams {
+  status?: string;
+  page?: string;
+  pageSize?: string;
+}
 
 interface EnquiriesPageProps {
-  searchParams: Promise<{
-    status?: string;
-    page?: string;
-    pageSize?: string;
-  }>;
+  searchParams: Promise<EnquiriesSearchParams>;
 }
 
 export default async function EquipmentEnquiriesPage({ searchParams }: EnquiriesPageProps) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  await requireRole("super_admin", "admin", "manager", "marketing");
 
-  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard");
-  }
+  return (
+    <Suspense fallback={<EquipmentEnquiriesLoading />}>
+      <EquipmentEnquiriesContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
 
+async function EquipmentEnquiriesContent({
+  searchParams,
+}: {
+  searchParams: Promise<EnquiriesSearchParams>;
+}) {
   const resolved = await searchParams;
   const status = resolved.status || "all";
   const page = parseInt(resolved.page || "1", 10);
@@ -38,21 +48,30 @@ export default async function EquipmentEnquiriesPage({ searchParams }: Enquiries
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--color-ink)]">
-            Equipment Quotation Enquiries
-          </h1>
-          <p className="text-xs text-[var(--color-mute)] mt-0.5">
-            Review and track prospective machine hire and purchase requests submitted by industrial clients.
-          </p>
-        </div>
-
-        <EquipmentAdminNavTabs
-          totalModels={summary.total_models}
-          totalEnquiries={summary.total_enquiries}
-          newEnquiries={summary.new_enquiries}
+      <div className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "Equipment Fleet", href: "/marketing/equipment" },
+            { label: "Enquiries" },
+          ]}
+          homeHref="/dashboard"
         />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--color-ink)]">
+              Equipment Quotation Enquiries
+            </h1>
+            <p className="text-xs text-[var(--color-mute)] mt-0.5">
+              Review and track prospective machine hire and purchase requests submitted by industrial clients.
+            </p>
+          </div>
+
+          <EquipmentAdminNavTabs
+            totalModels={summary.total_models}
+            totalEnquiries={summary.total_enquiries}
+            newEnquiries={summary.new_enquiries}
+          />
+        </div>
       </div>
 
       <EquipmentAdminKpiStrip summary={summary} />

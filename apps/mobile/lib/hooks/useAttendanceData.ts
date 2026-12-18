@@ -5,7 +5,12 @@
 
 import { useMemo } from 'react';
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { filterItemsBySearch } from '@reachinternational/utils';
 import { supabase } from '../supabase';
+
+function extractAttendanceSearchFields(r: AttendanceEmployee) {
+  return [r.full_name, r.employee_id, r.phone, r.city, r.state, r.role];
+}
 import {
   getAttendanceDailyDetail,
   type AttendanceDetailData,
@@ -90,8 +95,34 @@ export function useAttendanceData({
       }
 
       const rows: AttendanceEmployee[] = Array.isArray(data)
-        ? data
-        : (data && Array.isArray((data as any).rows) ? (data as any).rows : []);
+        ? [...data]
+        : (data && Array.isArray((data as any).rows) ? [...(data as any).rows] : []);
+
+      const total = !Array.isArray(data) && typeof (data as any)?.total === 'number'
+        ? (data as any).total
+        : rows.length;
+      let nextPage = 2;
+      while (rows.length < total && nextPage <= 10) {
+        const { data: extraData, error: extraErr } = await supabase.rpc('get_attendance_monthly_summary', {
+          p_year: pYear,
+          p_month: pMonth,
+          p_page: nextPage,
+          p_page_size: 200,
+        });
+        if (extraErr) break;
+        const extraRows = Array.isArray(extraData)
+          ? extraData
+          : (extraData && Array.isArray((extraData as any).rows) ? (extraData as any).rows : []);
+        if (extraRows.length === 0) break;
+        const seenIds = new Set(rows.map((r) => r.employee_id));
+        for (const r of extraRows) {
+          if (r?.employee_id && !seenIds.has(r.employee_id)) {
+            seenIds.add(r.employee_id);
+            rows.push(r);
+          }
+        }
+        nextPage += 1;
+      }
 
       return {
         rows,
@@ -112,21 +143,11 @@ export function useAttendanceData({
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [allRows]);
 
-  // 2. Filter & Sort Attendance Rows
+  // 2. Filter & Sort Attendance Rows (0ms pre-indexed multi-token + digit search)
   const filteredRows = useMemo(() => {
-    let result = [...allRows];
-    const q = searchQuery.toLowerCase().trim();
-
-    if (q) {
-      result = result.filter(
-        (r) =>
-          r.full_name.toLowerCase().includes(q) ||
-          r.employee_id.toLowerCase().includes(q) ||
-          (r.phone && r.phone.includes(q)) ||
-          (r.city && r.city.toLowerCase().includes(q)) ||
-          (r.state && r.state.toLowerCase().includes(q))
-      );
-    }
+    let result = searchQuery.trim()
+      ? filterItemsBySearch(allRows, searchQuery, extractAttendanceSearchFields)
+      : [...allRows];
 
     if (statusFilter !== 'all') {
       const normalizedStatus = statusFilter.toLowerCase();

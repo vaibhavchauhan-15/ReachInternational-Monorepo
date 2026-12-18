@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { Calendar } from "lucide-react";
 import { CustomDatePicker, FilterDropdown, type FilterDropdownOption } from "@/components/ui";
 import { FilterToolbar } from "@/components/ui/FilterToolbar";
@@ -9,56 +9,46 @@ import type { MonitorUrlState } from "@/lib/operations/monitor-state";
 
 export interface MonitorToolbarProps {
   state: MonitorUrlState;
+  /** Live search query (controlled by parent hybrid search hook for 0ms responsiveness). */
+  searchQuery?: string;
   statusOptions: FilterDropdownOption[];
   clientOptions: FilterDropdownOption[];
   shiftOptions: FilterDropdownOption[];
   activeFilterCount: number;
   isPending: boolean;
+  searchStatusHint?: string;
   onDateChange: (date: string) => void;
   onStatusChange: (status: string) => void;
   onClientChange: (client: string) => void;
   onShiftChange: (shift: string) => void;
   onSearchChange: (query: string) => void;
+  onSubmitSearch?: (e?: React.FormEvent) => void;
   onResetFilters: () => void;
 }
 
 /**
- * Presentational filter bar for the monitor. The URL is authoritative: every control
- * emits an intent and the parent writes it through the single URL writer. The search
- * box keeps local keystrokes for perceived speed and debounces the URL write by 300 ms.
+ * Presentational filter bar for the monitor using canonical reusable `<FilterToolbar>`.
+ * Input stays 100% controlled & mounted at 0ms while `useHybridSearch` handles local instant
+ * filtering plus ~250ms paused server sync.
  */
 export const MonitorToolbar = React.memo(function MonitorToolbar({
   state,
+  searchQuery,
   statusOptions,
   clientOptions,
   shiftOptions,
   activeFilterCount,
   isPending,
+  searchStatusHint,
   onDateChange,
   onStatusChange,
   onClientChange,
   onShiftChange,
   onSearchChange,
+  onSubmitSearch,
   onResetFilters,
 }: MonitorToolbarProps) {
-  const [searchInput, setSearchInput] = useState(state.q);
-  const lastPushedRef = useRef(state.q);
-
-  // Adopt external URL changes (Back/Forward, reset, deep link).
-  useEffect(() => {
-    setSearchInput(state.q);
-    lastPushedRef.current = state.q;
-  }, [state.q]);
-
-  // Debounce keystrokes into the URL so each pause yields exactly one roster request.
-  useEffect(() => {
-    if (searchInput === lastPushedRef.current) return;
-    const timer = setTimeout(() => {
-      lastPushedRef.current = searchInput;
-      onSearchChange(searchInput);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput, onSearchChange]);
+  const effectiveSearchQuery = searchQuery !== undefined ? searchQuery : state.q;
 
   return (
     <div className="space-y-4">
@@ -82,12 +72,14 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
       )}
 
       <FilterToolbar
-        searchQuery={searchInput}
-        onSearchChange={setSearchInput}
+        searchQuery={effectiveSearchQuery}
+        onSearchChange={onSearchChange}
+        onSubmitSearch={onSubmitSearch}
         placeholder="Search operator name, phone, machine ID, serial, model, client..."
         activeFilterCount={activeFilterCount}
         onResetFilters={onResetFilters}
         isLoading={isPending}
+        searchStatusHint={searchStatusHint}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 w-full min-w-0">
           <div className="w-full min-w-0">

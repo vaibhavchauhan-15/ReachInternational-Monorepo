@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Search, X, Loader2 } from "lucide-react";
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from "@reachinternational/utils";
 import { cn } from "@/lib/utils";
 
 export interface AssignmentSearchProps {
@@ -23,24 +24,28 @@ export function AssignmentSearch({
   totalCount,
   filteredCount,
   isLoading = false,
-  debounceMs = 250,
+  debounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
   className,
   autoFocus = false,
 }: AssignmentSearchProps) {
   const [internalValue, setInternalValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lastExternalRef = useRef(value);
 
-  // Sync incoming value
+  // Sync incoming value only when parent genuinely changed `value` externally
   useEffect(() => {
-    setInternalValue(value);
+    if (value !== lastExternalRef.current) {
+      lastExternalRef.current = value;
+      setInternalValue(value);
+    }
   }, [value]);
 
   // Debounce notification to parent
   useEffect(() => {
+    if (internalValue === value) return;
     const timer = setTimeout(() => {
-      if (internalValue !== value) {
-        onChange(internalValue);
-      }
+      lastExternalRef.current = internalValue;
+      onChange(internalValue);
     }, debounceMs);
 
     return () => clearTimeout(timer);

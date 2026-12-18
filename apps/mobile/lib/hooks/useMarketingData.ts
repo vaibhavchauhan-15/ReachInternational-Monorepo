@@ -1,10 +1,11 @@
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
   equipmentUpsertSchema,
   equipmentPublishValidationSchema,
   equipmentEnquiryStatusSchema,
   type EquipmentEnquiryStatusInput,
 } from '@reachinternational/validation';
+import { buildSmartSearchTokenClauses, sanitizeSearchInput } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 const PAGE_SIZE = 20;
@@ -74,7 +75,7 @@ export interface EquipmentEnquiryItem {
 }
 
 function sanitizeSearch(input: string): string {
-  return (input || '').trim().replace(/[,()"\\]/g, '');
+  return sanitizeSearchInput(input);
 }
 
 export function useMarketingSummary(enabled: boolean) {
@@ -148,6 +149,7 @@ export interface EquipmentPageResult {
   items: EquipmentAdminItem[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export type EquipmentSortOption =
@@ -181,6 +183,7 @@ export function useMarketingEquipmentInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -209,9 +212,12 @@ export function useMarketingEquipmentInfinite({
       if (brandId && brandId !== 'all') query = query.eq('brand_id', brandId);
       if (power && power !== 'all') query = query.eq('power', power);
       if (cleanSearch) {
-        query = query.or(
-          `model_name.ilike.%${cleanSearch}%,model_number.ilike.%${cleanSearch}%,slug.ilike.%${cleanSearch}%`
-        );
+        const clauses = buildSmartSearchTokenClauses(cleanSearch, ['model_name', 'model_number', 'slug'], {
+          prefixColumns: ['model_name', 'model_number'],
+        });
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       if (sortBy === 'name_asc') {
@@ -240,6 +246,7 @@ export function useMarketingEquipmentInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });
@@ -285,6 +292,7 @@ export interface EnquiryPageResult {
   items: EquipmentEnquiryItem[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export function useMarketingEnquiriesInfinite({
@@ -303,6 +311,7 @@ export function useMarketingEnquiriesInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 15_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -328,9 +337,14 @@ export function useMarketingEnquiriesInfinite({
         query = query.eq('status', status);
       }
       if (cleanSearch) {
-        query = query.or(
-          `customer_name.ilike.%${cleanSearch}%,company_name.ilike.%${cleanSearch}%,email.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%,project_location.ilike.%${cleanSearch}%`
+        const clauses = buildSmartSearchTokenClauses(
+          cleanSearch,
+          ['customer_name', 'company_name', 'email', 'phone', 'project_location'],
+          { prefixColumns: ['customer_name', 'company_name'] }
         );
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       const { data, count, error } = await query
@@ -348,6 +362,7 @@ export function useMarketingEnquiriesInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });
@@ -355,7 +370,10 @@ export function useMarketingEnquiriesInfinite({
 
 export function useMarketingMutations() {
   const queryClient = useQueryClient();
-  const invalidateAll = () => queryClient.invalidateQueries({ queryKey: ['marketing'] });
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ['marketing'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
 
   const saveModel = useMutation({
     mutationFn: async ({

@@ -48,7 +48,8 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth/useAuth';
 import { useScreenSync } from '../../lib/offline';
 import { haptics } from '../../lib/haptics';
-import { sanitizeDatabaseError } from '@reachinternational/utils';
+import { DEFAULT_SEARCH_DEBOUNCE_MS, sanitizeDatabaseError } from '@reachinternational/utils';
+import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 import {
   MACHINE_CAPABILITIES,
   canAccessMachinesRoute,
@@ -106,6 +107,29 @@ const DEFAULT_MACHINE_FILTERS = {
   sortBy: 'machine_id_asc' as SortOptionType,
 };
 
+function extractMachineSearchFields(m: any) {
+  return [
+    m?.machine_id,
+    m?.machine_code,
+    m?.model,
+    m?.serial_number,
+    m?.registration_number,
+    m?.client?.company_name,
+    m?.current_supervisor?.full_name,
+    m?.current_supervisor?.phone,
+    m?.current_operator?.full_name,
+    m?.current_operator?.phone,
+    ...(Array.isArray(m?.supervisors)
+      ? m.supervisors.flatMap((s: any) => [s?.full_name, s?.phone])
+      : []),
+    ...(Array.isArray(m?.operators)
+      ? m.operators.flatMap((o: any) => [o?.full_name, o?.phone])
+      : []),
+    m?.status,
+    m?.health_status,
+  ];
+}
+
 export default function MachinesScreen() {
   const { theme, isDark } = useTheme();
   const { role, user } = useAuth();
@@ -150,7 +174,7 @@ export default function MachinesScreen() {
     storageKey: 'reach_filters_machines',
     defaultSearch: '',
     defaultFilters: DEFAULT_MACHINE_FILTERS,
-    debounceMs: 280,
+    debounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
   });
 
   const rentalFilter = filters.rentalFilter;
@@ -215,11 +239,13 @@ export default function MachinesScreen() {
     isKPIsLoading,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
     error: fetchError,
     refetch: fetchMachines,
+    resolvedSearchQuery,
     supervisorsList,
     clientsList,
     isLoadingOptions,
@@ -240,6 +266,30 @@ export default function MachinesScreen() {
     // Wait for the persisted filter restore so the first request is the final one.
     enabled: Boolean(user?.id) && canAccessRoute && (operatorView || areFiltersHydrated),
   });
+
+  const machineFilterScopeKey = `${rentalFilter}:${healthFilter}:${supervisorFilter}:${clientFilter}:${sortBy}`;
+
+  const hybridSearch = useHybridSearch({
+    searchQuery: canViewFleet ? search : '',
+    committedQuery: canViewFleet ? debouncedSearch : '',
+    baseItems: machines,
+    filterKey: machineFilterScopeKey,
+    serverItems: canViewFleet && debouncedSearch.trim() ? machines : null,
+    serverQuery: canViewFleet ? resolvedSearchQuery : '',
+    isPlaceholderData,
+    isFetching: isSearching || (isFetching && !isFetchingNextPage),
+    extractSearchFields: extractMachineSearchFields,
+    getId: (m: any) => String(m?.id ?? m?.machine_id ?? ''),
+  });
+
+  const displayedMachines = hybridSearch.displayItems;
+  const displayedTotalCount = hybridSearch.isSearchActive
+    ? hybridSearch.isShowingServerResults
+      ? totalCount
+      : displayedMachines.length
+    : totalCount;
+  const showInitialSkeleton =
+    (isLoading && displayedMachines.length === 0) || hybridSearch.isAwaitingServerFirstHit;
 
   // Slow network detection timer
   useEffect(() => {
@@ -348,10 +398,10 @@ export default function MachinesScreen() {
     if (healthFilter !== 'all') count++;
     if (clientFilter !== 'all') count++;
     if (supervisorFilter !== 'all') count++;
-    if (debouncedSearch.trim() !== '') count++;
+    if (search.trim() !== '') count++;
     if (sortBy !== 'machine_id_asc') count++;
     return count;
-  }, [canViewFleet, rentalFilter, healthFilter, clientFilter, supervisorFilter, debouncedSearch, sortBy]);
+  }, [canViewFleet, rentalFilter, healthFilter, clientFilter, supervisorFilter, search, sortBy]);
 
   const handleResetAllFilters = useCallback(() => {
     resetListFilters();
@@ -590,7 +640,7 @@ export default function MachinesScreen() {
           operatorView={operatorView}
           canAssignOperator={operatorView ? false : (canAssignOperator || canManagePersonnel)}
           canLogEntry={canLogEntry}
-          searchTerm={canViewFleet ? debouncedSearch : undefined}
+          searchTerm={canViewFleet ? search : undefined}
           onViewDetails={handleViewDetails}
           onViewHistory={handleViewHistory}
           onEdit={handleEdit}
@@ -606,7 +656,7 @@ export default function MachinesScreen() {
       canManagePersonnel,
       canLogEntry,
       canViewFleet,
-      debouncedSearch,
+      search,
       handleViewDetails,
       handleViewHistory,
       handleEdit,
@@ -684,7 +734,7 @@ export default function MachinesScreen() {
             activeFilterCount={activeFilterCount}
             onResetFilters={handleResetAllFilters}
             onSubmitSearch={handleSearchSubmit}
-            isLoading={isSearching}
+            isLoading={hybridSearch.isSyncing}
             showFilterToggle
             isFilterOpen={filterPanelOpen}
             onToggleFilter={() => handleOpenFilterPanel((prev) => !prev)}
@@ -693,31 +743,31 @@ export default function MachinesScreen() {
 
         {/* Results Count Line */}
         <View style={styles.resultsCountRow}>
-          {isLoading && machines.length === 0 ? (
+          {showInitialSkeleton ? (
             <Skeleton width={160} height={14} borderRadius={radiusNumeric.sm} style={{ marginVertical: 0 }} />
           ) : operatorView ? (
             <Text variant="caption" style={{ color: theme.colors.mute }}>
-              {machines.length === 1 ? '1 machine assigned to you' : `${machines.length} machines assigned to you`}
+              {displayedMachines.length === 1 ? '1 machine assigned to you' : `${displayedMachines.length} machines assigned to you`}
             </Text>
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text variant="caption" style={{ color: theme.colors.mute }}>
                 Showing{' '}
                 <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-                  {machines.length}
+                  {displayedMachines.length}
                 </Text>{' '}
                 of{' '}
                 <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-                  {totalCount}
+                  {displayedTotalCount}
                 </Text>{' '}
                 machines
-                {activeFilterCount > 0 && totalCount > machines.length && (
+                {activeFilterCount > 0 && displayedTotalCount > displayedMachines.length && (
                   <Text variant="caption" style={{ color: theme.colors.mute }}>
                     {' '}(filtered)
                   </Text>
                 )}
               </Text>
-              {(isSearching || (isFetching && !isFetchingNextPage && machines.length > 0)) && (
+              {(hybridSearch.isSyncing || (isFetching && !isFetchingNextPage && displayedMachines.length > 0)) && (
                 <ActivityIndicator size="small" color="#0284c7" style={{ transform: [{ scale: 0.65 }] }} />
               )}
             </View>
@@ -728,6 +778,10 @@ export default function MachinesScreen() {
   }, [
     isSlowNetwork,
     isLoading,
+    showInitialSkeleton,
+    displayedMachines.length,
+    displayedTotalCount,
+    hybridSearch.isSyncing,
     refreshing,
     fetchMachines,
     fetchError,
@@ -771,7 +825,7 @@ export default function MachinesScreen() {
       return null;
     }
 
-    if ((isLoading || isSearching) && machines.length === 0) {
+    if (showInitialSkeleton) {
       return (
         <View style={styles.skeletonContainer}>
           <MobileMachineListSkeleton count={4} />
@@ -793,11 +847,11 @@ export default function MachinesScreen() {
       );
     }
 
-    if (canViewFleet && debouncedSearch.trim()) {
+    if (canViewFleet && search.trim()) {
       return (
         <EmptyState
           variant="no-results"
-          title={`No machines matching "${debouncedSearch.trim()}"`}
+          title={`No machines matching "${search.trim()}"`}
           description=""
           actionLabel="Clear Search"
           onAction={handleClearSearch}
@@ -974,7 +1028,7 @@ export default function MachinesScreen() {
           {/* Virtualized FlatList: 10-row progressive chunks with a static header */}
           <ScrollAreaFlatList
             chrome={chrome}
-            data={isLoading && machines.length === 0 ? [] : machines}
+            data={showInitialSkeleton ? [] : displayedMachines}
             renderItem={renderMachineItem}
             keyExtractor={(item) => item.id}
             ListHeaderComponent={renderListHeader}

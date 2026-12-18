@@ -45,20 +45,62 @@ if (!process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY && process.env.NEXT_PUBLIC_SUPABA
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 }
 
-// --- Metro Cache Self-Healing Guard ---
-// On Windows / fast development restarts, if Metro or a node process is terminated (e.g. Ctrl+C)
-// mid-write, partial or 0-byte cache files in OS temp cause V8 deserialization errors:
-// "Error: Unable to deserialize cloned data at deserialize (node:v8:...)"
-// 1) Sweep OS temp dir for any corrupt or 0-byte metro-file-map files on startup
-// 2) Patch DiskCacheManager.read so any deserialization failure unlinks the corrupt file
-//    and returns null, letting Metro gracefully rebuild the cache without throwing.
+// --- Metro Cache Self-Healing & Dependency Stamp Guard ---
+// 1) On Windows / fast development restarts, if Metro or a node process is terminated mid-write,
+//    partial or 0-byte cache files in OS temp cause V8 deserialization errors.
+// 2) After `pnpm install` / SDK upgrades, `.pnpm` virtual-store hashes (e.g. `react-native-css-interop@0._...`)
+//    change. Invalidate stale `metro-file-map-*` / `haste-map-*` caches whenever the workspace dependency
+//    stamp changes so Metro never looks up SHA-1s against an outdated `.pnpm` snapshot.
+// 3) Patch DiskCacheManager.read so any deserialization failure unlinks the corrupt file and rebuilds cleanly.
 try {
   const os = require('os');
-  const fs = require('fs');
   const v8 = require('v8');
+  const { isMainThread } = require('worker_threads');
   const tmpDir = os.tmpdir();
+  const clearMetroFileMapCaches = () => {
+    for (const entry of fs.readdirSync(tmpDir)) {
+      if (entry.startsWith('metro-file-map-') || entry.startsWith('haste-map-')) {
+        try { fs.unlinkSync(path.join(tmpDir, entry)); } catch {}
+      }
+    }
+  };
 
-  // Startup sweep
+  if (isMainThread && !process.env.JEST_WORKER_ID) {
+    const stampPath = path.join(tmpDir, 'reach-mobile-metro-deps-stamp.json');
+    const getRealDir = (pkgPath) => {
+      try {
+        return fs.realpathSync(pkgPath);
+      } catch {
+        return null;
+      }
+    };
+    const modulesYamlPath = path.join(monorepoRoot, 'node_modules/.modules.yaml');
+    let modulesYamlSig = null;
+    try {
+      const st = fs.statSync(modulesYamlPath);
+      modulesYamlSig = `${st.mtimeMs}:${st.size}`;
+    } catch {}
+    const currentStamp = JSON.stringify({
+      modulesYamlSig,
+      cssInterop: getRealDir(path.join(projectRoot, 'node_modules/react-native-css-interop')),
+      nativewind: getRealDir(path.join(projectRoot, 'node_modules/nativewind')),
+      expo: getRealDir(path.join(projectRoot, 'node_modules/expo')),
+    });
+
+    let previousStamp = null;
+    try {
+      previousStamp = fs.readFileSync(stampPath, 'utf8');
+    } catch {}
+
+    if (previousStamp !== currentStamp) {
+      clearMetroFileMapCaches();
+      try {
+        fs.writeFileSync(stampPath, currentStamp, 'utf8');
+      } catch {}
+    }
+  }
+
+  // Startup sweep for corrupt or 0-byte metro-file-map files
   for (const entry of fs.readdirSync(tmpDir)) {
     if (entry.startsWith('metro-file-map-') || entry.startsWith('haste-map-')) {
       const fullPath = path.join(tmpDir, entry);
@@ -114,11 +156,14 @@ try {
 
 const config = getDefaultConfig(projectRoot);
 
-// 1. Preserve Expo's default monorepo watchFolders and ensure monorepoRoot and node_modules are watched
+// 1. Preserve Expo's default monorepo watchFolders (`apps/*`, `packages/*`, `node_modules`)
+//    WITHOUT adding `monorepoRoot` itself — adding `monorepoRoot` collapses Metro's non-overlapping
+//    root list down to `../..`, which drops `apps/mobile` from TreeFS disk caches and disables
+//    `@expo/metro-file-map` on-demand fallback for `.pnpm` packages.
 config.watchFolders = Array.from(
   new Set([
     ...(config.watchFolders || []),
-    monorepoRoot,
+    path.resolve(projectRoot, 'node_modules'),
     path.resolve(monorepoRoot, 'node_modules'),
   ]),
 );
@@ -140,16 +185,48 @@ const existingBlockList = Array.isArray(config.resolver?.blockList)
   ? [config.resolver.blockList]
   : [];
 
+const runDefaultResolver = (context, moduleName, platform) =>
+  originalResolveRequest
+    ? originalResolveRequest(context, moduleName, platform)
+    : context.resolveRequest(context, moduleName, platform);
+
+const isIndexedInMetro = (context, filePath) => {
+  if (typeof context.fileSystemLookup !== 'function') return true;
+  try {
+    const lookup = context.fileSystemLookup(filePath);
+    return Boolean(lookup && lookup.exists && lookup.type === 'f');
+  } catch {
+    return false;
+  }
+};
+
+const tryMetroResolveFromOrigin = (context, moduleName, platform, originFile) => {
+  try {
+    return runDefaultResolver(
+      {
+        ...context,
+        originModulePath: originFile,
+        disableHierarchicalLookup: false,
+      },
+      moduleName,
+      platform,
+    );
+  } catch {
+    return null;
+  }
+};
+
 config.resolver = {
   ...config.resolver,
   blockList: [
     ...existingBlockList,
-    /__tests__\/.*$/,
+    /__tests__[\\/].*$/,
     /.*\.test\.[jt]sx?$/,
     /.*\.spec\.[jt]sx?$/,
     /run-tests\.mjs$/,
-    /store-assets\/.*$/,
-    /docs\/.*$/,
+    /store-assets[\\/].*$/,
+    /docs[\\/].*$/,
+    /[\\/]apps[\\/]web[\\/]\.(?:next|open-next|playwright-auth)(?:[\\/]|$)/,
   ],
   resolveRequest: (context, moduleName, platform) => {
     // Intercept @expo-google-fonts/material-symbols to prevent bundling the unused 964KB MaterialSymbols_400Regular.ttf
@@ -171,80 +248,69 @@ config.resolver = {
 
     // Explicitly resolve agentation for Expo Web across pnpm monorepo symlinks
     if (platform === 'web' && moduleName === 'agentation') {
+      const metroResolved = tryMetroResolveFromOrigin(
+        context,
+        moduleName,
+        platform,
+        path.join(projectRoot, 'package.json'),
+      );
+      if (metroResolved) return metroResolved;
       try {
         const resolved = require.resolve('agentation', {
           paths: [projectRoot, monorepoRoot],
         });
-        return {
-          filePath: resolved,
-          type: 'sourceFile',
-        };
+        if (isIndexedInMetro(context, resolved)) {
+          return {
+            filePath: resolved,
+            type: 'sourceFile',
+          };
+        }
       } catch {
         // Fall through to default resolver
       }
     }
 
     // Guard: `zod` must always resolve to the Zod 4 copy installed in this workspace.
- // Zod 3 has no `z.guid()` (and Zod 3.25 dropped `.guid()`), so a stale Metro cache
- // or a leftover pnpm virtual-store entry can silently bundle Zod 3 and crash the
- // app at module scope (blank/red screen with no visible bundling error).
- if (moduleName === 'zod' || moduleName.startsWith('zod/')) {
- const resolved = originalResolveRequest
- ? originalResolveRequest(context, moduleName, platform)
- : context.resolveRequest(context, moduleName, platform);
- const resolvedPath = typeof resolved === 'string' ? resolved : resolved && resolved.filePath;
- if (typeof resolvedPath === 'string' && /[\\/]zod@3\./.test(resolvedPath)) {
- throw new Error(
- `[metro] zod resolved to Zod 3 (${resolvedPath}). This workspace requires Zod 4. ` +
- 'Run `pnpm install` and restart the dev server with `pnpm --filter @reachinternational/mobile start:clean`.'
- );
- }
- return resolved;
- }
+    // Zod 3 has no `z.guid()` (and Zod 3.25 dropped `.guid()`), so a stale Metro cache
+    // or a leftover pnpm virtual-store entry can silently bundle Zod 3 and crash the
+    // app at module scope (blank/red screen with no visible bundling error).
+    if (moduleName === 'zod' || moduleName.startsWith('zod/')) {
+      const resolved = runDefaultResolver(context, moduleName, platform);
+      const resolvedPath = typeof resolved === 'string' ? resolved : resolved && resolved.filePath;
+      if (typeof resolvedPath === 'string' && /[\\/]zod@3\./.test(resolvedPath)) {
+        throw new Error(
+          `[metro] zod resolved to Zod 3 (${resolvedPath}). This workspace requires Zod 4. ` +
+          'Run `pnpm install` and restart the dev server with `pnpm --filter @reachinternational/mobile start:clean`.'
+        );
+      }
+      return resolved;
+    }
 
- // Explicitly resolve critical packages across pnpm symlinks in monorepo
-    if (
-      moduleName === 'expo-linear-gradient' ||
-      moduleName === '@sentry/react-native' ||
-      moduleName.startsWith('@sentry/react-native/') ||
-      moduleName === '@supabase/supabase-js' ||
-      moduleName.startsWith('@supabase/supabase-js/') ||
-      moduleName === 'react-native-css-interop' ||
-      moduleName.startsWith('react-native-css-interop/')
-    ) {
-      try {
-        const resolved = require.resolve(moduleName, {
-          paths: [projectRoot, monorepoRoot],
-        });
-        return {
-          filePath: resolved,
-          type: 'sourceFile',
-        };
-      } catch {
+    // Primary resolution through Metro's own resolver (uses TreeFS, package exports, and react-native conditions).
+    // Avoiding eager `require.resolve()` ensures Metro never receives an unindexed `.pnpm` realpath.
+    try {
+      return runDefaultResolver(context, moduleName, platform);
+    } catch (resolutionError) {
+      // Fallback 1: Retry through Metro's resolver anchored at projectRoot (or nativewind for css-interop)
+      const projectFallback = tryMetroResolveFromOrigin(
+        context,
+        moduleName,
+        platform,
+        path.join(projectRoot, 'package.json'),
+      );
+      if (projectFallback) return projectFallback;
+
+      if (moduleName === 'react-native-css-interop' || moduleName.startsWith('react-native-css-interop/')) {
         try {
           const nwPkg = require.resolve('nativewind/package.json', {
             paths: [projectRoot, monorepoRoot],
           });
-          const resolved = require.resolve(moduleName, {
-            paths: [path.dirname(nwPkg), projectRoot, monorepoRoot],
-          });
-          return {
-            filePath: resolved,
-            type: 'sourceFile',
-          };
-        } catch {
-          // Fall through to default resolver
-        }
+          const nwFallback = tryMetroResolveFromOrigin(context, moduleName, platform, nwPkg);
+          if (nwFallback) return nwFallback;
+        } catch {}
       }
-    }
 
-    // Fallback across pnpm symlinks in monorepo
-    try {
-      if (originalResolveRequest) {
-        return originalResolveRequest(context, moduleName, platform);
-      }
-      return context.resolveRequest(context, moduleName, platform);
-    } catch (resolutionError) {
+      // Fallback 2: Node resolution across pnpm symlinks, guarded by Metro TreeFS lookup
       try {
         const originDir = context.originModulePath ? path.dirname(context.originModulePath) : projectRoot;
         let resolved;
@@ -264,13 +330,16 @@ config.resolver = {
             throw innerErr;
           }
         }
-        return {
-          filePath: resolved,
-          type: 'sourceFile',
-        };
+        if (isIndexedInMetro(context, resolved)) {
+          return {
+            filePath: resolved,
+            type: 'sourceFile',
+          };
+        }
       } catch {
         throw resolutionError;
       }
+      throw resolutionError;
     }
   },
 };

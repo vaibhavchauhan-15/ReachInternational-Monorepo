@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeColors } from '../ui/ThemeProvider';
 import { MobileHeader } from '../ui/MobileHeader';
 import { CollapsibleTopChrome } from '../navigation/CollapsibleTopChrome';
 import { useCollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
@@ -40,7 +40,7 @@ export function SettingsScreenContainer({
   contentContainerStyle,
   headerRight,
 }: SettingsScreenContainerProps) {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
   const chrome = useCollapsibleScrollChrome();
 
@@ -78,7 +78,7 @@ export function SettingsScreenContainer({
   }, [showBack, handleBack]);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+    <View style={[styles.container, { backgroundColor: colors.canvas }]}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -97,7 +97,7 @@ export function SettingsScreenContainer({
                 refreshing={refreshing}
                 onRefresh={onRefresh}
                 progressViewOffset={chrome.topInset}
-                tintColor={theme.colors.link}
+                tintColor={colors.link}
               />
             ) : undefined
           }

@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useRef, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -8,7 +10,21 @@ import {
   AnimatedX,
 } from "./animated-icons";
 import { Search, ChevronDown } from "lucide-react";
+import { filterItemsBySearch } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+
+function extractMachineOptionFields(m: MachineSelectItem) {
+  return [
+    m.machine_name,
+    m.machine_code || m.machine_id,
+    m.model,
+    m.serial_number,
+    m.engine_serial_no,
+    m.manufacturer,
+    m.city,
+    m.state,
+  ];
+}
 
 function getMachineOperationalBadge(m?: { status?: string | null; health_status?: string | null } | null): {
   label: string;
@@ -129,21 +145,12 @@ export function MachineSelect({
   const filteredMachines = useMemo(() => {
     if (!isOpen) return [];
     if (!searchQuery.trim()) return machines;
-    const q = searchQuery.toLowerCase().trim();
-    return machines.filter((m) => {
-      const nameMatch = m.machine_name?.toLowerCase().includes(q);
-      const codeMatch = (m.machine_code || m.machine_id)?.toLowerCase().includes(q);
-      const modelMatch = m.model?.toLowerCase().includes(q);
-      const serialMatch = m.serial_number?.toLowerCase().includes(q);
-      const engineMatch = m.engine_serial_no?.toLowerCase().includes(q);
-      const mfgMatch = m.manufacturer?.toLowerCase().includes(q);
-      const cityMatch = m.city?.toLowerCase().includes(q);
-      return nameMatch || codeMatch || modelMatch || serialMatch || engineMatch || mfgMatch || cityMatch;
-    });
+    return filterItemsBySearch(machines, searchQuery, extractMachineOptionFields);
   }, [machines, searchQuery, isOpen]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -157,6 +164,7 @@ export function MachineSelect({
   };
 
   const handleSelect = (machineId: string) => {
+    haptics.select();
     if (machineId === "all") {
       onChange("all", null);
     } else {
@@ -169,6 +177,7 @@ export function MachineSelect({
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
+    haptics.tap();
     onChange(allowAll ? "all" : "", null);
     setSearchQuery("");
   };

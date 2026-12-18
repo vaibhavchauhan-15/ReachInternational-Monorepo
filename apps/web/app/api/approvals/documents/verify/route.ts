@@ -7,6 +7,7 @@ import {
 import { verifyUserDocumentCore } from "@/lib/server/document-review";
 import { canVerifyDocument } from "@reachinternational/permissions";
 import { TAGS } from "@/lib/cache/tags";
+import { isValidUuid, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,9 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const documentId = typeof body.documentId === "string" ? body.documentId : typeof body.document_id === "string" ? body.document_id : "";
 
-    if (!documentId) {
+    if (!isValidUuid(documentId)) {
       return NextResponse.json(
-        { error: "Missing documentId parameter." },
+        { error: "Valid documentId parameter is required." },
         { status: 400, headers: NO_CACHE_HEADERS }
       );
     }
@@ -57,18 +58,19 @@ export async function POST(req: NextRequest) {
 
     // ⚡ Asynchronous cache tag revalidation — non-blocking
     try {
-      revalidateTag(TAGS.users, "max");
-      revalidateTag(TAGS.documents, "max");
-      revalidateTag(TAGS.approvals, "max");
-      revalidateTag(TAGS.approvalsList, "max");
-      revalidateTag(TAGS.approvalsCounts, "max");
+      revalidateTag(TAGS.users, { expire: 0 });
+      revalidateTag(TAGS.documents, { expire: 0 });
+      revalidateTag(TAGS.approvals, { expire: 0 });
+      revalidateTag(TAGS.approvalsList, { expire: 0 });
+      revalidateTag(TAGS.approvalsCounts, { expire: 0 });
+      revalidateTag(TAGS.dashboard, { expire: 0 });
+      revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     } catch {
       // Non-blocking in Route Handler
     }
 
     return NextResponse.json({ success: true, status: "verified" }, { headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("POST /api/approvals/documents/verify", err, "Failed to verify document.");
   }
 }

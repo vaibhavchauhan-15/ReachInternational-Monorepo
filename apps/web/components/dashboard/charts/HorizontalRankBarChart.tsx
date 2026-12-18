@@ -71,7 +71,7 @@ export interface HorizontalRankBarChartProps {
   height?: number;
 }
 
-export function HorizontalRankBarChart({
+export const HorizontalRankBarChart = React.memo(function HorizontalRankBarChart({
   items,
   byTimeframe,
   unit = "h",
@@ -182,7 +182,7 @@ export function HorizontalRankBarChart({
                   onFocus={() => showFocus(idx, rowRefs.current[idx])}
                   onBlur={hideFocus}
                   onClick={() => toggleTap(idx, rowRefs.current[idx])}
-                  className={`w-full text-left rounded-[var(--radius-sm)] px-1.5 py-0.5 border transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+                  className={`w-full min-h-[44px] md:min-h-0 flex flex-col justify-center text-left rounded-[var(--radius-sm)] px-1.5 py-1 md:py-0.5 border transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
                     isSelected
                       ? "bg-[var(--color-hairline-soft)] border-[var(--color-ink)]/25"
                       : "border-transparent hover:bg-[var(--color-hairline-soft)]/60"
@@ -312,4 +312,4 @@ export function HorizontalRankBarChart({
       )}
     </ChartTransitionContainer>
   );
-}
+});

@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { Text } from '../../ui/Text';
 import { Card } from '../../ui/Card';
 import { Badge } from '../../ui/Badge';
@@ -16,7 +16,6 @@ import {
   AnalyticsGrid,
   AnalyticsGridItem,
   DailyTrendAreaChart,
-  ShiftOutcomesBarChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   CoverageRadialGauge,
@@ -44,11 +43,11 @@ export interface OperatorDashboardCardProps {
   isLoading?: boolean;
 }
 
-export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
+export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = React.memo(({
   data,
   isLoading = false,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
   const { isMobile } = useDashboardBreakpoints();
   const isTabletOrDesktop = !isMobile;
@@ -61,17 +60,18 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
     data?.today?.totalAssignedCount ?? (data?.assigned_shifts ? data.assigned_shifts.length : 0);
   const totalRunningHoursToday = data?.today?.totalRunningHoursToday ?? 0;
   const lastHmr = data?.today?.lastHmr ?? null;
-  const hasMachine = Boolean(data?.machine);
-  const hasClient = Boolean(data?.client);
+  const hasMachine = data?.hasMachine ?? Boolean(data?.machine);
+  const hasClient = data?.hasClient ?? Boolean(data?.client);
   const hasNoAssignments = !isLoading && !hasShifts && !hasMachine && !hasClient;
 
   const analytics = data?.analytics;
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const shiftMix = analytics?.shiftMix ?? [];
-  const pending7d = analytics?.pending7d ?? 0;
-  const total30dHours = dailyTrend.reduce((sum, d) => sum + d.runningHours, 0);
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const shiftMix = monthSlice?.shiftMix ?? analytics?.shiftMix ?? [];
+  const pending7d = monthSlice?.summary?.pending7d ?? analytics?.pending7d ?? 0;
+  const total30dHours = dailyTrend.reduce((sum, d) => sum + d.runningHours, 0);
 
   const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
   const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
@@ -125,7 +125,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
         href: '/operations',
       },
       ...(lastHmr != null
-        ? [{ label: 'HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
+        ? [{ label: 'Last HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
         : []),
     ],
   }));
@@ -167,12 +167,12 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
         <SectionEyebrow>Today&apos;s Assigned Shifts ({submittedCount}/{totalAssignedCount})</SectionEyebrow>
         <Card
           testID="operator-shift-overview-card"
-          className="rounded-2xl border border-border bg-card"
+          className={Platform.OS === 'web' ? 'rounded-2xl border border-border bg-card' : undefined}
           style={[
             styles.unifiedCard,
             {
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvasElevated,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvasElevated,
             },
           ]}
         >
@@ -212,12 +212,12 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                       index > 0
                         ? {
                             borderTopWidth: 1,
-                            borderTopColor: theme.colors.hairline,
+                            borderTopColor: colors.hairline,
                           }
                         : undefined,
                       isLogged
                         ? {
-                            backgroundColor: withAlpha(theme.colors.success, 0.06),
+                            backgroundColor: withAlpha(colors.success, 0.06),
                           }
                         : undefined,
                     ]}
@@ -241,27 +241,27 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 
                       <View style={styles.shiftMetaInlineRow}>
                         <View style={styles.metaChip}>
-                          <Clock size={12} color={theme.colors.mute} />
+                          <Clock size={12} color={colors.mute} />
                           <Text
                             variant="mono"
-                            style={{ color: theme.colors.ink }}
+                            style={{ color: colors.ink }}
                           >
                             {timingLabel}
                           </Text>
                           {hasTiming && s.crosses_midnight && (
-                            <Moon size={12} color={theme.colors.mute} />
+                            <Moon size={12} color={colors.mute} />
                           )}
                         </View>
 
                         {isLogged && (
                           <View style={styles.metaChip}>
-                            <Timer size={12} color={theme.colors.mute} />
-                            <Text variant="caption" style={{ color: theme.colors.mute }}>
+                            <Timer size={12} color={colors.mute} />
+                            <Text variant="caption" style={{ color: colors.mute }}>
                               RT
                             </Text>
                             <Text
                               variant="mono"
-                              style={{ color: theme.colors.successDeep }}
+                              style={{ color: colors.successDeep }}
                             >
                               {s.running_hours_today != null
                                 ? `${Number(s.running_hours_today.toFixed(1))}h`
@@ -272,13 +272,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
 
                         {isLogged && s.end_meter_today != null && (
                           <View style={styles.metaChip}>
-                            <Gauge size={12} color={theme.colors.mute} />
-                            <Text variant="caption" style={{ color: theme.colors.mute }}>
+                            <Gauge size={12} color={colors.mute} />
+                            <Text variant="caption" style={{ color: colors.mute }}>
                               End
                             </Text>
                             <Text
                               variant="mono"
-                              style={{ color: theme.colors.successDeep }}
+                              style={{ color: colors.successDeep }}
                             >
                               {s.end_meter_today.toFixed(1)} hrs
                             </Text>
@@ -297,7 +297,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                             handleNavigate(`/operations?tab=history${shiftQuery}`)
                           }
                           label="View Shift Log"
-                          rightIcon={<ArrowRight size={14} color={theme.colors.link} />}
+                          rightIcon={<ArrowRight size={14} color={colors.link} />}
                         />
                       ) : (
                         <Button
@@ -308,7 +308,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                             handleNavigate(`/operations?tab=entry${shiftQuery}`)
                           }
                           label={`Log ${shiftCodeName}`}
-                          rightIcon={<ArrowRight size={15} color={theme.colors.onPrimary} />}
+                          rightIcon={<ArrowRight size={15} color={colors.onPrimary} />}
                         />
                       )}
                     </View>
@@ -333,13 +333,13 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                 <Text
                   variant="subheading"
                   weight="semibold"
-                  style={{ color: theme.colors.ink }}
+                  style={{ color: colors.ink }}
                 >
                   {totalAssignedCount === 0 ? 'No Shifts Assigned' : 'No Shift Schedule'}
                 </Text>
                 <Text
                   variant="caption"
-                  style={{ color: theme.colors.mute }}
+                  style={{ color: colors.mute }}
                 >
                   No shift schedule registered for today.
                 </Text>
@@ -351,7 +351,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                   fullWidth={isMobile}
                   onPress={() => handleNavigate('/operations?tab=entry')}
                   label="Enter Daily Shift Log"
-                  rightIcon={<ArrowRight size={15} color={theme.colors.onPrimary} />}
+                  rightIcon={<ArrowRight size={15} color={colors.onPrimary} />}
                 />
               </View>
             </View>
@@ -360,7 +360,28 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
       </View>
 
       {/* 3. Personal Shift, Hours & Attendance Analytics (1D / Week / Month / Year) */}
-      {!isLoading && (
+      {isLoading && !data ? (
+        <View style={styles.section}>
+          <SectionEyebrow>My Shift &amp; Attendance Analytics</SectionEyebrow>
+          <AnalyticsGrid>
+            <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+              <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} />
+            </AnalyticsGridItem>
+            <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+              <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} />
+            </AnalyticsGridItem>
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+              <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} />
+            </AnalyticsGridItem>
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+              <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} />
+            </AnalyticsGridItem>
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+              <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} />
+            </AnalyticsGridItem>
+          </AnalyticsGrid>
+        </View>
+      ) : (
         <View style={styles.section}>
           <SectionEyebrow>My Shift &amp; Attendance Analytics</SectionEyebrow>
           <AnalyticsGrid>
@@ -419,7 +440,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                     href: '/operations',
                   },
                   ...(lastHmr != null
-                    ? [{ label: 'HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
+                    ? [{ label: 'Last HMR', value: `${lastHmr.toFixed(1)} h`, tone: 'neutral' as const }]
                     : []),
                 ]}
               >
@@ -455,7 +476,8 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
                   },
                 ]}
               >
-                <ShiftOutcomesBarChart
+                <DailyTrendAreaChart
+                  mode="outcomes"
                   data={dailyTrend}
                   byTimeframe={dailyTrendByTf}
                 />
@@ -480,7 +502,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
               </AnalyticsCard>
             </AnalyticsGridItem>
 
-            <AnalyticsGridItem desktopSpan={4} tabletSpan={2}>
+            <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
               <AnalyticsCard
                 title="Operating Hours per Shift"
                 kpiValue={monthSummary?.shiftCount ?? 0}
@@ -501,7 +523,7 @@ export const OperatorDashboardCard: React.FC<OperatorDashboardCardProps> = ({
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

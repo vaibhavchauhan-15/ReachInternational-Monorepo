@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -78,7 +80,7 @@ export function CommandPalette({
         href: "/dashboard",
         shortcut: "⌘H",
         keywords: ["home", "dashboard", "overview", "kpis", "telemetry", "metrics", "stats"],
-        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
       },
       {
         id: "nav-machines",
@@ -204,7 +206,7 @@ export function CommandPalette({
         subtitle: "Manage job postings and screen candidate applications",
         category: "Navigation",
         icon: AnimatedBriefcase,
-        href: "/hiring",
+        href: "/hiring/jobs",
         keywords: ["hiring", "careers", "jobs", "recruitment", "applications", "candidates"],
         roles: ["super_admin", "admin", "hr", "manager"],
       },
@@ -242,12 +244,62 @@ export function CommandPalette({
       {
         id: "nav-settings",
         title: "Platform Settings & Preferences",
-        subtitle: "Manage appearance, dark mode, policies, and account settings",
+        subtitle: "Manage account, notifications, preferences, and app information",
         category: "Navigation",
         icon: AnimatedSettings,
         href: "/settings",
         shortcut: "⌘S",
         keywords: ["settings", "preferences", "appearance", "theme", "dark mode", "light mode", "privacy", "terms", "delete account"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+      },
+      {
+        id: "nav-settings-account",
+        title: "Settings: Account & Credentials",
+        subtitle: "Manage password, email verification, and account controls",
+        category: "Navigation",
+        icon: AnimatedSettings,
+        href: "/settings/account",
+        keywords: ["account", "password", "change password", "change email", "forgot password", "delete account"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+      },
+      {
+        id: "nav-settings-notifications",
+        title: "Settings: Notification Channels",
+        subtitle: "Push alerts, shift reminders, breakdown alerts, and quiet hours",
+        category: "Navigation",
+        icon: AnimatedSettings,
+        href: "/settings/notification",
+        keywords: ["notifications", "push", "alerts", "quiet hours", "reminders"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+      },
+      {
+        id: "nav-settings-preferences",
+        title: "Settings: Display & Preferences",
+        subtitle: "Theme appearance, font scaling presets, and haptic feedback",
+        category: "Navigation",
+        icon: AnimatedSettings,
+        href: "/settings/preference",
+        keywords: ["preferences", "theme", "dark mode", "light mode", "font size", "haptics"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+      },
+      {
+        id: "nav-settings-font-size",
+        title: "Settings: Typography Font Size",
+        subtitle: "Adjust text scale (92%, 100%, 120%) with live preview",
+        category: "Navigation",
+        icon: AnimatedSettings,
+        href: "/settings/preference/font-size",
+        keywords: ["font size", "typography", "zoom", "text scale", "accessibility"],
+        roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
+      },
+      {
+        id: "nav-settings-aboutapp",
+        title: "Settings: About App & Support",
+        subtitle: "What's new changelog, legal governance, cookies, and support desks",
+        category: "Navigation",
+        icon: AnimatedSettings,
+        href: "/settings/aboutapp",
+        keywords: ["about", "whats new", "release notes", "support", "cookies", "app info", "privacy", "terms"],
         roles: ["super_admin", "admin", "manager", "supervisor", "hr", "operator", "sales", "marketing"],
       },
       {
@@ -325,6 +377,7 @@ export function CommandPalette({
 
   const executeItem = useCallback(
     (item: CommandItem) => {
+      haptics.select();
       if (search.trim().length > 0) {
         trackSearch(search.trim(), "command_palette");
       }
@@ -421,6 +474,7 @@ export function CommandPalette({
                 <button
                   type="button"
                   onClick={() => {
+                    haptics.tap();
                     setSearch("");
                     setSelectedIndex(0);
                     inputRef.current?.focus();

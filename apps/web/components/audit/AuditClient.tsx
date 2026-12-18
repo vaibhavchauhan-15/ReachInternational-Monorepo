@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect, useRef } from "react";
+import { useState, useTransition, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -32,7 +32,30 @@ const AuditDetailDrawer = dynamic(
   { ssr: false }
 );
 import type { AuditLogWithUser } from "@/lib/types/database";
-import type { AuditTab, AuditTabCounts, DocumentViewVolumeAlert } from "@/lib/queries/audit-logs";
+import type {
+  AuditTab,
+  AuditTabCounts,
+  AuditLogQueryResult,
+  DocumentViewVolumeAlert,
+} from "@/lib/queries/audit-logs";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
+
+function extractAuditLogSearchFields(log: AuditLogWithUser) {
+  return [
+    log.action,
+    log.category,
+    log.severity,
+    log.actor_name,
+    log.actor_role,
+    log.user?.full_name,
+    log.user?.email,
+    log.user?.role,
+    log.entity_type,
+    log.entity_id,
+    log.entity_name,
+    log.ip_address,
+  ];
+}
 import { AuditLogTable } from "./AuditLogTable";
 import {
   AuditLogMobileCard,
@@ -157,6 +180,132 @@ export function AuditClient({
   const [isPending, startTransition] = useTransition();
   const isDesktop = useMediaQuery("(min-width: 641px)");
 
+  const auditFilterScopeKey = `${activeTab}|${initialParams.category || ""}|${initialParams.severity || "all"}|${initialParams.role || "all"}|${initialParams.dateRange || "all"}|${initialParams.startDate || ""}|${initialParams.endDate || ""}`;
+
+  const [auditBaseSnapshot, setAuditBaseSnapshot] = useState<{
+    scopeKey: string;
+    logs: AuditLogWithUser[];
+  } | null>(() =>
+    !currentSearch.trim()
+      ? { scopeKey: auditFilterScopeKey, logs: initialLogs }
+      : null
+  );
+
+  useEffect(() => {
+    if (!currentSearch.trim()) {
+      setAuditBaseSnapshot({
+        scopeKey: auditFilterScopeKey,
+        logs: initialLogs,
+      });
+    }
+  }, [currentSearch, auditFilterScopeKey, initialLogs]);
+
+  const activeAuditBaseSnapshot =
+    auditBaseSnapshot?.scopeKey === auditFilterScopeKey
+      ? auditBaseSnapshot
+      : null;
+
+  const fetchAuditSearchApi = useCallback(
+    async (query: string, signal: AbortSignal) => {
+      const apiParams = new URLSearchParams({
+        tab: activeTab,
+        search: query,
+        page: "1",
+        limit: "50",
+      });
+      if (initialParams.category) apiParams.set("category", initialParams.category);
+      if (initialParams.severity && initialParams.severity !== "all") {
+        apiParams.set("severity", initialParams.severity);
+      }
+      if (initialParams.role && initialParams.role !== "all") {
+        apiParams.set("role", initialParams.role);
+      }
+      if (initialParams.dateRange && initialParams.dateRange !== "all") {
+        apiParams.set("dateRange", initialParams.dateRange);
+      }
+      if (initialParams.startDate) apiParams.set("startDate", initialParams.startDate);
+      if (initialParams.endDate) apiParams.set("endDate", initialParams.endDate);
+
+      const response = await fetch(`/api/search/audit?${apiParams.toString()}`, {
+        method: "GET",
+        signal,
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error(`Audit search failed (${response.status})`);
+      }
+      const res = (await response.json()) as AuditLogQueryResult;
+      const items = res.logs ?? [];
+      return {
+        items,
+        totalCount: res.totalCount ?? items.length,
+      };
+    },
+    [
+      activeTab,
+      initialParams.category,
+      initialParams.severity,
+      initialParams.role,
+      initialParams.dateRange,
+      initialParams.startDate,
+      initialParams.endDate,
+    ]
+  );
+
+  const [auditRestoredTotal, setAuditRestoredTotal] = useState<{
+    scopeKey: string;
+    totalCount: number;
+  } | null>(null);
+  const restoreAuditAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (restoreAuditAbortRef.current) restoreAuditAbortRef.current.abort();
+    };
+  }, []);
+
+  const handleAuditSearchCommit = useCallback(
+    (rawQuery: string) => {
+      if (typeof window === "undefined") return;
+      const params = new URLSearchParams(window.location.search);
+      const trimmed = rawQuery.trim();
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.delete("page");
+      const qs = params.toString();
+      window.history.replaceState(null, "", qs ? `/audit?${qs}` : "/audit");
+
+      // If page initially loaded under ?search=..., clearing back to "" restores unfiltered page 1
+      if (!trimmed && !activeAuditBaseSnapshot) {
+        if (restoreAuditAbortRef.current) restoreAuditAbortRef.current.abort();
+        const controller = new AbortController();
+        restoreAuditAbortRef.current = controller;
+        void fetchAuditSearchApi("", controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            setAuditBaseSnapshot({
+              scopeKey: auditFilterScopeKey,
+              logs: res.items,
+            });
+            setAuditRestoredTotal({
+              scopeKey: auditFilterScopeKey,
+              totalCount: res.totalCount,
+            });
+            setMobileLogsList(res.items);
+          })
+          .catch(() => {
+            // Abort / transient failure ignored
+          });
+      }
+    },
+    [activeAuditBaseSnapshot, auditFilterScopeKey, fetchAuditSearchApi]
+  );
+
   // Selected log for slide-over detail drawer
   const [selectedLog, setSelectedLog] = useState<AuditLogWithUser | null>(null);
 
@@ -175,6 +324,35 @@ export function AuditClient({
     setMobileHasMore(currentPage < totalPages);
     setLoadMoreMobileError(null);
   }, [initialLogs, currentPage, totalPages]);
+
+  const hybridAuditSearch = useHybridSearch<AuditLogWithUser>({
+    baseItems: activeAuditBaseSnapshot ? activeAuditBaseSnapshot.logs : initialLogs,
+    cachedPool: mobileLogsList,
+    extractSearchFields: extractAuditLogSearchFields,
+    getId: (l) => l.id,
+    initialQuery: currentSearch,
+    fetchServerSearch: fetchAuditSearchApi,
+    onDebouncedCommit: handleAuditSearchCommit,
+    filterKey: auditFilterScopeKey,
+  });
+
+  useEffect(() => {
+    hybridAuditSearch.syncExternalQuery(currentSearch);
+  }, [currentSearch, hybridAuditSearch.syncExternalQuery]);
+
+  const displayedLogs = hybridAuditSearch.displayItems;
+  const effectiveAuditTotalCount =
+    auditRestoredTotal?.scopeKey === auditFilterScopeKey
+      ? auditRestoredTotal.totalCount
+      : totalCount;
+  const displayedTotalCount = hybridAuditSearch.isSearchActive
+    ? hybridAuditSearch.isShowingServerResults && hybridAuditSearch.serverTotalCount !== null
+      ? hybridAuditSearch.serverTotalCount
+      : displayedLogs.length
+    : effectiveAuditTotalCount;
+  const displayedMobileLogs = hybridAuditSearch.isSearchActive
+    ? displayedLogs
+    : mobileLogsList;
 
   const handleLoadMoreMobile = useCallback(async () => {
     if (isFetchingMobileRef.current || !mobileHasMore || isLoadingMoreMobile || isPending) return;
@@ -303,6 +481,7 @@ export function AuditClient({
       <PageHeader
         title="Audit Logs"
         description="Centralized audit trail of machine operations, assignments, employee mutations, sign-in events, and security access."
+        breadcrumbs={[{ label: "Audit Logs" }]}
         actions={
           <Button
             type="button"
@@ -409,23 +588,30 @@ export function AuditClient({
             </span>
           </div>
           <span className="font-mono text-[11px] text-[var(--color-mute)] shrink-0 ml-3">
-            {totalCount.toLocaleString()} {totalCount === 1 ? "record" : "records"}
+            {displayedTotalCount.toLocaleString()} {displayedTotalCount === 1 ? "record" : "records"}
           </span>
         </div>
       </div>
 
-      {/* Filter Toolbar for Active Tab */}
-      <div className="bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-[var(--radius-md)] p-4 shadow-sm">
-        <AuditFilters
-          currentParams={{ ...initialParams, tab: activeTab }}
-          onFilterChange={handleFilterChange}
-          logs={initialLogs}
-          userRole={userRole}
-        />
-      </div>
+      {/* Canonical Search & Filter Toolbar */}
+      <AuditFilters
+        currentParams={{ ...initialParams, tab: activeTab }}
+        onFilterChange={handleFilterChange}
+        logs={displayedLogs}
+        userRole={userRole}
+        searchQuery={hybridAuditSearch.searchQuery}
+        onSearchChange={hybridAuditSearch.setSearchQuery}
+        onResetSearch={() => hybridAuditSearch.resetSearch()}
+        isSearchSyncing={hybridAuditSearch.isSyncing}
+        searchMatchCount={displayedTotalCount}
+      />
 
       {/* Main Content Area */}
-      {initialLogs.length === 0 ? (
+      {hybridAuditSearch.isAwaitingServerFirstHit ? (
+        <div className="bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-[var(--radius-md)] p-6">
+          <AuditLogMobileSkeletonList count={4} />
+        </div>
+      ) : displayedLogs.length === 0 ? (
         <div className="bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-[var(--radius-md)] p-12 text-center">
           <EmptyState
             title={`No ${currentTabDef.label.toLowerCase()} found`}
@@ -434,7 +620,8 @@ export function AuditClient({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  hybridAuditSearch.resetSearch();
                   handleFilterChange({
                     search: undefined,
                     severity: undefined,
@@ -442,8 +629,8 @@ export function AuditClient({
                     dateRange: undefined,
                     startDate: undefined,
                     endDate: undefined,
-                  })
-                }
+                  });
+                }}
                 className="text-xs"
               >
                 Clear filters
@@ -455,20 +642,20 @@ export function AuditClient({
         <div className="space-y-4">
           {/* Desktop Table (hidden sm:block) */}
           <AuditLogTable
-            logs={initialLogs}
+            logs={displayedLogs}
             activeTab={activeTab}
-            currentSearch={currentSearch}
+            currentSearch={hybridAuditSearch.searchQuery}
             onSelect={setSelectedLog}
           />
 
           {/* Mobile Card List (block sm:hidden) */}
           <div className="block sm:hidden space-y-2.5">
-            {mobileLogsList.map((log) => (
+            {displayedMobileLogs.map((log) => (
               <AuditLogMobileCard
                 key={log.id}
                 log={log}
                 activeTab={activeTab}
-                currentSearch={currentSearch}
+                currentSearch={hybridAuditSearch.searchQuery}
                 onSelect={setSelectedLog}
               />
             ))}
@@ -479,12 +666,12 @@ export function AuditClient({
             )}
 
             {/* Infinite Scroll Sentinel for Mobile */}
-            {!isDesktop && mobileHasMore && !loadMoreMobileError && !isPending && (
+            {!hybridAuditSearch.isSearchActive && !isDesktop && mobileHasMore && !loadMoreMobileError && !isPending && (
               <div ref={mobileSentinelRef} className="h-6 w-full pointer-events-none" />
             )}
 
             {/* Mobile Load More Error with Retry */}
-            {!isDesktop && loadMoreMobileError && (
+            {!hybridAuditSearch.isSearchActive && !isDesktop && loadMoreMobileError && (
               <div className="p-3 my-2 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] flex items-center justify-between gap-3 text-xs shadow-xs">
                 <span className="text-[var(--color-error)] font-medium">{loadMoreMobileError}</span>
                 <Button
@@ -500,7 +687,7 @@ export function AuditClient({
             )}
 
             {/* End-of-List Indicator on Mobile */}
-            {!isDesktop && !mobileHasMore && mobileLogsList.length > 0 && !isPending && (
+            {!hybridAuditSearch.isSearchActive && !isDesktop && !mobileHasMore && mobileLogsList.length > 0 && !isPending && (
               <div className="py-6 flex items-center justify-center gap-3 text-xs text-[var(--color-mute)] select-none">
                 <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
                 <span className="font-medium text-[var(--color-mute)]">All audit logs have been displayed</span>
@@ -510,7 +697,7 @@ export function AuditClient({
           </div>
 
           {/* Pagination Controls */}
-          {totalCount > 0 && (
+          {!hybridAuditSearch.isSearchActive && totalCount > 0 && (
             <div className="pt-2 hidden sm:block">
               <Pagination
                 page={currentPage}

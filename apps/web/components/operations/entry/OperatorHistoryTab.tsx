@@ -496,7 +496,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
             type="button"
             onClick={handleExportExcel}
             disabled={isExportingExcel}
-            className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             title="Export to Excel (.xlsx)"
           >
             {isExportingExcel ? (
@@ -504,17 +504,19 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
             ) : (
               <FileSpreadsheet className="h-3.5 w-3.5" />
             )}
-            <span className="hidden sm:inline">Export Excel</span>
+            <span>Export</span>
+            <span className="hidden sm:inline">Excel</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowPrintModal(true)}
-            className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Print or export to PDF"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Print / PDF</span>
+            <span>Print</span>
+            <span className="hidden sm:inline">/ PDF</span>
           </button>
         </div>
       </div>
@@ -590,7 +592,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                 Active ({activeFilterCount}):
               </span>
               {search.trim() !== "" && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]">
                   <span>Date: &quot;{search}&quot;</span>
                   <button
                     type="button"
@@ -607,7 +609,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                 </span>
               )}
               {dateFilter !== "all" && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]">
                   <span>Date: {DATE_FILTER_OPTIONS.find((o) => o.value === dateFilter)?.label}</span>
                   <button
                     type="button"
@@ -624,7 +626,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                 </span>
               )}
               {conditionFilter !== "all" && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]">
                   <span>Status: {CONDITION_FILTER_OPTIONS.find((o) => o.value === conditionFilter)?.label}</span>
                   <button
                     type="button"
@@ -641,7 +643,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                 </span>
               )}
               {sortBy !== "date_desc" && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]">
                   <span>Sort: {SORT_OPTIONS.find((o) => o.value === sortBy)?.label}</span>
                   <button
                     type="button"
@@ -757,19 +759,19 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                           {log.location || log.client?.company_name || "—"}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono">{startM.toFixed(1)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold">{endM.toFixed(1)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">{startM.toFixed(1)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold tabular-nums">{endM.toFixed(1)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                         +{rt.toFixed(1)}
                       </td>
                       <td className="px-3 py-2.5">
                         {log.is_breakdown ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 font-mono">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-500/12 px-2 py-0.5 rounded-full font-mono tabular-nums">
                             <AlertTriangle size={11} />
                             {log.breakdown_duration || "Yes"}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-[var(--color-mute)] font-mono">0</span>
+                          <span className="text-[11px] text-[var(--color-mute)] font-mono tabular-nums">0</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-center">
@@ -777,7 +779,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                           <button
                             type="button"
                             onClick={() => setEditingLog(log)}
-                            className="px-2 py-1 rounded-md text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 inline-flex items-center gap-1 transition-colors"
+                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/12 hover:bg-sky-500/20 inline-flex items-center gap-1 transition-colors cursor-pointer"
                             title="Edit shift log (Admin)"
                           >
                             <Pencil size={11} />

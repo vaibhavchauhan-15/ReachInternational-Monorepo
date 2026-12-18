@@ -212,7 +212,7 @@ export function EnterpriseTable<T extends { id: string | number }>({
   const someSelected = !allSelected && data.some((item) => selectedIds.includes(item.id));
 
   return (
-    <div className="w-full flex flex-col gap-3">
+    <div className="w-full min-w-0 flex flex-col gap-3">
       {/* Table Toolbar Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         {/* Bulk Actions Bar or Left Slot */}
@@ -346,7 +346,7 @@ export function EnterpriseTable<T extends { id: string | number }>({
       </div>
 
       {/* Main Table Wrapper */}
-      <div className="w-full overflow-x-auto rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs">
+      <div className="relative w-full overflow-x-auto rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs">
         <table className="w-full text-left border-collapse">
           {/* Table Header */}
           <thead className="bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] sticky top-0 z-10 backdrop-blur-md">

@@ -19,13 +19,12 @@ import { supabase } from '../supabase';
  */
 
 /**
- * Freshness budget for the role dashboard: 60 s.
+ * Freshness budget for the role dashboard: 30 s.
  *
- * The web dashboard caches its DAL payload for 15 s (unstable_cache), so a 60 s client
- * budget keeps native inside the 5-minute parity budget while removing the refetch storm
- * the old 5-minute key-without-invalidation produced.
+ * Matches the web dashboard's 30 s unstable_cache revalidate window while keeping native
+ * responsive via foreground cooldown recovery and immediate mutation/sync invalidation.
  */
-export const DASHBOARD_STALE_MS = 60_000;
+export const DASHBOARD_STALE_MS = 30_000;
 
 /** Root key prefix. Kept in sync with SCREEN_QUERY_PREFIXES in lib/offline/SyncCoordinator.ts. */
 export const DASHBOARD_QUERY_ROOT = 'dashboard' as const;
@@ -70,13 +69,24 @@ async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> 
   return data as T;
 }
 
+let operatorRpcSupportsAlertsParam: boolean | null = null;
+
 async function fetchOperatorDashboardCompatible(userId: string): Promise<OperatorDashboardDTO> {
+  if (operatorRpcSupportsAlertsParam === false) {
+    const oneArg = await supabase.rpc('get_operator_dashboard', {
+      p_operator_id: userId,
+    });
+    if (oneArg.error) throw toRpcError(oneArg.error);
+    return oneArg.data as OperatorDashboardDTO;
+  }
+
   // Dev DB (migration 264+) supports 2 args (p_operator_id, p_include_alerts); Prod DB has 1 arg.
   const twoArg = await supabase.rpc('get_operator_dashboard', {
     p_operator_id: userId,
     p_include_alerts: false,
   });
   if (!twoArg.error) {
+    operatorRpcSupportsAlertsParam = true;
     return twoArg.data as OperatorDashboardDTO;
   }
 
@@ -87,6 +97,7 @@ async function fetchOperatorDashboardCompatible(userId: string): Promise<Operato
     msg.includes('p_include_alerts');
 
   if (isSignatureMismatch) {
+    operatorRpcSupportsAlertsParam = false;
     const oneArg = await supabase.rpc('get_operator_dashboard', {
       p_operator_id: userId,
     });
@@ -98,57 +109,89 @@ async function fetchOperatorDashboardCompatible(userId: string): Promise<Operato
 }
 
 export async function fetchSalesDashboard(): Promise<SalesDashboardSummary> {
-  const [{ data: rfqs, error: rfqErr }, { count: clientCount }] = await Promise.all([
+  const nowIso = new Date().toISOString();
+  const [
+    { count: activeCount, error: activeErr },
+    { count: newCount, error: newErr },
+    { count: overdueCount, error: overdueErr },
+    { count: clientCount, error: clientErr },
+  ] = await Promise.all([
     supabase
       .from('quote_requests')
-      .select('id, status, follow_up_at')
-      .is('deleted_at', null),
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .not('status', 'in', '(converted,lost,spam)'),
+    supabase
+      .from('quote_requests')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .eq('status', 'new'),
+    supabase
+      .from('quote_requests')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .not('status', 'in', '(converted,lost,spam)')
+      .lt('follow_up_at', nowIso),
     supabase
       .from('clients')
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null),
   ]);
-  if (rfqErr) throw toRpcError(rfqErr);
 
-  const now = Date.now();
-  let totalActiveRfqs = 0;
-  let newRfqs = 0;
-  let overdueFollowUps = 0;
-
-  for (const row of rfqs || []) {
-    const isClosed = row.status === 'converted' || row.status === 'lost' || row.status === 'spam';
-    if (!isClosed) totalActiveRfqs++;
-    if (row.status === 'new') newRfqs++;
-    if (!isClosed && row.follow_up_at && new Date(row.follow_up_at).getTime() < now) {
-      overdueFollowUps++;
-    }
-  }
+  if (activeErr) throw toRpcError(activeErr);
+  if (newErr) throw toRpcError(newErr);
+  if (overdueErr) throw toRpcError(overdueErr);
+  if (clientErr) throw toRpcError(clientErr);
 
   return {
-    totalActiveRfqs,
-    newRfqs,
-    overdueFollowUps,
+    totalActiveRfqs: activeCount || 0,
+    newRfqs: newCount || 0,
+    overdueFollowUps: overdueCount || 0,
     totalClients: clientCount || 0,
   };
 }
 
 export async function fetchMarketingDashboard(): Promise<MarketingDashboardSummary> {
-  const [{ data: models, error: modErr }, { data: enquiries, error: enqErr }] = await Promise.all([
+  const [
+    { count: totalModels, error: totalModErr },
+    { count: publishedModels, error: pubModErr },
+    { count: draftModels, error: draftModErr },
+    { count: totalEnquiries, error: totalEnqErr },
+    { count: newEnquiries, error: newEnqErr },
+  ] = await Promise.all([
     supabase
       .from('equipment_models')
-      .select('id, status')
+      .select('id', { count: 'exact', head: true })
       .is('deleted_at', null),
-    supabase.from('equipment_enquiries').select('id, status'),
+    supabase
+      .from('equipment_models')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .eq('status', 'published'),
+    supabase
+      .from('equipment_models')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .eq('status', 'draft'),
+    supabase.from('equipment_enquiries').select('id', { count: 'exact', head: true }),
+    supabase
+      .from('equipment_enquiries')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'new'),
   ]);
-  if (modErr) throw toRpcError(modErr);
-  if (enqErr) throw toRpcError(enqErr);
+
+  if (totalModErr) throw toRpcError(totalModErr);
+  if (pubModErr) throw toRpcError(pubModErr);
+  if (draftModErr) throw toRpcError(draftModErr);
+  if (totalEnqErr) throw toRpcError(totalEnqErr);
+  if (newEnqErr) throw toRpcError(newEnqErr);
 
   return {
-    totalModels: (models || []).length,
-    publishedModels: (models || []).filter((m: any) => m.status === 'published').length,
-    draftModels: (models || []).filter((m: any) => m.status === 'draft').length,
-    totalEnquiries: (enquiries || []).length,
-    newEnquiries: (enquiries || []).filter((e: any) => e.status === 'new').length,
+    totalModels: totalModels || 0,
+    publishedModels: publishedModels || 0,
+    draftModels: draftModels || 0,
+    totalEnquiries: totalEnquiries || 0,
+    newEnquiries: newEnquiries || 0,
   };
 }
 

@@ -36,8 +36,10 @@ export const metadata: Metadata = {
 };
 
 export default async function TermsOfServicePage() {
-  const user = await getCurrentUserOrNull();
-  const cookieStore = await cookies();
+  const [user, cookieStore] = await Promise.all([
+    getCurrentUserOrNull(),
+    cookies(),
+  ]);
   const sidebarCookie = cookieStore.get("reachinternational_sidebar_collapsed")?.value;
   const defaultCollapsed = sidebarCookie === "true";
 

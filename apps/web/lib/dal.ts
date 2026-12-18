@@ -157,6 +157,14 @@ export const getCurrentUserRole = cache(async (): Promise<UserRole | null> => {
   return user?.role ?? null;
 });
 
+function redirectForInactiveStatus(status: string): never {
+  redirect(
+    status === "pending"
+      ? "/login?error=account_pending"
+      : "/login?error=account_inactive"
+  );
+}
+
 export const requireRole = cache(async (...roles: UserRole[]) => {
   const user = await getCurrentUser();
 
@@ -165,7 +173,7 @@ export const requireRole = cache(async (...roles: UserRole[]) => {
   }
 
   if (user.status !== "active") {
-    redirect("/login");
+    redirectForInactiveStatus(user.status);
   }
 
   // Super admin bypasses role checks
@@ -188,7 +196,7 @@ export const requirePermission = cache(async (permissionCode: string) => {
   }
 
   if (user.status !== "active") {
-    redirect("/login");
+    redirectForInactiveStatus(user.status);
   }
 
   if (!roleHasPermission(user.role, permissionCode)) {
@@ -206,7 +214,7 @@ export const requireAnyPermission = cache(async (...permissionCodes: string[]) =
   }
 
   if (user.status !== "active") {
-    redirect("/login");
+    redirectForInactiveStatus(user.status);
   }
 
   if (user.role === "super_admin") return user;

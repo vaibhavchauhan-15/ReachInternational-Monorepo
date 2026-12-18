@@ -25,8 +25,8 @@ const rootNetlifyContent = fs.readFileSync(rootNetlifyPath, 'utf8');
 assert(rootNetlifyContent.includes('publish = "apps/web/.next"'), 'root netlify.toml must point to apps/web/.next');
 assert(rootNetlifyContent.includes('base = "."'), 'root netlify.toml must have base = "."');
 assert(rootNetlifyContent.includes('command = "node scripts/build-dispatcher.js"'), 'root netlify.toml must invoke build dispatcher');
-assert(rootNetlifyContent.includes('NODE_VERSION = "22"'), 'root netlify.toml must declare Node.js 22 (required for pnpm v11 & node:sqlite)');
-assert(rootNetlifyContent.includes('PNPM_VERSION = "11.21.0"'), 'root netlify.toml must declare PNPM 11.21.0');
+assert(rootNetlifyContent.includes('NODE_VERSION = "22"'), 'root netlify.toml must declare Node.js 22 (required for pnpm v12 & node:sqlite)');
+assert(rootNetlifyContent.includes('PNPM_VERSION = "12.29.0"'), 'root netlify.toml must declare PNPM 12.29.0');
 assert(rootNetlifyContent.includes('SECRETS_SCAN_OMIT_KEYS'), 'root netlify.toml must declare SECRETS_SCAN_OMIT_KEYS');
 assert(rootNetlifyContent.includes('SECRETS_SCAN_OMIT_PATHS'), 'root netlify.toml must declare SECRETS_SCAN_OMIT_PATHS');
 

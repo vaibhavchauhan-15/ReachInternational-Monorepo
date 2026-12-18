@@ -102,11 +102,12 @@ export async function deactivateMachine(id: string): Promise<MutationResult> {
     });
 
     // Targeted invalidation: deletion affects detail, list queries, KPIs, and machine selection options
-    revalidateTag(TAGS.machineDetail(id), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.machinesMeta, "max");
+    revalidateTag(TAGS.machineDetail(id), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machinesMeta, { expire: 0 });
 
     return { success: true };
   } catch (err: unknown) {

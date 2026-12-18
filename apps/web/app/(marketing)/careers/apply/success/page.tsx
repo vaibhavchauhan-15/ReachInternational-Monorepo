@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, ArrowRight, Home, Briefcase, Phone } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 
 export const metadata: Metadata = {
   title: "Application Received | Reach International Careers",
@@ -13,7 +14,17 @@ export const metadata: Metadata = {
 
 export default function ApplySuccessPage() {
   return (
-    <div className="py-20 max-w-2xl mx-auto px-4 sm:px-6 text-center space-y-8">
+    <div className="py-12 sm:py-16 max-w-2xl mx-auto px-4 sm:px-6">
+      <Breadcrumb
+        items={[
+          { label: "Careers", href: "/careers" },
+          { label: "Application Received" },
+        ]}
+        homeHref="/"
+        className="mb-8"
+      />
+
+      <div className="text-center space-y-8">
       {/* Success Badge */}
       <div className="size-16 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center mx-auto shadow-xs">
         <CheckCircle2 className="size-8" />
@@ -80,6 +91,7 @@ export default function ApplySuccessPage() {
           <Home className="size-4 text-muted-foreground" />
           <span>Return to Homepage</span>
         </Link>
+      </div>
       </div>
     </div>
   );

@@ -36,8 +36,10 @@ export const metadata: Metadata = {
 };
 
 export default async function PrivacyPolicyPage() {
-  const user = await getCurrentUserOrNull();
-  const cookieStore = await cookies();
+  const [user, cookieStore] = await Promise.all([
+    getCurrentUserOrNull(),
+    cookies(),
+  ]);
   const sidebarCookie = cookieStore.get("reachinternational_sidebar_collapsed")?.value;
   const defaultCollapsed = sidebarCookie === "true";
 
@@ -373,7 +375,7 @@ export default async function PrivacyPolicyPage() {
                   <strong>In-App Self-Service:</strong> Open the ReachInternational App → Navigate to <em>Settings</em> → <em>Account Management</em> → Tap <strong>&quot;Request Account Deletion&quot;</strong>.
                 </li>
                 <li>
-                  <strong>Dedicated Web Portal:</strong> Visit our public <Link href="/account-deletion" className="text-[#0070f3] dark:text-sky-400 font-semibold underline">Account Deletion Page</Link> to initiate a verified account erasure request without needing the app installed.
+                  <strong>Dedicated Web Portal:</strong> Visit our public <Link href="/account-deletion-guide" className="text-[#0070f3] dark:text-sky-400 font-semibold underline">Account Deletion Guide</Link> to initiate a verified account erasure request without needing the app installed.
                 </li>
                 <li>
                   <strong>Direct Email:</strong> Send an email from your registered address to <a href={`mailto:${BRAND_EMAIL}?subject=Account%20Deletion%20Request`} className="text-[#0070f3] dark:text-sky-400 font-semibold underline">{BRAND_EMAIL}</a> with the subject <em>&quot;Account Deletion Request&quot;</em>.

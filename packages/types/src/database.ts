@@ -2636,3 +2636,41 @@ export interface RfqDashboardCounts {
   awaiting_first_response_24h: number;
   follow_ups_overdue: number;
 }
+
+export interface ServiceBooking {
+  id: string;
+  booking_code: string;
+  customer_name: string;
+  company_name: string | null;
+  phone: string;
+  email: string;
+  equipment_category:
+    | "boom_lift"
+    | "scissor_lift"
+    | "vertical_mast_lift"
+    | "forklift"
+    | "reach_truck"
+    | "material_lift"
+    | "other";
+  machine_model: string;
+  machine_serial_number: string | null;
+  warranty_status: "under_warranty" | "out_of_warranty" | "amc_contract" | "not_sure";
+  service_type:
+    | "warranty_service"
+    | "breakdown_repair"
+    | "preventive_maintenance"
+    | "amc_enquiry"
+    | "commissioning_inspection";
+  urgency: "standard" | "urgent_breakdown";
+  site_location: string;
+  site_address: string | null;
+  preferred_date: string | null;
+  issue_description: string;
+  status: "new" | "scheduled" | "engineer_assigned" | "in_progress" | "completed" | "cancelled";
+  assigned_engineer_name: string | null;
+  internal_notes: string | null;
+  source_url: string | null;
+  ip_hash: string | null;
+  created_at: string;
+  updated_at: string;
+}

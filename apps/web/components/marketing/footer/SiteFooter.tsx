@@ -15,27 +15,29 @@ const footerSections = [
   {
     title: 'Services',
     links: [
+      { href: '/services', label: 'Support & Maintenance' },
+      { href: '/services#book-service', label: 'Book Service Engineer' },
       { href: '/#quote-promo', label: 'Rental' },
       { href: '/#quote-promo', label: 'Sales' },
-      { href: '/#quote-promo', label: 'Support & Maintenance' },
     ],
   },
   {
     title: 'Industries',
     links: [
-      { href: '/equipment#construction', label: 'Construction' },
-      { href: '/equipment#manufacturing', label: 'Manufacturing' },
-      { href: '/equipment#warehousing', label: 'Warehousing & Logistics' },
-      { href: '/equipment#infrastructure', label: 'Infrastructure' },
+      { href: '/#industry-construction', label: 'Construction' },
+      { href: '/#industry-manufacturing', label: 'Manufacturing' },
+      { href: '/#industry-warehousing-logistics', label: 'Warehousing & Logistics' },
+      { href: '/#industry-infrastructure', label: 'Infrastructure' },
     ],
   },
   {
     title: 'About',
     links: [
-      { href: '/about/', label: 'Our Story' },
-      { href: '/about/', label: 'Why Reach' },
+      { href: '/about', label: 'Our Story' },
+      { href: '/about', label: 'Why Reach' },
+      { href: '/download-app', label: 'Android App' },
       { href: '/careers', label: 'Careers' },
-      { href: '/contact/', label: 'Contact' },
+      { href: '/contact', label: 'Contact' },
     ],
   },
 ]
@@ -70,7 +72,7 @@ export function SiteFooter() {
             <div className="text-body-sm text-gray-400">
               <p className="font-medium text-white mb-1">Equipment Enquiries &amp; Support</p>
               <Link
-                href="/request-a-quote/"
+                href="/request-a-quote"
                 className="inline-flex items-center gap-1.5 transition-colors font-medium text-sm text-[#008CFC] hover:underline"
               >
                 <span>Request a Custom Quote</span>

@@ -4,6 +4,7 @@ import {
   authenticateApprovalsRequest,
   NO_CACHE_HEADERS,
 } from "@/lib/server/approvals-auth";
+import { isValidUuid, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,12 @@ export async function POST(
     }
 
     const { id } = await params;
+    if (!isValidUuid(id)) {
+      return NextResponse.json(
+        { error: "Invalid approval request identifier." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const result = await cancelApprovalAction({
       ...body,
@@ -37,7 +44,6 @@ export async function POST(
 
     return NextResponse.json(result.data, { headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("POST /api/approvals/[id]/cancel", err, "Failed to cancel approval request.");
   }
 }

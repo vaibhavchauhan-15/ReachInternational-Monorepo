@@ -252,22 +252,26 @@ export default function NotificationsSettingsScreen() {
               style={[styles.cardTitle, { color: theme.colors.ink }]}
               numberOfLines={1}
             >
-              Allow Push Notifications
+              Enable Push Notifications
             </Text>
             <Text
               variant="caption"
               style={[styles.cardSubtitle, { color: theme.colors.mute }]}
               numberOfLines={2}
             >
-              Master switch for all mobile device alerts, shift reminders, and fleet notices.
+              {isMasterPushOn
+                ? 'Device alerts enabled'
+                : systemPermission === 'denied'
+                ? 'Blocked in device settings'
+                : 'Allow fleet & shift alerts'}
             </Text>
           </View>
           <View style={styles.switchWrapper}>
             <Switch
-              value={Boolean(prefs.push)}
+              value={isMasterPushOn}
               disabled={isRequestingPermission}
               onValueChange={handleMasterPushToggle}
-              accessibilityLabel="Toggle All Push Notifications"
+              accessibilityLabel="Enable Push Notifications"
             />
           </View>
         </View>
@@ -360,12 +364,6 @@ export default function NotificationsSettingsScreen() {
         >
           OPERATIONAL ALERT CHANNELS
         </Text>
-        <Text
-          variant="caption"
-          style={[styles.sectionSubtitle, { color: theme.colors.mute }]}
-        >
-          Configure real-time push alerts for shift reminders, breakdown flags, and assignments.
-        </Text>
       </View>
 
       {/* 2. Shift Reminders */}
@@ -373,7 +371,7 @@ export default function NotificationsSettingsScreen() {
         icon={<Clock size={20} color={isDark ? '#38bdf8' : '#0284c7'} />}
         iconBg={isDark ? 'rgba(2, 132, 199, 0.15)' : '#e0f2fe'}
         title="Shift & Meter Reminders"
-        subtitle="Alerts when shifts end, daily pending slot digests, and lock-out warnings"
+        subtitle="Shift start & hour-log reminders"
         value={Boolean(prefs.shiftReminders)}
         disabled={!prefs.push}
         onToggle={() => handleChannelToggle('shiftReminders', 'Shift Reminders')}
@@ -385,7 +383,7 @@ export default function NotificationsSettingsScreen() {
         icon={<Wrench size={20} color={isDark ? '#f87171' : '#dc2626'} />}
         iconBg={isDark ? 'rgba(239, 68, 68, 0.15)' : '#fee2e2'}
         title="Breakdown & Maintenance Alerts"
-        subtitle="Instant notifications when assigned equipment flags an urgent breakdown"
+        subtitle="Urgent machine breakdown alerts"
         value={Boolean(prefs.breakdownAlerts)}
         disabled={!prefs.push}
         onToggle={() => handleChannelToggle('breakdownAlerts', 'Machinery Breakdown Alerts')}
@@ -397,7 +395,7 @@ export default function NotificationsSettingsScreen() {
         icon={<UserCheck size={20} color={isDark ? '#34d399' : '#059669'} />}
         iconBg={isDark ? 'rgba(5, 150, 105, 0.15)' : '#d1fae5'}
         title="Equipment Fleet Assignments"
-        subtitle="Notifications when machines or operators are updated in your roster"
+        subtitle="Dispatches & site relocations"
         value={Boolean(prefs.assignmentAlerts)}
         disabled={!prefs.push}
         onToggle={() => handleChannelToggle('assignmentAlerts', 'Machine Assignments')}
@@ -410,7 +408,7 @@ export default function NotificationsSettingsScreen() {
           icon={<ShieldCheck size={20} color={isDark ? '#a78bfa' : '#7c3aed'} />}
           iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : '#ede9fe'}
           title="Administrative & Registration Alerts"
-          subtitle="Notifications for pending user registrations and equipment inquiries"
+          subtitle="Approvals, documents & tasks"
           value={Boolean(prefs.adminAlerts)}
           disabled={!prefs.push}
           onToggle={() => handleChannelToggle('adminAlerts', 'Administrative Alerts')}
@@ -423,7 +421,7 @@ export default function NotificationsSettingsScreen() {
         icon={<Banknote size={20} color={isDark ? '#fbbf24' : '#d97706'} />}
         iconBg={isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7'}
         title="Payroll & Salary Dispatches"
-        subtitle="Monthly salary slip generation notices and payout confirmations"
+        subtitle="Salary & payout updates"
         value={Boolean(prefs.payrollAlerts)}
         disabled={!prefs.push}
         onToggle={() => handleChannelToggle('payrollAlerts', 'Payroll Alerts')}
@@ -445,7 +443,7 @@ export default function NotificationsSettingsScreen() {
         icon={<Moon size={20} color={isDark ? '#818cf8' : '#4f46e5'} />}
         iconBg={isDark ? 'rgba(79, 70, 229, 0.15)' : '#e0e7ff'}
         title="Quiet Hours (22:00 – 06:00 IST)"
-        subtitle="Defers non-critical notifications until morning. Critical breakdown alerts always sound."
+        subtitle="Mute non-urgent alerts overnight"
         value={Boolean(prefs.quietHoursEnabled)}
         disabled={!prefs.push}
         onToggle={() => handleChannelToggle('quietHoursEnabled', 'Quiet Hours')}
@@ -535,13 +533,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 2,
     paddingHorizontal: 4,
-    gap: 2,
   },
   sectionTitle: {
     textTransform: 'uppercase',
-  },
-  sectionSubtitle: {
-    marginTop: 1,
   },
   toggleCard: {
     minHeight: 64,
@@ -576,6 +570,7 @@ const styles = StyleSheet.create({
   },
   textColumn: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   cardTitle: {

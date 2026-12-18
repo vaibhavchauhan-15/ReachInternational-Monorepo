@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useCallback, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Search,
   Plus,
   MoreVertical,
   ExternalLink,
@@ -20,6 +19,8 @@ import {
   Zap,
   Filter,
 } from "lucide-react";
+import { FilterToolbar } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import { cn } from "@/lib/utils";
 import type {
   EquipmentAdminListItem,
@@ -34,6 +35,18 @@ import {
   deleteEquipmentAction,
   duplicateEquipmentAction,
 } from "@/app/actions/equipment";
+
+function extractEquipmentSearchFields(item: EquipmentAdminListItem) {
+  return [
+    item.model_name,
+    item.model_number,
+    item.slug,
+    item.brand_name,
+    item.category_name,
+    item.power,
+    item.status,
+  ];
+}
 
 interface EquipmentAdminTableClientProps {
   items: EquipmentAdminListItem[];
@@ -72,6 +85,44 @@ export function EquipmentAdminTableClient({
   const power = searchParams.get("power") || "";
   const sort = searchParams.get("sort") || "updated_desc";
 
+  const handleSearchUrlCommit = useCallback(
+    (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (trimmed === q) return;
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.delete("page");
+      startTransition(() => {
+        router.replace(`/marketing/equipment?${params.toString()}`, { scroll: false });
+      });
+    },
+    [q, searchParams, router]
+  );
+
+  const hybridEquipmentSearch = useHybridSearch<EquipmentAdminListItem>({
+    baseItems: items,
+    extractSearchFields: extractEquipmentSearchFields,
+    getId: (item) => item.id,
+    initialQuery: q,
+    onDebouncedCommit: handleSearchUrlCommit,
+    filterKey: `${currentStatus}|${cat}|${brand}|${power}|${sort}`,
+  });
+
+  useEffect(() => {
+    hybridEquipmentSearch.syncExternalQuery(q);
+  }, [q, hybridEquipmentSearch.syncExternalQuery]);
+
+  const displayedItems = hybridEquipmentSearch.displayItems;
+  const activeFilterCount =
+    (hybridEquipmentSearch.searchQuery.trim() ? 1 : 0) +
+    (cat ? 1 : 0) +
+    (brand ? 1 : 0) +
+    (sort !== "updated_desc" ? 1 : 0);
+
   function updateQuery(updates: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(updates).forEach(([key, value]) => {
@@ -91,7 +142,7 @@ export function EquipmentAdminTableClient({
   }
 
   // Row selection
-  const allSelected = items.length > 0 && selectedIds.length === items.length;
+  const allSelected = displayedItems.length > 0 && selectedIds.length === displayedItems.length;
   function toggleSelectAll() {
     if (allSelected) {
       setSelectedIds([]);
@@ -279,28 +330,32 @@ export function EquipmentAdminTableClient({
       </div>
 
       {/* Filters Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 p-3 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-2xl">
-        {/* Search Input */}
-        <div className="relative col-span-1 sm:col-span-2">
-          <Search
-            size={14}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-mute)] pointer-events-none"
-          />
-          <input
-            type="text"
-            defaultValue={q}
-            onChange={(e) => updateQuery({ search: e.target.value })}
-            placeholder="Search by name, model number, slug..."
-            className="w-full pl-9 pr-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-xl text-xs text-[var(--color-ink)] placeholder:text-[var(--color-mute)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-          />
-        </div>
-
-        {/* Category Filter */}
-        <div>
+      <FilterToolbar
+        searchQuery={hybridEquipmentSearch.searchQuery}
+        onSearchChange={hybridEquipmentSearch.setSearchQuery}
+        placeholder="Search by name, model number, slug..."
+        isLoading={isPending || hybridEquipmentSearch.isSyncing}
+        searchStatusHint={
+          hybridEquipmentSearch.isSearchActive
+            ? `${displayedItems.length} ${displayedItems.length === 1 ? "model" : "models"}`
+            : undefined
+        }
+        activeFilterCount={activeFilterCount}
+        onResetFilters={() => {
+          hybridEquipmentSearch.resetSearch();
+          startTransition(() => {
+            router.replace("/marketing/equipment", { scroll: false });
+          });
+        }}
+        defaultOpen={Boolean(cat || brand || sort !== "updated_desc")}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Category Filter */}
           <select
             value={cat}
             onChange={(e) => updateQuery({ category_id: e.target.value })}
-            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-xl text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            aria-label="Filter by category"
+            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             <option value="">All Categories</option>
             {categories.map((c) => (
@@ -309,14 +364,13 @@ export function EquipmentAdminTableClient({
               </option>
             ))}
           </select>
-        </div>
 
-        {/* Brand Filter */}
-        <div>
+          {/* Brand Filter */}
           <select
             value={brand}
             onChange={(e) => updateQuery({ brand_id: e.target.value })}
-            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-xl text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            aria-label="Filter by brand"
+            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             <option value="">All Brands</option>
             {brands.map((b) => (
@@ -325,14 +379,13 @@ export function EquipmentAdminTableClient({
               </option>
             ))}
           </select>
-        </div>
 
-        {/* Sort Filter */}
-        <div>
+          {/* Sort Filter */}
           <select
             value={sort}
             onChange={(e) => updateQuery({ sort: e.target.value })}
-            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-xl text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            aria-label="Sort equipment"
+            className="w-full px-3 py-2 bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-xs text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             <option value="updated_desc">Recently Updated</option>
             <option value="name_asc">Name (A to Z)</option>
@@ -341,7 +394,7 @@ export function EquipmentAdminTableClient({
             <option value="capacity_desc">Platform Capacity (Highest)</option>
           </select>
         </div>
-      </div>
+      </FilterToolbar>
 
       {/* Bulk Action Bar (when rows are selected) */}
       {selectedIds.length > 0 && (
@@ -402,7 +455,7 @@ export function EquipmentAdminTableClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-hairline)]">
-              {items.length === 0 ? (
+              {displayedItems.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-[var(--color-mute)]">
                     <p className="font-semibold text-sm mb-1 text-[var(--color-ink)]">
@@ -414,7 +467,7 @@ export function EquipmentAdminTableClient({
                   </td>
                 </tr>
               ) : (
-                items.map((item) => {
+                displayedItems.map((item) => {
                   const isSelected = selectedIds.includes(item.id);
                   const isMenuOpen = activeMenuId === item.id;
 

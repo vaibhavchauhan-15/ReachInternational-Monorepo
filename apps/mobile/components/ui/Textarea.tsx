@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import * as React from 'react';
-import { Platform, TextInput, View } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
+import { DARK_THEME, LIGHT_THEME, useIsDark } from '../../lib/theming';
 import { Text, useTypeStyle } from './Text';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 
@@ -10,6 +10,24 @@ export type TextareaProps = React.ComponentPropsWithoutRef<typeof TextInput> & {
   label?: string;
 };
 
+const NATIVE_BASE = StyleSheet.create({
+  input: {
+    minHeight: 80,
+    width: '100%',
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  labelWrap: {
+    width: '100%',
+    gap: 6,
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});
+
 const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaProps>(
   (
     {
@@ -17,7 +35,7 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
       label,
       multiline = true,
       numberOfLines = Platform.select({ web: 3, native: 4 }),
-      placeholderClassName,
+      placeholderClassName: _placeholderClassName,
       autoComplete = 'off',
       textContentType = 'none',
       importantForAutofill = 'no',
@@ -29,7 +47,8 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
     },
     ref
   ) => {
-    const { theme, isDark } = useTheme();
+    const isDark = useIsDark();
+    const colors = isDark ? DARK_THEME.colors : LIGHT_THEME.colors;
     const bodyStyle = useTypeStyle('body');
 
     const inputNode = (
@@ -41,27 +60,29 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
         autoCorrect={autoCorrect}
         spellCheck={spellCheck}
         aria-autocomplete="none"
-        className={cn(
-          'flex min-h-20 w-full flex-row rounded-lg border px-3 py-2 text-base shadow-sm shadow-black/5 md:text-sm',
-          Platform.select({
-            web: 'outline-none focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed',
-          }),
-          props.editable === false && 'opacity-50',
-          className
-        )}
+        className={
+          Platform.OS === 'web'
+            ? cn(
+                'flex min-h-20 w-full flex-row rounded-lg border px-3 py-2 text-base shadow-sm shadow-black/5 md:text-sm',
+                'outline-none focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed',
+                props.editable === false && 'opacity-50',
+                className
+              )
+            : className
+        }
         style={[
+          NATIVE_BASE.input,
           {
             backgroundColor: isDark ? '#141414' : '#ffffff',
-            color: isDark ? '#fafafa' : '#171717',
-            borderColor: isDark ? '#262626' : '#ebebeb',
-            borderWidth: 1,
-            borderRadius: radiusNumeric.md,
+            color: colors.ink,
+            borderColor: colors.hairline,
           },
+          props.editable === false && NATIVE_BASE.disabled,
           bodyStyle,
           Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
           style,
         ]}
-        placeholderTextColor={placeholderTextColor || (isDark ? '#737373' : '#8f8f8f')}
+        placeholderTextColor={placeholderTextColor || colors.mute}
         multiline={multiline}
         numberOfLines={numberOfLines}
         textAlignVertical="top"
@@ -72,8 +93,8 @@ const Textarea = React.forwardRef<React.ElementRef<typeof TextInput>, TextareaPr
     if (!label) return inputNode;
 
     return (
-      <View style={{ width: '100%', gap: 6 }}>
-        <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+      <View style={NATIVE_BASE.labelWrap}>
+        <Text variant="caption" weight="semibold" style={{ color: colors.ink }}>
           {label}
         </Text>
         {inputNode}

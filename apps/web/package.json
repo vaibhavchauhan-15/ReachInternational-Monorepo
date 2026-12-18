@@ -1,6 +1,6 @@
 {
   "name": "@reachinternational/web",
-  "version": "0.1.0",
+  "version": "1.6.0",
   "private": true,
   "scripts": {
     "predev": "node scripts/guard-dev.js",
@@ -13,6 +13,7 @@
     "preview:worker": "opennextjs-cloudflare build && wrangler dev",
     "deploy:worker": "opennextjs-cloudflare build && wrangler deploy",
     "analyze": "cross-env ANALYZE=true next build",
+    "prestart": "node scripts/guard-start.js",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit"
@@ -35,6 +36,7 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "@tanstack/react-query": "^5.105.0",
+    "@upstash/redis": "^1.41.1",
     "@vercel/analytics": "^2.0.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

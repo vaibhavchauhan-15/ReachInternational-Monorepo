@@ -28,7 +28,7 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-react-native";
-import { useTheme } from "../../lib/theming";
+import { useThemeColors } from "../../lib/theming";
 import { Pressable } from "../ui/touch/Pressable";
 
 export interface MobileApprovalCardProps {
@@ -41,7 +41,15 @@ export interface MobileApprovalCardProps {
     url: string,
     fileName?: string,
     docId?: string,
-    isPending?: boolean
+    isPending?: boolean,
+    extra?: {
+      thumbUrl?: string | null;
+      storagePath?: string;
+      mimeType?: string;
+      isReplacement?: boolean;
+      userId?: string;
+      doc?: AttachedDocumentSummary;
+    }
   ) => void;
   onVerifyDocument?: (docId: string, userId?: string) => Promise<void> | void;
   onRejectDocumentPrompt?: (doc: AttachedDocumentSummary, userId?: string) => void;
@@ -69,7 +77,7 @@ interface CardCtx {
   onDocPress: (doc: AttachedDocumentSummary) => void;
 }
 
-type ThemeColors = ReturnType<typeof useTheme>["colors"];
+type ThemeColors = ReturnType<typeof useThemeColors>;
 
 // ── Primitives ──────────────────────────────────────────────────────
 
@@ -437,7 +445,7 @@ function DocumentReplaceBody({ ctx, colors }: { ctx: CardCtx; colors: ThemeColor
   const docs = item.documents || [];
 
   const replacementDocs = docs.filter(
-    (d) => d.id === item.id || d.label?.includes("(Replacement)")
+    (d) => d.id === item.id || d.is_replacement || d.label?.includes("(Replacement)")
   );
   if (replacementDocs.length === 0 && docs.length > 0) {
     replacementDocs.push(docs[0]);
@@ -766,7 +774,7 @@ export const MobileApprovalCard = React.memo(function MobileApprovalCard({
   isActionLoading = false,
   isRejectLoading = false,
 }: MobileApprovalCardProps) {
-  const { colors } = useTheme();
+  const colors = useThemeColors();
 
   const isPending = item.status === "pending";
   const showDecideActions = isPending && canDecide && Boolean(onApprove) && Boolean(onRejectPrompt);
@@ -806,36 +814,48 @@ export const MobileApprovalCard = React.memo(function MobileApprovalCard({
     }
   };
 
-  const handleDocPress = React.useCallback(
+  const resolvedUserId = payload.user_id || item.requested_by || item.subject_id || undefined;
+
+  const handleDocThumbPress = React.useCallback(
     (doc: AttachedDocumentSummary) => {
-      const docUrl = doc.signed_url || doc.thumb_signed_url;
-      if (docUrl && onOpenDocViewer) {
+      const docUrl = doc.signed_url || doc.thumb_signed_url || "";
+      const isRep = Boolean(doc.is_replacement || doc.label?.includes("(Replacement)"));
+      const ext = doc.mime_type === "application/pdf" ? "pdf" : "jpg";
+      if (onOpenDocViewer) {
         onOpenDocViewer(
           doc.label || "DOCUMENT",
           docUrl,
-          `${doc.document_type_code}.jpg`,
+          `${doc.document_type_code || "document"}.${ext}`,
           doc.id,
-          doc.verification_status === "pending"
+          doc.verification_status === "pending",
+          {
+            thumbUrl: doc.thumb_signed_url,
+            storagePath: doc.storage_path || undefined,
+            mimeType: doc.mime_type || "image/jpeg",
+            isReplacement: isRep,
+            userId: resolvedUserId,
+            doc,
+          }
         );
       } else {
         onPress(item);
       }
     },
-    [onOpenDocViewer, onPress, item]
+    [onOpenDocViewer, onPress, item, resolvedUserId]
   );
 
   const ctx: CardCtx = {
     item,
     fullName,
     payload,
-    userId: payload.user_id || item.requested_by || item.subject_id || undefined,
+    userId: resolvedUserId,
     canDecide,
     isActionLoading,
     isRejectLoading,
     onOpenDocViewer,
     onVerifyDocument,
     onRejectDocumentPrompt,
-    onDocPress: handleDocPress,
+    onDocPress: handleDocThumbPress,
   };
 
   return (

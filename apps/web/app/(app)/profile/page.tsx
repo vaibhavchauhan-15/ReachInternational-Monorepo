@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ExternalLink } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { verifySession } from "@/lib/dal";
 import { getUserDetail, getMyPendingProfileRequest } from "@/lib/data/users";
-import { getUserDocumentsAction, getDocumentTypesAction } from "@/app/actions/documents";
+import { getAuthorizedUserDocumentsData, getDocumentTypesData } from "@/lib/data/documents";
 import { toProfileView } from "@/lib/profile-view";
 import { ROLE_CONFIG } from "@/components/profile/UserProfileCard";
 import { ProfileEditButton } from "@/components/profile/ProfileEditButton";
@@ -43,11 +45,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const initialEditOpen = resolvedParams?.edit === "true" || resolvedParams?.edit === "1";
 
   const { userId } = await verifySession();
-  const [user, pending, documents, documentTypes] = await Promise.all([
+  const [user, pending] = await Promise.all([
     getUserDetail(userId),
     getMyPendingProfileRequest(userId),
-    getUserDocumentsAction(),
-    getDocumentTypesAction(),
   ]);
 
   if (!user) {
@@ -63,7 +63,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const RoleIcon = roleMeta.icon || AnimatedUser;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-12 select-none">
+    <div className="max-w-4xl mx-auto pb-12 select-none">
+      <Breadcrumb items={[{ label: "Profile" }]} homeHref="/dashboard" className="mb-4" />
+      <div className="space-y-5">
       {/* ─── Profile Header Card ─── */}
       <div className="p-4 sm:p-5 border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -147,11 +149,11 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                       key={row.label}
                       className="py-2.5 flex items-start justify-between gap-3 text-xs"
                     >
-                      <dt className="text-[11px] font-medium leading-5 text-[var(--color-mute)] shrink-0 max-w-[45%]">
+                      <dt className="text-[11px] font-medium leading-snug text-[var(--color-mute)] shrink-0 max-w-[45%]">
                         {row.label}
                       </dt>
                       <dd
-                        className={`min-w-0 flex-1 leading-5 font-semibold text-[var(--color-ink)] break-words text-right flex items-center justify-end gap-1.5 select-text ${
+                        className={`min-w-0 flex-1 leading-snug font-semibold text-[var(--color-ink)] break-words text-right flex items-center justify-end gap-1.5 select-text ${
                           row.isMonospace ? "font-mono text-[13px] tracking-tight" : ""
                         }`}
                       >
@@ -202,13 +204,39 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       </div>
 
       {/* ─── Identity Document Uploads ─── */}
-      {documentTypes.length > 0 && (
-        <ProfileDocumentsSection
-          userId={userId}
-          documentTypes={documentTypes}
-          initialDocuments={documents}
-        />
-      )}
+      <Suspense fallback={<ProfileDocumentsSkeleton />}>
+        <ProfileDocumentsLoader userId={userId} role={user.role} />
+      </Suspense>
+      </div>
+    </div>
+  );
+}
+
+async function ProfileDocumentsLoader({ userId, role }: { userId: string; role: string }) {
+  const [documents, documentTypes] = await Promise.all([
+    getAuthorizedUserDocumentsData(userId, { userId, role }).catch(() => []),
+    getDocumentTypesData().catch(() => []),
+  ]);
+
+  if (documentTypes.length === 0) return null;
+
+  return (
+    <ProfileDocumentsSection
+      userId={userId}
+      documentTypes={documentTypes}
+      initialDocuments={documents}
+    />
+  );
+}
+
+function ProfileDocumentsSkeleton() {
+  return (
+    <div className="border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] rounded-2xl p-4 sm:p-5 space-y-3 animate-pulse">
+      <div className="h-3.5 w-32 rounded bg-[var(--color-hairline)]" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="h-24 rounded-xl bg-[var(--color-hairline)]/60" />
+        <div className="h-24 rounded-xl bg-[var(--color-hairline)]/60" />
+      </div>
     </div>
   );
 }

@@ -28,12 +28,13 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
   withTiming,
-  runOnJS,
+  cancelAnimation,
   ReduceMotion,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../ThemeProvider';
+import { DARK_THEME, LIGHT_THEME, useThemeColors, useThemeSelector } from '../ThemeProvider';
 import { Text } from '../Text';
 import { Pressable } from '../touch/Pressable';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from '../icon';
@@ -97,7 +98,8 @@ interface ToastCardProps {
 
 const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
   const insets = useSafeAreaInsets();
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const { isReduced } = useMotion();
 
   const opacity = useSharedValue(0);
@@ -123,19 +125,29 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
   useEffect(() => {
     triggerHaptic(item.type);
 
-    dismissX.value = 0;
+    cancelAnimation(opacity);
+    cancelAnimation(translateY);
+    cancelAnimation(dismissX);
+    dismissX.set(0);
+
     if (isReduced) {
-      opacity.value = 1;
-      translateY.value = 0;
+      opacity.set(1);
+      translateY.set(0);
     } else {
-      opacity.value = withSpring(1, {
-        ...EFFECTS.fast,
-        reduceMotion: ReduceMotion.System,
-      });
-      translateY.value = withSpring(0, {
-        ...EFFECTS.fast,
-        reduceMotion: ReduceMotion.System,
-      });
+      opacity.set(
+        withSpring(1, {
+          ...EFFECTS.fast,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+      translateY.set(
+        withSpring(0, {
+          stiffness: 380,
+          damping: 28,
+          mass: 0.8,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
     }
 
     if (durationMs > 0) {
@@ -148,22 +160,25 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
 
   const dismissWithAnimation = useCallback(() => {
     if (isReduced) {
-      opacity.value = 0;
-      translateY.value = -50;
+      opacity.set(0);
+      translateY.set(-50);
       onDismiss();
     } else {
-      opacity.value = withTiming(0, { duration: DUR.xs });
-      translateY.value = withTiming(
-        -50,
-        { duration: DUR.xs },
-        (finished) => {
-          if (finished) {
-            runOnJS(onDismiss)();
+      opacity.set(withTiming(0, { duration: DUR.xs, reduceMotion: ReduceMotion.System }));
+      translateY.set(
+        withTiming(
+          -50,
+          { duration: DUR.xs, reduceMotion: ReduceMotion.System },
+          (finished) => {
+            'worklet';
+            if (finished) {
+              scheduleOnRN(onDismiss);
+            }
           }
-        }
+        )
       );
     }
-  }, [isReduced, onDismiss]);
+  }, [isReduced, onDismiss, opacity, translateY]);
 
   const swipeGesture = useMemo(() => {
     return Gesture.Pan()
@@ -171,39 +186,48 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
         'worklet';
         // Allow horizontal swipe or upward flick
         if (e.translationY < 0) {
-          translateY.value = e.translationY;
+          translateY.set(e.translationY);
         } else {
-          dismissX.value = e.translationX;
+          dismissX.set(e.translationX);
         }
       })
       .onEnd((e) => {
         'worklet';
         if (e.translationY < -30 || e.velocityY < -300) {
-          translateY.value = withTiming(-60, { duration: 120 }, (finished) => {
-            if (finished) runOnJS(onDismiss)();
-          });
+          translateY.set(
+            withTiming(-60, { duration: 120, reduceMotion: ReduceMotion.System }, (finished) => {
+              'worklet';
+              if (finished) scheduleOnRN(onDismiss);
+            })
+          );
         } else if (Math.abs(e.translationX) > 80 || Math.abs(e.velocityX) > 400) {
-          dismissX.value = withTiming(
-            e.translationX > 0 ? 300 : -300,
-            { duration: 120 },
-            (finished) => {
-              if (finished) runOnJS(onDismiss)();
-            }
+          dismissX.set(
+            withTiming(
+              e.translationX > 0 ? 300 : -300,
+              { duration: 120, reduceMotion: ReduceMotion.System },
+              (finished) => {
+                'worklet';
+                if (finished) scheduleOnRN(onDismiss);
+              }
+            )
           );
         } else {
-          translateY.value = withSpring(0, { ...EFFECTS.fast });
-          dismissX.value = withSpring(0, { ...EFFECTS.fast });
+          translateY.set(withSpring(0, { ...EFFECTS.fast, reduceMotion: ReduceMotion.System }));
+          dismissX.set(withSpring(0, { ...EFFECTS.fast, reduceMotion: ReduceMotion.System }));
         }
       });
-  }, [onDismiss]);
+  }, [onDismiss, translateY, dismissX]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [
-      { translateY: translateY.value },
-      { translateX: dismissX.value },
-    ],
-  }));
+  const animatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      opacity: opacity.get(),
+      transform: [
+        { translateY: translateY.get() },
+        { translateX: dismissX.get() },
+      ],
+    };
+  });
 
   // Visual styling mapped to website design tokens & dark/light theme
   const config = useMemo(() => {
@@ -248,8 +272,8 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
           style={[
             styles.toastCard,
             {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.canvasElevated,
+              borderColor: colors.hairline,
             },
           ]}
         >
@@ -263,7 +287,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
             <Text
               variant="subheading"
               numberOfLines={2}
-              style={{ color: theme.colors.ink }}
+              style={{ color: colors.ink }}
             >
               {item.message}
             </Text>
@@ -271,7 +295,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
               <Text
                 variant="caption"
                 numberOfLines={3}
-                style={{ color: theme.colors.body, marginTop: 2 }}
+                style={{ color: colors.body, marginTop: 2 }}
               >
                 {item.description}
               </Text>
@@ -287,7 +311,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onDismiss }) => {
             accessibilityLabel="Dismiss notification"
             style={styles.closeButton}
           >
-            <X size={15} color={theme.colors.mute} />
+            <X size={15} color={colors.mute} />
           </Pressable>
         </View>
       </GestureDetector>
@@ -376,7 +400,7 @@ export const Toast: React.FC<LegacyToastProps> = ({
   testID,
 }) => {
   const insets = useSafeAreaInsets();
-  const { theme } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
 
   if (!visible) return null;
 
@@ -392,8 +416,8 @@ export const Toast: React.FC<LegacyToastProps> = ({
         style={[
           styles.toastCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >

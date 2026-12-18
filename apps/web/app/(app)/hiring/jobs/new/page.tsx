@@ -1,15 +1,15 @@
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
 import { getJobFilterOptions } from "@/lib/data/careers";
 import { JobEditorForm } from "@/components/hiring/JobEditorForm";
 
 export default async function NewJobPage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user || user.status !== "active") redirect("/login");
 
   const canManage = ["super_admin", "admin", "hr"].includes(user.role);
   if (!canManage) {
-    redirect("/hiring/jobs");
+    forbidden();
   }
 
   const filterOptions = await getJobFilterOptions();

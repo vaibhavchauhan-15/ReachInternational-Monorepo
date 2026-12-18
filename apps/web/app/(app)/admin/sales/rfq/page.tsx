@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/dal";
 import {
@@ -6,6 +7,7 @@ import {
   getSalesUsers,
 } from "@/lib/queries/rfq";
 import { RfqDashboardClient } from "./RfqDashboardClient";
+import AdminRfqLoading from "./loading";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -16,9 +18,16 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminRfqDashboardPage() {
-  // Enforce strict RBAC: only super_admin, admin, sales are permitted
   const user = await requireRole("super_admin", "admin", "sales");
 
+  return (
+    <Suspense fallback={<AdminRfqLoading />}>
+      <AdminRfqDashboardContent currentRole={user.role} />
+    </Suspense>
+  );
+}
+
+async function AdminRfqDashboardContent({ currentRole }: { currentRole: string }) {
   const [rfqResult, stats, salesUsers] = await Promise.all([
     getRfqList({ limit: 100 }),
     getRfqDashboardStats(),
@@ -31,7 +40,7 @@ export default async function AdminRfqDashboardPage() {
         initialItems={rfqResult.items}
         initialStats={stats}
         salesUsers={salesUsers}
-        currentRole={user.role}
+        currentRole={currentRole}
       />
     </div>
   );

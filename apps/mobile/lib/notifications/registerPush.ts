@@ -14,9 +14,9 @@ import { router } from 'expo-router';
 import { isAllowedPushDeepLink } from '@reachinternational/types';
 import { supabase } from '../supabase';
 import { generateUUID } from '../optimistic/tempId';
-import { syncAppBadge } from './badge';
+import { syncAppBadge, clearAppBadge } from './badge';
 
-export { syncAppBadge };
+export { syncAppBadge, clearAppBadge };
 
 const STORAGE_KEY_TOKEN = '@reach:registered_push_token';
 const STORAGE_KEY_INSTALLATION = '@reach:installation_id';
@@ -142,85 +142,116 @@ export function setupForegroundNotificationHandler(): void {
   });
 }
 
+let registerInFlight: Promise<string | null> | null = null;
+
 /**
- * Registers device for Expo push notifications and stores token in Supabase
+ * Checks whether an Expo push token has already been registered on this installation.
+ */
+export async function hasRegisteredPushToken(): Promise<boolean> {
+  try {
+    const token = await AsyncStorage.getItem(STORAGE_KEY_TOKEN);
+    return Boolean(token);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Registers device for Expo push notifications and stores token in Supabase.
+ * Concurrent calls share a single inflight registration request.
  */
 export async function registerForPushNotifications(): Promise<string | null> {
-  // Remote push notifications are only supported on physical devices
-  if (!Device.isDevice) {
-    console.log('[PushNotification] Skipping push registration on simulator/emulator');
-    return null;
+  if (registerInFlight) {
+    return registerInFlight;
   }
 
-  // Remote push notifications (FCM) are unavailable in Expo Go on Android since SDK 53.
-  // Attempting to register in Expo Go throws an Error (warnOfExpoGoPushUsage).
-  // Development builds (expo-dev-client / EAS build) are required for remote push tokens.
-  if (isExpoGo()) {
-    if (__DEV__) {
-      console.log(
-        '[PushNotification] Remote push notifications are unavailable in Expo Go. Use a development build (expo run:android / eas build) to test remote push.'
-      );
-    }
-    return null;
-  }
-
-  try {
-    // 1. Initialize Android channels
-    await setupNotificationChannels();
-
-    // 2. Check and request permissions
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
-    }
-
-    if (finalStatus !== 'granted') {
-      console.log('[PushNotification] Notification permission not granted');
+  registerInFlight = (async () => {
+    // Remote push notifications are only supported on physical devices
+    if (!Device.isDevice) {
+      if (__DEV__) {
+        console.log('[PushNotification] Skipping push registration on simulator/emulator');
+      }
       return null;
     }
 
-    // 3. Obtain Expo Push Token
-    const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ??
-      Constants.easConfig?.projectId ??
-      '40432ac1-55a2-4bfa-985e-a51562398743';
-
-    const tokenResponse = await Notifications.getExpoPushTokenAsync({
-      projectId,
-    });
-    const token = tokenResponse.data;
-
-    if (!token) {
-      console.warn('[PushNotification] Received empty push token');
+    // Remote push notifications (FCM) are unavailable in Expo Go on Android since SDK 53.
+    // Attempting to register in Expo Go throws an Error (warnOfExpoGoPushUsage).
+    // Development builds (expo-dev-client / EAS build) are required for remote push tokens.
+    if (isExpoGo()) {
+      if (__DEV__) {
+        console.log(
+          '[PushNotification] Remote push notifications are unavailable in Expo Go. Use a development build (expo run:android / eas build) to test remote push.'
+        );
+      }
       return null;
     }
 
-    // 4. Register token with backend RPC (provider + installation identity)
-    const appVersion = Constants.expoConfig?.version || '1.4.0';
-    const installationId = await getInstallationId();
-    const { error: rpcError } = await supabase.rpc('register_push_device', {
-      p_token: token,
-      p_platform: Platform.OS,
-      p_provider: 'expo',
-      p_app_version: appVersion,
-      p_installation_id: installationId,
-    });
+    try {
+      // 1. Initialize Android channels
+      await setupNotificationChannels();
 
-    if (rpcError) {
-      console.error('[PushNotification] Failed to register device token in Supabase:', rpcError);
-    } else {
-      await AsyncStorage.setItem(STORAGE_KEY_TOKEN, token);
-      console.log('[PushNotification] Successfully registered push device:', token.slice(0, 15) + '...');
+      // 2. Check and request permissions
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+
+      if (finalStatus !== 'granted') {
+        if (__DEV__) {
+          console.log('[PushNotification] Notification permission not granted');
+        }
+        return null;
+      }
+
+      // 3. Obtain Expo Push Token
+      const projectId =
+        Constants.expoConfig?.extra?.eas?.projectId ??
+        Constants.easConfig?.projectId ??
+        '40432ac1-55a2-4bfa-985e-a51562398743';
+
+      const tokenResponse = await Notifications.getExpoPushTokenAsync({
+        projectId,
+      });
+      const token = tokenResponse.data;
+
+      if (!token) {
+        console.warn('[PushNotification] Received empty push token');
+        return null;
+      }
+
+      // 4. Register token with backend RPC (provider + installation identity)
+      const appVersion = Constants.expoConfig?.version || '1.6.0';
+      const installationId = await getInstallationId();
+      const { error: rpcError } = await supabase.rpc('register_push_device', {
+        p_token: token,
+        p_platform: Platform.OS,
+        p_provider: 'expo',
+        p_app_version: appVersion,
+        p_installation_id: installationId,
+      });
+
+      if (rpcError) {
+        console.error('[PushNotification] Failed to register device token in Supabase:', rpcError);
+      } else {
+        await AsyncStorage.setItem(STORAGE_KEY_TOKEN, token);
+        if (__DEV__) {
+          console.log('[PushNotification] Successfully registered push device:', token.slice(0, 15) + '...');
+        }
+      }
+
+      return token;
+    } catch (err) {
+      console.error('[PushNotification] Push registration encountered error:', err);
+      return null;
+    } finally {
+      registerInFlight = null;
     }
+  })();
 
-    return token;
-  } catch (err) {
-    console.error('[PushNotification] Push registration encountered error:', err);
-    return null;
-  }
+  return registerInFlight;
 }
 
 /**
@@ -237,44 +268,115 @@ export async function unregisterPushNotifications(): Promise<void> {
         console.warn('[PushNotification] Failed to unregister device from Supabase:', error);
       }
       await AsyncStorage.removeItem(STORAGE_KEY_TOKEN);
-      console.log('[PushNotification] Unregistered push device token');
+      if (__DEV__) {
+        console.log('[PushNotification] Unregistered push device token');
+      }
     }
   } catch (err) {
     console.warn('[PushNotification] Error during unregister push token:', err);
+  } finally {
+    await clearAppBadge();
+  }
+}
+
+const handledNotificationResponseIds = new Set<string>();
+
+function handleNotificationResponse(response: Notifications.NotificationResponse | null | undefined): void {
+  if (!response?.notification?.request) return;
+  try {
+    const requestId = response.notification.request.identifier;
+    if (requestId) {
+      if (handledNotificationResponseIds.has(requestId)) return;
+      if (handledNotificationResponseIds.size > 50) {
+        handledNotificationResponseIds.clear();
+      }
+      handledNotificationResponseIds.add(requestId);
+    }
+
+    void syncAppBadge();
+    const data = response.notification.request.content.data;
+    const rawLink = data?.link;
+    const link = typeof rawLink === 'string' ? rawLink : null;
+
+    if (link && isValidDeepLink(link)) {
+      if (__DEV__) {
+        console.log('[PushNotification] Routing to deep-link:', link);
+      }
+      router.push(link as any);
+    } else {
+      // Default to operations or dashboard if link is missing/invalid
+      router.push('/dashboard');
+    }
+  } catch (err) {
+    console.error('[PushNotification] Error handling notification response:', err);
   }
 }
 
 /**
- * Subscribes to notification response events (deep-linking when user taps a notification)
+ * Subscribes to notification response events (foreground/background taps + cold-start launch)
  */
 export function setupNotificationResponseListener(): () => void {
+  let isActive = true;
   try {
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      try {
-        void syncAppBadge();
-        const data = response.notification.request.content.data;
-        const rawLink = data?.link;
-        const link = typeof rawLink === 'string' ? rawLink : null;
+    if (typeof Notifications.getLastNotificationResponseAsync === 'function') {
+      Notifications.getLastNotificationResponseAsync()
+        .then((lastResponse) => {
+          if (isActive && lastResponse) {
+            handleNotificationResponse(lastResponse);
+          }
+        })
+        .catch(() => {});
+    }
 
-        if (link && isValidDeepLink(link)) {
-          console.log('[PushNotification] Routing to deep-link:', link);
-          router.push(link as any);
-        } else {
-          // Default to operations or dashboard if link is missing/invalid
-          router.push('/dashboard');
-        }
-      } catch (err) {
-        console.error('[PushNotification] Error handling notification response:', err);
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      if (isActive) {
+        handleNotificationResponse(response);
       }
     });
 
     return () => {
+      isActive = false;
       subscription.remove();
     };
   } catch (err) {
     if (__DEV__) {
       console.warn('[PushNotification] Could not subscribe to notification response listener:', err);
     }
+    return () => {
+      isActive = false;
+    };
+  }
+}
+
+/**
+ * Listens for rare FCM / APNs device push token rotations while the app is running
+ * and re-synchronizes the installation's Expo Push Token with Supabase.
+ * Does NOT call getDevicePushTokenAsync inside the listener to avoid recursive loops.
+ */
+export function setupPushTokenRefreshListener(): () => void {
+  if (!Device.isDevice || isExpoGo() || typeof Notifications.addPushTokenListener !== 'function') {
     return () => {};
+  }
+
+  let isActive = true;
+  let lastNativeToken: string | null = null;
+
+  try {
+    const subscription = Notifications.addPushTokenListener((deviceToken) => {
+      if (!isActive || !deviceToken?.data) return;
+      const tokenStr = String(deviceToken.data);
+      if (tokenStr === lastNativeToken) return;
+      lastNativeToken = tokenStr;
+      void registerForPushNotifications();
+    });
+
+    return () => {
+      isActive = false;
+      subscription.remove();
+    };
+  } catch {
+    return () => {
+      isActive = false;
+    };
   }
 }

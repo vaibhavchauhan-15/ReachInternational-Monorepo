@@ -12,7 +12,6 @@ import {
 import {
   ChartCard,
   DailyTrendAreaChart,
-  ShiftOutcomesBarChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -35,15 +34,17 @@ export async function ManagerDashboardView({
   const activeAssignments = data?.activeAssignments ?? 0;
   const todayLogs = data?.operationsToday?.totalLogs ?? 0;
   const todayHours = data?.operationsToday?.totalHours ?? 0;
+  const totalClients = data?.totalClients ?? 0;
   const alerts = data?.alerts ?? [];
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const meterAgeHistogram = analytics?.meterAgeHistogram ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topClients = analytics?.topClients ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const meterAgeHistogram = monthSlice?.meterAgeHistogram ?? analytics?.meterAgeHistogram ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
   const fleetByTf = pickTimeframeField(byTf, "fleetStatus");
@@ -111,7 +112,7 @@ export async function ManagerDashboardView({
       badges: [
         {
           label: "Active Clients",
-          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || s.summary.activeClients}`,
+          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || totalClients || s.summary.activeClients}`,
           tone: s.summary.activeClients > 0 ? ("info" as const) : ("neutral" as const),
           href: "/clients",
         },
@@ -197,7 +198,7 @@ export async function ManagerDashboardView({
             />
           </ChartCard>
 
-          {/* 3. Stacked Bar Chart: Daily Entries & Breakdown Incidents */}
+          {/* 3. Dual-Line Chart: Daily Entries & Breakdown Incidents */}
           <ChartCard
             title="Daily Entries & Breakdown Incidents"
             total={monthSummary?.logs ?? todayLogs}
@@ -224,7 +225,7 @@ export async function ManagerDashboardView({
             ]}
             className="md:col-span-1 lg:col-span-6"
           >
-            <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
+            <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
           </ChartCard>
 
           {/* 4. Horizontal Bar Chart: Running Hours by Client Worksite */}
@@ -239,7 +240,7 @@ export async function ManagerDashboardView({
                 ? [
                     {
                       label: "Active Clients",
-                      value: `${monthSummary?.activeClients ?? topClients.length}/${topClients.length || monthSummary?.totalClients || topClients.length}`,
+                      value: `${monthSummary?.activeClients ?? topClients.length}/${topClients.length || monthSummary?.totalClients || totalClients || topClients.length}`,
                       tone: (monthSummary?.activeClients ?? topClients.length) > 0 ? "info" : "neutral",
                       href: "/clients",
                     },

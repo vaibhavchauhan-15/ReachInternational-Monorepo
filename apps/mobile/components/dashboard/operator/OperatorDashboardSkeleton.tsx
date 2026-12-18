@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Skeleton } from '../../ui/Skeleton';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
+import { AnalyticsGrid, AnalyticsGridItem } from '../charts';
 
 export interface OperatorDashboardSkeletonProps {
   animate?: boolean;
@@ -12,14 +13,14 @@ export interface OperatorDashboardSkeletonProps {
 export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps> = ({
   animate = true,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const { isMobile } = useDashboardBreakpoints();
   const isTabletOrDesktop = !isMobile;
 
   return (
     <View style={styles.container}>
       {/* 1. Greeting Header */}
-      <View style={[styles.greetingHeader, { borderBottomColor: theme.colors.hairline }]}>
+      <View style={[styles.greetingHeader, { borderBottomColor: colors.hairline }]}>
         <Skeleton width={230} height={26} borderRadius={radiusNumeric.sm} animate={animate} />
       </View>
 
@@ -37,8 +38,8 @@ export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps>
           style={[
             styles.unifiedCardShell,
             {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.canvasElevated,
+              borderColor: colors.hairline,
             },
           ]}
         >
@@ -58,6 +59,34 @@ export const OperatorDashboardSkeleton: React.FC<OperatorDashboardSkeletonProps>
             />
           </View>
         </View>
+      </View>
+
+      {/* 3. Personal Shift & Attendance Analytics Skeleton */}
+      <View style={styles.section}>
+        <Skeleton
+          width={210}
+          height={12}
+          borderRadius={radiusNumeric.xs}
+          animate={animate}
+          style={styles.eyebrowMargin}
+        />
+        <AnalyticsGrid>
+          <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+            <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} animate={animate} />
+          </AnalyticsGridItem>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+            <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} animate={animate} />
+          </AnalyticsGridItem>
+          <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+            <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} animate={animate} />
+          </AnalyticsGridItem>
+          <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+            <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} animate={animate} />
+          </AnalyticsGridItem>
+          <AnalyticsGridItem desktopSpan={4} tabletSpan={1}>
+            <Skeleton width="100%" height={224} borderRadius={radiusNumeric.md} animate={animate} />
+          </AnalyticsGridItem>
+        </AnalyticsGrid>
       </View>
     </View>
   );

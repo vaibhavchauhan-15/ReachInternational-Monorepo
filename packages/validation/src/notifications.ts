@@ -40,3 +40,17 @@ export const NotificationMarkAllReadSchema = z.object({
 });
 
 export type NotificationMarkAllReadInput = z.infer<typeof NotificationMarkAllReadSchema>;
+
+// ─── Notification Preferences Schema ─────────────────────────────────
+
+export const NotificationPreferencesSchema = z.object({
+  pushEnabled: z.boolean(),
+  shiftReminders: z.boolean(),
+  breakdownAlerts: z.boolean(),
+  assignmentAlerts: z.boolean(),
+  adminAlerts: z.boolean(),
+  payrollAlerts: z.boolean(),
+  quietHoursEnabled: z.boolean(),
+});
+
+export type NotificationPreferencesInput = z.infer<typeof NotificationPreferencesSchema>;

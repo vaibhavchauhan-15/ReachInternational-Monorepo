@@ -30,6 +30,20 @@ export interface NotificationProviderProps {
   initialUnreadCount?: number;
 }
 
+interface NotificationSyncSnapshot {
+  unreadCount?: number;
+  totalCount?: number;
+}
+
+interface NotificationSyncEntry {
+  inFlight: Promise<NotificationSyncSnapshot> | null;
+  lastSyncedAt: number;
+  snapshot?: NotificationSyncSnapshot;
+}
+
+const NOTIFICATION_PASSIVE_COOLDOWN_MS = 30_000;
+const notificationSyncCache = new Map<string, NotificationSyncEntry>();
+
 export function NotificationProvider({
   children,
   initialUnreadCount = 0,
@@ -39,46 +53,106 @@ export function NotificationProvider({
   const [totalCount, setTotalCount] = useState<number>(0);
   const [realtimeNewItems, setRealtimeNewItems] = useState<NotificationItem[]>([]);
 
-  // Sync unread and total count on mount and on visibility/focus
-  const refreshUnreadCount = useCallback(async () => {
-    if (!user?.id) return;
+  const syncNotificationCounts = useCallback(
+    async (options?: { force?: boolean; includeTotal?: boolean }) => {
+      const userId = user?.id;
+      if (!userId) return;
 
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const [{ data: unreadData, error: unreadErr }, { count: totalData }] = await Promise.all([
-        supabase.rpc("notification_unread_count"),
-        supabase.from("notifications").select("id", { count: "exact", head: true }),
-      ]);
-      if (!unreadErr && typeof unreadData === "number") {
-        setUnreadCount(unreadData);
+      const force = options?.force ?? false;
+      const includeTotal = options?.includeTotal ?? false;
+      const now = Date.now();
+      let entry = notificationSyncCache.get(userId);
+      if (!entry) {
+        entry = { inFlight: null, lastSyncedAt: 0 };
+        notificationSyncCache.set(userId, entry);
       }
-      if (typeof totalData === "number") {
-        setTotalCount(totalData);
+
+      if (!force && entry.snapshot && now - entry.lastSyncedAt < NOTIFICATION_PASSIVE_COOLDOWN_MS) {
+        if (typeof entry.snapshot.unreadCount === "number") {
+          setUnreadCount(entry.snapshot.unreadCount);
+        }
+        if (typeof entry.snapshot.totalCount === "number") {
+          setTotalCount(entry.snapshot.totalCount);
+        }
+        return;
       }
-    } catch {
-      // ignore network errors during background sync
-    }
-  }, [user?.id]);
+
+      try {
+        if (!entry.inFlight) {
+          const promise = (async (): Promise<NotificationSyncSnapshot> => {
+            const supabase = createSupabaseBrowserClient();
+            const unreadPromise = supabase.rpc("notification_unread_count");
+            const totalPromise = includeTotal
+              ? supabase.from("notifications").select("id", { count: "exact", head: true })
+              : Promise.resolve({ count: null });
+
+            const [{ data: unreadData, error: unreadErr }, { count: totalData }] =
+              await Promise.all([unreadPromise, totalPromise]);
+
+            const nextSnapshot: NotificationSyncSnapshot = {
+              unreadCount:
+                !unreadErr && typeof unreadData === "number"
+                  ? unreadData
+                  : entry!.snapshot?.unreadCount,
+              totalCount:
+                typeof totalData === "number"
+                  ? totalData
+                  : entry!.snapshot?.totalCount,
+            };
+
+            entry!.snapshot = nextSnapshot;
+            entry!.lastSyncedAt = Date.now();
+            return nextSnapshot;
+          })().finally(() => {
+            if (entry && entry.inFlight === promise) {
+              entry.inFlight = null;
+            }
+          });
+
+          entry.inFlight = promise;
+        }
+
+        const snapshot = await entry.inFlight;
+        if (typeof snapshot.unreadCount === "number") {
+          setUnreadCount(snapshot.unreadCount);
+        }
+        if (typeof snapshot.totalCount === "number") {
+          setTotalCount(snapshot.totalCount);
+        }
+      } catch {
+        // ignore network errors during background sync
+      }
+    },
+    [user?.id]
+  );
+
+  // Explicit refresh bypasses passive cooldown and fetches both unread and total counts.
+  const refreshUnreadCount = useCallback(async () => {
+    await syncNotificationCounts({ force: true, includeTotal: true });
+  }, [syncNotificationCounts]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    refreshUnreadCount();
+    syncNotificationCounts({ force: false, includeTotal: false });
 
-    // Reconcile on tab focus / visibilitychange without polling storms
+    // Reconcile on tab focus / visibilitychange with deduplicated passive cooldown
+    const handleForegroundSync = () => {
+      syncNotificationCounts({ force: false, includeTotal: false });
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        refreshUnreadCount();
+        handleForegroundSync();
       }
     };
 
-    window.addEventListener("focus", refreshUnreadCount);
+    window.addEventListener("focus", handleForegroundSync);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      window.removeEventListener("focus", refreshUnreadCount);
+      window.removeEventListener("focus", handleForegroundSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [refreshUnreadCount]);
+  }, [syncNotificationCounts]);
 
   // Centralized Realtime subscription: strictly 1 channel per authenticated user session.
   // Prevents multiple NotificationBell instances (e.g. mobile header + desktop sidebar)
@@ -111,8 +185,18 @@ export function NotificationProvider({
         (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => {
           if (!isMounted) return;
           const newItem = payload.new as unknown as NotificationItem;
-          setUnreadCount((prev) => prev + 1);
-          setTotalCount((prev) => prev + 1);
+          setUnreadCount((prev) => {
+            const next = prev + 1;
+            const cached = notificationSyncCache.get(user.id);
+            if (cached?.snapshot) cached.snapshot.unreadCount = next;
+            return next;
+          });
+          setTotalCount((prev) => {
+            const next = prev + 1;
+            const cached = notificationSyncCache.get(user.id);
+            if (cached?.snapshot) cached.snapshot.totalCount = next;
+            return next;
+          });
           setRealtimeNewItems((prev) => [newItem, ...prev]);
         }
       )
@@ -130,7 +214,12 @@ export function NotificationProvider({
           const old = payload.old as unknown as Partial<NotificationItem>;
           // If was marked read
           if (updated.read_at && !old.read_at) {
-            setUnreadCount((prev) => Math.max(0, prev - 1));
+            setUnreadCount((prev) => {
+              const next = Math.max(0, prev - 1);
+              const cached = notificationSyncCache.get(user.id);
+              if (cached?.snapshot) cached.snapshot.unreadCount = next;
+              return next;
+            });
           }
         }
       )

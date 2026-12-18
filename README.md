@@ -11,11 +11,11 @@ by Supabase Postgres with row-level security.
 | Item | Value |
 | :--- | :--- |
 | **Web app** | `apps/web` — Next.js `16.2.12` (App Router), React `19.2.4`, TypeScript 5 |
-| **Native app** | `apps/mobile` — Expo SDK 58 (`expo ~58.0.22`), React Native `0.88.1`, React `19.3.0` |
+| **Native app** | `apps/mobile` — Expo SDK 58 (`expo ~58.1.2`), React Native `0.88.2`, React `19.3.0` |
 | **Shared packages** | `packages/design-tokens`, `permissions`, `types`, `utils`, `validation` |
 | **Database & auth** | Supabase Postgres, Auth, Storage, Realtime, `pg_cron`, `pg_net`, RLS |
-| **Repo tooling** | pnpm `11.21.0` workspaces + Turborepo `2.11.7`, Node 22 LTS |
-| **Mobile release** | App version `1.5.0`, runtime version `1.5.0`, EAS `appVersionSource: remote` |
+| **Repo tooling** | pnpm `12.29.0` workspaces + Turborepo `2.11.7`, Node 22 LTS |
+| **Mobile release** | App version `1.6.0` (Android `versionCode: 30`), runtime version `1.6.0`, EAS `appVersionSource: remote` |
 | **Dev database** | `vlmxciuogczumumrwyot` — *Reach International Dev* |
 | **Production database** | `dhbbgfzbyatzvqafnsqp` — *Reach International Production* |
 
@@ -165,7 +165,7 @@ Primary routes (authenticated):
 | Route | Purpose |
 | :--- | :--- |
 | `/` | Marketing home (AWP/material-handling rental and sales) |
-| `/about`, `/contact`, `/equipment`, `/equipment/[...slug]`, `/request-a-quote`, `/request-a-quote/thank-you` | Public catalogue and enquiry funnel |
+| `/about`, `/services`, `/contact`, `/equipment`, `/equipment/[...slug]`, `/request-a-quote`, `/request-a-quote/thank-you`, `/download-app` | Public company, service/warranty booking, catalogue, enquiry funnel, and Android app Google Play landing page |
 | `/careers`, `/careers/[slug]`, `/careers/[slug]/apply`, `/careers/apply/success`, `/careers/preview/[token]` | Public careers, applications, and draft preview |
 | `/login`, `/signup`, `/onboarding`, `/forgot-password`, `/reset-password` | Authentication (`/signin` redirects to `/login`) |
 | `/privacy`, `/terms`, `/delete-account`, `/account-deletion`, `/account-deletion-guide`, `/account-deletion/guide` | Legal and account-erasure portals |
@@ -671,7 +671,7 @@ Non-negotiables:
 - Keep private storage private — short-lived signed URLs, authorization checks, audit each view.
 - Log security-relevant mutations with structured, PII-redacted audit entries.
 - No debug `console.log` with user data; no disabled security checks.
-- Run `pnpm audit` and keep the lockfile locked (`pnpm@11.21.0`).
+- Run `pnpm audit` and keep the lockfile locked (`pnpm@12.29.0`).
 
 Operational incidents follow [`runbooks/`](runbooks) (auth/session failure, database outage,
 migration drift, storage failure, secret exposure, EAS/OTA crash recovery, deployment failure).
@@ -710,7 +710,7 @@ Rules:
 ### Prerequisites
 
 - Node.js **22 LTS** (`.nvmrc` / `.node-version`)
-- pnpm **11.21.0** (`corepack enable && corepack prepare pnpm@11.21.0 --activate`)
+- pnpm **12.29.0** (`corepack enable && corepack prepare pnpm@12.29.0 --activate`)
 - Supabase CLI (for migrations/seeding)
 - Expo/EAS CLI for native builds (optional for web-only work)
 
@@ -832,8 +832,8 @@ All three share the same Next.js build and environment contract; no platform-spe
 ### Native — EAS
 
 - Profiles: `development`, `preview`, `production` (`apps/mobile/eas.json`).
-- Identity: `com.reachinternational.app`, scheme `reachinternational`, version `1.5.0`,
-  runtime version `1.5.0`, `appVersionSource: remote`.
+- Identity: `com.reachinternational.app`, scheme `reachinternational`, version `1.6.0` (Android `versionCode: 30`),
+  runtime version `1.6.0`, `appVersionSource: remote`.
 - Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `VIBRATE`; storage and
   biometric permissions are explicitly blocked.
 - EAS workflows: `apps/mobile/.eas/workflows/deploy-android.yml` (internal-track AAB) and

@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import { requireRole } from "@/lib/dal";
 import { getApprovalsListDAL, getApprovalCountsDAL } from "@/lib/dal/approvals";
-import { getAllApproverRoles } from "@reachinternational/permissions";
+import type { User } from "@/lib/types/database";
 import { ApprovalsClientShell } from "./ApprovalsClientShell";
+import ApprovalsLoading from "./loading";
 
 export const metadata = {
   title: "Approvals & Verifications | Reach International",
@@ -15,11 +17,22 @@ export default async function ApprovalsPage({
 }: {
   searchParams: Promise<{ type?: string; status?: string; id?: string }>;
 }) {
-  // Route guard: derived dynamically from permissions approver pool roles
-  // Satisfies requireRole("admin") and other approver pool roles
-  const approverRoles = getAllApproverRoles();
-  const user = await requireRole("admin", ...approverRoles.filter((r) => r !== "admin"));
+  const user = await requireRole("admin");
 
+  return (
+    <Suspense fallback={<ApprovalsLoading />}>
+      <ApprovalsContent user={user} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ApprovalsContent({
+  user,
+  searchParams,
+}: {
+  user: User;
+  searchParams: Promise<{ type?: string; status?: string; id?: string }>;
+}) {
   const sp = await searchParams;
   const initialStatus = (sp.status as any) || "pending";
   const initialType = sp.type || undefined;

@@ -4,10 +4,12 @@ import { attachErrorMonitors } from "./helpers/viewports";
 const PUBLIC_PAGES = [
   "/",
   "/about",
+  "/services",
   "/equipment",
   "/contact",
   "/careers",
   "/request-a-quote",
+  "/download-app",
   "/privacy",
   "/terms",
 ];

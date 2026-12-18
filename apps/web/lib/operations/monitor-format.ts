@@ -8,6 +8,12 @@
 import {
   buildCallUrl,
   buildWhatsAppUrl,
+  getEffectiveOperationsStatus,
+  getMonitorRowIdentityKey,
+  isRosterRowBreakdown,
+  isRosterRowMaintenance,
+  type OperationsRosterRow,
+  type OperationsStatus,
   type ShiftReminderContext,
 } from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
@@ -69,10 +75,13 @@ export interface MonitorRowFlags {
   isEntered: boolean;
   isBreakdown: boolean;
   isMaintenance: boolean;
+  effectiveStatus: OperationsStatus;
 }
 
 /** Structural subset accepted by the badge helpers (table rows and card rows alike). */
 export interface MonitorRowStatusInput {
+  machine_id?: string | null;
+  log_id?: string | null;
   status?: string | null;
   operator_id?: string | null;
   machine_health_status?: string | null;
@@ -80,13 +89,17 @@ export interface MonitorRowStatusInput {
 }
 
 export function getMonitorRowFlags(row: MonitorRowStatusInput): MonitorRowFlags {
+  const rosterRow: OperationsRosterRow = {
+    ...row,
+    machine_id: row.machine_id ?? "",
+    status: (row.status ?? null) as OperationsRosterRow["status"],
+  };
   return {
     isUnassigned: row.status === "unassigned" || !row.operator_id,
     isEntered: row.status === "entered",
-    isBreakdown: row.machine_health_status === "breakdown",
-    isMaintenance:
-      row.machine_health_status === "under_maintenance" ||
-      row.machine_status === "under_maintenance",
+    isBreakdown: isRosterRowBreakdown(rosterRow),
+    isMaintenance: isRosterRowMaintenance(rosterRow),
+    effectiveStatus: getEffectiveOperationsStatus(rosterRow),
   };
 }
 
@@ -101,8 +114,8 @@ export function getOperatorPhone(
   );
 }
 
-export function getRowKey(row: TodayShiftMonitorRow, idx: number): string {
-  return `${row.machine_id}-${(row.shift_code || "var").toUpperCase()}-${row.operator_id || "unassigned"}-${row.log_id || idx}`;
+export function getRowKey(row: TodayShiftMonitorRow, _idx?: number): string {
+  return getMonitorRowIdentityKey(row);
 }
 
 /** Shared reminder context so call / WhatsApp links stay byte-identical everywhere. */

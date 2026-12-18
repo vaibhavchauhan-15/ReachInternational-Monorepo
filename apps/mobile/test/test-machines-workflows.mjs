@@ -275,8 +275,9 @@ assert(
 
 // 22. Stable Card Preservation During Search / Refresh
 assert(
-  machinesScreenContent.includes('data={isLoading && machines.length === 0 ? [] : machines}') &&
-  machinesScreenContent.includes('(isLoading || isSearching) && machines.length === 0'),
+  machinesScreenContent.includes('data={showInitialSkeleton ? [] : displayedMachines}') &&
+  machinesScreenContent.includes('hybridSearch.isAwaitingServerFirstHit') &&
+  machinesScreenContent.includes('(isLoading && displayedMachines.length === 0)'),
   'machines.tsx preserves rendered cards during background search and refetches without skeleton flicker'
 );
 

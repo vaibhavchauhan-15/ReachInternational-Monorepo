@@ -14,7 +14,7 @@ import {
   AnalyticsCard,
   AnalyticsGrid,
   AnalyticsGridItem,
-  ShiftOutcomesBarChart,
+  DailyTrendAreaChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -25,7 +25,7 @@ export interface SupervisorDashboardCardProps {
   data: SupervisorDashboardDTO | null;
 }
 
-export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = ({
+export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = React.memo(({
   data,
 }) => {
   const router = useRouter();
@@ -34,16 +34,18 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
   const pending = data?.todayLogs?.pending ?? 0;
   const assignedMachines = data?.assignedMachines ?? 0;
   const assignedOperators = data?.assignedOperators ?? 0;
+  const agedPending = data?.agedPending ?? 0;
   const breakdowns = data?.breakdowns ?? 0;
   const overtimeEntries = data?.overtimeEntries ?? 0;
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topMachines = analytics?.topMachines ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const topOperators = analytics?.topOperators ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topMachines = monthSlice?.topMachines ?? analytics?.topMachines ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const topOperators = monthSlice?.topOperators ?? analytics?.topOperators ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
   const shiftHistByTf = pickTimeframeField(byTf, 'shiftDurationHistogram');
@@ -80,17 +82,17 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
 
   const complianceGaugeByTf = mapTimeframeEntries(byTf, (s, _tf, meta) => ({
     completed: s.summary.submitted,
-    total: s.summary.totalOperators,
+    total: s.summary.totalOperators ?? assignedOperators,
     label:
       s.summary.pending > 0
         ? `${s.summary.pending} Operator(s) Inactive (${meta.shortLabel})`
         : `100% Active (${meta.shortLabel})`,
-    sublabel: `Monitoring ${assignedMachines} machine(s) and ${s.summary.totalOperators} field operator(s).`,
+    sublabel: `Monitoring ${assignedMachines} machine(s) and ${s.summary.totalOperators ?? assignedOperators} field operator(s).`,
     tone: s.summary.pending > 0 ? ('warning' as const) : ('success' as const),
   }));
 
   const complianceKpiByTf = mapTimeframeEntries(byTf, (s) => ({
-    value: `${s.summary.submitted}/${s.summary.totalOperators}`,
+    value: `${s.summary.submitted}/${s.summary.totalOperators ?? assignedOperators}`,
     unit: 'Ops',
     badges: [
       {
@@ -105,8 +107,8 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
       },
       {
         label: 'Aged ≥3d',
-        value: s.summary.agedPending ?? 0,
-        tone: (s.summary.agedPending ?? 0) > 0 ? ('error' as const) : ('success' as const),
+        value: s.summary.agedPending ?? agedPending,
+        tone: (s.summary.agedPending ?? agedPending) > 0 ? ('error' as const) : ('success' as const),
       },
     ],
   }));
@@ -188,11 +190,11 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
                 },
               ]}
             >
-              <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} />
+              <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} />
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={2}>
             <AnalyticsCard
               title="Team Log Compliance"
               kpiValue={`${submitted}/${assignedOperators}`}
@@ -210,8 +212,8 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
                 },
                 {
                   label: 'Aged ≥3d',
-                  value: daySummary?.agedPending ?? 0,
-                  tone: (daySummary?.agedPending ?? 0) > 0 ? 'error' : 'success',
+                  value: daySummary?.agedPending ?? agedPending,
+                  tone: (daySummary?.agedPending ?? agedPending) > 0 ? 'error' : 'success',
                 },
               ]}
             >
@@ -307,7 +309,7 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = (
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

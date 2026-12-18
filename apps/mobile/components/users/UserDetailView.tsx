@@ -79,6 +79,7 @@ import {
   type UserDocumentItem,
   type UserAuditItem,
 } from '../../lib/hooks/useUserDetailData';
+import { fetchApprovalDocumentPreviewUrl } from '../../lib/hooks/useApprovalsData';
 import {
   UserMachinesSkeleton,
   UserLogsSkeleton,
@@ -600,8 +601,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const handlePreviewReplacement = useCallback((doc: UserDocumentItem) => {
     const rep = doc.pending_replacement;
     if (!rep) return;
-    const targetUrl = rep.signed_url || rep.thumb_signed_url;
-    if (!targetUrl) {
+    const targetUrl = rep.signed_url || rep.thumb_signed_url || '';
+    if (!targetUrl && !rep.staging_path) {
       showToast('error', 'Replacement image unavailable');
       return;
     }
@@ -610,8 +611,11 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       id: rep.id,
       title: `${doc.type_label || doc.document_type_code.replace(/_/g, ' ').toUpperCase()} (Replacement)`,
       mimeType: 'image/jpeg',
-      url: targetUrl,
-      uri: targetUrl,
+      url: rep.signed_url || undefined,
+      uri: rep.signed_url || undefined,
+      thumbUrl: rep.thumb_signed_url || null,
+      storagePath: rep.staging_path,
+      bucket: 'doc_staging',
       fileSize: 0,
       fileName: `${doc.document_type_code}_replacement.jpg`,
     });
@@ -2823,6 +2827,15 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       <MobileDocumentViewerModal
         onClose={() => setActiveViewerDoc(null)}
         document={activeViewerDoc}
+        onRefreshUrl={async (doc) => {
+          if (!doc.id) return null;
+          const fresh = await fetchApprovalDocumentPreviewUrl({
+            docId: doc.id,
+            userId: user?.id,
+            isReplacement: doc.bucket === 'doc_staging' || doc.title.includes('(Replacement)'),
+          });
+          return fresh?.signedUrl || fresh?.thumbSignedUrl || null;
+        }}
       />
     </View>
   );

@@ -1,6 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useTransition } from "react";
+import React, { useState, useEffect, useCallback, useTransition, useMemo } from "react";
+import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  mergeHybridSearchDisplay,
+} from "@reachinternational/utils";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import {
@@ -86,9 +90,57 @@ export function CategoryListingView({
     setLocalSearch(currentQuery);
   }
 
+  const catalogScopeKey = `${currentBrand}|${currentSubtype}|${currentPower}|${currentOffering}|${currentSort}`;
+  const [cachedCatalogPool, setCachedCatalogPool] = useState<{
+    scopeKey: string;
+    items: FeaturedEquipmentCard[];
+  }>(() => ({ scopeKey: catalogScopeKey, items: equipmentItems }));
+
+  useEffect(() => {
+    setCachedCatalogPool((prev) => {
+      if (prev.scopeKey !== catalogScopeKey) {
+        return { scopeKey: catalogScopeKey, items: equipmentItems };
+      }
+      const seenIds = new Set(prev.items.map((item) => item.id));
+      const additions = equipmentItems.filter((item) => !seenIds.has(item.id));
+      if (additions.length === 0) return prev;
+      return { scopeKey: catalogScopeKey, items: [...prev.items, ...additions] };
+    });
+  }, [catalogScopeKey, equipmentItems]);
+
+  const displayedEquipmentItems = useMemo(() => {
+    return mergeHybridSearchDisplay({
+      localQuery: localSearch,
+      committedQuery: currentQuery,
+      baseItems: equipmentItems,
+      cachedPool:
+        cachedCatalogPool.scopeKey === catalogScopeKey ? cachedCatalogPool.items : [],
+      extractSearchFields: (item) => [
+        item.model_name,
+        item.model_number,
+        item.subtype,
+        item.short_description,
+        item.primary_working_height,
+        item.primary_capacity,
+        item.primary_power_source,
+        item.brand?.name,
+        item.category?.name,
+        item.category?.segment?.name,
+        ...(Array.isArray(item.applications) ? item.applications : []),
+      ],
+      getId: (item) => item.id,
+    }).displayItems;
+  }, [
+    localSearch,
+    currentQuery,
+    equipmentItems,
+    cachedCatalogPool,
+    catalogScopeKey,
+  ]);
+
   // Helper to update query params safely
   const updateFilter = useCallback(
-    (updates: Record<string, string | null>) => {
+    (updates: Record<string, string | null>, options?: { replace?: boolean }) => {
       const params = new URLSearchParams(searchParams.toString());
       Object.entries(updates).forEach(([key, value]) => {
         if (value === null || value === undefined || value === "") {
@@ -98,8 +150,13 @@ export function CategoryListingView({
         }
       });
       params.delete("page"); // Reset page on filter change
+      const nextUrl = `${pathname}?${params.toString()}`;
       startTransition(() => {
-        router.push(`${pathname}?${params.toString()}`, { scroll: false });
+        if (options?.replace) {
+          router.replace(nextUrl, { scroll: false });
+        } else {
+          router.push(nextUrl, { scroll: false });
+        }
       });
     },
     [pathname, router, searchParams]
@@ -110,9 +167,9 @@ export function CategoryListingView({
     const timer = setTimeout(() => {
       const trimmed = localSearch.trim();
       if (trimmed !== currentQuery) {
-        updateFilter({ q: trimmed || null });
+        updateFilter({ q: trimmed || null }, { replace: true });
       }
-    }, 350);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
   }, [localSearch, currentQuery, updateFilter]);
@@ -267,8 +324,8 @@ export function CategoryListingView({
 
   return (
     <div className="bg-[#fafafa] dark:bg-[#0a0a0a] min-h-screen pb-20">
-      {/* Top Banner / Breadcrumbs Bar */}
-      <div className="border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-[#0d0d0d]">
+      {/* Top Banner / Breadcrumbs Bar (Hidden on mobile < md, shown on tablet & desktop) */}
+      <div className="hidden md:block border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-[#0d0d0d]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
           <Breadcrumb items={breadcrumbItems} showHome homeHref="/" />
         </div>
@@ -300,6 +357,13 @@ export function CategoryListingView({
           activeFilterCount={activeFilterCount}
           onResetFilters={handleResetAllFilters}
           isLoading={isPending}
+          searchStatusHint={
+            localSearch.trim() && localSearch.trim() !== currentQuery
+              ? isPending
+                ? "Updating catalog..."
+                : "Filtering loaded equipment..."
+              : undefined
+          }
           actions={
             <span className="text-xs sm:text-sm font-semibold text-neutral-600 dark:text-neutral-300 whitespace-nowrap px-2 hidden sm:inline-block">
               <span className="font-bold text-neutral-900 dark:text-white">{totalCount}</span>{" "}
@@ -368,7 +432,9 @@ export function CategoryListingView({
         {/* Full-Width Main Equipment Cards Grid */}
         <div className="mt-8">
           <EquipmentCardGrid
-            items={equipmentItems}
+            items={displayedEquipmentItems}
+            hasActiveFilters={activeFilterCount > 0 || Boolean(currentQuery)}
+            categoryLabel={pageTitle}
             onClearFilters={handleResetAllFilters}
           />
         </div>

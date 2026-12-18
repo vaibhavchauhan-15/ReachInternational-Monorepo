@@ -30,7 +30,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
-  Modal,
   StyleSheet,
   PanResponder,
   useWindowDimensions,
@@ -38,9 +37,10 @@ import {
   type GestureResponderEvent,
 } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, LIGHT_THEME, useThemeSelector } from './ThemeProvider';
 import { Text, useTypeStyle } from './Text';
 import { Pressable } from './touch/Pressable';
+import { Dialog } from './overlay/Dialog';
 import { haptics } from '../../lib/haptics';
 import { Clock, Keyboard } from './icon';
 
@@ -154,7 +154,8 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
   helpText,
   initialMode = 'dial',
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
+  const isDark = colors === DARK_THEME.colors;
   const { width: screenWidth } = useWindowDimensions();
   const heroStyle = useTypeStyle('hero');
 
@@ -484,41 +485,22 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
   const isHourInvalid = mode === 'keyboard' && Boolean(validation.hourError);
   const isMinuteInvalid = mode === 'keyboard' && Boolean(validation.minuteError);
 
-  if (!visible) return null;
-
   return (
-    <Modal
+    <Dialog
       visible={visible}
-      transparent
-      animationType="fade"
-      hardwareAccelerated
-      statusBarTranslucent
-      onRequestClose={onClose}
+      onClose={onClose}
+      contentStyle={[
+        styles.dialogCard,
+        {
+          width: dialogWidth,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
+        },
+      ]}
     >
-      <View style={styles.scrimBackdrop}>
-        {/* Scrim Dismiss Layer */}
-        <Pressable
-          variant="plain"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss time picker dialog"
-        />
-
-        {/* Android 16 / Material 3 Time Picker Dialog Card */}
-        <View
-          style={[
-            styles.dialogCard,
-            {
-              width: dialogWidth,
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          {/* Header Title */}
+      {/* Header Title */}
           <View style={styles.headerRow}>
-            <Text variant="label" style={{ color: theme.colors.mute }}>
+            <Text variant="label" style={{ color: colors.mute }}>
               {helpText || 'Select time'}
             </Text>
           </View>
@@ -551,12 +533,10 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                       ? '#ef4444'
                       : activeUnit === 'hour'
                       ? isDark
-                        ? '#38bdf8'
-                        : '#0284c7'
-                      : isDark
-                      ? '#333338'
-                      : '#e2e8f0',
-                    borderWidth: isHourInvalid || activeUnit === 'hour' ? 2 : 1,
+                        ? 'rgba(56, 189, 248, 0.45)'
+                        : 'rgba(2, 132, 199, 0.35)'
+                      : colors.hairline,
+                    borderWidth: 1,
                   },
                 ]}
               >
@@ -587,7 +567,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           ? isDark
                             ? '#38bdf8'
                             : '#0284c7'
-                          : theme.colors.ink,
+                          : colors.ink,
                       },
                     ]}
                   />
@@ -600,7 +580,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           ? isDark
                             ? '#38bdf8'
                             : '#0284c7'
-                          : theme.colors.ink,
+                          : colors.ink,
                     }}
                   >
                     {String(selectedHour).padStart(2, '0')}
@@ -610,7 +590,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
               {mode === 'keyboard' && (
                 <Text
                   variant="caption"
-                  style={[styles.boxSublabel, { color: isHourInvalid ? '#ef4444' : theme.colors.mute }]}
+                  style={[styles.boxSublabel, { color: isHourInvalid ? '#ef4444' : colors.mute }]}
                 >
                   Hour
                 </Text>
@@ -619,7 +599,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
 
             {/* Separator Colon */}
             <View style={styles.colonContainer}>
-              <Text variant="hero" style={{ color: theme.colors.mute }}>
+              <Text variant="hero" style={{ color: colors.mute }}>
                 :
               </Text>
             </View>
@@ -650,12 +630,10 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                       ? '#ef4444'
                       : activeUnit === 'minute'
                       ? isDark
-                        ? '#38bdf8'
-                        : '#0284c7'
-                      : isDark
-                      ? '#333338'
-                      : '#e2e8f0',
-                    borderWidth: isMinuteInvalid || activeUnit === 'minute' ? 2 : 1,
+                        ? 'rgba(56, 189, 248, 0.45)'
+                        : 'rgba(2, 132, 199, 0.35)'
+                      : colors.hairline,
+                    borderWidth: 1,
                   },
                 ]}
               >
@@ -686,7 +664,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           ? isDark
                             ? '#38bdf8'
                             : '#0284c7'
-                          : theme.colors.ink,
+                          : colors.ink,
                       },
                     ]}
                   />
@@ -699,7 +677,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           ? isDark
                             ? '#38bdf8'
                             : '#0284c7'
-                          : theme.colors.ink,
+                          : colors.ink,
                     }}
                   >
                     {String(selectedMinute).padStart(2, '0')}
@@ -709,7 +687,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
               {mode === 'keyboard' && (
                 <Text
                   variant="caption"
-                  style={[styles.boxSublabel, { color: isMinuteInvalid ? '#ef4444' : theme.colors.mute }]}
+                  style={[styles.boxSublabel, { color: isMinuteInvalid ? '#ef4444' : colors.mute }]}
                 >
                   Minute
                 </Text>
@@ -721,7 +699,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
               style={[
                 styles.ampmContainer,
                 {
-                  borderColor: theme.colors.hairline,
+                  borderColor: colors.hairline,
                   backgroundColor: isDark ? '#26262a' : '#f1f5f9',
                 },
               ]}
@@ -759,7 +737,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
               <View
                 style={[
                   styles.ampmDivider,
-                  { backgroundColor: theme.colors.hairline },
+                  { backgroundColor: colors.hairline },
                 ]}
               />
 
@@ -855,7 +833,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           <Text
                             variant="heading"
                             style={{
-                              color: isSelected ? '#ffffff' : theme.colors.ink,
+                              color: isSelected ? '#ffffff' : colors.ink,
                             }}
                           >
                             {item.value}
@@ -879,7 +857,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
                           <Text
                             variant="heading"
                             style={{
-                              color: isSelected ? '#ffffff' : theme.colors.ink,
+                              color: isSelected ? '#ffffff' : colors.ink,
                             }}
                           >
                             {item.label}
@@ -985,31 +963,17 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({
               </Pressable>
             </View>
           </View>
-        </View>
-      </View>
-    </Modal>
+    </Dialog>
   );
 };
 
 const styles = StyleSheet.create({
-  scrimBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.52)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
   dialogCard: {
-    borderRadius: 28,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingTop: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.28,
-    shadowRadius: 20,
-    elevation: 8,
+    paddingTop: 22,
+    paddingHorizontal: 18,
+    paddingBottom: 14,
   },
   headerRow: {
     marginBottom: 16,

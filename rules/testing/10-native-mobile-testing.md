@@ -55,6 +55,13 @@ The purpose of ReachInternational's Native Mobile Testing standards is to ensure
 1. **Safe Area Insets**: Screens must wrap content in `SafeAreaView` or consume `useSafeAreaInsets()` to prevent notch and home indicator clipping.
 2. **Keyboard Avoiding Layout**: Forms must use `KeyboardAvoidingView` or `KeyboardAwareScrollView` so inputs remain visible above the software keyboard.
 
+### F. Mobile Phone & Tablet Dual Form-Factor Responsiveness
+1. **Breakpoint Parity (`useDashboardBreakpoints`)**:
+   - All native mobile screens and grids MUST adapt cleanly across **Mobile Phones (`<= 640px`)** and **Tablets (`641–1023px`)** (plus Web export `>= 1024px`) via `apps/mobile/lib/hooks/useDashboardBreakpoints.ts` or `useWindowDimensions()`, never hardcoded partial percentage widths.
+2. **Real Android Emulator / Device Verification (Stage 4)**:
+   - Run `pnpm qa:maestro` (`scripts/qa-maestro.mjs`) after mobile changes. When `maestro` CLI and an Android device/emulator (`adb devices`) are attached, test phone and tablet Android layouts, touch targets (`>= 44px`), software keyboard avoidance, scroll containers, bottom sheets/dialogs in Light/Dark, and inspect `adb logcat` for fatal React Native JS crashes.
+   - When `maestro` or a booted emulator/device is unavailable, honestly report `Android Live Device: BLOCKED / NOT RUN (<reason>)`—never fabricate a pass and never claim iOS passed from Android results.
+
 ---
 
 ## 4. Required Testing Approach

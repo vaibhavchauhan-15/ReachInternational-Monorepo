@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
+import { haptics } from "@/lib/haptics";
+
+import { useState, useRef, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -8,7 +10,12 @@ import {
   AnimatedX,
 } from "./animated-icons";
 import { Search, ChevronDown } from "lucide-react";
+import { filterItemsBySearch } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+
+function extractSelectOptionFields(opt: SelectOption) {
+  return [opt.label, opt.description, opt.group, opt.badge, opt.value];
+}
 
 export interface SelectOption {
   value: string;
@@ -37,6 +44,8 @@ export interface SearchableSelectProps {
   triggerClassName?: string;
   icon?: ReactNode;
   error?: string;
+  surface?: "canvas" | "elevated";
+  ariaLabel?: string;
 }
 
 export function SearchableSelect({
@@ -56,6 +65,8 @@ export function SearchableSelect({
   triggerClassName = "",
   icon,
   error,
+  surface = "canvas",
+  ariaLabel,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -88,18 +99,12 @@ export function SearchableSelect({
 
   const filteredOptions = useMemo(() => {
     if (!search.trim()) return options;
-    const query = search.toLowerCase().trim();
-    return options.filter(
-      (opt) =>
-        opt.label.toLowerCase().includes(query) ||
-        (opt.description && opt.description.toLowerCase().includes(query)) ||
-        (opt.group && opt.group.toLowerCase().includes(query)) ||
-        (opt.badge && opt.badge.toLowerCase().includes(query))
-    );
+    return filterItemsBySearch(options, search, extractSelectOptionFields);
   }, [options, search]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -111,6 +116,7 @@ export function SearchableSelect({
   };
 
   const handleSelect = (val: string) => {
+    haptics.select();
     if (val === "all") {
       onChange("all", null);
     } else {
@@ -123,6 +129,7 @@ export function SearchableSelect({
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
+    haptics.tap();
     onChange(allowAll ? "all" : "", null);
     setSearch("");
   };
@@ -166,12 +173,13 @@ export function SearchableSelect({
           error
             ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"
             : isOpen
-            ? "border-sky-500 dark:border-sky-400 bg-[var(--color-canvas)] ring-2 ring-sky-500/15"
-            : "border-[var(--color-hairline)] dark:border-[#292C2F] [html:not(.dark)_&]:border-[#E1E5E9] bg-[var(--color-canvas)] hover:border-[#3A3E42] dark:hover:border-[#3A3E42] [html:not(.dark)_&]:hover:border-[#CBD5E1]"
+            ? `border-sky-500 dark:border-sky-400 ${surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]"} ring-2 ring-sky-500/15`
+            : `border-[var(--color-hairline)] dark:border-[#292C2F] [html:not(.dark)_&]:border-[#E1E5E9] ${surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]"} hover:border-[#3A3E42] dark:hover:border-[#3A3E42] [html:not(.dark)_&]:hover:border-[#CBD5E1]`
         } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${triggerClassName}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
+        {ariaLabel && <span className="sr-only">{ariaLabel}: </span>}
         <span className="truncate flex items-center gap-2 pr-1">
           {isAllSelected ? (
             <span className="font-bold text-[var(--color-ink)] flex items-center gap-2">

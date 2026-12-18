@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Skeleton } from '../../ui/Skeleton';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { DashboardRole } from '@reachinternational/types';
 import { OperatorDashboardSkeleton } from '../operator/OperatorDashboardSkeleton';
@@ -17,18 +17,19 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
   role,
   kpiCount = 6,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
 
   if (role === 'operator') {
     return <OperatorDashboardSkeleton />;
   }
 
-  const secondaryCount = Math.max(2, Math.min(kpiCount - 2, 4));
+  const isTwoCardCompact = kpiCount <= 2;
+  const secondaryCount = isTwoCardCompact ? 0 : Math.max(2, Math.min(kpiCount - 2, 4));
 
   return (
     <View style={styles.container}>
       {/* Greeting Title */}
-      <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
+      <View style={[styles.header, { borderBottomColor: colors.hairline }]}>
         <Skeleton width={220} height={26} borderRadius={radiusNumeric.sm} />
       </View>
 
@@ -42,17 +43,17 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
 
       {/* Chart Card Bento Skeleton */}
       <AnalyticsGrid>
-        <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+        <AnalyticsGridItem desktopSpan={isTwoCardCompact ? 6 : 7} tabletSpan={isTwoCardCompact ? 1 : 2}>
           <View
             style={[
               styles.chartCardShell,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
               },
             ]}
           >
-            <View style={[styles.chartHeader, { borderBottomColor: theme.colors.hairline }]}>
+            <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
               <Skeleton width={160} height={16} borderRadius={radiusNumeric.xs} />
               <View style={styles.chartControls}>
                 <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
@@ -63,17 +64,17 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
           </View>
         </AnalyticsGridItem>
 
-        <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+        <AnalyticsGridItem desktopSpan={isTwoCardCompact ? 6 : 5} tabletSpan={isTwoCardCompact ? 1 : 2}>
           <View
             style={[
               styles.chartCardShell,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
               },
             ]}
           >
-            <View style={[styles.chartHeader, { borderBottomColor: theme.colors.hairline }]}>
+            <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
               <Skeleton width={140} height={16} borderRadius={radiusNumeric.xs} />
               <View style={styles.chartControls}>
                 <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
@@ -90,12 +91,12 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
               style={[
                 styles.chartCardShell,
                 {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
                 },
               ]}
             >
-              <View style={[styles.chartHeader, { borderBottomColor: theme.colors.hairline }]}>
+              <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
                 <Skeleton width={150} height={16} borderRadius={radiusNumeric.xs} />
                 <View style={styles.chartControls}>
                   <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
@@ -113,6 +114,9 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
     padding: spacingNumeric.md,
     gap: spacingNumeric.xs,
   },

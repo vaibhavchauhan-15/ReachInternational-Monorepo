@@ -1,7 +1,8 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { getCurrentUserOrNull } from "@/lib/dal";
 import { CACHE_TAGS, TAGS } from "@/lib/cache";
+import { noCacheJson } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -59,10 +60,10 @@ export async function POST(request: NextRequest) {
   try {
     const user = await getCurrentUserOrNull();
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
     if (user.status !== "active") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return noCacheJson({ error: "Forbidden" }, { status: 403 });
     }
 
     const body = await request.json().catch(() => ({}));
@@ -70,10 +71,10 @@ export async function POST(request: NextRequest) {
 
     if (tag !== undefined) {
       if (typeof tag !== "string" || !isAllowedRefreshTag(tag)) {
-        return NextResponse.json({ error: "Invalid cache tag" }, { status: 400 });
+        return noCacheJson({ error: "Invalid cache tag" }, { status: 400 });
       }
       try {
-        revalidateTag(tag, "max");
+        revalidateTag(tag, { expire: 0 });
       } catch {
         // Ignore individual tag error
       }
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     if (path !== undefined) {
       if (typeof path !== "string" || !isValidRefreshPath(path)) {
-        return NextResponse.json({ error: "Invalid refresh path" }, { status: 400 });
+        return noCacheJson({ error: "Invalid refresh path" }, { status: 400 });
       }
       revalidatePath(path.split("?")[0], "page");
     }
@@ -96,24 +97,56 @@ export async function POST(request: NextRequest) {
           CACHE_TAGS.machines,
           CACHE_TAGS.machinesList,
           CACHE_TAGS.machinesKpis,
-          CACHE_TAGS.machineMeta
+          CACHE_TAGS.machineMeta,
+          CACHE_TAGS.dashboard,
+          CACHE_TAGS.dashboardKpis
         );
       } else if (cleanPath.startsWith("/clients")) {
         tagsToRevalidate.push(
           TAGS.clients,
           TAGS.clientsList,
-          TAGS.clientsKpis
+          TAGS.clientsKpis,
+          TAGS.dashboard,
+          TAGS.dashboardKpis
         );
       } else if (cleanPath.startsWith("/users")) {
         tagsToRevalidate.push(
-          CACHE_TAGS.users
+          CACHE_TAGS.users,
+          CACHE_TAGS.dashboard,
+          CACHE_TAGS.dashboardKpis
         );
-      } else if (cleanPath.startsWith("/operations")) {
+      } else if (cleanPath.startsWith("/operations") || cleanPath.startsWith("/running-logs")) {
         tagsToRevalidate.push(
           CACHE_TAGS.hourLogs,
           CACHE_TAGS.assignments,
           CACHE_TAGS.operationsLogs,
-          CACHE_TAGS.operations
+          CACHE_TAGS.operations,
+          TAGS.todayShiftMonitor,
+          CACHE_TAGS.dashboard,
+          CACHE_TAGS.dashboardKpis
+        );
+      } else if (cleanPath.startsWith("/payroll") || cleanPath.startsWith("/attendance")) {
+        tagsToRevalidate.push(
+          CACHE_TAGS.users,
+          CACHE_TAGS.attendance,
+          CACHE_TAGS.dashboard,
+          CACHE_TAGS.dashboardKpis
+        );
+      } else if (cleanPath.startsWith("/hiring")) {
+        tagsToRevalidate.push(
+          TAGS.hiringList,
+          TAGS.hiringKpis,
+          TAGS.hiringApplications,
+          TAGS.dashboard,
+          TAGS.dashboardCharts
+        );
+      } else if (cleanPath.startsWith("/approvals")) {
+        tagsToRevalidate.push(
+          TAGS.approvals,
+          TAGS.approvalsList,
+          TAGS.approvalsCounts,
+          TAGS.dashboard,
+          TAGS.dashboardKpis
         );
       } else if (cleanPath === "/" || cleanPath.startsWith("/dashboard")) {
         tagsToRevalidate.push(
@@ -128,7 +161,7 @@ export async function POST(request: NextRequest) {
       for (const t of tagsToRevalidate) {
         if (t) {
           try {
-            revalidateTag(t, "max");
+            revalidateTag(t, { expire: 0 });
           } catch {
             // Ignore tag revalidation issues if individual tag is missing
           }
@@ -136,10 +169,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, timestamp: Date.now() });
+    return noCacheJson({ success: true, timestamp: Date.now() });
   } catch (error) {
     console.error("Failed to revalidate cache:", error);
-    return NextResponse.json(
+    return noCacheJson(
       { success: false, error: "Failed to revalidate cache" },
       { status: 500 }
     );

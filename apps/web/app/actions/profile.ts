@@ -20,6 +20,7 @@ import {
   canApproveProfileChange,
   type ProfileRequestStatus,
 } from "@/lib/utils/profile-change-transitions";
+import { getMyPendingProfileRequest } from "@/lib/data/users";
 import { submitToApprovalEngineSafely } from "@/lib/server/approval-engine-bridge";
 
 export interface ProfileFormState {
@@ -400,7 +401,9 @@ export async function updateMyProfile(formData: FormData): Promise<ProfileFormSt
       revalidatePath("/profile");
       revalidatePath("/profile/edit");
       revalidatePath("/users");
-      revalidateTag(CACHE_TAGS.users, "max");
+      revalidateTag(CACHE_TAGS.users, { expire: 0 });
+      revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+      revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
 
       return {
         success: true,
@@ -501,7 +504,9 @@ export async function updateMyProfile(formData: FormData): Promise<ProfileFormSt
       revalidatePath("/profile");
       revalidatePath("/profile/edit");
       revalidatePath("/users");
-      revalidateTag(CACHE_TAGS.users, "max");
+      revalidateTag(CACHE_TAGS.users, { expire: 0 });
+      revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+      revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
 
       return {
         success: true,
@@ -528,7 +533,9 @@ export async function updateMyProfile(formData: FormData): Promise<ProfileFormSt
     revalidatePath("/profile");
     revalidatePath("/profile/edit");
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
 
     return {
       success: true,
@@ -548,18 +555,8 @@ export async function getMyPendingProfileChangeRequest(): Promise<ProfileChangeR
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) return null;
-
-    const supabase = createSupabaseAdminClient();
-    const { data, error } = await supabase
-      .from("profile_change_requests")
-      .select("id, user_id, requester_role, current_data, requested_data, target_approver_role, status, reviewed_by, reviewed_at, rejection_reason, created_at, updated_at")
-      .eq("user_id", currentUser.id)
-      .eq("status", "pending")
-      .order("created_at", { ascending: false })
-      .maybeSingle();
-
-    if (error || !data) return null;
-    return data as ProfileChangeRequest;
+    const data = await getMyPendingProfileRequest(currentUser.id);
+    return (data as ProfileChangeRequest | null) ?? null;
   } catch (err) {
     console.error("Error in getMyPendingProfileChangeRequest:", err);
     return null;
@@ -603,7 +600,8 @@ export async function cancelMyProfileChangeRequest(requestId: string): Promise<P
     if (cancelErr || !updatedReq) return { error: "Failed to cancel request or request already processed." };
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
     return { message: "Profile change request has been cancelled." };
   } catch (err) {
     console.error("Error in cancelMyProfileChangeRequest:", err);
@@ -775,8 +773,8 @@ export async function approveProfileChangeRequest(requestId: string): Promise<Pr
 
     revalidatePath("/profile");
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
 
     // Synchronize with unified approval engine if an open request exists
     try {
@@ -877,7 +875,8 @@ export async function rejectProfileChangeRequest(requestId: string, reason?: str
     });
 
     revalidatePath("/users");
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
 
     // Synchronize with unified approval engine if an open request exists
     try {

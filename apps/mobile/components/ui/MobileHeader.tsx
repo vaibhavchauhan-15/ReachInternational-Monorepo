@@ -45,7 +45,13 @@ import {
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { MobileNotificationBell } from '../notifications/MobileNotificationBell';
 import { Text, useTypeStyle } from './Text';
-import { useTheme, useThemeMotion, type ThemeTransitionOrigin } from './ThemeProvider';
+import {
+  useIsDark,
+  useSetThemeMode,
+  useThemeColors,
+  useThemeMotion,
+  type ThemeTransitionOrigin,
+} from './ThemeProvider';
 
 const LIGHT_HEADER_CANVAS = LIGHT_THEME.colors.canvas;
 const DARK_HEADER_CANVAS = DARK_THEME.colors.canvas;
@@ -127,7 +133,9 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
   actions,
 }) {
   const instanceId = useId();
-  const { theme, isDark, setMode } = useTheme();
+  const colors = useThemeColors();
+  const isDark = useIsDark();
+  const setMode = useSetThemeMode();
   const themeMotion = useThemeMotion();
 
   const headerThemeAnimatedStyle = useAnimatedStyle(() => {
@@ -346,20 +354,20 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
         id: 'theme-toggle',
         label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
         icon: isDark ? (
-          <SunGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+          <SunGlyph size={15} color={colors.ink} strokeWidth={2} />
         ) : (
-          <MoonGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+          <MoonGlyph size={15} color={colors.ink} strokeWidth={2} />
         ),
         onPress: (origin) => setMode(isDark ? 'light' : 'dark', origin),
       },
       {
         id: 'command-palette',
         label: 'Global Quick Access Palette',
-        icon: <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />,
+        icon: <SearchGlyph size={15} color={colors.ink} strokeWidth={2} />,
         onPress: handleQuickAccessPress,
       },
     ];
-  }, [actions, isDark, theme.colors.ink, setMode, handleQuickAccessPress]);
+  }, [actions, isDark, colors.ink, setMode, handleQuickAccessPress]);
 
   const handleSearchTriggerClick = useCallback(() => {
     if (search) {
@@ -384,8 +392,8 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
       style={[
         styles.headerContainer,
         {
-          backgroundColor: theme.colors.canvas,
-          borderBottomColor: theme.colors.hairline,
+          backgroundColor: colors.canvas,
+          borderBottomColor: colors.hairline,
           paddingTop: topPadding,
         },
         headerThemeAnimatedStyle,
@@ -404,13 +412,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
             style={[
               styles.iconBtn,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
               },
             ]}
             accessibilityLabel="Close Search"
           >
-            <ArrowLeftGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
+            <ArrowLeftGlyph size={16} color={colors.ink} strokeWidth={2} />
           </Pressable>
 
           <View
@@ -418,24 +426,24 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               styles.searchCapsule,
               styles.expandedSearchCapsule,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: isSearchFocused ? theme.colors.primary : theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: isSearchFocused ? colors.primary : colors.hairline,
               },
               Platform.OS === 'web' && isSearchFocused
-                ? ({ boxShadow: `0 0 0 1px ${theme.colors.primary}` } as any)
+                ? ({ boxShadow: `0 0 0 1px ${colors.primary}` } as any)
                 : undefined,
             ]}
           >
             {search.isSearching ? (
               <ActivityIndicator
                 size="small"
-                color={theme.colors.link}
+                color={colors.link}
                 style={styles.searchLoader}
               />
             ) : (
               <SearchGlyph
                 size={14}
-                color={isSearchFocused ? theme.colors.primary : theme.colors.mute}
+                color={isSearchFocused ? colors.primary : colors.mute}
                 strokeWidth={2}
               />
             )}
@@ -445,11 +453,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               value={search.value}
               onChangeText={search.onChangeText}
               placeholder={activePlaceholder}
-              placeholderTextColor={theme.colors.mute}
+              placeholderTextColor={colors.mute}
               style={[
                 styles.searchInput,
                 searchTypeStyle,
-                { color: theme.colors.ink },
+                { color: colors.ink },
                 Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined,
               ]}
               autoFocus
@@ -462,12 +470,16 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 variant="plain"
                 haptic={false}
                 onPress={() => {
-                  search.onClear ? search.onClear() : search.onChangeText('');
+                  if (search.onClear) {
+                    search.onClear();
+                  } else {
+                    search.onChangeText('');
+                  }
                 }}
                 hitSlopToMin48={true}
                 accessibilityLabel="Clear Search"
               >
-                <CloseGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
+                <CloseGlyph size={13} color={colors.mute} strokeWidth={2} />
               </Pressable>
             )}
           </View>
@@ -482,13 +494,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 style={[
                   styles.iconBtn,
                   {
-                    backgroundColor: menuOpen ? theme.colors.hairline : theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: menuOpen ? colors.hairline : colors.canvasElevated,
+                    borderColor: colors.hairline,
                   },
                 ]}
                 accessibilityLabel="Other Actions"
               >
-                <MoreVerticalGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
+                <MoreVerticalGlyph size={16} color={colors.ink} strokeWidth={2} />
               </Pressable>
             </View>
           )}
@@ -505,13 +517,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 style={[
                   styles.backBtn,
                   {
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: colors.canvasElevated,
+                    borderColor: colors.hairline,
                   },
                 ]}
                 accessibilityLabel="Go Back"
               >
-                <ChevronLeftGlyph size={17} color={theme.colors.ink} strokeWidth={2.1} />
+                <ChevronLeftGlyph size={17} color={colors.ink} strokeWidth={2.1} />
               </Pressable>
             )}
 
@@ -519,7 +531,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               {eyebrow ? (
                 <Text
                   variant="micro"
-                  style={[styles.eyebrowText, { color: theme.colors.mute }]}
+                  style={[styles.eyebrowText, { color: colors.mute }]}
                   numberOfLines={1}
                 >
                   {eyebrow}
@@ -529,7 +541,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 <Text
                   variant="heading"
                   weight="semibold"
-                  style={{ color: theme.colors.ink }}
+                  style={{ color: colors.ink }}
                   numberOfLines={1}
                 >
                   {title}
@@ -538,7 +550,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               {subtitle ? (
                 <Text
                   variant="caption"
-                  style={[styles.subtitleText, { color: theme.colors.mute }]}
+                  style={[styles.subtitleText, { color: colors.mute }]}
                   numberOfLines={1}
                 >
                   {subtitle}
@@ -556,24 +568,24 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.searchCapsule,
                     {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: isSearchFocused ? theme.colors.primary : theme.colors.hairline,
+                      backgroundColor: colors.canvasElevated,
+                      borderColor: isSearchFocused ? colors.primary : colors.hairline,
                     },
                     Platform.OS === 'web' && isSearchFocused
-                      ? ({ boxShadow: `0 0 0 1px ${theme.colors.primary}` } as any)
+                      ? ({ boxShadow: `0 0 0 1px ${colors.primary}` } as any)
                       : undefined,
                   ]}
                 >
                   {search.isSearching ? (
                     <ActivityIndicator
                       size="small"
-                      color={theme.colors.link}
+                      color={colors.link}
                       style={styles.searchLoader}
                     />
                   ) : (
                     <SearchGlyph
                       size={14}
-                      color={isSearchFocused ? theme.colors.primary : theme.colors.mute}
+                      color={isSearchFocused ? colors.primary : colors.mute}
                       strokeWidth={2}
                     />
                   )}
@@ -583,11 +595,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                     value={search.value}
                     onChangeText={search.onChangeText}
                     placeholder={activePlaceholder}
-                    placeholderTextColor={theme.colors.mute}
+                    placeholderTextColor={colors.mute}
                     style={[
                       styles.searchInput,
                       searchTypeStyle,
-                      { color: theme.colors.ink },
+                      { color: colors.ink },
                       Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined,
                     ]}
                     onFocus={() => setIsSearchFocused(true)}
@@ -599,12 +611,16 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                       variant="plain"
                       haptic={false}
                       onPress={() => {
-                        search.onClear ? search.onClear() : search.onChangeText('');
+                        if (search.onClear) {
+                          search.onClear();
+                        } else {
+                          search.onChangeText('');
+                        }
                       }}
                       hitSlopToMin48={true}
                       accessibilityLabel="Clear Search"
                     >
-                      <CloseGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
+                      <CloseGlyph size={13} color={colors.mute} strokeWidth={2} />
                     </Pressable>
                   )}
                 </View>
@@ -617,13 +633,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.iconBtn,
                     {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.canvasElevated,
+                      borderColor: colors.hairline,
                     },
                   ]}
                   accessibilityLabel="Search"
                 >
-                  <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+                  <SearchGlyph size={15} color={colors.ink} strokeWidth={2} />
                 </Pressable>
               )
             ) : showQuickAccess ? (
@@ -635,26 +651,26 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.quickAccessCapsule,
                     {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.canvasElevated,
+                      borderColor: colors.hairline,
                     },
                   ]}
                   accessibilityLabel="Quick Access (⌘K)"
                 >
-                  <SearchGlyph size={13} color={theme.colors.mute} strokeWidth={2} />
-                  <Text variant="label" style={{ color: theme.colors.mute }}>
+                  <SearchGlyph size={13} color={colors.mute} strokeWidth={2} />
+                  <Text variant="label" style={{ color: colors.mute }}>
                     Quick Access
                   </Text>
                   <View
                     style={[
                       styles.quickAccessKbd,
                       {
-                        backgroundColor: theme.colors.canvas,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: colors.canvas,
+                        borderColor: colors.hairline,
                       },
                     ]}
                   >
-                    <Text variant="micro" style={{ color: theme.colors.mute }}>
+                    <Text variant="micro" style={{ color: colors.mute }}>
                       {IS_MAC_WEB ? '⌘K' : 'Ctrl K'}
                     </Text>
                   </View>
@@ -668,13 +684,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.iconBtn,
                     {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.canvasElevated,
+                      borderColor: colors.hairline,
                     },
                   ]}
                   accessibilityLabel="Quick Access"
                 >
-                  <SearchGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+                  <SearchGlyph size={15} color={colors.ink} strokeWidth={2} />
                 </Pressable>
               )
             ) : null}
@@ -691,13 +707,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.iconBtn,
                     {
-                      backgroundColor: menuOpen ? theme.colors.hairline : theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: menuOpen ? colors.hairline : colors.canvasElevated,
+                      borderColor: colors.hairline,
                     },
                   ]}
                   accessibilityLabel="Other Actions"
                 >
-                  <MoreVerticalGlyph size={16} color={theme.colors.ink} strokeWidth={2} />
+                  <MoreVerticalGlyph size={16} color={colors.ink} strokeWidth={2} />
                 </Pressable>
               </View>
             )}
@@ -729,14 +745,14 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   right: Math.max(8, menuCoords.right),
                   maxWidth: Math.min(290, screenWidth - 24),
                   minWidth: Math.min(220, screenWidth - 24),
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
                 },
                 popoverAnimStyle,
               ]}
             >
               <View style={styles.menuHeader}>
-                <Text variant="micro" weight="medium" style={{ color: theme.colors.mute }}>
+                <Text variant="micro" weight="medium" style={{ color: colors.mute }}>
                   ACTIONS
                 </Text>
               </View>
@@ -753,7 +769,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                       styles.menuItem,
                       idx < menuActions.length - 1 && {
                         borderBottomWidth: 1,
-                        borderBottomColor: theme.colors.hairlineSoft,
+                        borderBottomColor: colors.hairlineSoft,
                       },
                     ]}
                   >
@@ -763,7 +779,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                       variant="label"
                       style={[
                         styles.menuItemLabel,
-                        { color: action.destructive ? theme.colors.error : theme.colors.ink },
+                        { color: action.destructive ? colors.error : colors.ink },
                       ]}
                       numberOfLines={1}
                     >
@@ -771,8 +787,8 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                     </Text>
 
                     {action.badge !== undefined && (
-                      <View style={[styles.menuItemBadge, { backgroundColor: theme.colors.hairline }]}>
-                        <Text variant="micro" style={{ color: theme.colors.body }}>
+                      <View style={[styles.menuItemBadge, { backgroundColor: colors.hairline }]}>
+                        <Text variant="micro" style={{ color: colors.body }}>
                           {action.badge}
                         </Text>
                       </View>

@@ -284,7 +284,7 @@ export function NotificationBell({
               damping: 25,
             }}
             className={cn(
-              "absolute flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-[var(--color-primary)] text-[9.5px] font-bold text-white font-mono ring-2 leading-none select-none pointer-events-none",
+              "absolute flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-[#0369a1] text-[9.5px] font-bold text-white font-mono ring-2 leading-none select-none pointer-events-none",
               placement === "sidebar"
                 ? "-top-1 -right-1 ring-[var(--color-canvas-elevated)]"
                 : mobileCompact

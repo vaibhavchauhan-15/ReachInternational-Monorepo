@@ -2,6 +2,7 @@
 
 import React, { memo, useState, useEffect, useRef, useCallback } from "react";
 import { Search, Loader2, X } from "lucide-react";
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from "@reachinternational/utils";
 
 interface ClientSearchProps {
   initialSearch: string;
@@ -65,7 +66,7 @@ export const ClientSearch = memo(function ClientSearch({
 
     debounceTimerRef.current = setTimeout(() => {
       commitSearch(localSearch);
-    }, 350);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
 
     return () => {
       if (debounceTimerRef.current) {

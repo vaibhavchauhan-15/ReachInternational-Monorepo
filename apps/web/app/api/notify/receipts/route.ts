@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
 import { Expo } from 'expo-server-sdk';
 import { assertBearer } from '@/lib/notifications/auth';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { noCacheJson, safeApiErrorResponse } from '@/lib/security/http';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -14,16 +14,17 @@ export async function POST(req: Request) {
   try {
     const notifySecret = process.env.NOTIFY_SECRET;
     if (!notifySecret) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: 'Server misconfigured: missing NOTIFY_SECRET' },
         { status: 500 }
       );
     }
 
     assertBearer(req, notifySecret);
-  } catch (authError: any) {
-    return NextResponse.json(
-      { error: authError?.message || 'Unauthorized' },
+  } catch (authError: unknown) {
+    console.warn('[NotifyReceipts] Auth rejected:', authError);
+    return noCacheJson(
+      { error: 'Unauthorized' },
       { status: 401 }
     );
   }
@@ -41,15 +42,11 @@ export async function POST(req: Request) {
     .limit(1000);
 
   if (fetchErr) {
-    console.error('[NotifyReceipts] Error fetching tickets:', fetchErr);
-    return NextResponse.json(
-      { error: 'Failed to fetch tickets', details: fetchErr.message },
-      { status: 500 }
-    );
+    return safeApiErrorResponse('NotifyReceipts:fetch_tickets', fetchErr, 'Failed to fetch tickets');
   }
 
   if (!tickets || tickets.length === 0) {
-    return NextResponse.json({ success: true, processed: 0, message: 'No tickets due for reconciliation' });
+    return noCacheJson({ success: true, processed: 0, message: 'No tickets due for reconciliation' });
   }
 
   const ticketIds = tickets.map((t) => t.ticket_id);
@@ -139,7 +136,7 @@ export async function POST(req: Request) {
     await Promise.all(updatePromises);
   }
 
-  return NextResponse.json({
+  return noCacheJson({
     success: true,
     totalPolled: tickets.length,
     resolvedOk,

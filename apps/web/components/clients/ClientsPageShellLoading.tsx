@@ -2,7 +2,7 @@
 
 import React from "react";
 import { ClientsHeader } from "./ClientsHeader";
-import { ClientSearch } from "./ClientSearch";
+import { FilterToolbar } from "@/components/ui";
 import { ClientStatusTabs } from "./ClientStatusTabs";
 import { ClientTableSkeletonRows, MobileClientCardSkeletonList } from "./ClientsSkeletons";
 
@@ -47,11 +47,12 @@ export function ClientsPageShellLoading() {
       </div>
 
       {/* 3 & 4. Search & Tabs: Ready */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3 shadow-xs">
-        <ClientSearch
-          initialSearch=""
-          isPending={true}
+      <div className="space-y-3">
+        <FilterToolbar
+          searchQuery=""
           onSearchChange={() => {}}
+          placeholder="Search company name, code, contact person, city..."
+          isLoading={true}
         />
         <ClientStatusTabs
           statusFilter="all"

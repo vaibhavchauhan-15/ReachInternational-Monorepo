@@ -2,12 +2,13 @@
 
 import React, { forwardRef } from "react";
 import { motion } from "framer-motion";
-import { haptics } from "@/lib/haptics";
+import { haptics, suppressWebHapticEvent } from "@/lib/haptics";
 
 export interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> {
   label?: React.ReactNode;
   description?: React.ReactNode;
   size?: "sm" | "md";
+  haptic?: boolean;
 }
 
 export const Switch = forwardRef<HTMLInputElement, SwitchProps>(
@@ -16,6 +17,7 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(
       label,
       description,
       size = "md",
+      haptic = true,
       checked = false,
       disabled = false,
       onChange,
@@ -48,7 +50,11 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(
             checked={checked}
             disabled={disabled}
             onChange={(e) => {
-              haptics.toggle(e.target.checked);
+              if (haptic) {
+                haptics.toggle(e.target.checked);
+              } else {
+                suppressWebHapticEvent(e);
+              }
               onChange?.(e);
             }}
             className="sr-only"

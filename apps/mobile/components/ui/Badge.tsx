@@ -15,6 +15,7 @@ import * as Slot from '@rn-primitives/slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 import {
+  Platform,
   View,
   StyleSheet,
   type ViewProps,
@@ -22,9 +23,9 @@ import {
   type ViewStyle,
   type TextStyle,
 } from 'react-native';
-import { Text, TextClassContext } from '@/components/ui/Text';
+import { Text, TextClassContext, TextColorContext } from '@/components/ui/Text';
 import { cn } from '@/lib/utils';
-import { useTheme, type RNThemeType } from '@/components/ui/ThemeProvider';
+import { getFrozenTheme, useIsDark, type RNThemeType } from '@/components/ui/ThemeProvider';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 import { Pressable } from '@/components/ui/touch/Pressable';
 import { X } from '@/components/ui/icon';
@@ -34,15 +35,15 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: 'border-primary bg-primary',
-        secondary: 'border-border bg-secondary',
-        destructive: 'border-destructive bg-destructive',
-        error: 'border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950',
-        info: 'border-sky-200 bg-sky-50 dark:border-sky-900 dark:bg-sky-950',
+        default: 'border-transparent bg-primary',
+        secondary: 'border-transparent bg-secondary',
+        destructive: 'border-transparent bg-destructive',
+        error: 'border-transparent bg-rose-50 dark:bg-rose-950',
+        info: 'border-transparent bg-sky-50 dark:bg-sky-950',
         outline: 'border-border bg-card',
-        success: 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950',
-        warning: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950',
-        neutral: 'border-border bg-muted',
+        success: 'border-transparent bg-emerald-50 dark:bg-emerald-950',
+        warning: 'border-transparent bg-amber-50 dark:bg-amber-950',
+        neutral: 'border-transparent bg-muted',
       },
       size: {
         sm: 'px-2 py-0.5 min-h-[20px]',
@@ -280,21 +281,21 @@ export function resolveBadgeColors(
       case 'success':
         return {
           background: isDark ? '#059669' : '#10b981',
-          border: isDark ? '#10b981' : '#059669',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
       case 'info':
         return {
           background: isDark ? '#0ea5e9' : '#0284c7',
-          border: isDark ? '#38bdf8' : '#0284c7',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
       case 'warning':
         return {
           background: isDark ? '#d97706' : '#f59e0b',
-          border: isDark ? '#f59e0b' : '#d97706',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
@@ -302,14 +303,14 @@ export function resolveBadgeColors(
       case 'destructive':
         return {
           background: isDark ? '#dc2626' : '#ef4444',
-          border: isDark ? '#f87171' : '#dc2626',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
       case 'neutral':
         return {
           background: isDark ? '#3f3f46' : '#64748b',
-          border: isDark ? '#52525b' : '#475569',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
@@ -317,7 +318,7 @@ export function resolveBadgeColors(
       default:
         return {
           background: isDark ? '#0ea5e9' : '#0284c7',
-          border: isDark ? '#0ea5e9' : '#0284c7',
+          border: 'transparent',
           text: '#ffffff',
           dot: '#ffffff',
         };
@@ -334,50 +335,50 @@ export function resolveBadgeColors(
     };
   }
 
-  // 2. Canonical user roles
+  // 2. Canonical user roles (clean tonal pills without noisy outline borders)
   if (role) {
     const r = String(role).trim().toLowerCase();
     switch (r) {
       case 'super_admin':
         return {
-          background: isDark ? '#450a0a' : '#fef2f2',
-          border: isDark ? '#991b1b' : '#fecaca',
-          text: isDark ? '#fca5a5' : '#b91c1c',
+          background: isDark ? '#3b0d13' : '#fff1f2',
+          border: 'transparent',
+          text: isDark ? '#fda4af' : '#be123c',
           dot: '#ef4444',
         };
       case 'admin':
         return {
-          background: isDark ? '#422006' : '#fefce8',
-          border: isDark ? '#854d0e' : '#fde047',
-          text: isDark ? '#fef08a' : '#a16207',
+          background: isDark ? '#321e06' : '#fefce8',
+          border: 'transparent',
+          text: isDark ? '#fde047' : '#a16207',
           dot: '#eab308',
         };
       case 'manager':
         return {
           background: isDark ? '#1e1b4b' : '#eef2ff',
-          border: isDark ? '#4338ca' : '#c7d2fe',
+          border: 'transparent',
           text: isDark ? '#c7d2fe' : '#4338ca',
           dot: '#6366f1',
         };
       case 'supervisor':
         return {
-          background: isDark ? '#042f2e' : '#f0fdfa',
-          border: isDark ? '#0f766e' : '#99f6e4',
-          text: isDark ? '#99f6e4' : '#0f766e',
+          background: isDark ? '#082c2a' : '#f0fdfa',
+          border: 'transparent',
+          text: isDark ? '#5eead4' : '#0f766e',
           dot: '#0d9488',
         };
       case 'hr':
         return {
-          background: isDark ? '#064e3b' : '#ecfdf5',
-          border: isDark ? '#047857' : '#a7f3d0',
-          text: isDark ? '#a7f3d0' : '#047857',
+          background: isDark ? '#062c20' : '#ecfdf5',
+          border: 'transparent',
+          text: isDark ? '#6ee7b7' : '#047857',
           dot: '#059669',
         };
       case 'operator':
         return {
-          background: isDark ? '#451a03' : '#fffbeb',
-          border: isDark ? '#78350f' : '#fde68a',
-          text: isDark ? '#fde68a' : '#b45309',
+          background: isDark ? '#321a04' : '#fffbeb',
+          border: 'transparent',
+          text: isDark ? '#fcd34d' : '#b45309',
           dot: '#d97706',
         };
       default:
@@ -385,55 +386,55 @@ export function resolveBadgeColors(
     }
   }
 
-  // 3. Semantic Status Variants
+  // 3. Semantic Status Variants (borderless tonal fills with Web parity)
   switch (variant) {
     case 'success':
       return {
-        background: isDark ? '#064e3b' : '#ecfdf5',
-        border: isDark ? '#047857' : '#a7f3d0',
-        text: isDark ? '#a7f3d0' : '#065f46',
+        background: isDark ? '#062c20' : '#effcf6',
+        border: 'transparent',
+        text: isDark ? '#6ee7b7' : '#047857',
         dot: isDark ? '#34d399' : '#10b981',
       };
     case 'info':
       return {
-        background: isDark ? '#1e3a8a' : '#eff6ff',
-        border: isDark ? '#2563eb' : '#bfdbfe',
-        text: isDark ? '#bfdbfe' : '#1d4ed8',
-        dot: isDark ? '#60a5fa' : '#3b82f6',
+        background: isDark ? '#0a2540' : '#eff8ff',
+        border: 'transparent',
+        text: isDark ? '#7dd3fc' : '#0369a1',
+        dot: isDark ? '#38bdf8' : '#0284c7',
       };
     case 'warning':
       return {
-        background: isDark ? '#78350f' : '#fffbeb',
-        border: isDark ? '#92400e' : '#fde68a',
-        text: isDark ? '#fde68a' : '#b45309',
+        background: isDark ? '#321a04' : '#fffbeb',
+        border: 'transparent',
+        text: isDark ? '#fcd34d' : '#b45309',
         dot: isDark ? '#fbbf24' : '#f59e0b',
       };
     case 'error':
     case 'destructive':
       return {
-        background: isDark ? '#450a0a' : '#fef2f2',
-        border: isDark ? '#991b1b' : '#fecaca',
-        text: isDark ? '#fca5a5' : '#b91c1c',
-        dot: isDark ? '#f87171' : '#ef4444',
+        background: isDark ? '#380b14' : '#fff1f2',
+        border: 'transparent',
+        text: isDark ? '#fda4af' : '#be123c',
+        dot: isDark ? '#f87171' : '#e11d48',
       };
     case 'outline':
       return {
         background: theme.colors.canvasElevated,
-        border: isDark ? '#262626' : '#e4e4e7',
+        border: theme.colors.hairline,
         text: theme.colors.ink,
         dot: theme.colors.ink,
       };
     case 'secondary':
       return {
-        background: isDark ? '#27272a' : '#f4f4f5',
-        border: isDark ? '#3f3f46' : '#e4e4e7',
+        background: isDark ? '#222226' : '#f4f4f5',
+        border: 'transparent',
         text: theme.colors.ink,
         dot: theme.colors.ink,
       };
     case 'neutral':
       return {
-        background: isDark ? '#27272a' : '#f4f4f5',
-        border: isDark ? '#3f3f46' : '#e4e4e7',
+        background: isDark ? '#222226' : '#f4f4f5',
+        border: 'transparent',
         text: isDark ? '#d4d4d8' : '#52525b',
         dot: isDark ? '#a1a1aa' : '#71717a',
       };
@@ -441,7 +442,7 @@ export function resolveBadgeColors(
     default:
       return {
         background: isDark ? '#0ea5e9' : '#0284c7',
-        border: isDark ? '#0ea5e9' : '#0284c7',
+        border: 'transparent',
         text: '#ffffff',
         dot: '#ffffff',
       };
@@ -449,6 +450,7 @@ export function resolveBadgeColors(
 }
 
 const badgeColorsCache = new Map<string, ResolvedBadgeColors>();
+const badgeBoxStyleCache = new Map<string, ViewStyle>();
 
 export function getCachedBadgeColors(
   variant: BadgeVariantType,
@@ -461,8 +463,34 @@ export function getCachedBadgeColors(
   const key = `${variant}:${isDark}:${role || ''}:${accentColor || ''}:${solid}`;
   let cached = badgeColorsCache.get(key);
   if (!cached) {
+    if (badgeColorsCache.size >= 128) badgeColorsCache.clear();
     cached = Object.freeze(resolveBadgeColors(variant, theme, isDark, role, accentColor, solid));
     badgeColorsCache.set(key, cached);
+  }
+  return cached;
+}
+
+function getCachedBadgeBoxStyle(
+  variant: BadgeVariantType,
+  colors: ResolvedBadgeColors,
+  isDark: boolean,
+  resolvedRadius: number,
+  role?: string,
+  accentColor?: string,
+  solid: boolean = false
+): ViewStyle {
+  const key = `${variant}:${isDark}:${role || ''}:${accentColor || ''}:${solid}:${resolvedRadius}`;
+  let cached = badgeBoxStyleCache.get(key);
+  if (!cached) {
+    if (badgeBoxStyleCache.size >= 128) badgeBoxStyleCache.clear();
+    cached = Object.freeze({
+      backgroundColor: colors.background,
+      borderColor: colors.border,
+      borderWidth: colors.border === 'transparent' ? 0 : 1,
+      borderRadius: resolvedRadius,
+      opacity: 1,
+    });
+    badgeBoxStyleCache.set(key, cached);
   }
   return cached;
 }
@@ -664,7 +692,8 @@ const Badge = React.forwardRef<
     }: BadgeProps,
     ref
   ) => {
-    const { theme, isDark } = useTheme();
+    const isDark = useIsDark();
+    const theme = getFrozenTheme(isDark);
 
     let effectiveVariant: BadgeVariantType = variant ?? 'default';
     if (!variant && status) {
@@ -699,6 +728,15 @@ const Badge = React.forwardRef<
     const Component = asChild ? Slot.View : isInteractive ? Pressable : View;
     const resolvedRadius = shape === 'rounded' ? radiusNumeric.sm : radiusNumeric.full;
     const textVariant = size === 'sm' ? 'micro' : size === 'lg' ? 'label' : 'caption';
+    const boxStyle = getCachedBadgeBoxStyle(
+      effectiveVariant,
+      colors,
+      isDark,
+      resolvedRadius,
+      effectiveRole,
+      accentColor,
+      solid
+    );
 
     const interactiveProps = isInteractive && !asChild
       ? {
@@ -717,87 +755,96 @@ const Badge = React.forwardRef<
     }
 
     return (
-      <TextClassContext.Provider
-        value={cn(badgeTextVariants({ variant: effectiveVariant, size }), textClassName)}
-      >
-        <Component
-          ref={ref as any}
-          className={cn(badgeVariants({ variant: effectiveVariant, size }), className)}
-          style={[
-            staticBadgeStyles.base,
-            BADGE_SIZE_STYLES[size],
-            {
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-              borderRadius: resolvedRadius,
-              opacity: 1,
-            },
-            style,
-          ]}
-          {...interactiveProps}
-          {...cleanProps}
+      <TextColorContext.Provider value={colors.text}>
+        <TextClassContext.Provider
+          value={
+            Platform.OS === 'web'
+              ? cn(badgeTextVariants({ variant: effectiveVariant, size }), textClassName)
+              : textClassName
+          }
         >
-          {dot && (
-            <View
-              className={cn(
-                'rounded-full shrink-0 self-center',
-                size === 'sm' ? 'h-1.5 w-1.5 mr-1' : size === 'lg' ? 'h-2 w-2 mr-2' : 'h-1.5 w-1.5 mr-1.5',
-                effectiveVariant === 'success' && 'bg-emerald-600 dark:bg-emerald-400',
-                effectiveVariant === 'warning' && 'bg-amber-500 dark:bg-amber-400',
-                effectiveVariant === 'error' && 'bg-rose-600 dark:bg-rose-400',
-                effectiveVariant === 'info' && 'bg-sky-600 dark:bg-sky-400',
-                effectiveVariant === 'destructive' && 'bg-destructive-foreground',
-                effectiveVariant === 'default' && 'bg-primary-foreground',
-                effectiveVariant === 'secondary' && 'bg-secondary-foreground',
-                effectiveVariant === 'neutral' && 'bg-neutral-500 dark:bg-neutral-400',
-                effectiveVariant === 'outline' && 'bg-foreground'
-              )}
-              style={[
-                staticBadgeStyles.dot,
-                size === 'sm'
-                  ? staticBadgeStyles.dotSm
-                  : size === 'lg'
-                  ? staticBadgeStyles.dotLg
-                  : staticBadgeStyles.dotMd,
-                { backgroundColor: colors.dot },
-                dotStyle,
-              ]}
-            />
-          )}
-          {icon && (
-            <View style={{ marginRight: 4, alignItems: 'center', justifyContent: 'center' }}>
-              {icon}
-            </View>
-          )}
-          {effectiveDisplayText ? (
-            <Text
-              variant={textVariant}
-              weight="semibold"
-              style={[{ color: colors.text }, textStyle]}
-            >
-              {effectiveDisplayText}
-            </Text>
-          ) : (
-            renderBadgeChildren(children)
-          )}
-          {onRemove && (
-            <Pressable
-              variant="iconButton"
-              haptic="tap"
-              hitSlopToMin48
-              onPress={(e) => {
-                e?.stopPropagation?.();
-                onRemove();
-              }}
-              style={staticBadgeStyles.removeBtn}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${effectiveDisplayText || 'filter'}`}
-            >
-              <X size={size === 'sm' ? 10 : size === 'lg' ? 14 : 11} color={colors.text} />
-            </Pressable>
-          )}
-        </Component>
-      </TextClassContext.Provider>
+          <Component
+            ref={ref as any}
+            className={
+              Platform.OS === 'web'
+                ? cn(badgeVariants({ variant: effectiveVariant, size }), className)
+                : className
+            }
+            style={[
+              staticBadgeStyles.base,
+              BADGE_SIZE_STYLES[size],
+              boxStyle,
+              style,
+            ]}
+            {...interactiveProps}
+            {...cleanProps}
+          >
+            {dot && (
+              <View
+                className={
+                  Platform.OS === 'web'
+                    ? cn(
+                        'rounded-full shrink-0 self-center',
+                        size === 'sm' ? 'h-1.5 w-1.5 mr-1' : size === 'lg' ? 'h-2 w-2 mr-2' : 'h-1.5 w-1.5 mr-1.5',
+                        effectiveVariant === 'success' && 'bg-emerald-600 dark:bg-emerald-400',
+                        effectiveVariant === 'warning' && 'bg-amber-500 dark:bg-amber-400',
+                        effectiveVariant === 'error' && 'bg-rose-600 dark:bg-rose-400',
+                        effectiveVariant === 'info' && 'bg-sky-600 dark:bg-sky-400',
+                        effectiveVariant === 'destructive' && 'bg-destructive-foreground',
+                        effectiveVariant === 'default' && 'bg-primary-foreground',
+                        effectiveVariant === 'secondary' && 'bg-secondary-foreground',
+                        effectiveVariant === 'neutral' && 'bg-neutral-500 dark:bg-neutral-400',
+                        effectiveVariant === 'outline' && 'bg-foreground'
+                      )
+                    : undefined
+                }
+                style={[
+                  staticBadgeStyles.dot,
+                  size === 'sm'
+                    ? staticBadgeStyles.dotSm
+                    : size === 'lg'
+                    ? staticBadgeStyles.dotLg
+                    : staticBadgeStyles.dotMd,
+                  { backgroundColor: colors.dot },
+                  dotStyle,
+                ]}
+              />
+            )}
+            {icon && (
+              <View style={{ marginRight: 4, alignItems: 'center', justifyContent: 'center' }}>
+                {icon}
+              </View>
+            )}
+            {effectiveDisplayText ? (
+              <Text
+                variant={textVariant}
+                weight="semibold"
+                style={[{ color: colors.text }, textStyle]}
+              >
+                {effectiveDisplayText}
+              </Text>
+            ) : (
+              renderBadgeChildren(children, colors.text, size, textStyle)
+            )}
+            {onRemove && (
+              <Pressable
+                variant="iconButton"
+                haptic="tap"
+                hitSlopToMin48
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onRemove();
+                }}
+                style={staticBadgeStyles.removeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${effectiveDisplayText || 'filter'}`}
+              >
+                <X size={size === 'sm' ? 10 : size === 'lg' ? 14 : 11} color={colors.text} />
+              </Pressable>
+            )}
+          </Component>
+        </TextClassContext.Provider>
+      </TextColorContext.Provider>
     );
   }
 );

@@ -441,9 +441,9 @@ export async function createManagedUserAccount(
 
   await Promise.all(postTasks);
 
-  revalidateTag(CACHE_TAGS.users, "max");
-  revalidateTag(CACHE_TAGS.dashboard, "max");
-  revalidateTag(CACHE_TAGS.machineMeta, "max");
+  revalidateTag(CACHE_TAGS.users, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(CACHE_TAGS.machineMeta, { expire: 0 });
 
   return {
     message: `User ${fullName} has been created successfully${initialStatus === "active" ? " with active access." : "."}`,

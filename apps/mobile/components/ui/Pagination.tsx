@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { LIGHT_THEME, useThemeSelector } from '../../lib/theming';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { ChevronLeft, ChevronRight } from './icon';
@@ -43,7 +43,8 @@ export function Pagination<T extends number = number>({
   style,
   testID = 'mobile-pagination',
 }: PaginationProps<T>) {
-  const { theme } = useTheme();
+  const isActive = totalPages > 1 || Boolean(onPageSizeChange);
+  const colors = useThemeSelector((t) => t.colors, isActive) ?? LIGHT_THEME.colors;
   const total = totalCount ?? totalItems;
 
   if (totalPages <= 1 && !onPageSizeChange) {
@@ -81,26 +82,26 @@ export function Pagination<T extends number = number>({
             style={[
               styles.navButton,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
                 opacity: page <= 1 || disabled ? 0.45 : 1,
               },
             ]}
             accessibilityRole="button"
             accessibilityLabel="Previous page"
           >
-            <ChevronLeft size={16} color={theme.colors.ink} />
-            <Text variant="small" style={{ color: theme.colors.ink }}>
+            <ChevronLeft size={16} color={colors.ink} />
+            <Text variant="small" style={{ color: colors.ink }}>
               Previous
             </Text>
           </Pressable>
 
           <View style={styles.indicatorContainer}>
-            <Text variant="small" style={[styles.indicatorText, { color: theme.colors.ink }]}>
+            <Text variant="small" style={[styles.indicatorText, { color: colors.ink }]}>
               Page {page} of {totalPages}
             </Text>
             {typeof total === 'number' && (
-              <Text variant="caption" style={{ color: theme.colors.mute }}>
+              <Text variant="caption" style={{ color: colors.mute }}>
                 ({total} total)
               </Text>
             )}
@@ -114,18 +115,18 @@ export function Pagination<T extends number = number>({
             style={[
               styles.navButton,
               {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
                 opacity: page >= totalPages || disabled ? 0.45 : 1,
               },
             ]}
             accessibilityRole="button"
             accessibilityLabel="Next page"
           >
-            <Text variant="small" style={{ color: theme.colors.ink }}>
+            <Text variant="small" style={{ color: colors.ink }}>
               Next
             </Text>
-            <ChevronRight size={16} color={theme.colors.ink} />
+            <ChevronRight size={16} color={colors.ink} />
           </Pressable>
         </View>
       )}
@@ -133,7 +134,7 @@ export function Pagination<T extends number = number>({
       {/* Rows Per Page Selector Strip */}
       {onPageSizeChange && pageSize && pageSizeOptions && pageSizeOptions.length > 0 && (
         <View style={styles.pageSizeRow}>
-          <Text variant="caption" style={[styles.pageSizeLabel, { color: theme.colors.mute }]}>
+          <Text variant="caption" style={[styles.pageSizeLabel, { color: colors.mute }]}>
             Rows per page:
           </Text>
           <View style={styles.chipsRow}>
@@ -150,11 +151,11 @@ export function Pagination<T extends number = number>({
                     styles.pageSizeChip,
                     {
                       backgroundColor: isSelected
-                        ? theme.colors.primary
-                        : theme.colors.canvasElevated,
+                        ? colors.primary
+                        : colors.canvasElevated,
                       borderColor: isSelected
-                        ? theme.colors.primary
-                        : theme.colors.hairline,
+                        ? colors.primary
+                        : colors.hairline,
                     },
                   ]}
                   accessibilityRole="button"
@@ -164,7 +165,7 @@ export function Pagination<T extends number = number>({
                   <Text
                     variant={isSelected ? "label" : "caption"}
                     style={{
-                      color: isSelected ? '#ffffff' : theme.colors.ink,
+                      color: isSelected ? '#ffffff' : colors.ink,
                     }}
                   >
                     {opt}

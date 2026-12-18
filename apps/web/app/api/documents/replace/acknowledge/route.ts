@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { acknowledgeRejectedDocumentReplacement } from "@/lib/server/document-replacement";
+import { noCacheJson } from "@/lib/security/http";
 import type { DocType } from "@reachinternational/utils";
 
 export const dynamic = "force-dynamic";
@@ -31,18 +32,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+      return noCacheJson({ error: "Invalid JSON payload" }, { status: 400 });
     }
 
     const { changeRequestId, docType } = body as { changeRequestId?: string; docType?: DocType };
 
     if (!changeRequestId && !docType) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: "changeRequestId or docType is required" },
         { status: 400 }
       );
@@ -55,16 +56,16 @@ export async function POST(req: NextRequest) {
     });
 
     if (!result.success) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: result.error || "Failed to acknowledge rejected document" },
         { status: 400 }
       );
     }
 
-    return NextResponse.json(result);
+    return noCacheJson(result);
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error("[API:documents:replace:acknowledge] Fatal error:", errorMsg);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return noCacheJson({ error: "Internal server error" }, { status: 500 });
   }
 }

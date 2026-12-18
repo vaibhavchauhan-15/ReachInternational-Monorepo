@@ -1,14 +1,15 @@
 /**
- * ReachInternational Mobile — Circular Theme Reveal Store (Material Design 3)
+ * ReachInternational Mobile — Circular Theme Reveal Store (Non-Blocking Material 3 Wave)
  *
- * Geometry-only state for the theme switch ripple. Deliberately separated from
- * the theme store so the ripple can mount/unmount without touching palette state.
+ * Geometry-only state for the circular theme wave. Deliberately separated from
+ * the theme store so the lightweight GPU wave mounts/unmounts cleanly without touching
+ * palette subscribers.
  *
  * Invariants:
- * - One reveal in flight at a time (a newer switch replaces the stale ripple).
- * - Zero per-frame React state: the animated circle is driven on the UI thread,
- *   only the mount/unmount of the layer re-renders.
- * - The origin is resolved to a clamped absolute screen point once, up front.
+ * - One wave in flight at a time (a newer switch replaces the active wave cleanly).
+ * - Zero per-frame React state: animated strictly on the UI thread via Reanimated.
+ * - Theme colors commit immediately in one pass (never covered by an opaque blanket).
+ * - Zero allocations while idle.
  */
 
 import { useSyncExternalStore } from 'react';
@@ -20,31 +21,28 @@ export interface ThemeRevealPoint {
 }
 
 export interface ThemeRevealState {
-  /** Monotonic id so a stale completion callback can never commit the wrong theme. */
+  /** Monotonic id so a stale completion callback never clears a newer wave. */
   id: number;
   /** Clamped absolute origin point (px). */
   x: number;
   y: number;
   /** Distance from the origin to the farthest viewport corner (px). */
   radius: number;
-  /** Target polarity the ripple is revealing. */
+  /** Target polarity the wave accompanies. */
   isDark: boolean;
 }
 
 /**
- * Fixed base diameter of the ripple view. The circle is a small GPU-composited
- * layer scaled up with a transform, so no giant bitmaps/layout passes are ever
- * allocated for the reveal.
+ * Fixed base diameter of the ripple view. A small GPU-composited layer is scaled
+ * up with transforms so zero large bitmaps or layout passes occur.
  */
 export const THEME_REVEAL_BASE_DIAMETER = 64;
 
 /**
- * Reveal duration. Material 3 `md.sys.motion.duration.long1` is 400ms; we run 340ms
- * because the switch is now ONE animation (the ripple) instead of a 400ms color glide
- * stacked with per-surface chrome interpolations — so the whole toggle lands faster
- * than the previous combined cost while still reading as a smooth emphasized reveal.
+ * Snappy 280ms GPU circular wave synchronized with Material 3 chrome interpolation.
+ * Short enough to feel instantaneous, smooth enough to carry the toggle origin wave.
  */
-export const THEME_REVEAL_DURATION_MS = 340;
+export const THEME_REVEAL_DURATION_MS = 280;
 
 let nextRevealId = 1;
 let currentReveal: ThemeRevealState | null = null;

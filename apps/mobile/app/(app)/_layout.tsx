@@ -9,6 +9,7 @@ import { MobileBottomNav } from '../../components/navigation/MobileBottomNav';
 import { MobileMenuOverlay } from '../../components/navigation/MobileMenuOverlay';
 import { MobileCommandPaletteHost } from '../../components/navigation/MobileCommandPaletteHost';
 import { ScrollChromeProvider } from '../../components/navigation/ScrollChromeContext';
+import { DashboardBreakpointsProvider } from '../../lib/hooks/useDashboardBreakpoints';
 import { OfflineBanner } from '../../components/offline/OfflineBanner';
 
 import { NotificationPermissionModal } from '../../components/permissions';
@@ -17,10 +18,18 @@ import { shouldPromptNotificationPermission } from '../../lib/permissions';
 import { useNavigationMotion } from '../../lib/motion';
 import { ErrorState } from '../../components/ui/ErrorState';
 
-export default function AppLayout() {
-  const { session, isLoading, isProfileComplete } = useAuth();
+const AppLoadingScreen = React.memo(function AppLoadingScreen() {
   const canvasColor = useThemeColor('canvas');
   const muteColor = useThemeColor('mute');
+  return (
+    <View style={[styles.centered, { backgroundColor: canvasColor }]}>
+      <Text variant="body" style={{ color: muteColor }}>Loading session...</Text>
+    </View>
+  );
+});
+
+export default function AppLayout() {
+  const { session, isLoading, isProfileComplete } = useAuth();
   const [showPermissionModal, setShowPermissionModal] = React.useState(false);
   const motion = useNavigationMotion();
   const renderTabBar = React.useCallback(() => <MobileBottomNav />, []);
@@ -39,11 +48,7 @@ export default function AppLayout() {
   }, [session, isProfileComplete]);
 
   if (isLoading) {
-    return (
-      <View style={[styles.centered, { backgroundColor: canvasColor }]}>
-        <Text variant="body" style={{ color: muteColor }}>Loading session...</Text>
-      </View>
-    );
+    return <AppLoadingScreen />;
   }
 
   if (!session) {
@@ -55,13 +60,13 @@ export default function AppLayout() {
   }
 
   return (
-    <ScrollChromeProvider>
+    <DashboardBreakpointsProvider>
+      <ScrollChromeProvider>
       <View style={styles.container}>
         <OfflineBanner />
         <FastAppNavigator
           backBehavior="history"
           tabBar={renderTabBar}
-          sceneBackgroundColor={canvasColor}
           screenOptions={motion.appTab}
         >
         {/* Primary Peer Modules & Bottom Nav Destinations */}
@@ -129,6 +134,7 @@ export default function AppLayout() {
         <FastAppNavigator.Screen name="marketing/equipment/settings" options={{ ...motion.appPush, title: 'Taxonomy Settings' }} />
         <FastAppNavigator.Screen name="marketing/equipment/[id]" options={{ ...motion.appPush, title: 'Edit Equipment Model' }} />
         <FastAppNavigator.Screen name="profile/edit" options={{ ...motion.appPush, title: 'Edit Profile' }} />
+        <FastAppNavigator.Screen name="profile/documents" options={{ ...motion.appPush, title: 'My Documents' }} />
         <FastAppNavigator.Screen name="privacy" options={{ ...motion.appPush, title: 'Privacy Policy' }} />
         <FastAppNavigator.Screen name="terms" options={{ ...motion.appPush, title: 'Terms of Service' }} />
         <FastAppNavigator.Screen name="account-deletion/index" options={{ ...motion.appPush, title: 'Account Deletion' }} />
@@ -150,6 +156,7 @@ export default function AppLayout() {
         <MobileCommandPaletteHost />
       </View>
     </ScrollChromeProvider>
+    </DashboardBreakpointsProvider>
   );
 }
 

@@ -27,14 +27,14 @@ import Animated, {
   withSpring,
   withTiming,
   withDelay,
-  runOnJS,
   interpolate,
   Extrapolation,
   Easing,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Trash2 } from '../ui/icon';
 import { haptics } from '../../lib/haptics';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeColors } from '../ui/ThemeProvider';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { deleteMotion, DELETE_ZONE_REVEAL_DP } from '@reachinternational/design-tokens';
 
@@ -70,7 +70,7 @@ export function MobileSwipeToDelete({
   disabled = false,
   radius = 0,
 }: MobileSwipeToDeleteProps) {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const reduced = useReducedMotion();
 
   const translateX = useSharedValue(0);
@@ -106,7 +106,7 @@ export function MobileSwipeToDelete({
           easing: Easing.linear,
         });
         rowHeight.value = 0;
-        runOnJS(onDelete)();
+        onDelete();
         return;
       }
 
@@ -145,7 +145,8 @@ export function MobileSwipeToDelete({
               ),
             },
             (finished) => {
-              if (finished) runOnJS(onDelete)();
+              'worklet';
+              if (finished) scheduleOnRN(onDelete);
             }
           )
         );
@@ -184,7 +185,8 @@ export function MobileSwipeToDelete({
               ),
             },
             (finished) => {
-              if (finished) runOnJS(onDelete)();
+              'worklet';
+              if (finished) scheduleOnRN(onDelete);
             }
           )
         );
@@ -225,7 +227,7 @@ export function MobileSwipeToDelete({
           const passed = translateX.value <= -commitDistance;
           const flung = e.velocityX <= -deleteMotion.commit.velocityXPerSecond;
           if (passed || flung) {
-            runOnJS(runExit)('swipe');
+            scheduleOnRN(runExit, 'swipe');
           } else {
             snapBack();
           }
@@ -307,7 +309,7 @@ export function MobileSwipeToDelete({
             {
               width: actionWidth,
               borderRadius: sharedRadius,
-              backgroundColor: theme.colors.error,
+              backgroundColor: colors.error,
             },
             actionZoneAnimatedStyle,
           ]}
@@ -335,7 +337,7 @@ export function MobileSwipeToDelete({
             <Animated.View
               style={[
                 styles.surface,
-                { backgroundColor: theme.colors.canvas },
+                { backgroundColor: colors.canvas },
                 surfaceAnimatedStyle,
               ]}
             >

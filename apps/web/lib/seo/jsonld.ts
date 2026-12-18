@@ -293,3 +293,42 @@ export function buildJobPostingJsonLd(job: {
 
   return schema;
 }
+
+/**
+ * Build a MobileApplication / SoftwareApplication JSON-LD snippet for /download-app.
+ * Strictly factual — no fabricated ratings or review counts.
+ */
+export function buildMobileAppJsonLd(app: {
+  name: string;
+  packageId: string;
+  version: string;
+  description: string;
+  downloadUrl: string;
+  iconUrl: string;
+  pageUrl: string;
+}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'MobileApplication',
+    name: app.name,
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Android',
+    softwareVersion: app.version,
+    identifier: app.packageId,
+    description: app.description,
+    url: app.pageUrl.startsWith('http') ? app.pageUrl : BASE_URL + app.pageUrl,
+    downloadUrl: app.downloadUrl,
+    installUrl: app.downloadUrl,
+    image: app.iconUrl.startsWith('http') ? app.iconUrl : BASE_URL + app.iconUrl,
+    publisher: {
+      '@type': 'Organization',
+      name: 'Reach International',
+      url: BASE_URL,
+    },
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'INR',
+    },
+  };
+}

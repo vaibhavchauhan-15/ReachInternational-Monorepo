@@ -1,21 +1,11 @@
-import { redirect } from "next/navigation";
-import { verifySession, getCurrentUser } from "@/lib/dal";
-import { getUserDetail } from "@/lib/data/users";
-import { SettingsClient } from "@/components/settings/SettingsClient";
+import { loadSettingsPageData } from "@/lib/settings/load-settings-page";
+import { getAppVersion } from "@/lib/env/client";
+import { AboutSettingsClient } from "@/components/settings/AboutSettingsClient";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function SettingsAboutAppPage() {
-  const { userId } = await verifySession();
-  const [user, profileDetail] = await Promise.all([
-    getCurrentUser(),
-    getUserDetail(userId),
-  ]);
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  return <SettingsClient user={user} profileDetail={profileDetail} initialSection="aboutapp" />;
+export default async function AboutSettingsPage() {
+  await loadSettingsPageData();
+  return <AboutSettingsClient appVersion={getAppVersion()} />;
 }

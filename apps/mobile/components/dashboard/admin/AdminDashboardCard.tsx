@@ -10,7 +10,7 @@ import {
   AnalyticsCard,
   AnalyticsGrid,
   AnalyticsGridItem,
-  ShiftOutcomesBarChart,
+  DailyTrendAreaChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -20,7 +20,7 @@ export interface AdminDashboardCardProps {
   data: AdminDashboardDTO | null;
 }
 
-export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) => {
+export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = React.memo(({ data }) => {
   const router = useRouter();
 
   const totalMachines = data?.totalMachines ?? 0;
@@ -32,13 +32,14 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) 
   const overtimeEntries = data?.operationalKpis?.overtimeEntries ?? 0;
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topClients = analytics?.topClients ?? [];
-  const roleDistribution = analytics?.roleDistribution ?? [];
-  const approvalsBreakdown = analytics?.approvalsBreakdown ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
+  const roleDistribution = monthSlice?.roleDistribution ?? analytics?.roleDistribution ?? [];
+  const approvalsBreakdown = monthSlice?.approvalsBreakdown ?? analytics?.approvalsBreakdown ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
   const fleetByTf = pickTimeframeField(byTf, 'fleetStatus');
@@ -140,11 +141,11 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) 
                 { label: 'Overtime', value: overtimeEntries, tone: overtimeEntries > 0 ? 'warning' : 'neutral' },
               ]}
             >
-              <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} />
+              <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} />
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={2}>
             <AnalyticsCard
               title="Fleet Deployment Breakdown"
               kpiValue={monthSummary?.fleetCount ?? totalMachines}
@@ -259,7 +260,7 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = ({ data }) 
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

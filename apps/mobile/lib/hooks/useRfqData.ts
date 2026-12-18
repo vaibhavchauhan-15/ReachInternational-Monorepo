@@ -1,4 +1,5 @@
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { buildSmartSearchTokenClauses, sanitizeSearchInput } from '@reachinternational/utils';
 import type {
   RfqListItem,
   QuoteRequest,
@@ -61,7 +62,7 @@ export interface CompanyWithRfqStats extends Company {
 }
 
 function sanitizeSearch(input: string): string {
-  return (input || '').trim().replace(/[,()"\\]/g, '');
+  return sanitizeSearchInput(input);
 }
 
 export function useRfqDashboardStats(enabled: boolean) {
@@ -124,6 +125,7 @@ export interface RfqPageResult {
   items: RfqListItem[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export type RfqSortOption =
@@ -156,6 +158,7 @@ export function useRfqListInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 15_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -219,9 +222,14 @@ export function useRfqListInfinite({
       }
 
       if (cleanSearch) {
-        query = query.or(
-          `rfq_number.ilike.%${cleanSearch}%,company_name.ilike.%${cleanSearch}%,contact_name.ilike.%${cleanSearch}%,email.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%,project_city.ilike.%${cleanSearch}%`
+        const clauses = buildSmartSearchTokenClauses(
+          cleanSearch,
+          ['rfq_number', 'company_name', 'contact_name', 'email', 'phone', 'project_city'],
+          { prefixColumns: ['rfq_number', 'company_name', 'contact_name'] }
         );
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       if (sortBy === 'follow_up_asc') {
@@ -244,6 +252,7 @@ export function useRfqListInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });
@@ -466,6 +475,7 @@ export function useRfqMutations() {
 
   const invalidateRfq = (id?: string) => {
     queryClient.invalidateQueries({ queryKey: ['rfq'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     if (id) queryClient.invalidateQueries({ queryKey: ['rfq', 'detail', id] });
   };
 

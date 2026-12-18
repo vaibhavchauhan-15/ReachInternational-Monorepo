@@ -14,6 +14,7 @@ import Animated, {
   LinearTransition,
   ReduceMotion,
 } from "react-native-reanimated";
+import { mergeHybridSearchDisplay } from "@reachinternational/utils";
 import type {
   ApprovalCounts,
   ApprovalRequestListItem,
@@ -64,6 +65,7 @@ import {
   useRejectDocumentMutation,
   useRefreshApprovalsQueue,
   useApprovalsRealtimeSync,
+  fetchApprovalDocumentPreviewUrl,
 } from "../../lib/hooks/useApprovalsData";
 import { useTheme } from "../../lib/theming";
 import { useNetworkStatus } from "../../lib/offline/useNetworkStatus";
@@ -133,6 +135,10 @@ export default function ApprovalsScreen() {
   const [activeCardDoc, setActiveCardDoc] = useState<{
     doc: MobileViewerDoc;
     isPending: boolean;
+    userId?: string;
+    docType?: string;
+    isReplacement?: boolean;
+    verificationStatus?: string;
   } | null>(null);
 
   // Per-action loading indicators (Strictly single spinner per clicked item)
@@ -201,6 +207,11 @@ export default function ApprovalsScreen() {
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
+  const selectedListItem = useMemo(
+    () => items.find((i) => i.id === selectedRequestId) ?? null,
+    [items, selectedRequestId]
+  );
+
   // Formatted Status Options with live badge counts (theme tokens only)
   const statusOptions: FilterOption[] = useMemo(
     () => [
@@ -242,25 +253,21 @@ export default function ApprovalsScreen() {
   // Filter items in memory by search query (Matching Web ApprovalsClientShell)
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return items;
-    const q = searchQuery.toLowerCase().trim();
-    return items.filter((item) => {
-      const summaryMatch = item.summary?.toLowerCase().includes(q);
-      const nameMatch = item.requester_name?.toLowerCase().includes(q);
-      const labelMatch = item.subject_label?.toLowerCase().includes(q);
-      const emailMatch = item.email?.toLowerCase().includes(q);
-      const phoneMatch = item.phone?.toLowerCase().includes(q);
-      const empIdMatch = item.employee_id?.toLowerCase().includes(q);
-      const roleMatch = item.role?.toLowerCase().includes(q);
-      return Boolean(
-        summaryMatch ||
-          nameMatch ||
-          labelMatch ||
-          emailMatch ||
-          phoneMatch ||
-          empIdMatch ||
-          roleMatch
-      );
-    });
+    return mergeHybridSearchDisplay({
+      localQuery: searchQuery,
+      committedQuery: searchQuery,
+      baseItems: items,
+      extractSearchFields: (item) => [
+        item.summary,
+        item.requester_name,
+        item.subject_label,
+        item.email,
+        item.phone,
+        item.employee_id,
+        item.role,
+      ],
+      getId: (item) => item.id,
+    }).displayItems;
   }, [items, searchQuery]);
 
   // ── "N new" pill (pending baseline captured at first sync / refresh) ─────
@@ -548,18 +555,39 @@ export default function ApprovalsScreen() {
       url: string,
       fileName?: string,
       docId?: string,
-      isDocPending?: boolean
+      isDocPending?: boolean,
+      extra?: {
+        thumbUrl?: string | null;
+        storagePath?: string;
+        mimeType?: string;
+        isReplacement?: boolean;
+        userId?: string;
+        doc?: AttachedDocumentSummary;
+      }
     ) => {
+      const mimeType = extra?.mimeType || extra?.doc?.mime_type || "image/jpeg";
+      const isRep = Boolean(
+        extra?.isReplacement ??
+          extra?.doc?.is_replacement ??
+          title.includes("(Replacement)")
+      );
       setActiveCardDoc({
         doc: {
-          id: docId,
+          id: docId || extra?.doc?.id,
           title,
-          url,
-          uri: url,
-          mimeType: "image/jpeg",
+          url: extra?.doc?.signed_url || url || undefined,
+          uri: extra?.doc?.signed_url || url || undefined,
+          thumbUrl: extra?.thumbUrl ?? extra?.doc?.thumb_signed_url ?? null,
+          storagePath: extra?.storagePath ?? extra?.doc?.storage_path ?? undefined,
+          bucket: isRep ? "doc_staging" : "user_files",
+          mimeType,
           fileName: fileName || "document.jpg",
         },
         isPending: Boolean(isDocPending),
+        userId: extra?.userId,
+        docType: extra?.doc?.document_type_code,
+        isReplacement: isRep,
+        verificationStatus: extra?.doc?.verification_status || (isDocPending ? "pending" : "verified"),
       });
     },
     []
@@ -926,11 +954,14 @@ export default function ApprovalsScreen() {
       <ApprovalDetailBottomSheet
         visible={isDetailVisible}
         request={selectedDetail ?? null}
+        listItem={selectedListItem}
         isLoading={isDetailLoading}
         onClose={handleCloseDetail}
         onApprove={handleApprove}
         onRejectPrompt={handleBottomSheetRejectPrompt}
-        isActionLoading={decideMutation.isPending}
+        onVerifyDocument={handleVerifyDocument}
+        onRejectDocumentPrompt={handleRejectDocumentPrompt}
+        isActionLoading={decideMutation.isPending || verifyDocMutation.isPending}
         canDecide={canDecideNow}
       />
 
@@ -952,19 +983,85 @@ export default function ApprovalsScreen() {
         <MobileDocumentViewerModal
           document={activeCardDoc.doc}
           onClose={() => setActiveCardDoc(null)}
+          onRefreshUrl={async (doc) => {
+            const res = await fetchApprovalDocumentPreviewUrl({
+              docId: doc.id || "",
+              userId: activeCardDoc.userId,
+              docType: activeCardDoc.docType,
+              isReplacement: activeCardDoc.isReplacement,
+            });
+            return res?.signedUrl || res?.thumbSignedUrl || null;
+          }}
           canDecide={canDecideNow}
           isPending={activeCardDoc.isPending}
+          verificationStatus={activeCardDoc.verificationStatus}
           onVerifyDocument={
             canDecideNow && activeCardDoc.doc.id
-              ? (docId) => handleVerifyDocument(docId)
+              ? async (docId) => {
+                  const isReplacementDoc = Boolean(activeCardDoc.isReplacement);
+                  const replaceItem = isReplacementDoc
+                    ? itemsRef.current.find(
+                        (i) =>
+                          i.type_key === "document_replace" &&
+                          (i.id === docId ||
+                            i.subject_id === docId ||
+                            Boolean(i.documents?.some((d) => d.id === docId)))
+                      )
+                    : undefined;
+                  const repCount =
+                    replaceItem?.documents?.filter(
+                      (d) => d.is_replacement || d.label?.includes("(Replacement)")
+                    ).length ?? 0;
+                  const isSingleReplacement =
+                    Boolean(replaceItem) &&
+                    repCount <= 1 &&
+                    (replaceItem?.bound_request_ids?.length ?? 1) <= 1;
+
+                  if (replaceItem && isSingleReplacement) {
+                    setActiveCardDoc(null);
+                    await handleApprove(replaceItem.id);
+                  } else {
+                    await handleVerifyDocument(docId, activeCardDoc.userId);
+                  }
+                }
               : undefined
           }
           onRejectDocumentPrompt={
             canDecideNow
-              ? (doc) => handleRejectDocumentPrompt(doc)
+              ? (doc) => {
+                  const isReplacementDoc = Boolean(activeCardDoc.isReplacement);
+                  const replaceItem = isReplacementDoc
+                    ? itemsRef.current.find(
+                        (i) =>
+                          i.type_key === "document_replace" &&
+                          (i.id === doc.id ||
+                            i.subject_id === doc.id ||
+                            Boolean(i.documents?.some((d) => d.id === doc.id)))
+                      )
+                    : undefined;
+                  const repCount =
+                    replaceItem?.documents?.filter(
+                      (d) => d.is_replacement || d.label?.includes("(Replacement)")
+                    ).length ?? 0;
+                  const isSingleReplacement =
+                    Boolean(replaceItem) &&
+                    repCount <= 1 &&
+                    (replaceItem?.bound_request_ids?.length ?? 1) <= 1;
+
+                  setActiveCardDoc(null);
+                  if (replaceItem && isSingleReplacement) {
+                    handleCardRejectPrompt(replaceItem);
+                  } else {
+                    handleRejectDocumentPrompt(doc, activeCardDoc.userId);
+                  }
+                }
               : undefined
           }
-          isActionLoading={verifyDocMutation.isPending || rejectDocMutation.isPending}
+          isActionLoading={
+            verifyDocMutation.isPending ||
+            rejectDocMutation.isPending ||
+            decideMutation.isPending
+          }
         />
       ) : null}
 

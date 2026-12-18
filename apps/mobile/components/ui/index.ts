@@ -44,6 +44,7 @@ export * from './HighlightText';
 export * from './RefreshControl';
 export * from './SearchableSelect';
 export * from '../dashboard/shared';
+export * from './MotionCollapsible';
 export * from './FilterToolbar';
 export * from './ConfirmDialog';
 export * from './ToggleSwitch';

@@ -47,7 +47,8 @@ import {
   AnimatedWrench,
   AnimatedPlus,
 } from "@/components/ui/animated-icons";
-import { Button, EmptyState, useToast, ConfirmationDialog } from "@/components/ui";
+import { Breadcrumb, Button, EmptyState, useToast, ConfirmationDialog } from "@/components/ui";
+import { isRouteAllowedForRole } from "@reachinternational/permissions";
 import { DocumentViewerModal, type ViewerDocument } from "@/components/documents/DocumentViewerModal";
 import { UserEditModal } from "../UserEditModal";
 import { PasswordResetModal } from "../PasswordResetModal";
@@ -797,6 +798,52 @@ export function UserDetailClient({
   const filteredAssignments = assignments;
   const filteredAuditLogs = auditLogs;
 
+  const handleViewReplacementDoc = useCallback(
+    async (doc: UserDocument) => {
+      if (!doc.pending_replacement) return;
+      const rep = doc.pending_replacement;
+      const label =
+        doc.document_type_code === "aadhaar"
+          ? "Aadhaar Card"
+          : doc.document_type_code === "driving_license"
+            ? "Driving Licence"
+            : doc.document_type_code.replace(/_/g, " ");
+      try {
+        const res = await getDocumentViewUrlAction({
+          documentId: rep.id,
+          documentTypeCode: doc.document_type_code,
+          targetUserId: doc.user_id,
+          isStaging: true,
+        });
+        if (res.success && res.signedUrl) {
+          setActiveViewerDoc({
+            id: rep.id,
+            title: `${label} (Replacement)`,
+            url: res.signedUrl,
+            mimeType: res.mimeType || "image/jpeg",
+            fileSizeBytes: res.fileSizeBytes,
+            fileName: res.fileName,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to cached URL fallback below
+      }
+
+      if (rep.signed_url || rep.thumb_signed_url) {
+        setActiveViewerDoc({
+          id: rep.id,
+          title: `${label} (Replacement)`,
+          url: rep.signed_url || rep.thumb_signed_url || "",
+          mimeType: "image/jpeg",
+        });
+      } else {
+        toast("error", "Unable to load secure preview for this replacement document.");
+      }
+    },
+    [toast]
+  );
+
   // Document viewer handler
   const handleViewDoc = async (doc: UserDocument) => {
     try {
@@ -1030,22 +1077,18 @@ export function UserDetailClient({
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 pb-16 sm:gap-5 md:pb-8">
-      {/* ─── 1. TOP BREADCRUMB ─── */}
-      <div className="flex items-center">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[11px] text-[var(--color-mute)]">
-          <Link href="/dashboard" className="transition-colors hover:text-[var(--color-ink)]">
-            Home
-          </Link>
-          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-faint)]" aria-hidden="true" />
-          <Link href="/users" className="transition-colors hover:text-[var(--color-ink)]">
-            Users
-          </Link>
-          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--color-faint)]" aria-hidden="true" />
-          <span className="max-w-[200px] truncate font-semibold text-[var(--color-ink)] sm:max-w-[320px]">
-            {user.full_name}
-          </span>
-        </nav>
-      </div>
+      {/* ─── 1. TOP BREADCRUMB (Hidden on mobile < md, shown on tablet & desktop) ─── */}
+      <Breadcrumb
+        items={
+          isRouteAllowedForRole("/users", currentUser.role)
+            ? [
+                { label: "Users", href: "/users" },
+                { label: user.full_name },
+              ]
+            : [{ label: user.full_name }]
+        }
+        homeHref="/dashboard"
+      />
 
       {/* ─── 2. MASTER HERO BANNER CARD ─── */}
       <section className="relative overflow-hidden rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xs">
@@ -2398,21 +2441,18 @@ export function UserDetailClient({
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setActiveViewerDoc({
-                                  id: doc.pending_replacement!.id,
-                                  title: `${docType?.label || doc.document_type_code} (Replacement)`,
-                                  url: doc.pending_replacement!.signed_url || "",
-                                  mimeType: "image/jpeg",
-                                });
-                              }}
+                              onClick={() => void handleViewReplacementDoc(doc)}
                               aria-label="Preview replacement document"
                               className="h-12 w-10 shrink-0 overflow-hidden rounded border border-amber-500/40 bg-[var(--color-canvas-elevated)] cursor-zoom-in"
                             >
-                              {doc.pending_replacement.thumb_signed_url ? (
+                              {doc.pending_replacement.thumb_signed_url || doc.pending_replacement.signed_url ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
-                                  src={doc.pending_replacement.thumb_signed_url}
+                                  src={
+                                    doc.pending_replacement.thumb_signed_url ||
+                                    doc.pending_replacement.signed_url ||
+                                    ""
+                                  }
                                   alt="Replacement preview"
                                   loading="lazy"
                                   className="h-full w-full object-cover"
@@ -2430,14 +2470,7 @@ export function UserDetailClient({
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setActiveViewerDoc({
-                                      id: doc.pending_replacement!.id,
-                                      title: `${docType?.label || doc.document_type_code} (Replacement)`,
-                                      url: doc.pending_replacement!.signed_url || "",
-                                      mimeType: "image/jpeg",
-                                    });
-                                  }}
+                                  onClick={() => void handleViewReplacementDoc(doc)}
                                   className="inline-flex h-6 items-center rounded border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-2 text-[10px] font-semibold text-[var(--color-ink)] cursor-pointer"
                                 >
                                   Preview

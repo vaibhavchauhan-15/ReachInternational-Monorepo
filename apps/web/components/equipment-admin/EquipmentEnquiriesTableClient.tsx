@@ -15,8 +15,25 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FilterToolbar } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import type { EquipmentEnquiry } from "@reachinternational/types";
 import { updateEnquiryStatusAction } from "@/app/actions/equipment";
+
+function extractEnquirySearchFields(item: EquipmentEnquiry & { equipment?: any }) {
+  return [
+    item.customer_name,
+    item.company_name,
+    item.phone,
+    item.email,
+    item.project_location,
+    item.equipment?.model_name,
+    item.equipment?.model_number,
+    item.requirement_type,
+    item.status,
+    item.additional_requirements,
+  ];
+}
 
 interface EquipmentEnquiriesTableClientProps {
   enquiries: (EquipmentEnquiry & { equipment?: any })[];
@@ -34,6 +51,16 @@ export function EquipmentEnquiriesTableClient({
     (EquipmentEnquiry & { equipment?: any }) | null
   >(null);
   const [isUpdating, setIsUpdating] = useState(false);
+
+  const hybridEnquirySearch = useHybridSearch({
+    baseItems: enquiries,
+    extractSearchFields: extractEnquirySearchFields,
+    getId: (item) => item.id,
+    skipServerWhenComplete: true,
+    filterKey: currentStatus,
+  });
+
+  const displayedEnquiries = hybridEnquirySearch.displayItems;
 
   const statusTabs = [
     { key: "all", label: "All Enquiries" },
@@ -79,6 +106,20 @@ export function EquipmentEnquiriesTableClient({
         })}
       </div>
 
+      {/* Search Toolbar */}
+      <FilterToolbar
+        searchQuery={hybridEnquirySearch.searchQuery}
+        onSearchChange={hybridEnquirySearch.setSearchQuery}
+        placeholder="Search customer, company, city..."
+        searchStatusHint={
+          hybridEnquirySearch.isSearchActive
+            ? `${displayedEnquiries.length} ${displayedEnquiries.length === 1 ? "enquiry" : "enquiries"}`
+            : undefined
+        }
+        activeFilterCount={hybridEnquirySearch.searchQuery.trim() ? 1 : 0}
+        onResetFilters={() => hybridEnquirySearch.resetSearch()}
+      />
+
       {/* Table */}
       <div className="bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-2xl overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
@@ -95,19 +136,21 @@ export function EquipmentEnquiriesTableClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-hairline)]">
-              {enquiries.length === 0 ? (
+              {displayedEnquiries.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-[var(--color-mute)]">
                     <p className="font-semibold text-sm mb-1 text-[var(--color-ink)]">
                       No customer enquiries found
                     </p>
                     <p className="text-xs">
-                      Enquiries submitted through the public equipment catalogue will appear here.
+                      {hybridEnquirySearch.searchQuery.trim()
+                        ? `No enquiries matched "${hybridEnquirySearch.searchQuery.trim()}".`
+                        : "Enquiries submitted through the public equipment catalogue will appear here."}
                     </p>
                   </td>
                 </tr>
               ) : (
-                enquiries.map((item) => (
+                displayedEnquiries.map((item) => (
                   <tr
                     key={item.id}
                     className="hover:bg-[var(--color-hairline-soft-surface)]/60 transition-colors"

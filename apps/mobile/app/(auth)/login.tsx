@@ -29,7 +29,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Mail, Lock, Check, X } from '../../components/ui/icon';
-import { Input, useTheme, Text, useToast } from '../../components/ui';
+import { Alert, Input, useTheme, Text, useToast } from '../../components/ui';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { ReachLongLogo } from '../../components/branding/ReachLongLogo';
 import { useAuth } from '../../lib/auth/useAuth';
@@ -82,6 +82,7 @@ export default function LoginScreen() {
   const [savedEmailSuggestions, setSavedEmailSuggestions] = useState<string[]>([]);
   const [isEmailFocused, setIsEmailFocused] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [authError, setAuthError] = useState<{ message: string; status?: string } | null>(null);
   const isSubmittingRef = useRef(false);
 
   // Load remembered email and saved suggestions on mount
@@ -129,6 +130,7 @@ export default function LoginScreen() {
 
   const handleEmailChange = useCallback((val: string) => {
     setEmail(val);
+    setAuthError(null);
     if (fieldErrors.email) {
       setFieldErrors((prev) => ({ ...prev, email: undefined }));
     }
@@ -136,6 +138,7 @@ export default function LoginScreen() {
 
   const handlePasswordChange = useCallback((val: string) => {
     setPassword(val);
+    setAuthError(null);
     if (fieldErrors.password) {
       setFieldErrors((prev) => ({ ...prev, password: undefined }));
     }
@@ -144,6 +147,7 @@ export default function LoginScreen() {
   const handleSelectEmailSuggestion = useCallback((selectedEmail: string) => {
     haptics.select();
     setEmail(selectedEmail);
+    setAuthError(null);
     setFieldErrors((prev) => ({ ...prev, email: undefined }));
   }, []);
 
@@ -195,6 +199,7 @@ export default function LoginScreen() {
     }
 
     setFieldErrors({});
+    setAuthError(null);
     isSubmittingRef.current = true;
     setIsLoading(true);
 
@@ -204,17 +209,12 @@ export default function LoginScreen() {
       if (!result.success) {
         haptics.reject();
         const errorMsg = result.error || 'Invalid email or password.';
+        setAuthError({ message: errorMsg, status: result.status });
 
         if (result.status === 'inactive') {
           toast('error', 'Account Deactivated', errorMsg);
         } else if (result.status === 'pending') {
           toast('info', 'Pending Approval', errorMsg);
-        } else {
-          setFieldErrors({
-            email: errorMsg,
-            password: errorMsg,
-          });
-          toast('error', 'Sign In Failed', errorMsg);
         }
         return;
       }
@@ -391,14 +391,14 @@ export default function LoginScreen() {
                     borderColor: cardBorder,
                     maxWidth: isDesktop ? 460 : isTablet ? 480 : 420,
                     paddingHorizontal: isDesktop
-                      ? 28
+                      ? 30
                       : isTablet
                         ? 32
                         : isTinyScreen
                           ? 16
-                          : 22,
-                    paddingTop: isShortScreen ? 20 : 28,
-                    paddingBottom: isShortScreen ? 18 : 24,
+                          : 20,
+                    paddingTop: isShortScreen ? 20 : 26,
+                    paddingBottom: isShortScreen ? 18 : 22,
                   },
                 ]}
               >
@@ -406,28 +406,48 @@ export default function LoginScreen() {
                 {!isDesktop && (
                   <View style={styles.logoContainer}>
                     <ReachLongLogo
-                      width={isTablet ? 190 : 160}
-                      height={isTablet ? 95 : 80}
+                      width={isTablet ? 184 : isTinyScreen ? 142 : 156}
+                      height={isTablet ? 92 : isTinyScreen ? 71 : 78}
                     />
                   </View>
                 )}
 
-                {/* Card Title */}
+                {/* Card Title & Subtitle */}
                 <Text
                   variant="title"
                   style={[
                     styles.title,
                     {
                       color: isDark ? '#ffffff' : '#0f172a',
-                      marginBottom: isShortScreen ? 12 : 18,
+                      marginBottom: 4,
                     },
                   ]}
                 >
                   Welcome back
                 </Text>
+                <Text
+                  variant="caption"
+                  style={[
+                    styles.subtitle,
+                    {
+                      color: isDark ? '#a1a1aa' : '#71717a',
+                      marginBottom: isShortScreen ? 14 : 20,
+                    },
+                  ]}
+                >
+                  Sign in to access fleet operations &amp; shift logs
+                </Text>
 
                 {/* Form Controls */}
-                <View style={[styles.form, { gap: isShortScreen ? 10 : 14 }]}>
+                <View style={[styles.form, { gap: isShortScreen ? 14 : 16 }]}>
+                  {authError && (
+                    <Alert
+                      variant={authError.status === 'pending' ? 'info' : 'error'}
+                      message={authError.message}
+                      style={{ marginBottom: 2 }}
+                    />
+                  )}
+
                   {/* Email Address Field with Autofill & Suggestions */}
                   <View style={styles.inputWrapper}>
                     <Input
@@ -444,8 +464,9 @@ export default function LoginScreen() {
                       textContentType="emailAddress"
                       importantForAutofill="yes"
                       autoCorrect={false}
-                      error={fieldErrors.email}
-                      leftIcon={<Mail size={16} color={isDark ? '#9ca3af' : '#626970'} />}
+                      containerStyle={styles.noBottomMargin}
+                      error={fieldErrors.email || (authError ? true : undefined)}
+                      leftIcon={<Mail size={16} color={isDark ? '#a1a1aa' : '#71717a'} />}
                     />
 
                     {/* Non-sensitive Saved Email Autofill Suggestion Chips */}
@@ -514,17 +535,16 @@ export default function LoginScreen() {
                     autoComplete="current-password"
                     textContentType="password"
                     importantForAutofill="yes"
-                    error={fieldErrors.password}
-                    leftIcon={<Lock size={16} color={isDark ? '#9ca3af' : '#626970'} />}
+                    containerStyle={styles.noBottomMargin}
+                    error={
+                      fieldErrors.password ||
+                      (authError?.message === 'Invalid email or password.' ? true : undefined)
+                    }
+                    leftIcon={<Lock size={16} color={isDark ? '#a1a1aa' : '#71717a'} />}
                   />
 
                   {/* Remember Me & Forgot Password Row */}
-                  <View
-                    style={[
-                      styles.optionsRow,
-                      { marginBottom: isShortScreen ? 12 : 18 },
-                    ]}
-                  >
+                  <View style={styles.optionsRow}>
                     <Pressable
                       variant="toggle"
                       haptic={false}
@@ -555,7 +575,7 @@ export default function LoginScreen() {
                         {rememberMe && <Check size={12} color="#ffffff" strokeWidth={3} />}
                       </View>
                       <Text
-                        variant="body"
+                        variant="label"
                         style={[
                           styles.rememberMeText,
                           { color: isDark ? '#a1a1aa' : '#64748b' },
@@ -585,7 +605,11 @@ export default function LoginScreen() {
                     variant="buttonPrimary"
                     style={[
                       styles.signInButton,
-                      { backgroundColor: primarySkyBlue },
+                      {
+                        backgroundColor: primarySkyBlue,
+                        borderWidth: 1,
+                        borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : 'rgba(2, 132, 199, 0.12)',
+                      },
                       isLoading && styles.buttonDisabled,
                     ]}
                     onPress={handleLogin}
@@ -609,13 +633,13 @@ export default function LoginScreen() {
                     styles.cardFooter,
                     {
                       borderTopColor: isDark ? '#262626' : '#f1f5f9',
-                      marginTop: isShortScreen ? 16 : 22,
-                      paddingTop: isShortScreen ? 14 : 18,
+                      marginTop: isShortScreen ? 16 : 20,
+                      paddingTop: isShortScreen ? 14 : 16,
                     },
                   ]}
                 >
                   <Text
-                    variant="caption"
+                    variant="label"
                     style={[
                       styles.cardFooterText,
                       { color: isDark ? '#a1a1aa' : '#64748b' },
@@ -770,57 +794,67 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.08,
-        shadowRadius: 24,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.04,
+        shadowRadius: 12,
       },
       android: {
-        elevation: 5,
+        elevation: 1,
       },
+      web: {
+        boxShadow: '0 4px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04)',
+      } as any,
     }),
   },
   logoContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   title: {
+    textAlign: 'left',
+  },
+  subtitle: {
     textAlign: 'left',
   },
   form: {
     width: '100%',
   },
+  noBottomMargin: {
+    marginBottom: 0,
+  },
   inputWrapper: {
     width: '100%',
   },
   suggestionsContainer: {
-    marginTop: -4,
-    marginBottom: 6,
+    marginTop: 8,
+    marginBottom: 0,
     width: '100%',
   },
   suggestionsScroll: {
     flexDirection: 'row',
     gap: 8,
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   suggestionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 6,
+    minHeight: 36,
+    borderRadius: 8,
     borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     gap: 6,
   },
   suggestionSelectPressable: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   suggestionText: {
     maxWidth: 220,
@@ -833,18 +867,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
+    flexWrap: 'wrap',
+    gap: 8,
   },
   rememberMeContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 36,
+    minHeight: 44,
   },
   checkbox: {
-    width: 17,
-    height: 17,
-    borderRadius: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 5,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -858,11 +893,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    shadowColor: '#0284c7',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   buttonDisabled: {
     opacity: 0.65,
@@ -875,6 +905,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   cardFooterText: {},

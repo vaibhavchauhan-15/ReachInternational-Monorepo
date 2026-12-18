@@ -7,7 +7,7 @@ import Animated, {
   interpolate,
   Easing,
 } from 'react-native-reanimated';
-import { Text, HighlightText, useTheme } from '../ui';
+import { Text, HighlightText, DARK_THEME, useThemeColors } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
@@ -124,7 +124,8 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
   onOpenConflictModal,
   isLast = false,
 }) {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [isRemarksOpen, setIsRemarksOpen] = useState(false);
 
   const remarksProgress = useSharedValue(isRemarksOpen ? 1 : 0);
@@ -211,40 +212,40 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
       style={[
         styles.card,
         {
-          backgroundColor: theme.colors.canvasElevated,
+          backgroundColor: colors.canvasElevated,
           borderColor: hasConflict
-            ? isDark ? 'rgba(245, 158, 11, 0.4)' : '#f59e0b'
-            : theme.colors.hairline,
+            ? isDark ? 'rgba(245, 158, 11, 0.35)' : '#f59e0b'
+            : colors.hairline,
         },
         hasConflict && styles.conflictCardHighlight,
         isLast && styles.lastCard,
       ]}
     >
       {/* Row 1: Header (Date, Remark/Conflict Icon, Secondary Entity) */}
-      <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
+      <View style={[styles.headerRow, { borderBottomColor: colors.hairlineSoft }]}>
         <View style={styles.headerLeft}>
-          <Calendar size={14} color={theme.colors.link} />
-          <Text variant="subheading" weight="bold" style={[styles.dateText, { color: theme.colors.ink }]}>
+          <Calendar size={14} color={colors.link} />
+          <Text variant="subheading" weight="bold" style={[styles.dateText, styles.tabularNums, { color: colors.ink }]}>
             {formattedDate}
           </Text>
           {hasRemarks && (
             <Pressable
               variant="icon"
               haptic="select"
+              hitSlopToMin48
               onPress={handleToggleRemarks}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               style={styles.inlineIconBtn}
               accessibilityLabel="Toggle remarks"
             >
-              <MessageSquare size={13} color={theme.colors.link} />
+              <MessageSquare size={13} color={colors.link} />
             </Pressable>
           )}
           {hasConflict && (
             <Pressable
               variant="icon"
               haptic="select"
+              hitSlopToMin48
               onPress={handleConflictPress}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               style={styles.inlineIconBtn}
               accessibilityLabel="Conflict detected in shift"
             >
@@ -257,7 +258,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
           <Text
             variant="subheading"
             weight="bold"
-            style={[styles.secondaryTitleText, { color: theme.colors.ink }]}
+            style={[styles.secondaryTitleText, { color: colors.ink }]}
             numberOfLines={1}
           >
             {secondaryTitle}
@@ -268,16 +269,16 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
       {/* Row 2: Shift & Secondary Entity (Operator or Client) */}
       <View style={styles.metadataRow}>
         <View style={styles.shiftTagWrapper}>
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
             Shift:{' '}
           </Text>
-          <Text variant="mono" weight="bold" style={{ color: theme.colors.link }}>
+          <Text variant="mono" weight="bold" style={{ color: colors.link }}>
             {shiftCode}
           </Text>
         </View>
 
         <View style={styles.operatorWrapper}>
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
             {secondaryEntityLabel}
           </Text>
           <HighlightText
@@ -285,7 +286,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
             weight="semibold"
             text={secondaryEntityValue}
             query={searchTerm}
-            style={{ color: theme.colors.ink }}
+            style={{ color: colors.ink }}
             numberOfLines={1}
           />
         </View>
@@ -294,29 +295,28 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
       {/* Shift Entry Timestamp */}
       {Boolean(entryTimestamp) && (
         <View style={styles.timestampRow}>
-          <Clock size={11} color={theme.colors.mute} />
-          <Text variant="micro" style={{ color: theme.colors.mute }}>
+          <Clock size={11} color={colors.mute} />
+          <Text variant="micro" style={[styles.tabularNums, { color: colors.mute }]}>
             Entered: {entryTimestamp}
           </Text>
         </View>
       )}
 
-      {/* Row 3: 3 Metric Stat Boxes (M/C RT, WH, B/D) */}
-      <View style={[styles.metricsGrid, { borderTopColor: theme.colors.hairline }]}>
+      {/* Row 3: 3 Tonal Metric Stat Boxes (M/C RT, WH, B/D) — Borderless Wells */}
+      <View style={styles.metricsGrid}>
         {/* Box 1: Machine Run Time */}
         <View
           style={[
             styles.metricBox,
             {
-              backgroundColor: theme.colors.canvas,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.hairlineSoft,
             },
           ]}
         >
-          <Text variant="micro" weight="bold" style={[styles.metricLabel, { color: theme.colors.mute }]}>
+          <Text variant="micro" weight="bold" style={[styles.metricLabel, { color: colors.mute }]}>
             M/C RT
           </Text>
-          <Text variant="mono" weight="bold" style={{ color: theme.colors.link }}>
+          <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: colors.link }]}>
             {runningHoursFormatted}
           </Text>
         </View>
@@ -326,15 +326,14 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
           style={[
             styles.metricBox,
             {
-              backgroundColor: theme.colors.canvas,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.hairlineSoft,
             },
           ]}
         >
-          <Text variant="micro" weight="bold" style={[styles.metricLabel, { color: theme.colors.mute }]}>
+          <Text variant="micro" weight="bold" style={[styles.metricLabel, { color: colors.mute }]}>
             WH
           </Text>
-          <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+          <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: colors.ink }]}>
             {workingHoursFormatted}
           </Text>
         </View>
@@ -344,8 +343,9 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
           style={[
             styles.metricBox,
             {
-              backgroundColor: theme.colors.canvas,
-              borderColor: theme.colors.hairline,
+              backgroundColor: breakdownHours > 0
+                ? isDark ? 'rgba(244, 63, 94, 0.12)' : 'rgba(244, 63, 94, 0.08)'
+                : colors.hairlineSoft,
             },
           ]}
         >
@@ -354,7 +354,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
             weight="bold"
             style={[
               styles.metricLabel,
-              { color: breakdownHours > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute },
+              { color: breakdownHours > 0 ? (isDark ? '#f87171' : '#ee0000') : colors.mute },
             ]}
           >
             B/D
@@ -362,9 +362,12 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
           <Text
             variant="mono"
             weight="bold"
-            style={{
-              color: breakdownHours > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute,
-            }}
+            style={[
+              styles.tabularNums,
+              {
+                color: breakdownHours > 0 ? (isDark ? '#f87171' : '#ee0000') : colors.mute,
+              },
+            ]}
           >
             {breakdownHoursFormatted}
           </Text>
@@ -373,7 +376,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
 
       {/* Row 4: Remarks / Stoppage expandable toggle */}
       {(hasRemarks || hasStoppage) && (
-        <View style={[styles.remarksToggleSection, { borderTopColor: theme.colors.hairline }]}>
+        <View style={[styles.remarksToggleSection, { borderTopColor: colors.hairlineSoft }]}>
           <Pressable
             variant="ghost"
             haptic="select"
@@ -381,8 +384,8 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
             style={styles.remarksToggleBtn}
             accessibilityLabel={isRemarksOpen ? 'Hide remarks details' : 'View remarks details'}
           >
-            <MessageSquare size={12} color={theme.colors.link} />
-            <Text variant="caption" weight="semibold" style={{ color: theme.colors.link }}>
+            <MessageSquare size={12} color={colors.link} />
+            <Text variant="caption" weight="semibold" style={{ color: colors.link }}>
               {isRemarksOpen
                 ? 'Hide Details'
                 : hasStoppage
@@ -390,7 +393,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
                 : 'View Remark'}
             </Text>
             <Animated.View style={remarksChevronAnimatedStyle}>
-              <ChevronDown size={11} color={theme.colors.link} />
+              <ChevronDown size={11} color={colors.link} />
             </Animated.View>
           </Pressable>
 
@@ -401,8 +404,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
                   style={[
                     styles.remarkCallout,
                     {
-                      backgroundColor: theme.colors.canvas,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.hairlineSoft,
                     },
                   ]}
                 >
@@ -410,7 +412,7 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
                     variant="caption"
                     text={log.remarks || ''}
                     query={searchTerm}
-                    style={{ color: theme.colors.ink, fontStyle: 'italic' }}
+                    style={{ color: colors.ink, fontStyle: 'italic' }}
                   />
                 </View>
               )}
@@ -420,16 +422,15 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
                   style={[
                     styles.stoppageCallout,
                     {
-                      backgroundColor: theme.colors.canvas,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.hairlineSoft,
                     },
                   ]}
                 >
                   <View style={styles.stoppageHeader}>
                     <AlertTriangle size={12} color="#f59e0b" />
-                    <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+                    <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
                       Total Stoppage:{' '}
-                      <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+                      <Text variant="mono" weight="bold" style={{ color: colors.ink }}>
                         {breakdownHoursFormatted}
                       </Text>
                     </Text>
@@ -437,8 +438,8 @@ export const RunningLogShiftCard = React.memo<RunningLogShiftCardProps>(function
 
                   {Boolean(log.breakdown_start_time || log.breakdown_end_time) && (
                     <View style={styles.stoppageTimingRow}>
-                      <Clock size={11} color={theme.colors.link} />
-                      <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+                      <Clock size={11} color={colors.link} />
+                      <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
                         {log.breakdown_start_time || '00:00'} → {log.breakdown_end_time || '00:00'}
                       </Text>
                     </View>
@@ -533,18 +534,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacingNumeric.xs,
-    borderTopWidth: 1,
-    paddingTop: spacingNumeric.xs + 2,
-    marginTop: 2,
+    marginTop: spacingNumeric.xs,
   },
   metricBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacingNumeric.xs + 1,
+    paddingVertical: spacingNumeric.xs + 2,
     paddingHorizontal: 4,
     borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
   },
   metricLabel: {
     marginBottom: 2,
@@ -566,14 +567,12 @@ const styles = StyleSheet.create({
     gap: spacingNumeric.xs,
   },
   remarkCallout: {
-    padding: spacingNumeric.sm,
+    padding: spacingNumeric.sm + 2,
     borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
   },
   stoppageCallout: {
-    padding: spacingNumeric.sm,
+    padding: spacingNumeric.sm + 2,
     borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
     gap: 4,
   },
   stoppageHeader: {

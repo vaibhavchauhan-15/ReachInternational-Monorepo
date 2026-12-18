@@ -28,6 +28,7 @@ export function OperationsClient({ userRole, children }: OperationsClientProps) 
     <div className="w-full flex flex-col gap-4 sm:gap-6">
       <OperationsHeader
         title="Today's Shift Logs"
+        breadcrumbs={[{ label: "Operations" }]}
         onAssignOperator={canAssign ? handleAssignOperator : undefined}
         onOpenPrintModal={handleOpenPrintModal}
       />

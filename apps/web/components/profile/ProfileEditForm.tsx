@@ -373,7 +373,7 @@ export function ProfileEditForm({
             const ext = docItem.file.name.split(".").pop()?.toLowerCase() || "bin";
             const storagePath = `documents/${user.id}/${docCode}_pending_${Date.now()}.${ext}`;
 
-            await uploadFileWithProgress(
+            const uploadedStoragePath = await uploadFileWithProgress(
               "user_files",
               storagePath,
               docItem.file,
@@ -383,7 +383,7 @@ export function ProfileEditForm({
             );
 
             pendingDocumentsPayload[docCode] = {
-              storage_path: storagePath,
+              storage_path: uploadedStoragePath || storagePath,
               file_name: docItem.file.name,
               file_size_bytes: docItem.file.size,
               mime_type: docItem.file.type,

@@ -77,8 +77,8 @@ The purpose of ReachInternational's Accessibility Testing standards is to guaran
 
 ## 5. Recommended Tools
 
-- **axe-core / Playwright Axe (`@axe-core/playwright`)**: Automated WCAG 2.2 AA audit in `apps/web/e2e/05-accessibility-axe.spec.ts` (`pnpm qa:a11y`)
-- **Lighthouse CI**: Comprehensive accessibility score auditing ($\ge 90$, `pnpm qa:lighthouse`)
+- **axe-core / Playwright Axe (`@axe-core/playwright`)**: Automated WCAG 2.2 AA audit in `apps/web/e2e/05-accessibility-axe.spec.ts` (`pnpm qa:a11y`) across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`375×812`) in Light & Dark modes, including keyboard `Tab`/`Shift+Tab`/`Escape` modal focus trapping & return, `aria-invalid`/`role="alert"` validation checks, and touch-target geometry.
+- **Lighthouse CI (Conditional Stage 5 Gate)**: Audits Performance, Accessibility (`>= 0.90`), Best Practices (`>= 0.90`), SEO (`>= 0.90`), `CLS <= 0.1`, and `LCP <= 2500ms` via `pnpm qa:lighthouse` (`apps/web/lighthouserc.cjs`). Mandatory when public marketing/auth routes change or during `pnpm qa:ui:full` / `pnpm qa:l2` / `pnpm qa:l3`; skipped on minor internal operational route edits in the fast loop.
 - **Screen Readers**: VoiceOver (macOS/iOS), TalkBack (Android), NVDA (Windows)
 - **Contrast Checkers**: WebAIM Contrast Checker or browser DevTools color picker
 

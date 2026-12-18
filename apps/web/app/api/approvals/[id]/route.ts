@@ -4,6 +4,7 @@ import {
   authenticateApprovalsRequest,
   NO_CACHE_HEADERS,
 } from "@/lib/server/approvals-auth";
+import { isValidUuid, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,12 @@ export async function GET(
     }
 
     const { id } = await params;
+    if (!isValidUuid(id)) {
+      return NextResponse.json(
+        { error: "Invalid approval request identifier." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
     const { data, error } = await getApprovalDetailDAL(id, {
       id: auth.user.id,
       role: auth.user.role,
@@ -42,7 +49,6 @@ export async function GET(
 
     return NextResponse.json(data, { headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("GET /api/approvals/[id]", err, "Failed to load approval detail.");
   }
 }

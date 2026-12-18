@@ -100,7 +100,10 @@ Data tables in `apps/web` (`/machines`, `/operations`, `/service`, `/finance`, `
 
 ## 7. Recommended Tools
 
-- **Playwright Responsive & Visual Suites**: `apps/web/e2e/04-responsive-and-themes.spec.ts` (all 8 viewports × Light/Dark themes) & `apps/web/e2e/07-visual-regression.spec.ts` (`@visual`, never modify approved baselines to hide regressions).
+- **Stage 3 Risk-Tiered Visual Verification**:
+  - **Fast Mode (Every UI Edit — `QA_CAPTURE_SCREENSHOTS=1` / `pnpm qa:ui`)**: Captures Playwright screenshots into `reports/ui-qa-screenshots/` across Mobile (`320×568`, `375×812`), Tablet (`768×1024`), and Desktop (`1440×900`) in Light & Dark modes, verifying `DESIGN.md` Geist tokens, alignment, typography, zero broken images, zero clipping, and zero horizontal overflow **without** noisy pixel-diff failures on dynamic DB pages.
+  - **Release Mode (`pnpm qa:visual` / `QA_RUN_VISUAL=1`)**: Runs strict pixel snapshot baseline comparisons (`apps/web/e2e/07-visual-regression.spec.ts`) on stable shell/auth baselines; never pass `--update-snapshots` or relax thresholds to hide regressions.
+- **Playwright Responsive & Visual Suites**: `apps/web/e2e/04-responsive-and-themes.spec.ts` (all 8 viewports × Light/Dark themes; supports `QA_VIEWPORT_TIER=fast|all` and `QA_ROUTES=...`) & `apps/web/e2e/07-visual-regression.spec.ts` (`@visual`).
 - **Node-based Style & Typography Audits**: `node scripts/check-typography.mjs` and `node scripts/test-touch-haptics.mjs`.
 
 ---

@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import { haptics } from "@/lib/haptics";
+
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   AnimatedSearch,
   AnimatedSlidersHorizontal,
@@ -14,8 +16,12 @@ export interface FilterToolbarProps {
   searchQuery: string;
   /** Function to update search query */
   onSearchChange: (value: string) => void;
+  /** Optional callback fired on Escape/Clear click cleanly after resetting query */
+  onClearSearch?: () => void;
   /** Search input placeholder text */
   placeholder?: string;
+  /** Accessible label for screen readers (defaults to placeholder) */
+  searchAriaLabel?: string;
   /** Number of active filters (excluding default state) */
   activeFilterCount?: number;
   /** Callback when "Reset / Clear filters" is clicked */
@@ -26,6 +32,10 @@ export interface FilterToolbarProps {
   children?: React.ReactNode;
   /** Optional default state for filter panel open/closed */
   defaultOpen?: boolean;
+  /** Visual density variant (`compact` for nested/tab toolbars, `default` for full directories) */
+  variant?: "default" | "compact";
+  /** Optional subtle right-aligned inline hint/status inside search bar (e.g. match count or "Syncing...") */
+  searchStatusHint?: string;
   /** Custom class name for outer card wrapper */
   className?: string;
   /** Custom class name for search input */
@@ -34,21 +44,28 @@ export interface FilterToolbarProps {
   onSubmitSearch?: (e: React.FormEvent) => void;
   /** Whether search query or filter is actively loading/debouncing */
   isLoading?: boolean;
+  /** Optional ref forwarded to the underlying search `<input>` */
+  inputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export function FilterToolbar({
   searchQuery,
   onSearchChange,
+  onClearSearch,
   placeholder = "Search...",
+  searchAriaLabel,
   activeFilterCount = 0,
   onResetFilters,
   actions,
   children,
   defaultOpen = false,
+  variant = "default",
+  searchStatusHint,
   className = "",
   inputClassName = "",
   onSubmitSearch,
   isLoading = false,
+  inputRef,
 }: FilterToolbarProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen);
@@ -58,6 +75,8 @@ export function FilterToolbar({
   }
   const [allowOverflow, setAllowOverflow] = useState(defaultOpen);
   const panelRef = useRef<HTMLDivElement>(null);
+  const localInputRef = useRef<HTMLInputElement>(null);
+  const resolvedInputRef = inputRef ?? localInputRef;
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterIconRef = useRef<any>(null);
   const resetIconRef = useRef<any>(null);
@@ -91,7 +110,25 @@ export function FilterToolbar({
     if (onSubmitSearch) onSubmitSearch(e);
   };
 
+  const handleClear = useCallback(() => {
+    haptics.tap();
+    onSearchChange("");
+    onClearSearch?.();
+    resolvedInputRef.current?.focus();
+  }, [onSearchChange, onClearSearch, resolvedInputRef]);
+
+  const handleInputKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Escape" && searchQuery) {
+        e.preventDefault();
+        handleClear();
+      }
+    },
+    [searchQuery, handleClear]
+  );
+
   const toggleOpen = () => {
+    haptics.tap();
     setIsOpen((prev) => {
       const next = !prev;
       if (!next) setAllowOverflow(false);
@@ -99,14 +136,18 @@ export function FilterToolbar({
     });
   };
 
+  const isCompact = variant === "compact";
+
   return (
     <div
-      className={`relative ${isOpen ? "z-20" : "z-10"} p-3 sm:p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs transition-shadow duration-200 ${className}`}
+      className={`relative ${isOpen ? "z-20" : "z-10"} ${
+        isCompact ? "p-2 sm:p-2.5" : "p-3 sm:p-3.5"
+      } rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs transition-shadow duration-200 ${className}`}
     >
       {/* Top Toolbar Row: Search Input + Filter Toggle Button + Actions */}
-      <form onSubmit={handleFormSubmit} className="flex items-center gap-2 sm:gap-2.5">
+      <form onSubmit={handleFormSubmit} className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5">
         {/* Instant Search Input Bar */}
-        <div className="relative flex-1 group">
+        <div className="relative flex-1 min-w-0 group">
           {isLoading ? (
             <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-ink)] pointer-events-none flex items-center justify-center">
               <svg
@@ -114,6 +155,7 @@ export function FilterToolbar({
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
+                aria-hidden="true"
               >
                 <circle
                   className="opacity-25"
@@ -137,26 +179,42 @@ export function FilterToolbar({
             />
           )}
           <input
+            ref={resolvedInputRef}
             type="text"
+            aria-label={searchAriaLabel || placeholder}
             placeholder={placeholder}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            className={`w-full h-11 lg:h-9 pl-9 pr-8 text-[16px] sm:text-xs placeholder:text-[11px] sm:placeholder:text-xs rounded-lg border bg-[var(--color-canvas)] text-[var(--color-ink)] placeholder-[var(--color-mute)] focus:outline-none focus:border-[var(--color-ink)] focus:ring-1 focus:ring-[var(--color-ink)]/20 transition-all ${
+            onKeyDown={handleInputKeyDown}
+            className={`w-full h-11 lg:h-9 pl-9 ${
+              searchStatusHint ? "pr-10 sm:pr-24" : "pr-10"
+            } text-[16px] sm:text-xs placeholder:text-[11px] sm:placeholder:text-xs rounded-lg border bg-[var(--color-canvas)] text-[var(--color-ink)] placeholder-[var(--color-mute)] focus:outline-none focus:border-[var(--color-ink)] focus:ring-1 focus:ring-[var(--color-ink)]/20 transition-all ${
               isLoading
                 ? "border-[var(--color-ink)]/40 ring-1 ring-[var(--color-ink)]/10"
                 : "border-[var(--color-hairline)]"
             } ${inputClassName}`}
           />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onSearchChange("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-              title="Clear search query"
-            >
-              <AnimatedX size={14} />
-            </button>
-          )}
+          <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+            {searchStatusHint && (
+              <span
+                aria-live="polite"
+                className="text-[10px] font-mono font-medium text-[var(--color-mute)] select-none pointer-events-none hidden sm:inline"
+              >
+                {searchStatusHint}
+              </span>
+            )}
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={handleClear}
+                aria-label="Clear search query"
+                className="p-1.5 sm:p-0.5 rounded-full hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
+                title="Clear search query (Esc)"
+              >
+                <AnimatedX size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Filter Toggle Button */}
@@ -170,8 +228,8 @@ export function FilterToolbar({
             aria-controls="filter-panel-content"
             className={`flex items-center gap-1.5 px-3 h-11 lg:h-9 rounded-lg border text-xs font-semibold motion-press shrink-0 select-none cursor-pointer ${
               isOpen || activeFilterCount > 0
-                ? "bg-[#0284c7] text-white border-[#0284c7] shadow-xs hover:bg-[#0369a1]"
-                : "bg-[var(--color-canvas)] text-[var(--color-ink)] border-[var(--color-hairline)] hover:border-[#0284c7]/40 hover:text-[#0284c7] hover:bg-[var(--color-hairline-soft-surface)]"
+                ? "bg-[#0369a1] text-white border-[#0369a1] shadow-xs hover:bg-[#075985]"
+                : "bg-[var(--color-canvas)] text-[var(--color-ink)] border-[var(--color-hairline)] hover:border-[#0284c7]/40 hover:text-[#0369a1] hover:bg-[var(--color-hairline-soft-surface)]"
             }`}
           >
             <AnimatedSlidersHorizontal ref={filterIconRef as any} size={14} className="shrink-0" />
@@ -180,8 +238,8 @@ export function FilterToolbar({
               <span
                 className={`flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full text-[10px] font-bold transition-colors animate-in fade-in-0 zoom-in-95 duration-200 ${
                   isOpen || activeFilterCount > 0
-                    ? "bg-white text-[#0284c7]"
-                    : "bg-[#0284c7] text-white"
+                    ? "bg-white text-[#0369a1]"
+                    : "bg-[#0369a1] text-white"
                 }`}
               >
                 {activeFilterCount}
@@ -201,7 +259,10 @@ export function FilterToolbar({
         {activeFilterCount > 0 && onResetFilters && (
           <button
             type="button"
-            onClick={onResetFilters}
+            onClick={() => {
+              haptics.tap();
+              onResetFilters();
+            }}
             onMouseEnter={() => resetIconRef.current?.startAnimation?.()}
             onMouseLeave={() => resetIconRef.current?.stopAnimation?.()}
             className="flex items-center gap-1 px-2.5 h-11 lg:h-9 rounded-lg text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] motion-press shrink-0 cursor-pointer animate-in fade-in-0 zoom-in-95 duration-200"

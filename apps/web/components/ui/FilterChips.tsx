@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { AnimatedX, AnimatedRotateCcw } from "./animated-icons";
@@ -58,7 +60,10 @@ export function FilterChips({ chips, onClearAll, className = "" }: FilterChipsPr
                 <span className="truncate max-w-[140px]">{chip.valueLabel}</span>
                 <button
                   type="button"
-                  onClick={chip.onRemove}
+                  onClick={() => {
+                    haptics.tap();
+                    chip.onRemove();
+                  }}
                   className="hover:bg-sky-500/20 rounded p-0.5 transition-colors cursor-pointer"
                   aria-label={`Remove ${chip.label} filter`}
                 >
@@ -71,7 +76,10 @@ export function FilterChips({ chips, onClearAll, className = "" }: FilterChipsPr
           {onClearAll && chips.length > 1 && (
             <button
               type="button"
-              onClick={onClearAll}
+              onClick={() => {
+                haptics.tap();
+                onClearAll();
+              }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-[var(--color-mute)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer ml-1"
             >
               <AnimatedRotateCcw size={11} />

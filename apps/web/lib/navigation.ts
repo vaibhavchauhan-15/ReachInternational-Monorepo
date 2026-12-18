@@ -9,6 +9,23 @@
 const SESSION_KEY = "reach_app_nav_history";
 const MAX_HISTORY = 25;
 
+/**
+ * Resolves shared NAV_ITEMS alias paths directly to their canonical Web routes
+ * so clicking or prefetching skips redundant edge redirects.
+ */
+export function resolveWebCanonicalHref(href: string): string {
+  switch (href) {
+    case "/hiring":
+      return "/hiring/jobs";
+    case "/marketing":
+      return "/marketing/equipment";
+    case "/rfq":
+      return "/admin/sales/rfq";
+    default:
+      return href;
+  }
+}
+
 export interface NavHistoryEntry {
   pathname: string;
   search: string;
@@ -49,6 +66,15 @@ export function resolveParentRoute(pathname: string): string {
   }
 
   // Settings sub-routes
+  if (path.startsWith("/settings/account/")) {
+    return "/settings/account";
+  }
+  if (path.startsWith("/settings/preference/")) {
+    return "/settings/preference";
+  }
+  if (path.startsWith("/settings/aboutapp/")) {
+    return "/settings/aboutapp";
+  }
   if (path.startsWith("/settings/")) {
     return "/settings";
   }

@@ -15,7 +15,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeSelector, useSetThemeMode, LIGHT_THEME, DARK_THEME } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Icon as CanonicalIcon } from '../ui/icon';
 import { AppModal } from '../ui/AppModal';
@@ -58,7 +58,9 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
   onClose,
   userRole = 'admin',
 }) => {
-  const { theme, isDark, setMode } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, isOpen) ?? LIGHT_THEME.colors;
+  const isDark = useThemeSelector((t) => t.colors === DARK_THEME.colors, isOpen) ?? false;
+  const setMode = useSetThemeMode();
   const { signOut } = useAuth();
   const { hapticsEnabled, setHapticsEnabled } = usePreferences();
   const { toast } = useToast();
@@ -271,13 +273,13 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                 styles.closeBtn,
                 {
                   backgroundColor: isDark ? '#262626' : '#f4f4f5',
-                  borderColor: theme.colors.hairline,
+                  borderColor: colors.hairline,
                 },
               ]}
               accessibilityRole="button"
               accessibilityLabel="Close quick access palette"
             >
-              <X size={16} color={theme.colors.mute} />
+              <X size={16} color={colors.mute} />
             </Touchable>
           </View>
 
@@ -294,17 +296,17 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                   style={[
                     styles.emptyIconCircle,
                     {
-                      backgroundColor: theme.colors.canvas,
-                      borderColor: theme.colors.hairline,
+                      backgroundColor: colors.canvas,
+                      borderColor: colors.hairline,
                     },
                   ]}
                 >
-                  <CanonicalIcon icon={Search} variant="subheading" color={theme.colors.mute} />
+                  <CanonicalIcon icon={Search} variant="subheading" color={colors.mute} />
                 </View>
-                <Text variant="heading" style={[styles.emptyTitle, { color: theme.colors.ink }]}>
+                <Text variant="heading" style={[styles.emptyTitle, { color: colors.ink }]}>
                   No matching destinations
                 </Text>
-                <Text variant="body" style={[styles.emptySubtitle, { color: theme.colors.mute }]}>
+                <Text variant="body" style={[styles.emptySubtitle, { color: colors.mute }]}>
                   No authorized pages or actions matched "{debouncedSearch || search}". Try searching for machines, theme, shift entry, or password.
                 </Text>
                 <View style={styles.emptyActionRow}>
@@ -314,13 +316,13 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                     style={[
                       styles.clearSearchBtn,
                       {
-                        backgroundColor: theme.colors.canvas,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: colors.canvas,
+                        borderColor: colors.hairline,
                       },
                     ]}
                   >
-                    <CanonicalIcon icon={X} variant="caption" color={theme.colors.ink} />
-                    <Text variant="label" style={{ color: theme.colors.ink }}>
+                    <CanonicalIcon icon={X} variant="caption" color={colors.ink} />
+                    <Text variant="label" style={{ color: colors.ink }}>
                       Clear Search
                     </Text>
                   </Touchable>
@@ -339,7 +341,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                         weight="bold"
                         style={[
                           styles.categoryLabel,
-                          { color: theme.colors.mute },
+                          { color: colors.mute },
                         ]}
                       >
                         {category.toUpperCase()}
@@ -348,7 +350,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                         variant="micro"
                         style={[
                           styles.categoryCount,
-                          { color: theme.colors.mute },
+                          { color: colors.mute },
                         ]}
                       >
                         {items.length}
@@ -359,8 +361,8 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                       style={[
                         styles.categoryCard,
                         {
-                          backgroundColor: theme.colors.canvas,
-                          borderColor: theme.colors.hairline,
+                          backgroundColor: colors.canvas,
+                          borderColor: colors.hairline,
                         },
                       ]}
                     >
@@ -377,10 +379,10 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                             style={[
                               styles.itemRow,
                               isSelected && {
-                                backgroundColor: theme.colors.hairlineSoft,
+                                backgroundColor: colors.hairlineSoft,
                               },
                               !isLast && {
-                                borderBottomColor: theme.colors.hairlineSoft,
+                                borderBottomColor: colors.hairlineSoft,
                                 borderBottomWidth: 1,
                               },
                             ]}
@@ -390,16 +392,16 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                                 styles.iconContainer,
                                 {
                                   backgroundColor: isSelected
-                                    ? theme.colors.hairline
-                                    : theme.colors.hairlineSoft,
-                                  borderColor: theme.colors.hairline,
+                                    ? colors.hairline
+                                    : colors.hairlineSoft,
+                                  borderColor: colors.hairline,
                                 },
                               ]}
                             >
                               <CanonicalIcon
                                 icon={Icon as any}
                                 variant="subheading"
-                                color={theme.colors.ink}
+                                color={colors.ink}
                               />
                             </View>
 
@@ -410,7 +412,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                                     variant="micro"
                                     style={[
                                       styles.breadcrumbText,
-                                      { color: theme.colors.mute },
+                                      { color: colors.mute },
                                     ]}
                                     numberOfLines={1}
                                   >
@@ -423,7 +425,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                                 variant="subheading"
                                 style={[
                                   styles.itemTitle,
-                                  { color: theme.colors.ink },
+                                  { color: colors.ink },
                                 ]}
                                 numberOfLines={1}
                               >
@@ -435,7 +437,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                                   variant="caption"
                                   style={[
                                     styles.itemSubtitle,
-                                    { color: theme.colors.mute },
+                                    { color: colors.mute },
                                   ]}
                                   numberOfLines={1}
                                 >
@@ -447,7 +449,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
                             <CanonicalIcon
                               icon={ChevronRight}
                               variant="caption"
-                              color={theme.colors.mute}
+                              color={colors.mute}
                             />
                           </Touchable>
                         );
@@ -474,7 +476,7 @@ export const MobileCommandPalette: React.FC<MobileCommandPaletteProps> = ({
         cancelText="Cancel"
         variant="danger"
         isLoading={isSigningOut}
-        icon={<LogOut size={22} color={theme.colors.error} />}
+        icon={<LogOut size={22} color={colors.error} />}
       />
     </>
   );

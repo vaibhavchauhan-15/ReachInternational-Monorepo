@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { checkRateLimitAsync } from "@/lib/security/rate-limiter";
+import { noCacheJson } from "@/lib/security/http";
 import { DOC_UPLOAD, isDocType, DOCUMENT_ERROR_MESSAGES } from "@reachinternational/utils";
 import crypto from "node:crypto";
+
+export const dynamic = "force-dynamic";
 
 const RATE_LIMIT_REPLACE = {
   windowMs: 60 * 60 * 1000, // 1 hour
@@ -35,7 +38,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     // Verify user is active
@@ -46,7 +49,7 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     if (profileErr || !userProfile || userProfile.status !== "active") {
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Only active user accounts can request document replacements." },
         { status: 403 }
       );
@@ -59,7 +62,7 @@ export async function POST(req: NextRequest) {
     );
 
     if (!rateLimitResult.success) {
-      return NextResponse.json(
+      return noCacheJson(
         {
           error: "Too Many Requests",
           message: "Replacement upload limit reached. Maximum 10 requests per hour.",
@@ -76,13 +79,13 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+      return noCacheJson({ error: "Invalid JSON payload" }, { status: 400 });
     }
 
     const { docType } = body as { docType?: unknown };
 
     if (!isDocType(docType)) {
-      return NextResponse.json(
+      return noCacheJson(
         { error: DOCUMENT_ERROR_MESSAGES.INVALID_DOC_TYPE },
         { status: 400 }
       );
@@ -104,7 +107,7 @@ export async function POST(req: NextRequest) {
 
     if (mainResult.error || !mainResult.data) {
       console.error("[ReplacementUploadUrl] Main file sign error:", mainResult.error);
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Failed to generate main document upload URL." },
         { status: 500 }
       );
@@ -112,13 +115,13 @@ export async function POST(req: NextRequest) {
 
     if (thumbResult.error || !thumbResult.data) {
       console.error("[ReplacementUploadUrl] Thumbnail sign error:", thumbResult.error);
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Failed to generate thumbnail upload URL." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       uploadId,
       docType,
@@ -136,6 +139,6 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error("[ReplacementUploadUrl] Fatal error:", errorMsg);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return noCacheJson({ error: "Internal server error" }, { status: 500 });
   }
 }

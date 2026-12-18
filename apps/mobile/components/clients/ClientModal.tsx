@@ -133,6 +133,7 @@ export const ClientModal: React.FC<ClientModalProps> = ({
   const { theme, isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const isDesktop = windowWidth >= 768;
+  const monoInputStyle = useTypeStyle('mono');
 
   return (
     <AppModal
@@ -190,7 +191,7 @@ export const ClientModal: React.FC<ClientModalProps> = ({
                 <Input
                   value={editingClient.client_id || editingClient.code}
                   editable={false}
-                  style={[styles.modalInput, useTypeStyle('mono'), { borderColor: theme.colors.hairline, color: theme.colors.mute, backgroundColor: theme.colors.canvas, minHeight: 44 }]}
+                  style={[styles.modalInput, monoInputStyle, { borderColor: theme.colors.hairline, color: theme.colors.mute, backgroundColor: theme.colors.canvas, minHeight: 44 }]}
                 />
               </View>
             )}

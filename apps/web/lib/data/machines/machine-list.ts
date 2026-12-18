@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/dal";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
+import { buildSmartSearchTokenClauses } from "@reachinternational/utils";
 import type { Machine } from "@/lib/types/database";
 
 export interface MachineListParams {
@@ -30,10 +31,13 @@ export interface MachineListResponse {
 const MACHINE_LIST_COLUMNS = `
   id,
   machine_id,
+  machine_name,
   model,
   serial_number,
   year_of_mfg,
   manufacturer,
+  city,
+  state,
   current_supervisor_id,
   supervisor_ids,
   hour_meter,
@@ -203,13 +207,15 @@ const getCachedMachineList = unstable_cache(
       );
     }
 
-    // Full-fleet search across trigram-indexed columns (machine_id, model, serial_number only)
+    // Full-fleet search across trigram-indexed columns with 1-char prefix fast path and multi-token AND
     if (search) {
-      const s = search.replace(/[,()"\\]/g, "").trim();
-      if (s) {
-        query = query.or(
-          `machine_id.ilike.%${s}%,model.ilike.%${s}%,serial_number.ilike.%${s}%`
-        );
+      const clauses = buildSmartSearchTokenClauses(
+        search,
+        ["machine_id", "machine_name", "model", "serial_number", "manufacturer", "city", "state"],
+        { prefixColumns: ["machine_id", "model", "serial_number"] }
+      );
+      for (const clause of clauses) {
+        query = query.or(clause);
       }
     }
 

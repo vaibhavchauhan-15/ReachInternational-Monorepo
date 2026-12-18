@@ -4,6 +4,7 @@ import {
   authenticateApprovalsRequest,
   NO_CACHE_HEADERS,
 } from "@/lib/server/approvals-auth";
+import { isValidUuid, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,19 @@ export async function POST(
     }
 
     const { id } = await params;
-    const body = (await req.json()) as Record<string, unknown>;
+    if (!isValidUuid(id)) {
+      return NextResponse.json(
+        { error: "Invalid approval request identifier." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Invalid JSON request body." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
     // ⚡ Pass pre-authenticated user — eliminates double auth (saves ~200-400ms)
     const result = await decideApprovalAction(
       { ...body, request_id: id },
@@ -54,7 +67,6 @@ export async function POST(
 
     return NextResponse.json(result.data, { headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("POST /api/approvals/[id]/decide", err, "Failed to record decision.");
   }
 }

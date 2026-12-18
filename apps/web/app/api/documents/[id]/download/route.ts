@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUserOrNull } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
+import { isValidUuid, NO_CACHE_HEADERS, noCacheJson } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +13,17 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json({ error: "Document ID is required" }, { status: 400 });
+    if (!isValidUuid(id)) {
+      return noCacheJson({ error: "Valid Document ID is required" }, { status: 400 });
     }
 
     // 1. Authenticate user cleanly without triggering Next.js redirect
     const user = await getCurrentUserOrNull();
     if (!user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
     if (user.status !== "active") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return noCacheJson({ error: "Forbidden" }, { status: 403 });
     }
 
     const session = { userId: user.id };
@@ -33,11 +34,11 @@ export async function GET(
     const { data: doc, error: docError } = await supabase
       .from("user_documents")
       .select("id, user_id, document_type_code, storage_path, mime_type, file_size_bytes, file_name")
-      .eq("id", id)
+      .eq("id", id.trim())
       .maybeSingle();
 
     if (docError || !doc) {
-      return NextResponse.json({ error: "Document not found" }, { status: 404 });
+      return noCacheJson({ error: "Document not found" }, { status: 404 });
     }
 
     // 3. Authorization check: owner or privileged role
@@ -45,7 +46,7 @@ export async function GET(
     const isPrivileged = ["super_admin", "admin", "hr"].includes(role);
 
     if (!isOwner && !isPrivileged) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return noCacheJson({ error: "Forbidden" }, { status: 403 });
     }
 
     // 4. Download file binary via admin client from Supabase storage
@@ -63,10 +64,10 @@ export async function GET(
         });
 
       if (urlData?.signedUrl) {
-        return NextResponse.redirect(urlData.signedUrl);
+        return NextResponse.redirect(urlData.signedUrl, { headers: NO_CACHE_HEADERS });
       }
 
-      return NextResponse.json(
+      return noCacheJson(
         { error: "Failed to download document from storage" },
         { status: 500 }
       );
@@ -120,7 +121,7 @@ export async function GET(
     });
   } catch (err: unknown) {
     console.error("[DocumentDownloadAPI] Exception during document download:", err);
-    return NextResponse.json(
+    return noCacheJson(
       { success: false, error: "Failed to download document. Please try again." },
       { status: 500 }
     );

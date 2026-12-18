@@ -8,7 +8,7 @@ import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-mon
 import type { User } from "@/lib/types/database";
 import { MonitorRowMenu } from "./monitor/MonitorRowMenu";
 import { ShiftBadge } from "./monitor/ShiftBadge";
-import { formatTime } from "@/lib/operations/monitor-format";
+import { formatTime, getMonitorRowFlags } from "@/lib/operations/monitor-format";
 
 export interface TodayShiftMonitorCardProps {
   row: TodayShiftMonitorRow;
@@ -36,12 +36,7 @@ export function TodayShiftMonitorCard({
   selectedDate,
   operators = [],
 }: TodayShiftMonitorCardProps) {
-  const isUnassigned = row.status === "unassigned" || !row.operator_id;
-  const isEntered = row.status === "entered";
-  const isBreakdown = row.machine_health_status === "breakdown";
-  const isMaintenance =
-    row.machine_health_status === "under_maintenance" ||
-    row.machine_status === "under_maintenance";
+  const { isUnassigned, isEntered, isBreakdown, isMaintenance } = getMonitorRowFlags(row);
 
 
   return (
@@ -51,20 +46,22 @@ export function TodayShiftMonitorCard({
           onInitiateAssign(row);
         }
       }}
-      className={`rounded-lg border bg-[var(--color-canvas-elevated)] p-3 space-y-2 transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+      className={`rounded-xl border border-[var(--color-hairline)] border-l-[3px] bg-[var(--color-canvas-elevated)] p-3.5 space-y-2 transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
         isUnassigned
           ? "cursor-pointer hover:border-[var(--color-ink)]/30 active:scale-[0.98] motion-reduce:active:scale-100"
           : ""
       } ${
         isEntered
-          ? "border-sky-500/30 bg-sky-500/[0.03] dark:border-sky-500/30 dark:bg-sky-950/20"
+          ? row.is_standby
+            ? "border-l-amber-500"
+            : "border-l-emerald-500"
           : isBreakdown
-          ? "border-rose-500/30 bg-rose-500/[0.03]"
+          ? "border-l-rose-500"
           : isMaintenance
-          ? "border-amber-500/30 bg-amber-500/[0.03]"
+          ? "border-l-amber-500"
           : isUnassigned
-          ? "border-amber-500/30 bg-amber-500/[0.02]"
-          : "border-[var(--color-hairline)]"
+          ? "border-l-amber-500"
+          : "border-l-amber-500"
       }`}
     >
       {/* Header */}
@@ -77,12 +74,12 @@ export function TodayShiftMonitorCard({
                 <span>Breakdown Machine</span>
               </div>
             ) : isMaintenance ? (
-              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-amber-600 dark:text-amber-400">
+              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24]">
                 <Wrench size={15} />
                 <span>Under Maintenance</span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-amber-600 dark:text-amber-400">
+              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24]">
                 <AlertCircle size={15} />
                 <span>Unassigned Machine</span>
               </div>
@@ -95,7 +92,7 @@ export function TodayShiftMonitorCard({
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {row.is_flagged_for_review && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300">
               Review
             </span>
           )}
@@ -112,13 +109,13 @@ export function TodayShiftMonitorCard({
                 : "warning"
             }
             dot
-            className={`text-xs font-semibold px-2 py-0.5 shrink-0 ${
+            className={`text-xs font-semibold px-2 py-0.5 shrink-0 border-0 ${
               row.is_standby
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
                 : isBreakdown
-                ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                ? "bg-rose-500/12 text-rose-700 dark:text-rose-300"
                 : isMaintenance
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
                 : ""
             }`}
           >
@@ -144,10 +141,10 @@ export function TodayShiftMonitorCard({
         </div>
       )}
 
-      {/* Details List - All values left-aligned with well-formatted rows */}
-      <div className="text-xs space-y-1.5 pt-1.5 border-t border-[var(--color-hairline)]">
+      {/* Details List - Clean borderless rows for calm visual scanning */}
+      <div className="text-xs space-y-1.5 pt-2 border-t border-[var(--color-hairline)]/60">
         {/* Machine: Model & Serial Number both */}
-        <div className="flex items-baseline gap-2 py-0.5 border-b border-[var(--color-hairline)]/30">
+        <div className="flex items-baseline gap-2 py-0.5">
           <span className="w-24 shrink-0 text-muted-foreground font-medium">Machine:</span>
           <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
             <span className="font-semibold text-[var(--color-ink)] truncate">
@@ -168,11 +165,20 @@ export function TodayShiftMonitorCard({
                 </span>
               );
             })()}
+            {isEntered && isBreakdown ? (
+              <span className="inline-flex items-center text-[9px] px-1.5 py-0 rounded-full font-medium bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                Breakdown
+              </span>
+            ) : isEntered && isMaintenance ? (
+              <span className="inline-flex items-center text-[9px] px-1.5 py-0 rounded-full font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                Maintenance
+              </span>
+            ) : null}
           </div>
         </div>
 
         {/* Shift */}
-        <div className="flex items-baseline gap-2 py-0.5 border-b border-[var(--color-hairline)]/30">
+        <div className="flex items-baseline gap-2 py-0.5">
           <span className="w-24 shrink-0 text-muted-foreground font-medium">Shift:</span>
           <div className="flex items-baseline gap-1.5 flex-wrap font-medium">
             <ShiftBadge
@@ -182,17 +188,26 @@ export function TodayShiftMonitorCard({
               className="font-mono font-bold text-[var(--color-ink)]"
             />
             {(row.shift_start || row.shift_end) && (
-              <span className="text-muted-foreground font-mono text-[11px]">
+              <span className="text-muted-foreground font-mono text-[11px] tabular-nums">
                 ({formatTime(row.shift_start)} – {formatTime(row.shift_end)})
               </span>
             )}
+            {isEntered && isBreakdown ? (
+              <span className="inline-flex items-center text-[9px] px-1.5 py-0 rounded-full font-medium bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                Breakdown
+              </span>
+            ) : isEntered && isMaintenance ? (
+              <span className="inline-flex items-center text-[9px] px-1.5 py-0 rounded-full font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                Maintenance
+              </span>
+            ) : null}
           </div>
         </div>
 
         {/* Meter / HMR */}
-        <div className="flex items-baseline gap-2 py-0.5 border-b border-[var(--color-hairline)]/30">
+        <div className="flex items-baseline gap-2 py-0.5">
           <span className="w-24 shrink-0 text-muted-foreground font-medium">HMR (Hours):</span>
-          <span className="font-mono font-bold text-[var(--color-ink)]">
+          <span className="font-mono font-bold text-[var(--color-ink)] tabular-nums">
             {(() => {
               const start = row.start_meter;
               const end = row.end_meter;
@@ -214,7 +229,7 @@ export function TodayShiftMonitorCard({
         </div>
 
         {/* Client */}
-        <div className="flex items-baseline gap-2 py-0.5 border-b border-[var(--color-hairline)]/30">
+        <div className="flex items-baseline gap-2 py-0.5">
           <span className="w-24 shrink-0 text-muted-foreground font-medium">Client:</span>
           <span className="font-medium text-[var(--color-ink)] truncate">
             <Highlight text={row.client_name || "—"} query={searchQuery} />

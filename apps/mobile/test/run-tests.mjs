@@ -148,7 +148,8 @@ try {
   const useScreenSyncContent = fs.readFileSync(path.join(__dirname, 'lib', 'offline', 'useScreenSync.ts'), 'utf8');
   assert(useScreenSyncContent.includes('export function useScreenSync'), 'useScreenSync exports screen sync integration hook');
 
-  assert(layoutContent.includes('refetchOnReconnect: false'), '_layout.tsx configures refetchOnReconnect: false to prevent global tab refetch storms');
+  const queryClientContent = fs.readFileSync(path.join(__dirname, 'lib', 'queryClient.ts'), 'utf8');
+  assert(queryClientContent.includes('refetchOnReconnect: false'), 'lib/queryClient.ts configures refetchOnReconnect: false to prevent global tab refetch storms');
   assert(layoutContent.includes('syncCoordinator.setQueryClient'), '_layout.tsx binds QueryClient with syncCoordinator');
   assert(layoutContent.includes('MobileScreenSyncWatcher'), '_layout.tsx mounts MobileScreenSyncWatcher for route tracking');
 
@@ -472,20 +473,20 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
   assert(!fs.existsSync(path.join(__dirname, 'components/users/CustomFilterSelectorModal.tsx')), 'Duplicate users/CustomFilterSelectorModal.tsx is deleted');
   assert(!fs.existsSync(path.join(__dirname, 'components/operations/OperationsFilterSelectorModal.tsx')), 'Duplicate operations/OperationsFilterSelectorModal.tsx is deleted');
 
-  // Test 180: Validate Production-Ready Fully Opaque Badge Component
+  // Test 180: Validate Production-Ready Borderless-Tonal & Opaque Badge Component
   const badgeCheck = fs.readFileSync(path.join(__dirname, 'components/ui/Badge.tsx'), 'utf8');
   const badgeVariantsCode = badgeCheck.slice(badgeCheck.indexOf('const badgeVariants'), badgeCheck.indexOf('export type BadgeProps'));
   assert(!badgeVariantsCode.includes('/10'), 'Badge variants completely eliminate /10 semi-transparent washes');
   assert(!badgeVariantsCode.includes('/20'), 'Badge variants completely eliminate /20 semi-transparent borders');
-  assert(badgeCheck.includes("default: 'border-primary bg-primary'"), 'Badge default variant uses solid primary fill');
-  assert(badgeCheck.includes("secondary: 'border-border bg-secondary'"), 'Badge secondary variant uses solid secondary fill');
-  assert(badgeCheck.includes("destructive: 'border-destructive bg-destructive'"), 'Badge destructive variant uses solid destructive fill');
-  assert(badgeCheck.includes("error: 'border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950'"), 'Badge error variant uses solid opaque rose fill');
-  assert(badgeCheck.includes("info: 'border-sky-200 bg-sky-50 dark:border-sky-900 dark:bg-sky-950'"), 'Badge info variant uses solid opaque sky fill');
+  assert(badgeCheck.includes("default: 'border-transparent bg-primary'"), 'Badge default variant uses borderless solid primary fill');
+  assert(badgeCheck.includes("secondary: 'border-transparent bg-secondary'"), 'Badge secondary variant uses borderless solid secondary fill');
+  assert(badgeCheck.includes("destructive: 'border-transparent bg-destructive'"), 'Badge destructive variant uses borderless solid destructive fill');
+  assert(badgeCheck.includes("error: 'border-transparent bg-rose-50 dark:bg-rose-950'"), 'Badge error variant uses borderless opaque rose fill');
+  assert(badgeCheck.includes("info: 'border-transparent bg-sky-50 dark:bg-sky-950'"), 'Badge info variant uses borderless opaque sky fill');
   assert(badgeCheck.includes("outline: 'border-border bg-card'"), 'Badge outline variant uses solid opaque bg-card (never transparent)');
-  assert(badgeCheck.includes("success: 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950'"), 'Badge success variant uses solid opaque emerald fill');
-  assert(badgeCheck.includes("warning: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950'"), 'Badge warning variant uses solid opaque amber fill');
-  assert(badgeCheck.includes("neutral: 'border-border bg-muted'"), 'Badge neutral variant uses solid opaque muted fill');
+  assert(badgeCheck.includes("success: 'border-transparent bg-emerald-50 dark:bg-emerald-950'"), 'Badge success variant uses borderless opaque emerald fill');
+  assert(badgeCheck.includes("warning: 'border-transparent bg-amber-50 dark:bg-amber-950'"), 'Badge warning variant uses borderless opaque amber fill');
+  assert(badgeCheck.includes("neutral: 'border-transparent bg-muted'"), 'Badge neutral variant uses borderless opaque muted fill');
   assert(badgeCheck.includes('text-emerald-800 dark:text-emerald-200'), 'Badge success text uses high-contrast tokens');
   assert(badgeCheck.includes('text-rose-800 dark:text-rose-200'), 'Badge error text uses high-contrast tokens');
   assert(badgeCheck.includes('text-sky-800 dark:text-sky-200'), 'Badge info text uses high-contrast tokens');
@@ -716,6 +717,99 @@ const withTimingCallbackMatch = notifBellSource.match(/withTiming\([^;]*?\(\s*fi
 assert(
   Boolean(withTimingCallbackMatch) && !/(?<![\w.])setDisplayedCount\s*\(/.test(withTimingCallbackMatch[0]),
   'MobileNotificationBell withTiming completion worklet never calls setDisplayedCount(...) directly'
+);
+
+// Test 247: v1.6.0 Production Hardening, Security, Push Cold-Start, Storage & Release Sync Invariants
+const authHookSrc = fs.readFileSync(path.join(__dirname, 'lib', 'auth', 'useAuth.tsx'), 'utf8');
+assert(
+  authHookSrc.includes('queryClient.clear()') &&
+    authHookSrc.includes('offlineQueueManager.clearQueue()') &&
+    authHookSrc.includes('currentUserIdRef'),
+  'useAuth.tsx clears in-memory queryClient, offline queue, and currentUserIdRef on sign-out'
+);
+assert(
+  authHookSrc.includes('const safeHint = {') &&
+    !authHookSrc.match(/persistUserProfileCache[\s\S]*?JSON\.stringify\([\s\S]*?userProfile:\s*data\b/),
+  'useAuth.tsx strips statutory/financial PII from AsyncStorage profile hint'
+);
+
+const draftSrc = fs.readFileSync(path.join(__dirname, 'lib', 'hooks', 'useFormDraft.ts'), 'utf8');
+assert(
+  draftSrc.includes('SIGNUP_DRAFT_SECURE_KEY') && draftSrc.includes('mobileSecureStorage'),
+  'useFormDraft.ts seals sensitive KYC and banking fields in hardware-backed SecureStore'
+);
+
+const persistSrc = fs.readFileSync(path.join(__dirname, 'lib', 'optimistic', 'persist.ts'), 'utf8');
+assert(
+  persistSrc.includes("'user_detail'") &&
+    persistSrc.includes("'users'") &&
+    persistSrc.includes("'approvals'"),
+  'persist.ts excludes user_detail, users, and approvals PII queries from disk dehydration'
+);
+
+const forgotAuthSrc = fs.readFileSync(path.join(__dirname, 'app', '(auth)', 'forgot-password.tsx'), 'utf8');
+const forgotSettingsSrc = fs.readFileSync(path.join(__dirname, 'app', '(app)', 'settings', 'account', 'forgot-password.tsx'), 'utf8');
+assert(
+  forgotAuthSrc.includes('getResetPasswordRedirectUrl()') &&
+    forgotSettingsSrc.includes('getResetPasswordRedirectUrl()') &&
+    forgotSettingsSrc.includes('response.status < 500'),
+  'Forgot-password screens enforce 4xx server checks and pass getResetPasswordRedirectUrl() on fallback'
+);
+
+assert(
+  layoutContent.includes('sendDefaultPii: false') &&
+    layoutContent.includes('beforeSend(') &&
+    layoutContent.includes('beforeBreadcrumb('),
+  '_layout.tsx configures Sentry PII/token scrubber (sendDefaultPii: false, beforeSend, beforeBreadcrumb)'
+);
+
+const appGroupLayoutSrc = fs.readFileSync(path.join(__dirname, 'app', '(app)', '_layout.tsx'), 'utf8');
+assert(
+  appGroupLayoutSrc.includes('name="profile/documents"'),
+  'app/(app)/_layout.tsx registers profile/documents inside FastAppNavigator'
+);
+
+const regPushSrc = fs.readFileSync(path.join(__dirname, 'lib', 'notifications', 'registerPush.ts'), 'utf8');
+assert(
+  regPushSrc.includes('getLastNotificationResponseAsync'),
+  'registerPush.ts handles cold-start notification taps via getLastNotificationResponseAsync'
+);
+
+const hiringSrc = fs.readFileSync(path.join(__dirname, 'lib', 'hooks', 'useHiringData.ts'), 'utf8');
+assert(
+  hiringSrc.includes(".from('career_resumes')") && !hiringSrc.includes(".from('resumes')"),
+  'useHiringData.ts uses career_resumes bucket instead of nonexistent resumes bucket'
+);
+
+const parsedAppJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'app.json'), 'utf8'));
+const gradleSrc = fs.readFileSync(path.join(__dirname, 'android', 'app', 'build.gradle'), 'utf8');
+const playNotesTxt = fs.readFileSync(path.join(__dirname, 'store-assets', 'release-notes-en-US.txt'), 'utf8');
+const manifestSrc = fs.readFileSync(path.join(__dirname, 'lib', 'whats-new', 'releaseManifest.ts'), 'utf8');
+const webNextConfigSrc = fs.readFileSync(path.resolve(__dirname, '..', 'web', 'next.config.ts'), 'utf8');
+
+assert(
+  parsedAppJson.expo?.version === '1.6.0' &&
+    parsedAppJson.expo?.runtimeVersion === '1.6.0' &&
+    Boolean(parsedAppJson.expo?.ios?.infoPlist?.NSCameraUsageDescription) &&
+    Boolean(parsedAppJson.expo?.ios?.associatedDomains?.length),
+  'app.json synchronizes v1.6.0 version/runtimeVersion, iOS usage strings, and associatedDomains'
+);
+assert(
+  gradleSrc.includes('versionCode 30') && gradleSrc.includes('versionName "1.6.0"'),
+  'android/app/build.gradle synchronizes versionName "1.6.0" and versionCode 30'
+);
+assert(
+  playNotesTxt.length > 0 && playNotesTxt.length <= 500,
+  'store-assets/release-notes-en-US.txt stays within Google Play 500-character limit'
+);
+assert(
+  manifestSrc.includes("'v1.6.0-native-release'") && manifestSrc.includes('versionCode: 30'),
+  'releaseManifest.ts declares detailed in-app v1.6.0-native-release notes (versionCode 30)'
+);
+assert(
+  webNextConfigSrc.includes('/.well-known/apple-app-site-association') &&
+    webNextConfigSrc.includes('application/json'),
+  'apps/web/next.config.ts sets explicit application/json Content-Type header for AASA'
 );
 
 // Test 250: Canonical Press Feedback System & CI Static Guard (Run 2)

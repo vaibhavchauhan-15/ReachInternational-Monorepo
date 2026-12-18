@@ -18,7 +18,7 @@ import {
   type ImageStyle,
   type ViewStyle,
 } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeSelector } from '../ui/ThemeProvider';
 
 export type LongLogoThemeVariant = 'auto' | 'light' | 'dark';
 
@@ -57,7 +57,8 @@ export const ReachLongLogo = memo(function ReachLongLogo({
   alt = 'Reach International — Reaching All Heights',
   testID = 'reach-long-logo',
 }: ReachLongLogoProps) {
-  const { isDark } = useTheme();
+  const isDark =
+    useThemeSelector((t) => t.colors === DARK_THEME.colors, themeVariant === 'auto') ?? false;
 
   // Determine whether to show the dark-theme logo or light-theme logo
   const useDarkAsset =

@@ -11,14 +11,9 @@ import { ServicesStack } from '@/components/marketing/about/ServicesStack';
 import { MissionVisionValues } from '@/components/marketing/about/MissionVisionValues';
 import { WhyReach } from '@/components/marketing/about/WhyReach';
 import { SafetyCerts } from '@/components/marketing/about/SafetyCerts';
-import { PartnersMarquee } from '@/components/marketing/about/PartnersMarquee';
-import { IndustriesServed } from '@/components/marketing/about/IndustriesServed';
 
 const TeamSection = dynamic(
   () => import('@/components/marketing/about/TeamSection').then((m) => m.TeamSection)
-);
-const GalleryParallax = dynamic(
-  () => import('@/components/marketing/about/GalleryParallax').then((m) => m.GalleryParallax)
 );
 const AboutCTA = dynamic(
   () => import('@/components/marketing/about/AboutCTA').then((m) => m.AboutCTA)
@@ -95,16 +90,7 @@ export default async function AboutPage() {
           {/* §4.9 Safety & Certifications */}
           <SafetyCerts />
 
-          {/* §4.10 Partners & Brands */}
-          <PartnersMarquee />
-
-          {/* §4.11 Reach In Action (Gallery) */}
-          <GalleryParallax />
-
-          {/* §4.12 Industries We Serve */}
-          <IndustriesServed />
-
-          {/* §4.13 Closing CTA */}
+          {/* §4.10 Closing CTA */}
           <AboutCTA />
         </div>
       </AboutScrollWrapper>

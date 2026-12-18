@@ -40,12 +40,28 @@ interface FontOption {
   id: FontScalePreset;
   title: string;
   percentage: string;
+  description: string;
 }
 
 const FONT_OPTIONS: FontOption[] = [
-  { id: 'small', title: 'Small', percentage: '92%' },
-  { id: 'medium', title: 'Default (Medium)', percentage: '100%' },
-  { id: 'large', title: 'Large', percentage: '120%' },
+  {
+    id: 'small',
+    title: 'Small',
+    percentage: '92%',
+    description: 'Compact text for denser views',
+  },
+  {
+    id: 'medium',
+    title: 'Default (Medium)',
+    percentage: '100%',
+    description: 'Balanced default text for daily use',
+  },
+  {
+    id: 'large',
+    title: 'Large',
+    percentage: '120%',
+    description: 'Larger text for easier field reading',
+  },
 ];
 
 /**
@@ -308,18 +324,26 @@ export default function FontSizeScreen() {
                 </View>
 
                 <View style={styles.optionTextCol}>
-                  <Text
-                    variant="subheading"
-                    weight="semibold"
-                    style={{ color: theme.colors.ink }}
-                  >
-                    {opt.title}
-                  </Text>
+                  <View style={styles.optionTitleRow}>
+                    <Text
+                      variant="subheading"
+                      weight="semibold"
+                      style={[styles.optionTitleText, { color: theme.colors.ink }]}
+                    >
+                      {opt.title}
+                    </Text>
+                    <Text
+                      variant="caption"
+                      style={{ color: theme.colors.mute }}
+                    >
+                      {opt.percentage}
+                    </Text>
+                  </View>
                   <Text
                     variant="caption"
-                    style={{ color: theme.colors.mute }}
+                    style={[styles.optionDescription, { color: theme.colors.mute }]}
                   >
-                    {opt.percentage}
+                    {opt.description}
                   </Text>
                 </View>
               </Pressable>
@@ -358,9 +382,9 @@ export default function FontSizeScreen() {
           </Text>
           <Text
             variant="caption"
-            style={{ color: theme.colors.mute, marginTop: 2 }}
+            style={[styles.previewHeaderSubtitle, { color: theme.colors.mute }]}
           >
-            Real-time preview of telemetry data at your selected font scaling.
+            Preview scaled headings, body, and numbers
           </Text>
         </View>
 
@@ -411,9 +435,20 @@ const styles = StyleSheet.create({
   },
   optionTextCol: {
     flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  optionTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  optionTitleText: {
+    flexShrink: 1,
+  },
+  optionDescription: {
+    flexShrink: 1,
   },
   rowDivider: {
     height: 1,
@@ -426,11 +461,15 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   previewHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 2,
   },
   previewHeaderTitle: {
-    flex: 1,
+    flexShrink: 1,
+  },
+  previewHeaderSubtitle: {
+    flexShrink: 1,
   },
   previewShiftCard: {
     borderRadius: radiusNumeric.lg,

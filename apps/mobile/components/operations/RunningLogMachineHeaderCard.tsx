@@ -42,7 +42,7 @@ export const RunningLogMachineHeaderCard = React.memo<RunningLogMachineHeaderCar
           </Text>
           {Boolean(snDisplay) && (
             <Badge
-              variant="outline"
+              variant="neutral"
               size="sm"
               shape="pill"
               label={`SN: ${snDisplay}`}
@@ -50,12 +50,12 @@ export const RunningLogMachineHeaderCard = React.memo<RunningLogMachineHeaderCar
           )}
         </View>
 
-        <View style={[styles.metricsRow, { borderTopColor: theme.colors.hairline }]}>
+        <View style={[styles.metricsRow, { borderTopColor: theme.colors.hairlineSoft }]}>
           <View style={styles.metricItem}>
             <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
               DAYS:{' '}
             </Text>
-            <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+            <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: theme.colors.ink }]}>
               {totalDays}
             </Text>
           </View>
@@ -64,7 +64,7 @@ export const RunningLogMachineHeaderCard = React.memo<RunningLogMachineHeaderCar
             <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
               M/C RT:{' '}
             </Text>
-            <Text variant="mono" weight="bold" style={{ color: theme.colors.link }}>
+            <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: theme.colors.link }]}>
               {formatHoursWithUnit(totalRunHours)}
             </Text>
           </View>
@@ -73,7 +73,7 @@ export const RunningLogMachineHeaderCard = React.memo<RunningLogMachineHeaderCar
             <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
               WH:{' '}
             </Text>
-            <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+            <Text variant="mono" weight="bold" style={[styles.tabularNums, { color: theme.colors.ink }]}>
               {formatHoursWithUnit(totalWorkingHours)}
             </Text>
           </View>
@@ -110,5 +110,8 @@ const styles = StyleSheet.create({
   metricItem: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
   },
 });

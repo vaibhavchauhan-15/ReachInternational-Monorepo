@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   StyleSheet,
@@ -7,7 +7,12 @@ import {
   Image,
   useWindowDimensions,
 } from "react-native";
-import type { ApprovalRequest } from "@reachinternational/types";
+import type {
+  ApprovalRequest,
+  ApprovalRequestListItem,
+  AttachedDocumentSummary,
+} from "@reachinternational/types";
+import { fetchApprovalDocumentPreviewUrl } from "../../lib/hooks/useApprovalsData";
 import { Text } from "../ui/Text";
 import { Badge } from "../ui/Badge";
 import { Sheet } from "../ui/overlay/Sheet";
@@ -42,10 +47,16 @@ import {
 export interface ApprovalDetailBottomSheetProps {
   visible: boolean;
   request: ApprovalRequest | null;
+  listItem?: ApprovalRequestListItem | null;
   isLoading?: boolean;
   onClose: () => void;
   onApprove: (requestId: string) => Promise<void>;
   onRejectPrompt: (request: ApprovalRequest) => void;
+  onVerifyDocument?: (docId: string, userId?: string) => Promise<void> | void;
+  onRejectDocumentPrompt?: (
+    doc: MobileViewerDoc | AttachedDocumentSummary,
+    userId?: string
+  ) => void;
   isActionLoading?: boolean;
   canDecide?: boolean;
 }
@@ -56,6 +67,7 @@ interface AttachedUserDoc {
   storage_path: string;
   thumb_path: string | null;
   verification_status: string;
+  mime_type?: string | null;
   signedUrl?: string | null;
   thumbUrl?: string | null;
 }
@@ -63,10 +75,13 @@ interface AttachedUserDoc {
 export function ApprovalDetailBottomSheet({
   visible,
   request,
+  listItem = null,
   isLoading = false,
   onClose,
   onApprove,
   onRejectPrompt,
+  onVerifyDocument,
+  onRejectDocumentPrompt,
   isActionLoading = false,
   canDecide = true,
 }: ApprovalDetailBottomSheetProps) {
@@ -76,10 +91,18 @@ export function ApprovalDetailBottomSheet({
   const sheetHeight = Math.round(windowHeight * 0.9);
 
   // Full-screen viewer state
-  const [activeViewerDoc, setActiveViewerDoc] = useState<MobileViewerDoc | null>(null);
+  const [activeViewerMeta, setActiveViewerMeta] = useState<{
+    doc: MobileViewerDoc;
+    docType?: string;
+    isReplacement?: boolean;
+    verificationStatus?: string;
+    isPending: boolean;
+  } | null>(null);
 
   // Single-document signed URL state (for document_verify & document_replace)
   const [docSignedUrl, setDocSignedUrl] = useState<string | null>(null);
+  const [docThumbUrl, setDocThumbUrl] = useState<string | null>(null);
+  const [docMimeType, setDocMimeType] = useState<string>("image/jpeg");
   const [isSigningDoc, setIsSigningDoc] = useState(false);
 
   // Registration attached documents state
@@ -88,11 +111,49 @@ export function ApprovalDetailBottomSheet({
 
   const payload = (request?.payload || {}) as Record<string, any>;
   const isPending = request?.status === "pending";
+  const targetUserId = (
+    payload.user_id ||
+    request?.subject_id ||
+    request?.requested_by ||
+    ""
+  ) as string;
+
+  const attachedListDocs: AttachedDocumentSummary[] = useMemo(() => {
+    if (Array.isArray(listItem?.documents) && listItem.documents.length > 0) {
+      return listItem.documents;
+    }
+    const raw = (request as any)?.documents;
+    return Array.isArray(raw) ? raw : [];
+  }, [listItem?.documents, request]);
+
+  const replacementDocs = useMemo(
+    () =>
+      attachedListDocs.filter(
+        (d) =>
+          d.id === request?.id ||
+          d.is_replacement ||
+          d.label?.includes("(Replacement)")
+      ),
+    [attachedListDocs, request?.id]
+  );
+
+  const activeDocBeingReplaced = useMemo(
+    () =>
+      request?.type_key === "document_replace"
+        ? attachedListDocs.find(
+            (d) =>
+              !replacementDocs.includes(d) &&
+              d.document_type_code === payload.document_type_code
+          ) || null
+        : null,
+    [request?.type_key, attachedListDocs, replacementDocs, payload.document_type_code]
+  );
 
   // Resolve signed URL for single document verification or replacement
   useEffect(() => {
     if (!visible || !request) {
       setDocSignedUrl(null);
+      setDocThumbUrl(null);
       setRegDocs([]);
       return;
     }
@@ -104,14 +165,55 @@ export function ApprovalDetailBottomSheet({
         request?.type_key === "document_replace"
           ? payload.staging_path
           : payload.storage_path;
+      const listPrimaryDoc =
+        request?.type_key === "document_replace"
+          ? replacementDocs[0]
+          : attachedListDocs[0];
 
-      if (!storagePath) {
+      if (
+        !storagePath &&
+        !listPrimaryDoc?.signed_url &&
+        !listPrimaryDoc?.thumb_signed_url
+      ) {
         setDocSignedUrl(null);
+        setDocThumbUrl(null);
         return;
       }
 
       setIsSigningDoc(true);
       try {
+        const preview = await fetchApprovalDocumentPreviewUrl({
+          docId: request!.id,
+          userId: targetUserId || undefined,
+          docType: payload.document_type_code || undefined,
+          isReplacement: request?.type_key === "document_replace",
+        }).catch(() => null);
+
+        if (isMounted && (preview?.signedUrl || preview?.thumbSignedUrl)) {
+          setDocSignedUrl(preview.signedUrl || preview.thumbSignedUrl || null);
+          setDocThumbUrl(preview.thumbSignedUrl || preview.signedUrl || null);
+          if (preview.mimeType) setDocMimeType(preview.mimeType);
+          return;
+        }
+
+        if (listPrimaryDoc?.signed_url || listPrimaryDoc?.thumb_signed_url) {
+          if (isMounted) {
+            setDocSignedUrl(
+              listPrimaryDoc.signed_url || listPrimaryDoc.thumb_signed_url || null
+            );
+            setDocThumbUrl(
+              listPrimaryDoc.thumb_signed_url || listPrimaryDoc.signed_url || null
+            );
+            if (listPrimaryDoc.mime_type) setDocMimeType(listPrimaryDoc.mime_type);
+          }
+          return;
+        }
+
+        if (!storagePath) {
+          if (isMounted) setDocSignedUrl(null);
+          return;
+        }
+
         const bucket =
           request?.type_key === "document_replace" ? "doc_staging" : "user_files";
         const cleanPath = String(storagePath).replace(/^\/+/, "");
@@ -122,12 +224,21 @@ export function ApprovalDetailBottomSheet({
         if (isMounted) {
           if (!error && data?.signedUrl) {
             setDocSignedUrl(data.signedUrl);
+            setDocThumbUrl(data.signedUrl);
           } else {
             setDocSignedUrl(null);
+            setDocThumbUrl(null);
           }
         }
       } catch {
-        if (isMounted) setDocSignedUrl(null);
+        if (isMounted) {
+          setDocSignedUrl(
+            listPrimaryDoc?.signed_url || listPrimaryDoc?.thumb_signed_url || null
+          );
+          setDocThumbUrl(
+            listPrimaryDoc?.thumb_signed_url || listPrimaryDoc?.signed_url || null
+          );
+        }
       } finally {
         if (isMounted) setIsSigningDoc(false);
       }
@@ -160,7 +271,7 @@ export function ApprovalDetailBottomSheet({
       try {
         const { data: docs, error } = await supabase
           .from("user_documents")
-          .select("id, document_type_code, storage_path, thumb_path, verification_status")
+          .select("id, document_type_code, storage_path, thumb_path, verification_status, mime_type")
           .eq("user_id", targetUserId);
 
         if (error || !docs || docs.length === 0) {
@@ -222,17 +333,55 @@ export function ApprovalDetailBottomSheet({
     return () => {
       isMounted = false;
     };
-  }, [visible, request, payload.storage_path, payload.staging_path, payload.user_id]);
+  }, [
+    visible,
+    request,
+    payload.storage_path,
+    payload.staging_path,
+    payload.user_id,
+    payload.document_type_code,
+    targetUserId,
+    attachedListDocs,
+    replacementDocs,
+  ]);
 
-  const handleOpenDocViewer = useCallback((title: string, url: string, fileName?: string) => {
-    setActiveViewerDoc({
-      title,
-      url,
-      uri: url,
-      mimeType: "image/jpeg",
-      fileName: fileName || "document.jpg",
-    });
-  }, []);
+  const handleOpenDocViewer = useCallback(
+    (docMeta: {
+      id?: string;
+      title: string;
+      url?: string | null;
+      thumbUrl?: string | null;
+      storagePath?: string | null;
+      bucket?: "user_files" | "doc_staging";
+      mimeType?: string | null;
+      fileName?: string;
+      docType?: string;
+      isReplacement?: boolean;
+      verificationStatus?: string;
+    }) => {
+      const mime = docMeta.mimeType || "image/jpeg";
+      const ext = mime === "application/pdf" ? "pdf" : "jpg";
+      const resolvedStatus = docMeta.verificationStatus || request?.status || "pending";
+      setActiveViewerMeta({
+        doc: {
+          id: docMeta.id,
+          title: docMeta.title,
+          url: docMeta.url || undefined,
+          uri: docMeta.url || undefined,
+          thumbUrl: docMeta.thumbUrl || null,
+          storagePath: docMeta.storagePath || undefined,
+          bucket: docMeta.bucket,
+          mimeType: mime,
+          fileName: docMeta.fileName || `${docMeta.docType || "document"}.${ext}`,
+        },
+        docType: docMeta.docType,
+        isReplacement: docMeta.isReplacement,
+        verificationStatus: resolvedStatus,
+        isPending: resolvedStatus === "pending",
+      });
+    },
+    [request?.status]
+  );
 
   return (
     <>
@@ -360,19 +509,29 @@ export function ApprovalDetailBottomSheet({
                           Loading document preview...
                         </Text>
                       </View>
-                    ) : docSignedUrl ? (
+                    ) : docSignedUrl || docThumbUrl ? (
                       <Pressable
                         onPress={() =>
-                          handleOpenDocViewer(
-                            `${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
-                            docSignedUrl,
-                            payload.storage_path?.split("/").pop()
-                          )
+                          handleOpenDocViewer({
+                            id: attachedListDocs[0]?.id || payload.document_id || request.id,
+                            title: String(payload.document_type_code || "DOCUMENT")
+                              .replace(/_/g, " ")
+                              .toUpperCase(),
+                            url: docSignedUrl,
+                            thumbUrl: docThumbUrl,
+                            storagePath: payload.storage_path,
+                            bucket: "user_files",
+                            mimeType: docMimeType,
+                            fileName: payload.storage_path?.split("/").pop(),
+                            docType: payload.document_type_code,
+                            isReplacement: false,
+                            verificationStatus: request.status,
+                          })
                         }
                         style={styles.thumbnailPressable}
                       >
                         <Image
-                          source={{ uri: docSignedUrl }}
+                          source={{ uri: docThumbUrl || docSignedUrl || "" }}
                           style={styles.thumbnailImage}
                           resizeMode="cover"
                         />
@@ -396,16 +555,26 @@ export function ApprovalDetailBottomSheet({
                     )}
                   </View>
 
-                  {docSignedUrl && (
+                  {(docSignedUrl || docThumbUrl || payload.storage_path) && (
                     <Button
                       variant="outline"
                       size="sm"
                       onPress={() =>
-                        handleOpenDocViewer(
-                          `${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
-                          docSignedUrl,
-                          payload.storage_path?.split("/").pop()
-                        )
+                        handleOpenDocViewer({
+                          id: attachedListDocs[0]?.id || payload.document_id || request.id,
+                          title: String(payload.document_type_code || "DOCUMENT")
+                            .replace(/_/g, " ")
+                            .toUpperCase(),
+                          url: docSignedUrl,
+                          thumbUrl: docThumbUrl,
+                          storagePath: payload.storage_path,
+                          bucket: "user_files",
+                          mimeType: docMimeType,
+                          fileName: payload.storage_path?.split("/").pop(),
+                          docType: payload.document_type_code,
+                          isReplacement: false,
+                          verificationStatus: request.status,
+                        })
                       }
                       style={styles.inspectBtn}
                     >
@@ -427,79 +596,187 @@ export function ApprovalDetailBottomSheet({
                   ]}
                 >
                   <Text variant="label" style={styles.sectionHeader}>
-                    REPLACEMENT DOCUMENT
+                    {replacementDocs.length > 1
+                      ? `REPLACEMENT DOCUMENTS (${replacementDocs.length})`
+                      : "REPLACEMENT DOCUMENT"}
                   </Text>
                   <View style={styles.detailRow}>
-                    <Text variant="caption">Replacing Document</Text>
+                    <Text variant="caption">
+                      {replacementDocs.length > 1 ? "Queued Documents" : "Replacing Document"}
+                    </Text>
                     <Text variant="body" style={styles.detailValue}>
-                      {String(payload.document_type_code || "").replace(/_/g, " ").toUpperCase()}
+                      {replacementDocs.length > 1
+                        ? `${replacementDocs.length} staged replacements pending`
+                        : String(payload.document_type_code || "").replace(/_/g, " ").toUpperCase()}
                     </Text>
                   </View>
 
-                  <View
-                    style={[
-                      styles.previewBox,
-                      { backgroundColor: colors.canvas, borderColor: colors.hairline },
-                    ]}
-                  >
-                    {isSigningDoc ? (
-                      <View style={styles.previewPlaceholder}>
-                        <ActivityIndicator size="small" color={colors.primary} />
-                        <Text variant="micro" style={{ marginTop: 6, color: colors.mute }}>
-                          Loading replacement preview...
-                        </Text>
-                      </View>
-                    ) : docSignedUrl ? (
-                      <Pressable
-                        onPress={() =>
-                          handleOpenDocViewer(
-                            `REPLACEMENT: ${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
-                            docSignedUrl,
-                            payload.staging_path?.split("/").pop()
-                          )
-                        }
-                        style={styles.thumbnailPressable}
-                      >
-                        <Image
-                          source={{ uri: docSignedUrl }}
-                          style={styles.thumbnailImage}
-                          resizeMode="cover"
-                        />
-                        <View style={styles.inspectOverlay}>
-                          <Eye size={16} color={colors.onPrimary} />
-                          <Text variant="micro" style={{ color: colors.onPrimary, marginLeft: 4 }}>
-                            Inspect Replacement
-                          </Text>
-                        </View>
-                      </Pressable>
-                    ) : (
-                      <View style={styles.previewPlaceholder}>
-                        <FileText size={28} color={colors.mute} />
-                        <Text variant="caption" style={{ marginTop: 6 }}>
-                          Replacement file staged
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  {docSignedUrl && (
+                  {activeDocBeingReplaced ? (
                     <Button
                       variant="outline"
                       size="sm"
                       onPress={() =>
-                        handleOpenDocViewer(
-                          `REPLACEMENT: ${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
-                          docSignedUrl,
-                          payload.staging_path?.split("/").pop()
-                        )
+                        handleOpenDocViewer({
+                          id: activeDocBeingReplaced.id,
+                          title: `${activeDocBeingReplaced.label} (Current Active)`,
+                          url: activeDocBeingReplaced.signed_url,
+                          thumbUrl: activeDocBeingReplaced.thumb_signed_url,
+                          storagePath: activeDocBeingReplaced.storage_path,
+                          bucket: "user_files",
+                          mimeType: activeDocBeingReplaced.mime_type || "image/jpeg",
+                          docType: activeDocBeingReplaced.document_type_code,
+                          isReplacement: false,
+                          verificationStatus: activeDocBeingReplaced.verification_status,
+                        })
                       }
                       style={styles.inspectBtn}
                     >
                       <Eye size={16} color={colors.primary} />
                       <Text variant="label" style={{ color: colors.primary, marginLeft: 6 }}>
-                        Inspect Staged Replacement
+                        Compare Current Active Document
                       </Text>
                     </Button>
+                  ) : null}
+
+                  {replacementDocs.length > 1 ? (
+                    <View style={styles.regDocsGrid}>
+                      {replacementDocs.map((rep) => {
+                        const previewThumb = rep.thumb_signed_url || rep.signed_url || null;
+                        return (
+                          <Pressable
+                            key={rep.id}
+                            onPress={() =>
+                              handleOpenDocViewer({
+                                id: rep.id,
+                                title: rep.label,
+                                url: rep.signed_url,
+                                thumbUrl: rep.thumb_signed_url,
+                                storagePath: rep.storage_path,
+                                bucket: "doc_staging",
+                                mimeType: rep.mime_type || "image/jpeg",
+                                docType: rep.document_type_code,
+                                isReplacement: true,
+                                verificationStatus: rep.verification_status,
+                              })
+                            }
+                            style={[
+                              styles.regDocCard,
+                              {
+                                backgroundColor: colors.canvas,
+                                borderColor: colors.hairline,
+                              },
+                            ]}
+                          >
+                            <View style={styles.regDocThumbWrapper}>
+                              {previewThumb ? (
+                                <Image
+                                  source={{ uri: previewThumb }}
+                                  style={styles.regDocThumb}
+                                  resizeMode="cover"
+                                />
+                              ) : (
+                                <FileText size={24} color={colors.mute} />
+                              )}
+                            </View>
+                            <View style={styles.regDocInfo}>
+                              <Text variant="label" numberOfLines={1}>
+                                {rep.label}
+                              </Text>
+                              <Badge variant="outline" style={{ alignSelf: "flex-start", marginTop: 4 }}>
+                                <Text variant="micro">
+                                  {(rep.verification_status || "pending").toUpperCase()}
+                                </Text>
+                              </Badge>
+                            </View>
+                            <Eye size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <>
+                      <View
+                        style={[
+                          styles.previewBox,
+                          { backgroundColor: colors.canvas, borderColor: colors.hairline },
+                        ]}
+                      >
+                        {isSigningDoc ? (
+                          <View style={styles.previewPlaceholder}>
+                            <ActivityIndicator size="small" color={colors.primary} />
+                            <Text variant="micro" style={{ marginTop: 6, color: colors.mute }}>
+                              Loading replacement preview...
+                            </Text>
+                          </View>
+                        ) : docSignedUrl || docThumbUrl ? (
+                          <Pressable
+                            onPress={() =>
+                              handleOpenDocViewer({
+                                id: replacementDocs[0]?.id || request.id,
+                                title: `REPLACEMENT: ${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
+                                url: docSignedUrl,
+                                thumbUrl: docThumbUrl,
+                                storagePath: payload.staging_path,
+                                bucket: "doc_staging",
+                                mimeType: docMimeType,
+                                fileName: payload.staging_path?.split("/").pop(),
+                                docType: payload.document_type_code,
+                                isReplacement: true,
+                                verificationStatus: request.status,
+                              })
+                            }
+                            style={styles.thumbnailPressable}
+                          >
+                            <Image
+                              source={{ uri: docThumbUrl || docSignedUrl || "" }}
+                              style={styles.thumbnailImage}
+                              resizeMode="cover"
+                            />
+                            <View style={styles.inspectOverlay}>
+                              <Eye size={16} color={colors.onPrimary} />
+                              <Text variant="micro" style={{ color: colors.onPrimary, marginLeft: 4 }}>
+                                Inspect Original Replacement
+                              </Text>
+                            </View>
+                          </Pressable>
+                        ) : (
+                          <View style={styles.previewPlaceholder}>
+                            <FileText size={28} color={colors.mute} />
+                            <Text variant="caption" style={{ marginTop: 6 }}>
+                              Replacement file staged
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {(docSignedUrl || docThumbUrl || payload.staging_path) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onPress={() =>
+                            handleOpenDocViewer({
+                              id: replacementDocs[0]?.id || request.id,
+                              title: `REPLACEMENT: ${String(payload.document_type_code || "DOCUMENT").replace(/_/g, " ").toUpperCase()}`,
+                              url: docSignedUrl,
+                              thumbUrl: docThumbUrl,
+                              storagePath: payload.staging_path,
+                              bucket: "doc_staging",
+                              mimeType: docMimeType,
+                              fileName: payload.staging_path?.split("/").pop(),
+                              docType: payload.document_type_code,
+                              isReplacement: true,
+                              verificationStatus: request.status,
+                            })
+                          }
+                          style={styles.inspectBtn}
+                        >
+                          <Eye size={16} color={colors.primary} />
+                          <Text variant="label" style={{ color: colors.primary, marginLeft: 6 }}>
+                            Inspect Staged Replacement
+                          </Text>
+                        </Button>
+                      )}
+                    </>
                   )}
                 </View>
               )}
@@ -625,15 +902,21 @@ export function ApprovalDetailBottomSheet({
                           return (
                             <Pressable
                               key={rd.id}
-                              onPress={() => {
-                                if (rd.signedUrl) {
-                                  handleOpenDocViewer(
-                                    docLabel,
-                                    rd.signedUrl,
-                                    rd.storage_path?.split("/").pop()
-                                  );
-                                }
-                              }}
+                              onPress={() =>
+                                handleOpenDocViewer({
+                                  id: rd.id,
+                                  title: docLabel,
+                                  url: rd.signedUrl,
+                                  thumbUrl: rd.thumbUrl,
+                                  storagePath: rd.storage_path,
+                                  bucket: "user_files",
+                                  mimeType: rd.mime_type || "image/jpeg",
+                                  fileName: rd.storage_path?.split("/").pop(),
+                                  docType: rd.document_type_code,
+                                  isReplacement: false,
+                                  verificationStatus: rd.verification_status,
+                                })
+                              }
                               style={[
                                 styles.regDocCard,
                                 {
@@ -643,9 +926,9 @@ export function ApprovalDetailBottomSheet({
                               ]}
                             >
                               <View style={styles.regDocThumbWrapper}>
-                                {rd.signedUrl ? (
+                                {rd.thumbUrl || rd.signedUrl ? (
                                   <Image
-                                    source={{ uri: rd.signedUrl }}
+                                    source={{ uri: rd.thumbUrl || rd.signedUrl || "" }}
                                     style={styles.regDocThumb}
                                     resizeMode="cover"
                                   />
@@ -844,10 +1127,59 @@ export function ApprovalDetailBottomSheet({
       </Sheet>
 
       {/* Embedded High-Priority Fullscreen Document Viewer */}
-      {activeViewerDoc && (
+      {activeViewerMeta && (
         <MobileDocumentViewerModal
-          document={activeViewerDoc}
-          onClose={() => setActiveViewerDoc(null)}
+          document={activeViewerMeta.doc}
+          onClose={() => setActiveViewerMeta(null)}
+          onRefreshUrl={async (doc) => {
+            const fresh = await fetchApprovalDocumentPreviewUrl({
+              docId: doc.id || request?.id || "",
+              userId: targetUserId || undefined,
+              docType: activeViewerMeta.docType,
+              isReplacement: activeViewerMeta.isReplacement,
+            });
+            return fresh?.signedUrl || fresh?.thumbSignedUrl || null;
+          }}
+          canDecide={canDecide}
+          isPending={activeViewerMeta.isPending}
+          verificationStatus={activeViewerMeta.verificationStatus}
+          isActionLoading={isActionLoading}
+          onVerifyDocument={
+            canDecide && activeViewerMeta.doc.id
+              ? async (docId) => {
+                  const isSingleRep =
+                    Boolean(activeViewerMeta.isReplacement) &&
+                    replacementDocs.length <= 1 &&
+                    (listItem?.bound_request_ids?.length ?? 1) <= 1;
+                  setActiveViewerMeta(null);
+                  if (isSingleRep && request?.id) {
+                    await onApprove(request.id);
+                  } else if (onVerifyDocument) {
+                    await onVerifyDocument(docId, targetUserId || undefined);
+                  } else if (request?.id) {
+                    await onApprove(request.id);
+                  }
+                }
+              : undefined
+          }
+          onRejectDocumentPrompt={
+            canDecide
+              ? (doc) => {
+                  const isSingleRep =
+                    Boolean(activeViewerMeta.isReplacement) &&
+                    replacementDocs.length <= 1 &&
+                    (listItem?.bound_request_ids?.length ?? 1) <= 1;
+                  setActiveViewerMeta(null);
+                  if (isSingleRep && request) {
+                    onRejectPrompt(request);
+                  } else if (onRejectDocumentPrompt) {
+                    onRejectDocumentPrompt(doc, targetUserId || undefined);
+                  } else if (request) {
+                    onRejectPrompt(request);
+                  }
+                }
+              : undefined
+          }
         />
       )}
     </>

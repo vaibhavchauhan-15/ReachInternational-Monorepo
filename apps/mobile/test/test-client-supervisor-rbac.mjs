@@ -141,10 +141,13 @@ runAssertion('ClientDetailView renders Assigned Client Supervisors section in as
   assert.ok(content.includes('setAssignSupervisorModalVisible(true)'), 'Expected Assign Supervisor modal trigger');
 });
 
-runAssertion('ClientDetailView renders Equipment & Operator Deployments section in assignments tab', () => {
+runAssertion('ClientDetailView renders Client Operators & Assigned Operators sections in assignments tab', () => {
   const filePath = path.join(mobileRoot, 'components', 'clients', 'ClientDetailView.tsx');
   const content = fs.readFileSync(filePath, 'utf-8');
-  assert.ok(content.includes('Equipment & Operator Deployments'), 'Expected equipment deployments header');
+  assert.ok(
+    content.includes('Client Operators (All Machines)') && content.includes("'Assigned Operators'"),
+    'Expected Client Operators and Assigned Operators section headers'
+  );
 });
 
 runAssertion('ClientDetailView calculates combined tab count (supervisors + assignments)', () => {
@@ -173,12 +176,12 @@ runAssertion('clients/[id].tsx permits supervisor role and accepts initialTab', 
   assert.ok(content.includes('initialTab='), 'Expected initialTab passed to ClientDetailView');
 });
 
-runAssertion('clients/index.tsx permits supervisor in canAccessClients with manager-restricted canManageClients', () => {
+runAssertion('clients/index.tsx permits supervisor/sales in canAccessClients with manager-restricted canManageClients', () => {
   const filePath = path.join(mobileRoot, 'app', '(app)', 'clients', 'index.tsx');
   const content = fs.readFileSync(filePath, 'utf-8');
   assert.ok(
-    content.includes("canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor']"),
-    'Expected supervisor role permitted in canAccessClients'
+    content.includes("canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor', 'sales']"),
+    'Expected supervisor and sales roles permitted in canAccessClients matching AUTHORIZED_CLIENT_ROLES'
   );
   assert.ok(
     content.includes("canManageClients = ['super_admin', 'admin', 'manager']"),

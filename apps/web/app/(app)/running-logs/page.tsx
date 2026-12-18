@@ -1,9 +1,12 @@
+import { Suspense } from "react";
 import { requireRole } from "@/lib/dal";
 import { AUTHORIZED_RUNNING_LOG_ROLES } from "@reachinternational/permissions";
 import { getOperationsHubData } from "@/lib/queries/operators";
 import { RunningLogsClient } from "@/components/operations/RunningLogsClient";
 import { getOperationsCurrentMonth } from "@reachinternational/utils";
+import type { User } from "@/lib/types/database";
 import type { Metadata } from "next";
+import RunningLogsLoading from "./loading";
 
 export const metadata: Metadata = {
   title: "Daily Running Logs | Reach International",
@@ -32,7 +35,21 @@ export default async function RunningLogsPage(props: {
 }) {
   const user = await requireRole(...AUTHORIZED_RUNNING_LOG_ROLES);
 
-  const searchParams = await props.searchParams;
+  return (
+    <Suspense fallback={<RunningLogsLoading />}>
+      <RunningLogsContent user={user} searchParamsPromise={props.searchParams} />
+    </Suspense>
+  );
+}
+
+async function RunningLogsContent({
+  user,
+  searchParamsPromise,
+}: {
+  user: User;
+  searchParamsPromise?: Promise<RunningLogsPageSearchParams>;
+}) {
+  const searchParams = await searchParamsPromise;
   const page = searchParams?.page ? Math.max(1, parseInt(searchParams.page, 10)) : 1;
   const rawView = searchParams?.view;
   const machineId = searchParams?.machine;
@@ -41,7 +58,6 @@ export default async function RunningLogsPage(props: {
   const operatorId = searchParams?.operator;
   const rawMonth = searchParams?.month;
   const currentMonthNumber = getOperationsCurrentMonth();
-  // Default to current month unless explicitly provided (e.g. 'all', specific month '01'-'12', or 'custom')
   const month = rawMonth && rawMonth.trim() !== "" ? rawMonth : currentMonthNumber;
   const customStart = searchParams?.start;
   const customEnd = searchParams?.end;
@@ -61,13 +77,11 @@ export default async function RunningLogsPage(props: {
 
   const rawPageSize = searchParams?.pageSize ? parseInt(searchParams.pageSize, 10) : undefined;
   const effectivePageSize =
-    rawPageSize && !isNaN(rawPageSize) && rawPageSize > 0
-      ? rawPageSize
-      : 500;
+    rawPageSize && !isNaN(rawPageSize) && rawPageSize > 0 ? rawPageSize : 500;
 
   const expanded = searchParams?.expanded;
 
-  const data = await getOperationsHubData(user!, "logs", {
+  const data = await getOperationsHubData(user, "logs", {
     page,
     pageSize: effectivePageSize,
     viewMode,
@@ -96,8 +110,8 @@ export default async function RunningLogsPage(props: {
       operators={data.operators}
       assignments={data.assignments}
       hourLogs={data.hourLogs}
-      userRole={user?.role}
-      user={user!}
+      userRole={user.role}
+      user={user}
       totalLogsCount={data.totalLogsCount}
       currentPage={data.currentPage}
       logsPageSize={data.logsPageSize}

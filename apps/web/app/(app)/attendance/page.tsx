@@ -1,41 +1,65 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { getAttendanceSummary, type AttendanceSummaryResult } from "@/lib/data/attendance/attendance-summary";
 import { getAttendanceDetail, type AttendanceDetailResult } from "@/lib/data/attendance/attendance-detail";
+import type { User } from "@/lib/types/database";
 import { AttendanceClient } from "./AttendanceClient";
 import { AttendanceDetailClient } from "./[userId]/AttendanceDetailClient";
+import AttendanceLoading from "./loading";
 
 export const metadata = {
   title: "Attendance | ReachInternational",
   description: "Monthly operator attendance tracking derived from machine operation logs.",
 };
 
+interface AttendanceSearchParams {
+  month?: string;
+  page?: string;
+  status?: string;
+  search?: string;
+  overtime?: string;
+  state?: string;
+  sortBy?: string;
+}
+
 interface AttendancePageProps {
-  searchParams?: Promise<{
-    month?: string;
-    page?: string;
-    status?: string;
-    search?: string;
-    overtime?: string;
-    state?: string;
-    sortBy?: string;
-  }>;
+  searchParams?: Promise<AttendanceSearchParams>;
 }
 
 export default async function AttendancePage({ searchParams }: AttendancePageProps) {
   const user = await getCurrentUser();
-  if (!user) {
+  if (!user || user.status !== "active") {
     redirect("/login");
   }
 
-  const params = searchParams ? await searchParams : {};
   const normalizedRole = (user.role || "").toLowerCase().trim();
+  if (normalizedRole !== "operator") {
+    await requireRole("super_admin", "admin", "hr", "manager", "supervisor");
+  }
+
+  return (
+    <Suspense fallback={<AttendanceLoading />}>
+      <AttendanceContent user={user} normalizedRole={normalizedRole} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function AttendanceContent({
+  user,
+  normalizedRole,
+  searchParams,
+}: {
+  user: User;
+  normalizedRole: string;
+  searchParams?: Promise<AttendanceSearchParams>;
+}) {
+  const params = searchParams ? await searchParams : {};
 
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
-  // Parse month param: "2026-09" → { year: 2026, month: 9 }
   let year = currentYear;
   let month = currentMonth;
   if (params.month && /^\d{4}-\d{2}$/.test(params.month)) {
@@ -45,11 +69,6 @@ export default async function AttendancePage({ searchParams }: AttendancePagePro
   }
   const monthStr = `${year}-${String(month).padStart(2, "0")}`;
 
-  // Strict RBAC & Zero-Redirect Self Rendering:
-  // Operators can STRICTLY ONLY view their own attendance record.
-  // Directly render AttendanceDetailClient for the operator right on /attendance.
-  // This eliminates redirect chains, avoids router bounces to /dashboard,
-  // and keeps the Attendance sidebar nav link active.
   if (normalizedRole === "operator") {
     let initialData: AttendanceDetailResult;
     let loadError: string | null = null;
@@ -58,7 +77,6 @@ export default async function AttendancePage({ searchParams }: AttendancePagePro
     } catch (err: unknown) {
       console.error("[AttendancePage] Error loading operator attendance:", err);
       loadError = err instanceof Error ? err.message : "Failed to load live attendance";
-      // Guaranteed non-crashing fallback
       initialData = {
         employee: {
           id: user.id,
@@ -100,9 +118,6 @@ export default async function AttendancePage({ searchParams }: AttendancePagePro
       />
     );
   }
-
-  // Management roles: super_admin, admin, hr, manager, supervisor
-  await requireRole("super_admin", "admin", "hr", "manager", "supervisor");
 
   const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
 

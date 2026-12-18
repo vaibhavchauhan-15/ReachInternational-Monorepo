@@ -1,12 +1,19 @@
 import * as XLSX from "xlsx";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
-import { formatDate, getISTDateString } from "@reachinternational/utils";
+import {
+  formatDate,
+  getEffectiveOperationsStatus,
+  getISTDateString,
+  summarizeRoster,
+} from "@reachinternational/utils";
 
 export interface TodayShiftExportMetrics {
   total: number;
   entered: number;
   pending: number;
   unassigned: number;
+  breakdown: number;
+  maintenance: number;
   totalRunningHours: number;
 }
 
@@ -27,10 +34,7 @@ export function exportTodayShiftLogsToExcel(
   rows: TodayShiftMonitorRow[],
   dateStr: string = getISTDateString()
 ): void {
-  const total = rows.length;
-  const entered = rows.filter((r) => r.status === "entered").length;
-  const pending = rows.filter((r) => r.status === "pending").length;
-  const unassigned = rows.filter((r) => r.status === "unassigned" || !r.operator_id).length;
+  const { total, entered, pending, unassigned, breakdown, maintenance } = summarizeRoster(rows);
   const totalRunningHours = rows.reduce(
     (acc, r) => acc + (typeof r.running_hours === "number" ? r.running_hours : 0),
     0
@@ -41,7 +45,7 @@ export function exportTodayShiftLogsToExcel(
     ["REACH INTERNATIONAL — DAILY SHIFT LOGS MONITOR"],
     [`Date: ${formatDate(dateStr)} (${dateStr})`, "", `Generated: ${new Date().toLocaleString("en-IN")}`],
     [
-      `Summary: Total Shifts: ${total} | Entered: ${entered} | Pending: ${pending} | Unassigned: ${unassigned} | Total Running Hours: ${totalRunningHours.toFixed(1)}h`,
+      `Summary: Total Shifts: ${total} | Entered: ${entered} | Pending: ${pending} | Unassigned: ${unassigned} | Breakdown: ${breakdown} | Maintenance: ${maintenance} | Total Running Hours: ${totalRunningHours.toFixed(1)}h`,
     ],
     [], // Blank separator
     // Table Header Row
@@ -70,10 +74,15 @@ export function exportTodayShiftLogsToExcel(
 
   // Data Rows
   rows.forEach((r, idx) => {
+    const effectiveStatus = getEffectiveOperationsStatus(r);
     const statusLabel =
-      r.status === "entered"
+      effectiveStatus === "entered"
         ? "Entered"
-        : r.status === "unassigned" || !r.operator_id
+        : effectiveStatus === "breakdown"
+        ? "Breakdown"
+        : effectiveStatus === "maintenance"
+        ? "Maintenance"
+        : effectiveStatus === "unassigned"
         ? "Unassigned"
         : "Pending";
 
@@ -84,7 +93,7 @@ export function exportTodayShiftLogsToExcel(
 
     worksheetData.push([
       idx + 1,
-      r.operator_name || (r.status === "unassigned" ? "Unassigned Machine" : "—"),
+      r.operator_name || (r.status === "unassigned" || !r.operator_id ? "Unassigned Machine" : "—"),
       r.operator_employee_id || "—",
       r.operator_phone || "—",
       r.machine_code || "—",

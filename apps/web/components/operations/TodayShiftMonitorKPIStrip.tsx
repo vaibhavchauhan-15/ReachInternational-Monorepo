@@ -190,7 +190,7 @@ function TodayShiftMonitorKPIStripBase({
             }`}
           >
             <div className="flex items-center justify-between gap-1.5 min-w-0">
-              <div className={`flex items-center gap-1.5 min-w-0 text-xs font-medium leading-4 ${styles.labelColor}`}>
+              <div className={`flex items-center gap-1.5 min-w-0 text-xs font-medium leading-snug ${styles.labelColor}`}>
                 <Icon size={13} className={`shrink-0 ${styles.iconColor}`} aria-hidden="true" />
                 <span className="truncate">{metric.label}</span>
               </div>

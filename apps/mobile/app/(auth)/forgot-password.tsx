@@ -18,15 +18,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Mail, ArrowLeft, ArrowRight, KeyRound, Moon, Sun } from '../../components/ui/icon';
-import { getAppUrl } from '../../lib/env';
+import { getAppUrl, getResetPasswordRedirectUrl } from '../../lib/env';
 import { supabase } from '../../lib/supabase';
-import { Input, useTheme, Text, useToast } from '../../components/ui';
+import { Input, useIsDark, useSetThemeMode, Text, useToast } from '../../components/ui';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
-  const { theme, isDark, setMode } = useTheme();
+  const isDark = useIsDark();
+  const setMode = useSetThemeMode();
   const { toast } = useToast();
   const { width, height } = useWindowDimensions();
 
@@ -88,9 +89,11 @@ export default function ForgotPasswordScreen() {
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || !data.success) {
-        // Fallback directly to Supabase Auth if endpoint failed due to network / local proxy
+        // Fallback directly to Supabase Auth if endpoint failed due to server error (never bypass 4xx security gates)
         if (!response.ok && response.status >= 500) {
-          const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail);
+          const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+            redirectTo: getResetPasswordRedirectUrl(),
+          });
           if (sbError) {
             haptics.reject();
             toast('error', 'Reset Failed', sbError.message || 'No account found with this email address.');
@@ -113,7 +116,9 @@ export default function ForgotPasswordScreen() {
     } catch (err: unknown) {
       // Offline / Network fallback
       try {
-        const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail);
+        const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: getResetPasswordRedirectUrl(),
+        });
         if (sbError) {
           haptics.reject();
           toast('error', 'Reset Failed', 'Failed to send reset email. Please check your internet connection.');
@@ -198,7 +203,7 @@ export default function ForgotPasswordScreen() {
                 style={styles.backRow}
               >
                 <ArrowLeft size={14} color={isDark ? '#a1a1aa' : '#64748b'} />
-                <Text style={[styles.backText, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+                <Text variant="label" style={[styles.backText, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
                   Back to sign in
                 </Text>
               </Pressable>
@@ -217,10 +222,10 @@ export default function ForgotPasswordScreen() {
               </View>
 
               {/* Title & Subtitle */}
-              <Text style={[styles.title, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+              <Text variant="title" style={[styles.title, { color: isDark ? '#ffffff' : '#0f172a' }]}>
                 Reset password
               </Text>
-              <Text style={[styles.subtitle, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+              <Text variant="caption" style={[styles.subtitle, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
                 Enter your work email address and we&rsquo;ll send you a password reset link.
               </Text>
 
@@ -236,8 +241,9 @@ export default function ForgotPasswordScreen() {
                   autoCapitalize="none"
                   keyboardType="email-address"
                   autoComplete="email"
+                  containerStyle={styles.noBottomMargin}
                   error={fieldError}
-                  leftIcon={<Mail size={16} color={isDark ? '#9ca3af' : '#626970'} />}
+                  leftIcon={<Mail size={16} color={isDark ? '#a1a1aa' : '#71717a'} />}
                 />
 
                 {/* Send Reset Link CTA Button */}
@@ -245,7 +251,11 @@ export default function ForgotPasswordScreen() {
                   variant="buttonPrimary"
                   style={[
                     styles.submitButton,
-                    { backgroundColor: primarySkyBlue },
+                    {
+                      backgroundColor: primarySkyBlue,
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : 'rgba(2, 132, 199, 0.12)',
+                    },
                     isLoading && styles.buttonDisabled,
                   ]}
                   onPress={handleReset}
@@ -255,7 +265,7 @@ export default function ForgotPasswordScreen() {
                     <ActivityIndicator size="small" color="#ffffff" />
                   ) : (
                     <View style={styles.buttonInner}>
-                      <Text style={styles.submitButtonText}>Send Reset Link</Text>
+                      <Text variant="heading" style={styles.submitButtonText}>Send Reset Link</Text>
                       <ArrowRight size={16} color="#ffffff" />
                     </View>
                   )}
@@ -264,7 +274,7 @@ export default function ForgotPasswordScreen() {
 
               {/* Card Footer: Return to Login */}
               <View style={[styles.cardFooter, { borderTopColor: isDark ? '#262626' : '#f1f5f9' }]}>
-                <Text style={[styles.cardFooterText, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+                <Text variant="label" style={[styles.cardFooterText, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
                   Remember your password?
                 </Text>
                 <Pressable
@@ -273,7 +283,7 @@ export default function ForgotPasswordScreen() {
                   hitSlopToMin48={true}
                   onPress={handleNavigateBack}
                 >
-                  <Text style={[styles.loginLinkText, { color: primarySkyBlue }]}>
+                  <Text variant="label" weight="semibold" style={[styles.loginLinkText, { color: primarySkyBlue }]}>
                     Sign in
                   </Text>
                 </Pressable>
@@ -284,6 +294,7 @@ export default function ForgotPasswordScreen() {
           {/* Bottom Screen Copyright Footer */}
           <View style={styles.screenFooter}>
             <Text
+              variant="micro"
               style={[
                 styles.copyrightText,
                 { color: isDark ? '#737373' : '#888888' },
@@ -346,21 +357,24 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
-    borderRadius: 24,
+    borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingTop: 24,
-    paddingBottom: 24,
+    paddingBottom: 22,
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.08,
-        shadowRadius: 24,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.04,
+        shadowRadius: 12,
       },
       android: {
-        elevation: 5,
+        elevation: 1,
       },
+      web: {
+        boxShadow: '0 4px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04)',
+      } as any,
     }),
   },
   backRow: {
@@ -395,19 +409,18 @@ const styles = StyleSheet.create({
   },
   form: {
     width: '100%',
+    gap: 16,
+  },
+  noBottomMargin: {
+    marginBottom: 0,
   },
   submitButton: {
     height: 48,
+    minHeight: 48,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    marginTop: 6,
-    shadowColor: '#0284c7',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   buttonDisabled: {
     opacity: 0.65,

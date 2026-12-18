@@ -66,15 +66,17 @@ async function resolveSignedUrlsBatch(
 
   if (missingPaths.length > 0) {
     const uniqueMissing = Array.from(new Set(missingPaths));
-    const { data } = await adminSupabase.storage
+    const { data, error } = await adminSupabase.storage
       .from(bucket)
       .createSignedUrls(uniqueMissing, 3600);
 
-    if (data) {
+    if (!error && Array.isArray(data)) {
       for (const s of data) {
         if (s?.path && s.signedUrl) {
+          const cleanOut = s.path.replace(/^\/+/, "");
           result.set(s.path, s.signedUrl);
-          signedUrlCache.set(`${bucket}:${s.path}`, {
+          result.set(cleanOut, s.signedUrl);
+          signedUrlCache.set(`${bucket}:${cleanOut}`, {
             url: s.signedUrl,
             expiresAt: now + SIGNED_URL_TTL_MS,
           });
@@ -109,6 +111,47 @@ const formatDocLabel = (code: string): string => {
         .replace(/\b\w/g, (c) => c.toUpperCase());
   }
 };
+
+type DocSummaryItem = NonNullable<ApprovalRequestListItem["documents"]>[number];
+
+function buildReplacementDocSummary(
+  id: string,
+  payloadLike: Record<string, any>,
+  signedStagingMap: Map<string, string>,
+  verificationStatus = "pending"
+): DocSummaryItem {
+  const sPath =
+    typeof payloadLike.staging_path === "string"
+      ? payloadLike.staging_path.replace(/^\/+/, "")
+      : "";
+  const tPath =
+    typeof payloadLike.staging_thumb_path === "string"
+      ? payloadLike.staging_thumb_path.replace(/^\/+/, "")
+      : "";
+  const code = String(payloadLike.document_type_code || "");
+  const sizeNum =
+    typeof payloadLike.file_size_bytes === "number"
+      ? payloadLike.file_size_bytes
+      : Number(payloadLike.file_size_bytes) || undefined;
+  return {
+    id,
+    document_type_code: code,
+    label: `${formatDocLabel(code)} (Replacement)`,
+    storage_path: sPath || undefined,
+    thumb_path: tPath || undefined,
+    thumb_signed_url:
+      signedStagingMap.get(tPath) || signedStagingMap.get(sPath) || null,
+    signed_url:
+      signedStagingMap.get(sPath) || signedStagingMap.get(tPath) || null,
+    verification_status: verificationStatus,
+    file_size_bytes: sizeNum,
+    mime_type:
+      typeof payloadLike.mime_type === "string" && payloadLike.mime_type
+        ? payloadLike.mime_type
+        : "image/jpeg",
+    is_replacement: true,
+  };
+}
 
 /**
  * Fetch keyset-paginated approvals list via approval_list RPC with DB-level grouping.
@@ -195,6 +238,11 @@ export const getApprovalsListDAL = cache(
         if (p.storage_path) userFilesPaths.push(p.storage_path);
         if (p.thumb_path) userFilesPaths.push(p.thumb_path);
 
+        for (const cr of item.child_replacements || []) {
+          if (cr?.staging_path) stagingPaths.push(cr.staging_path);
+          if (cr?.staging_thumb_path) stagingPaths.push(cr.staging_thumb_path);
+        }
+
         for (const doc of item.documents || []) {
           if (doc.storage_path) userFilesPaths.push(doc.storage_path);
           if (doc.thumb_path) userFilesPaths.push(doc.thumb_path);
@@ -209,13 +257,15 @@ export const getApprovalsListDAL = cache(
       const items: ApprovalRequestListItem[] = rawItems.map((row: any) => {
         const p = (row.payload || {}) as Record<string, any>;
 
-        const documents = (row.documents || []).map((doc: any) => {
+        const documents: DocSummaryItem[] = (row.documents || []).map((doc: any) => {
           const sPath = doc.storage_path ? doc.storage_path.replace(/^\/+/, "") : "";
           const tPath = doc.thumb_path ? doc.thumb_path.replace(/^\/+/, "") : "";
           return {
             id: doc.id,
             document_type_code: doc.document_type_code,
             label: formatDocLabel(doc.document_type_code),
+            storage_path: sPath || undefined,
+            thumb_path: tPath || undefined,
             thumb_signed_url:
               signedUserFilesMap.get(tPath) ||
               signedUserFilesMap.get(sPath) ||
@@ -227,29 +277,26 @@ export const getApprovalsListDAL = cache(
             verification_status: doc.verification_status || "pending",
             file_size_bytes: doc.file_size_bytes,
             mime_type: doc.mime_type,
+            is_replacement: false,
           };
         });
 
-        // Document replacement: surface the staged replacement file
+        // Document replacement: surface the staged replacement file (and any legacy child replacements)
         if (row.type_key === "document_replace" && p.document_type_code) {
-          const sPath = p.staging_path ? p.staging_path.replace(/^\/+/, "") : "";
-          const tPath = p.staging_thumb_path ? p.staging_thumb_path.replace(/^\/+/, "") : "";
-          documents.unshift({
-            id: row.id,
-            document_type_code: p.document_type_code,
-            label: `${formatDocLabel(p.document_type_code)} (Replacement)`,
-            thumb_signed_url:
-              signedStagingMap.get(tPath) ||
-              signedStagingMap.get(sPath) ||
-              null,
-            signed_url:
-              signedStagingMap.get(sPath) ||
-              signedStagingMap.get(tPath) ||
-              null,
-            verification_status: "pending",
-            file_size_bytes: p.file_size_bytes,
-            mime_type: "image/jpeg",
-          });
+          documents.unshift(
+            buildReplacementDocSummary(row.id, p, signedStagingMap, row.status || "pending")
+          );
+        }
+        if (Array.isArray(row.child_replacements) && row.child_replacements.length > 0) {
+          const existingIds = new Set(documents.map((d) => d.id));
+          for (const cr of row.child_replacements) {
+            if (cr?.id && cr?.document_type_code && !existingIds.has(cr.id)) {
+              documents.push(
+                buildReplacementDocSummary(cr.id, cr, signedStagingMap, "pending")
+              );
+              existingIds.add(cr.id);
+            }
+          }
         }
 
         // Standalone document verification fallback if documents array was empty
@@ -264,6 +311,8 @@ export const getApprovalsListDAL = cache(
             id: p.document_id || row.id,
             document_type_code: p.document_type_code,
             label: formatDocLabel(p.document_type_code),
+            storage_path: sPath || undefined,
+            thumb_path: tPath || undefined,
             thumb_signed_url:
               signedUserFilesMap.get(tPath) ||
               signedUserFilesMap.get(sPath) ||
@@ -275,6 +324,7 @@ export const getApprovalsListDAL = cache(
             verification_status: row.status,
             file_size_bytes: p.file_size_bytes,
             mime_type: p.mime_type || "image/jpeg",
+            is_replacement: false,
           });
         }
 
@@ -338,7 +388,9 @@ export const getApprovalsListDAL = cache(
 
             // Update summary and subject_label
             if (item.type_key === "document_replace") {
-              const count = existingDocs.filter((d) => d.label?.includes("(Replacement)")).length;
+              const count = existingDocs.filter(
+                (d) => d.is_replacement || d.label?.includes("(Replacement)")
+              ).length;
               existing.summary = `Document replacement request (${count} documents pending)`;
               existing.subject_label = `${existing.requester_name || "Applicant"} (${count} Replacements)`;
             } else {

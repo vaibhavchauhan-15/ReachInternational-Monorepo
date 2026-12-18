@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { SlimEquipment } from "@/lib/queries/rfq";
 import { INDIAN_STATES } from "@/lib/rfq/states";
 import { createManualRfqAction } from "@/app/actions/rfq";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import {
   Phone,
   Building2,
@@ -120,20 +121,29 @@ export function ManualRfqClient({ equipmentList, categories }: ManualRfqClientPr
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link
-          href="/admin/sales/rfq"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Link>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-            Log New Manual RFQ / Enquiry
-          </h1>
-          <p className="text-xs text-neutral-500">
-            Record direct phone calls, WhatsApp inquiries, walk-ins, and verbal enquiries.
-          </p>
+      <div className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "Quote Requests", href: "/admin/sales/rfq" },
+            { label: "New Manual RFQ" },
+          ]}
+          homeHref="/dashboard"
+        />
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/sales/rfq"
+            className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+              Log New Manual RFQ / Enquiry
+            </h1>
+            <p className="text-xs text-neutral-500">
+              Record direct phone calls, WhatsApp inquiries, walk-ins, and verbal enquiries.
+            </p>
+          </div>
         </div>
       </div>
 

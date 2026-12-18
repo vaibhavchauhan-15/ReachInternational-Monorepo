@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { breakpointsNumeric } from "@reachinternational/design-tokens";
 import { formatChartHours, formatChartNumber } from "@reachinternational/utils";
@@ -26,13 +26,30 @@ export const CHART_AXIS_COLOR = "var(--color-priority-low)";
 export const CHART_LABEL_COLOR = "var(--color-body)";
 
 export const CHART_TONE_BADGE_CLASS: Record<DashboardChartTone, string> = {
-  primary: "bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/25",
-  success: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/25",
-  warning: "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/25",
-  error: "bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/25",
-  info: "bg-blue-500/10 text-blue-800 dark:text-blue-300 border-blue-500/25",
-  violet: "bg-violet-500/10 text-violet-800 dark:text-violet-300 border-violet-500/25",
-  neutral: "bg-[var(--color-hairline-soft)] text-[var(--color-body)] border-[var(--color-hairline)]",
+  primary:
+    "bg-sky-50 text-sky-900 border-sky-200/90 dark:bg-sky-500/15 dark:text-sky-200 dark:border-sky-400/35",
+  success:
+    "bg-emerald-50 text-emerald-900 border-emerald-200/90 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/35",
+  warning:
+    "bg-amber-50 text-amber-900 border-amber-200/90 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-400/35",
+  error:
+    "bg-rose-50 text-rose-900 border-rose-200/90 dark:bg-rose-500/15 dark:text-rose-200 dark:border-rose-400/35",
+  info:
+    "bg-blue-50 text-blue-900 border-blue-200/90 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-400/35",
+  violet:
+    "bg-violet-50 text-violet-900 border-violet-200/90 dark:bg-violet-500/15 dark:text-violet-200 dark:border-violet-400/35",
+  neutral:
+    "bg-neutral-100 text-neutral-800 border-neutral-300/90 dark:bg-neutral-800/90 dark:text-neutral-200 dark:border-neutral-600/75",
+};
+
+export const CHART_TONE_DOT_CLASS: Record<DashboardChartTone, string> = {
+  primary: "bg-sky-600 dark:bg-sky-400",
+  success: "bg-emerald-600 dark:bg-emerald-400",
+  warning: "bg-amber-600 dark:bg-amber-400",
+  error: "bg-rose-600 dark:bg-rose-400",
+  info: "bg-blue-600 dark:bg-blue-400",
+  violet: "bg-violet-600 dark:bg-violet-400",
+  neutral: "bg-neutral-500 dark:bg-neutral-400",
 };
 
 const emptySubscribe = () => () => {};
@@ -132,6 +149,82 @@ export function ChartTransitionContainer({
   );
 }
 
+const DECIMAL_FORMATTERS = new Map<number, Intl.NumberFormat>();
+
+function getDecimalFormatter(decimals: number): Intl.NumberFormat {
+  let formatter = DECIMAL_FORMATTERS.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    DECIMAL_FORMATTERS.set(decimals, formatter);
+  }
+  return formatter;
+}
+
+const WEB_CHART_TICKER_SUBS = new Set<(now: number) => void>();
+let webChartTickerRafId = 0;
+let webChartTickerLastCommit = 0;
+
+function stepWebChartTicker(now: number) {
+  webChartTickerRafId = 0;
+  if (WEB_CHART_TICKER_SUBS.size === 0) return;
+
+  if (webChartTickerLastCommit === 0 || now - webChartTickerLastCommit >= 32) {
+    webChartTickerLastCommit = now;
+    const subs = Array.from(WEB_CHART_TICKER_SUBS);
+    for (let i = 0; i < subs.length; i++) {
+      subs[i](now);
+    }
+  }
+
+  if (WEB_CHART_TICKER_SUBS.size > 0 && webChartTickerRafId === 0) {
+    webChartTickerRafId = window.requestAnimationFrame(stepWebChartTicker);
+  }
+}
+
+function subscribeWebChartTicker(cb: (now: number) => void): () => void {
+  WEB_CHART_TICKER_SUBS.add(cb);
+  if (webChartTickerRafId === 0 && typeof window !== "undefined") {
+    webChartTickerRafId = window.requestAnimationFrame(stepWebChartTicker);
+  }
+  return () => {
+    WEB_CHART_TICKER_SUBS.delete(cb);
+    if (
+      WEB_CHART_TICKER_SUBS.size === 0 &&
+      webChartTickerRafId !== 0 &&
+      typeof window !== "undefined"
+    ) {
+      window.cancelAnimationFrame(webChartTickerRafId);
+      webChartTickerRafId = 0;
+      webChartTickerLastCommit = 0;
+    }
+  };
+}
+
+function formatAnimatedChartValue(
+  shown: number,
+  target: number,
+  isDone: boolean,
+  decimals: number,
+  isHours: boolean,
+  suffix: string
+): string {
+  if (isDone) {
+    return isHours
+      ? formatChartHours(target)
+      : `${formatChartNumber(target, decimals)}${suffix}`;
+  }
+  if (decimals > 0) {
+    const fixed = getDecimalFormatter(decimals).format(
+      Number(shown.toFixed(decimals))
+    );
+    return `${fixed}${isHours ? " h" : suffix}`;
+  }
+  return `${formatChartNumber(Math.round(shown), 0)}${suffix}`;
+}
+
 export function AnimatedChartNumber({
   value,
   decimals = 0,
@@ -150,69 +243,86 @@ export function AnimatedChartNumber({
   className?: string;
 }) {
   const shouldReduceMotion = Boolean(useReducedMotion());
-  const [animState, setAnimState] = useState<{ val: number; done: boolean }>({
-    val: 0,
-    done: false,
-  });
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  const shouldAnimate =
+    Number.isFinite(value) && value !== 0 && !shouldReduceMotion;
+  const finalText = formatAnimatedChartValue(
+    value,
+    value,
+    true,
+    decimals,
+    isHours,
+    suffix
+  );
+  const initialText = shouldAnimate
+    ? formatAnimatedChartValue(0, value, false, decimals, isHours, suffix)
+    : finalText;
 
   useEffect(() => {
-    if (!Number.isFinite(value) || value === 0) {
+    const el = spanRef.current;
+    if (!el) return;
+
+    if (!shouldAnimate) {
+      if (el.textContent !== finalText) {
+        el.textContent = finalText;
+      }
       return;
     }
 
-    let rafId = 0;
     let startTime: number | null = null;
+    let lastShown: number | null = null;
+    if (el.textContent !== initialText) {
+      el.textContent = initialText;
+    }
 
-    const tick = (now: number) => {
-      if (shouldReduceMotion) {
-        setAnimState({ val: value, done: true });
-        return;
-      }
-
+    const unsubscribe = subscribeWebChartTicker((now) => {
       if (startTime === null) {
         startTime = now + delayMs;
       }
+      if (now < startTime) return;
 
-      if (now < startTime) {
-        rafId = window.requestAnimationFrame(tick);
+      const progress = Math.min((now - startTime) / Math.max(durationMs, 1), 1);
+      if (progress >= 1) {
+        el.textContent = finalText;
+        unsubscribe();
         return;
       }
 
-      const progress = Math.min((now - startTime) / Math.max(durationMs, 1), 1);
       const eased = 1 - Math.pow(1 - progress, 3);
       const current = value * eased;
-
-      if (progress >= 1) {
-        setAnimState({ val: value, done: true });
-      } else {
-        setAnimState({ val: current, done: false });
-        rafId = window.requestAnimationFrame(tick);
+      const quantized =
+        decimals > 0 ? Number(current.toFixed(decimals)) : Math.round(current);
+      if (quantized !== lastShown) {
+        lastShown = quantized;
+        el.textContent = formatAnimatedChartValue(
+          quantized,
+          value,
+          false,
+          decimals,
+          isHours,
+          suffix
+        );
       }
-    };
+    });
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [value, durationMs, delayMs, shouldReduceMotion]);
+    return unsubscribe;
+  }, [
+    shouldAnimate,
+    value,
+    decimals,
+    suffix,
+    isHours,
+    durationMs,
+    delayMs,
+    finalText,
+    initialText,
+  ]);
 
-  const isDone = value === 0 || animState.done;
-  const shown = value === 0 ? 0 : animState.val;
-
-  let formatted: string;
-  if (isDone) {
-    formatted = isHours
-      ? formatChartHours(value)
-      : `${formatChartNumber(value, decimals)}${suffix}`;
-  } else if (decimals > 0) {
-    const fixed = new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(Number(shown.toFixed(decimals)));
-    formatted = `${fixed}${isHours ? " h" : suffix}`;
-  } else {
-    formatted = `${formatChartNumber(Math.round(shown), 0)}${suffix}`;
-  }
-
-  return <span className={`tabular-nums ${className}`}>{formatted}</span>;
+  return (
+    <span ref={spanRef} className={`tabular-nums ${className}`}>
+      {initialText}
+    </span>
+  );
 }
 
 export {

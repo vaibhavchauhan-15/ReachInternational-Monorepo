@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { HighlightText } from '../ui/HighlightText';
@@ -54,7 +54,8 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
   style,
   testID = 'attendance-employee-card',
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   const initials = (employee.full_name || '')
     .trim()
@@ -72,8 +73,8 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
       style={[
         styles.employeeCard,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -89,11 +90,11 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
               styles.empAvatar,
               {
                 backgroundColor: isDark ? '#262626' : '#f4f4f5',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
-            <Text variant="label" style={{ color: theme.colors.ink }}>
+            <Text variant="label" style={{ color: colors.ink }}>
               {initials}
             </Text>
           </View>
@@ -103,7 +104,7 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
               <HighlightText
                 text={employee.full_name}
                 query={searchQuery}
-                style={[styles.empName, { color: theme.colors.ink }]}
+                style={[styles.empName, { color: colors.ink }]}
                 numberOfLines={1}
               />
               <Badge variant="outline" size="sm" customLabel="OPERATOR" />
@@ -112,21 +113,21 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
             <View style={styles.metaRow}>
               {employee.phone ? (
                 <View style={styles.metaItem}>
-                  <Phone size={11} color={theme.colors.mute} style={{ marginRight: 3 }} />
+                  <Phone size={11} color={colors.mute} style={{ marginRight: 3 }} />
                   <HighlightText
                     text={employee.phone}
                     query={searchQuery}
-                    style={{ color: theme.colors.mute }}
+                    style={{ color: colors.mute }}
                   />
                 </View>
               ) : null}
               {employee.city ? (
                 <View style={styles.metaItem}>
-                  <MapPin size={11} color={theme.colors.mute} style={{ marginRight: 3 }} />
+                  <MapPin size={11} color={colors.mute} style={{ marginRight: 3 }} />
                   <HighlightText
                     text={employee.city}
                     query={searchQuery}
-                    style={{ color: theme.colors.mute }}
+                    style={{ color: colors.mute }}
                   />
                 </View>
               ) : null}
@@ -134,7 +135,7 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
           </View>
         </View>
 
-        <ChevronRight size={16} color={theme.colors.mute} />
+        <ChevronRight size={16} color={colors.mute} />
       </View>
 
       {/* Day Counts Strip */}
@@ -143,61 +144,61 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
           styles.statsRow,
           {
             backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)',
-            borderColor: theme.colors.hairline,
+            borderColor: colors.hairline,
           },
         ]}
       >
         <View style={styles.statCol}>
-          <Text variant="small" style={[styles.statVal, { color: theme.colors.ink }]}>
+          <Text variant="small" style={[styles.statVal, { color: colors.ink }]}>
             {employee.scheduled_days}
           </Text>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Scheduled
           </Text>
         </View>
 
-        <View style={[styles.statDivider, { backgroundColor: theme.colors.hairline }]} />
+        <View style={[styles.statDivider, { backgroundColor: colors.hairline }]} />
 
         <View style={styles.statCol}>
           <Text variant="small" style={[styles.statVal, { color: '#16a34a' }]}>
             {Math.min(employee.present_days, employee.scheduled_days)}
           </Text>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Present
           </Text>
         </View>
 
-        <View style={[styles.statDivider, { backgroundColor: theme.colors.hairline }]} />
+        <View style={[styles.statDivider, { backgroundColor: colors.hairline }]} />
 
         <View style={styles.statCol}>
           <Text variant="small" style={[styles.statVal, { color: '#dc2626' }]}>
             {employee.absent_days}
           </Text>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Absent
           </Text>
         </View>
 
-        <View style={[styles.statDivider, { backgroundColor: theme.colors.hairline }]} />
+        <View style={[styles.statDivider, { backgroundColor: colors.hairline }]} />
 
         <View style={styles.statCol}>
           <Text variant="small" style={[styles.statVal, { color: '#d97706' }]}>
             {employee.half_days}
           </Text>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Half-Day
           </Text>
         </View>
       </View>
 
       {/* Hours & Shift Footer */}
-      <View style={[styles.cardFooter, { borderTopColor: theme.colors.hairline }]}>
+      <View style={[styles.cardFooter, { borderTopColor: colors.hairline }]}>
         <View style={styles.hoursItem}>
-          <Clock size={13} color={theme.colors.mute} style={{ marginRight: 4 }} />
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Clock size={13} color={colors.mute} style={{ marginRight: 4 }} />
+          <Text variant="caption" style={{ color: colors.mute }}>
             Worked:{' '}
           </Text>
-          <Text variant="label" style={{ color: theme.colors.ink }}>
+          <Text variant="label" style={{ color: colors.ink }}>
             {formatMins(employee.worked_minutes)}
           </Text>
           {employee.overtime_minutes > 0 ? (
@@ -211,10 +212,10 @@ const AttendanceEmployeeCardComponent: React.FC<AttendanceEmployeeCardProps> = (
         </View>
 
         <View style={styles.viewDetailBtn}>
-          <Text variant="label" style={{ color: theme.colors.link }}>
+          <Text variant="label" style={{ color: colors.link }}>
             Daily Cards
           </Text>
-          <ChevronRight size={14} color={theme.colors.link} />
+          <ChevronRight size={14} color={colors.link} />
         </View>
       </View>
     </Pressable>

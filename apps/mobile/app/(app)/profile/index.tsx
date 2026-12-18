@@ -6,10 +6,9 @@ import {
   RefreshControl,
   Platform,
   Dimensions,
-  ActivityIndicator,
-  Image,
   BackHandler,
 } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../../lib/auth/useAuth';
 import { useTheme, MobileHeader , Text, useToast, ConfirmDialog } from '../../../components/ui';
@@ -24,6 +23,7 @@ import {
   type ProfileSection,
   type ProfileRow,
   formatDate,
+  sanitizeDatabaseError,
 } from '@reachinternational/utils';
 import { supabase } from '../../../lib/supabase';
 import * as Clipboard from 'expo-clipboard';
@@ -43,34 +43,18 @@ import {
   Edit,
   ExternalLink,
   Check,
-  CheckCircle2,
   Copy,
   Eye,
   EyeOff,
-  Trash2,
-  RefreshCw,
-  Upload,
   AlertTriangle,
   XCircle,
-  FileText,
-  ImageIcon,
   Download,
 } from '../../../components/ui/icon';
-import {
-  pickIdentityDocument,
-  uploadUserDocumentDirect,
-  deleteUserDocument,
-  fetchUserDocuments,
-  type UserDocumentInfo,
-} from '../../../lib/documents';
 import { EditProfileModal } from '../../../components/profile/EditProfileModal';
-import {
-  MobileDocumentViewerModal,
-  type MobileViewerDoc,
-} from '../../../components/documents/MobileDocumentViewerModal';
+import { MobileMyDocumentsSection } from '../../../components/documents/MobileMyDocumentsSection';
+import { MOBILE_MY_DOCUMENTS_QUERY_KEY } from '../../../lib/hooks/useMobileMyDocuments';
 import { notifyProfileRequestCancelled } from '../../../lib/notifications';
 import { haptics } from '../../../lib/haptics';
-import { sanitizeDatabaseError } from '@reachinternational/utils';
 
 // ─── Section Icon Mapping ───────────────────────────────────────────
 const SECTION_ICONS: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
@@ -176,19 +160,10 @@ function getStatusBadgeConfig(status: string, isDark: boolean) {
   }
 }
 
-const DEFAULT_DOC_TYPES = [
-  { code: 'aadhaar', label: 'Aadhaar Card' },
-  { code: 'driving_license', label: 'Driving Licence' },
-  { code: 'bank_document', label: 'Bank Passbook / Cheque' },
-];
-
 export interface ProfileScreenProps {
   onPressBack?: () => void;
   backRoute?: string;
 }
-
-// In-memory cache for static reference data to eliminate repeated queries across profile visits
-let cachedDocumentTypes: { code: string; label: string }[] | null = null;
 
 export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenProps = {}) {
   const { user, role, refreshSession, userProfile: authProfile } = useAuth();
@@ -254,6 +229,8 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
 
   const isWide = screenWidth >= 640;
 
+  const queryClient = useQueryClient();
+
   // Local state
   const [refreshing, setRefreshing] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -261,25 +238,15 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
   const [pendingRequest, setPendingRequest] = useState<any>(null);
   const [isCancellingRequest, setIsCancellingRequest] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
-  const [docToDelete, setDocToDelete] = useState<{ doc: UserDocumentInfo; label: string } | null>(null);
-  const [isDeletingDoc, setIsDeletingDoc] = useState(false);
   const [showFullAadhaar, setShowFullAadhaar] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [userDocuments, setUserDocuments] = useState<UserDocumentInfo[]>([]);
-  const [documentTypes, setDocumentTypes] = useState<{ code: string; label: string }[]>(DEFAULT_DOC_TYPES);
   const [assignedMachines, setAssignedMachines] = useState<any[]>([]);
-
-  // Document UI state
-  const [replacingCode, setReplacingCode] = useState<string | null>(null);
-  const [uploadingCode, setUploadingCode] = useState<string | null>(null);
-  const [activeViewerDoc, setActiveViewerDoc] = useState<MobileViewerDoc | null>(null);
-  const handleCloseViewer = useCallback(() => setActiveViewerDoc(null), []);
 
   // Fetch full user profile data
   const fetchProfileData = useCallback(async () => {
     if (!user?.id) return;
     try {
-      const [userRes, reqRes, docRes, machineRes, docTypeRes] = await Promise.all([
+      const [userRes, reqRes, machineRes] = await Promise.all([
         supabase
           .from('users')
           .select('id, employee_id, full_name, phone, role, status, complete_profile, shift_start_time, shift_end_time, city, district, state, state_id, street, aadhaar_number, license_number, email, supervisor_id, monthly_salary, daily_rate, ot_hourly_rate, doj, created_at, updated_at, bank_account_number, bank_ifsc_code, total_pl_quota, pl_used_as_on_date, supervisor:users!supervisor_id(full_name)')
@@ -292,19 +259,11 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
           .eq('status', 'pending')
           .order('created_at', { ascending: false })
           .maybeSingle(),
-        fetchUserDocuments(user.id),
         supabase
           .from('machines')
           .select('id, machine_id, machine_name, model, status')
           .or(`current_operator_id.eq.${user.id},operator_ids.cs.{${user.id}},current_supervisor_id.eq.${user.id},supervisor_ids.cs.{${user.id}}`)
           .order('machine_id'),
-        cachedDocumentTypes
-          ? Promise.resolve({ data: cachedDocumentTypes, error: null })
-          : supabase
-              .from('user_document_types')
-              .select('code, label')
-              .not('code', 'in', '("profile_photo","bank_passbook")')
-              .order('code'),
       ]);
 
       if (userRes.data) {
@@ -314,12 +273,7 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
         });
       }
       setPendingRequest(reqRes.data || null);
-      setUserDocuments(docRes || []);
       setAssignedMachines(machineRes.data || []);
-      if (docTypeRes.data && docTypeRes.data.length > 0) {
-        cachedDocumentTypes = docTypeRes.data;
-        setDocumentTypes(docTypeRes.data);
-      }
     } catch (err) {
       console.warn('[ProfileScreen] Error fetching profile record:', err);
     }
@@ -331,10 +285,13 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchProfileData();
+    await Promise.all([
+      fetchProfileData(),
+      queryClient.invalidateQueries({ queryKey: MOBILE_MY_DOCUMENTS_QUERY_KEY }),
+    ]);
     if (refreshSession) refreshSession();
     setRefreshing(false);
-  }, [fetchProfileData, refreshSession]);
+  }, [fetchProfileData, queryClient, refreshSession]);
 
   // Fully functional copy helper with Web + Native clipboard, haptics, toast, and checkmark feedback
   const handleCopy = useCallback(async (text: string, label: string) => {
@@ -395,98 +352,6 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
     }
   };
 
-  // Document upload handler
-  const handleUploadDocument = async (docTypeCode: string) => {
-    if (!user?.id) return;
-    try {
-      haptics.select();
-      const picked = await pickIdentityDocument();
-      if (!picked) return;
-
-      setUploadingCode(docTypeCode);
-      const res = await uploadUserDocumentDirect({
-        userId: user.id,
-        documentTypeCode: docTypeCode,
-        doc: picked,
-      });
-
-      if (!res.success) {
-        haptics.reject();
-        toast('error', 'Upload Failed', sanitizeDatabaseError(res.error, 'Failed to upload document.').message);
-      } else {
-        haptics.confirm();
-        toast('success', 'Document Uploaded', 'Document attached successfully.');
-        setReplacingCode(null);
-        // Optimistically update document list immediately with newly signed URL
-        if (res.path) {
-          const optimisticDoc: UserDocumentInfo = {
-            id: `temp_${Date.now()}`,
-            user_id: user.id,
-            document_type_code: docTypeCode,
-            storage_path: res.path,
-            mime_type: picked.mimeType,
-            file_size_bytes: picked.size,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            signed_url: res.signedUrl || picked.uri,
-          };
-          setUserDocuments((prev) => [
-            ...prev.filter((d) => d.document_type_code !== docTypeCode),
-            optimisticDoc,
-          ]);
-        }
-        // Background refresh to guarantee canonical database state
-        void fetchUserDocuments(user.id).then((docs) => {
-          if (docs && docs.length > 0) setUserDocuments(docs);
-        }).catch(() => {});
-      }
-    } catch (err: any) {
-      toast('error', 'Upload Error', sanitizeDatabaseError(err, 'Failed to select document.').message);
-    } finally {
-      setUploadingCode(null);
-    }
-  };
-
-  // Document delete handler
-  const handleDeleteDocument = (doc: UserDocumentInfo, label: string) => {
-    if (!user?.id) return;
-    haptics.warning();
-    setDocToDelete({ doc, label });
-  };
-
-  const handleConfirmDeleteDocument = async () => {
-    if (!user?.id || !docToDelete) return;
-    const { doc, label } = docToDelete;
-    setIsDeletingDoc(true);
-
-    // Optimistically remove from UI immediately so user sees the slot reset to upload dropzone
-    const previousDocs = userDocuments;
-    setUserDocuments((prev) => prev.filter((d) => d.document_type_code !== doc.document_type_code));
-    setReplacingCode((prev) => (prev === doc.document_type_code ? null : prev));
-
-    try {
-      const res = await deleteUserDocument(user.id, doc.document_type_code, doc.storage_path);
-      if (!res.success) {
-        // Roll back optimistic update if deletion failed
-        setUserDocuments(previousDocs);
-        haptics.reject();
-        toast('error', 'Delete Failed', sanitizeDatabaseError(res.error, 'Could not delete document.').message);
-      } else {
-        haptics.confirm();
-        toast('success', 'Document Removed', `${label} removed successfully.`);
-        setDocToDelete(null);
-        // Background refresh to guarantee canonical database state without blocking UI
-        void fetchUserDocuments(user.id).then(setUserDocuments).catch(() => {});
-      }
-    } catch (err: any) {
-      setUserDocuments(previousDocs);
-      haptics.reject();
-      toast('error', 'Delete Error', sanitizeDatabaseError(err, 'Failed to remove document.').message);
-    } finally {
-      setIsDeletingDoc(false);
-    }
-  };
-
   // Build authoritative profile view model
   const mergedUserData = useMemo(() => {
     const raw = dbUser || authProfile || {};
@@ -519,34 +384,6 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
       ? `XXXX-XXXX-${cleanAadhaar.slice(-4)}`
       : cleanAadhaar
     : 'Not Provided';
-
-  // Open document smoothly with fresh signed URL fallback
-  const handleOpenDocument = useCallback(async (doc: UserDocumentInfo, label: string) => {
-    try {
-      haptics.select();
-      let url = doc.signed_url;
-      if (!url && doc.storage_path) {
-        const { data: signedData } = await supabase.storage
-          .from('user_files')
-          .createSignedUrl(doc.storage_path, 3600);
-        url = signedData?.signedUrl || null;
-      }
-      if (!url) {
-        toast('warning', 'File Unavailable', `The file for ${label} could not be found in storage. Please upload or replace it.`);
-        return;
-      }
-      setActiveViewerDoc({
-        title: label,
-        url: url,
-        uri: url,
-        mimeType: doc.mime_type,
-        fileSizeBytes: doc.file_size_bytes,
-        fileName: doc.storage_path.split('/').pop(),
-      });
-    } catch (err: any) {
-      toast('error', 'Open Failed', sanitizeDatabaseError(err, 'Could not open document.').message);
-    }
-  }, [toast]);
 
   // Export / Download profile summary as text file
   const handleDownloadProfile = useCallback(async () => {
@@ -1025,251 +862,14 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
               },
             ]}
           >
-            {/* Header: Title & Manage Link */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-              <Text
-                variant="micro"
-                weight="bold"
-                style={[styles.sectionTitle, { color: theme.colors.mute }]}
-              >
-                IDENTITY & BANKING DOCUMENTS
-              </Text>
-              <Pressable
-                onPress={() => {
-                  haptics.select();
-                  router.push('/(app)/profile/documents');
-                }}
-                hitSlopToMin48
-                accessibilityLabel="Open My Documents screen"
-              >
-                <Text variant="caption" weight="semibold" style={{ color: theme.colors.link }}>
-                  Manage
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Document Slots Responsive Grid */}
-            <View style={[styles.docGrid, isWide && styles.docGridWide]}>
-              {documentTypes.map((docType) => {
-                const existing = userDocuments.find(
-                  (d) => d.document_type_code === docType.code
-                );
-                const isReplacing = replacingCode === docType.code;
-                const isUploading = uploadingCode === docType.code;
-
-                // Format badge icon helper
-                const mime = (existing?.mime_type || '').toLowerCase();
-                const path = (existing?.storage_path || '').toLowerCase();
-                const isPdf = mime.includes('pdf') || path.endsWith('.pdf');
-                const isPng = mime.includes('png') || path.endsWith('.png');
-                const isJpg = mime.includes('jpg') || mime.includes('jpeg') || path.endsWith('.jpg') || path.endsWith('.jpeg');
-                const isWebp = mime.includes('webp') || path.endsWith('.webp');
-                const isImage = isPng || isJpg || isWebp || mime.startsWith('image/');
-
-                return (
-                  <View
-                    key={docType.code}
-                    style={[
-                      styles.docSlotCard,
-                      isWide && styles.docSlotCardHalf,
-                      {
-                        backgroundColor: theme.colors.canvas,
-                        borderColor: theme.colors.hairline,
-                      },
-                    ]}
-                  >
-                    {/* Slot Header Row */}
-                    <View style={styles.docSlotHeaderRow}>
-                      <Text variant="label" weight="semibold" style={[styles.docSlotTitle, { color: theme.colors.ink }]}>
-                        {docType.label}
-                      </Text>
-                      {existing && !isReplacing && (
-                        <View
-                          style={[
-                            styles.uploadedBadgeSmall,
-                            {
-                              backgroundColor: isDark ? '#064e3b' : '#ecfdf5',
-                              borderColor: isDark ? '#047857' : '#a7f3d0',
-                            },
-                          ]}
-                        >
-                          <Text
-                            variant="micro"
-                            weight="semibold"
-                            style={{ color: isDark ? '#a7f3d0' : '#065f46' }}
-                          >
-                            Uploaded
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {/* 1. Existing Document View (Click to preview, Replace, Delete) */}
-                    {existing && !isReplacing ? (
-                      <View
-                        style={[
-                          styles.existingDocCard,
-                          {
-                            backgroundColor: theme.colors.canvasElevated,
-                            borderColor: theme.colors.hairline,
-                          },
-                        ]}
-                      >
-                        {/* Left: Thumbnail/Icon + Details (Clickable Preview) */}
-                        <Pressable
-                          variant="ghost"
-                          style={styles.existingDocLeft}
-                          onPress={() => handleOpenDocument(existing, docType.label)}
-                          accessibilityLabel={`Preview ${docType.label}`}
-                        >
-                          {isImage && existing.signed_url ? (
-                            <Image
-                              source={{ uri: existing.signed_url }}
-                              style={styles.docThumbImage}
-                              resizeMode="cover"
-                              fadeDuration={0}
-                            />
-                          ) : isPdf ? (
-                            <View
-                              style={[
-                                styles.formatBadgeSquare,
-                                {
-                                  backgroundColor: isDark ? '#262626' : '#f4f4f5',
-                                  borderColor: theme.colors.hairline,
-                                },
-                              ]}
-                            >
-                              <FileText size={18} color="#e11d48" />
-                            </View>
-                          ) : (
-                            <View
-                              style={[
-                                styles.formatBadgeSquare,
-                                {
-                                  backgroundColor: isDark ? '#262626' : '#f4f4f5',
-                                  borderColor: theme.colors.hairline,
-                                },
-                              ]}
-                            >
-                              <FileText size={18} color={theme.colors.mute} />
-                            </View>
-                          )}
-
-                          <View style={styles.existingDocDetails}>
-                            <Text
-                              variant="caption"
-                              weight="semibold"
-                              style={[styles.existingDocFileName, { color: theme.colors.ink }]}
-                              numberOfLines={1}
-                            >
-                              {docType.label}
-                            </Text>
-                          </View>
-                        </Pressable>
-
-                        {/* Right: Replace + Delete Actions (100% Solid Opacity) */}
-                        <View style={styles.existingDocRight}>
-                          <Pressable
-                            variant="buttonSecondary"
-                            hitSlopToMin48
-                            style={[
-                              styles.docActionBtn,
-                              {
-                                backgroundColor: isDark ? '#262626' : '#f4f4f5',
-                                borderColor: isDark ? '#383838' : '#e4e4e7',
-                              },
-                            ]}
-                            onPress={() => setReplacingCode(docType.code)}
-                            accessibilityLabel={`Replace ${docType.label}`}
-                          >
-                            <RefreshCw size={12} color={theme.colors.mute} />
-                            <Text
-                              variant="micro"
-                              weight="medium"
-                              style={[styles.docActionBtnText, { color: isDark ? '#fafafa' : '#171717' }]}
-                            >
-                              Replace
-                            </Text>
-                          </Pressable>
-
-                          <Pressable
-                            variant="iconButton"
-                            hitSlopToMin48
-                            style={[
-                              styles.docDeleteBtn,
-                              {
-                                backgroundColor: isDark ? '#450a0a' : '#fef2f2',
-                                borderColor: isDark ? '#991b1b' : '#fecaca',
-                              },
-                            ]}
-                            onPress={() => handleDeleteDocument(existing, docType.label)}
-                            accessibilityLabel={`Delete ${docType.label}`}
-                          >
-                            <Trash2 size={13} color={isDark ? '#fca5a5' : '#dc2626'} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    ) : (
-                      /* 2. Upload Dropzone (When not uploaded or replacing) */
-                      <View style={styles.dropzoneWrap}>
-                        <Pressable
-                          variant="card"
-                          style={[
-                            styles.dropzone,
-                            {
-                              backgroundColor: theme.colors.canvasElevated,
-                              borderColor: theme.colors.hairline,
-                            },
-                          ]}
-                          onPress={() => handleUploadDocument(docType.code)}
-                          disabled={isUploading}
-                        >
-                          {isUploading ? (
-                            <View style={styles.uploadingBox}>
-                              <ActivityIndicator size="small" color={theme.colors.link} />
-                              <Text variant="caption" style={[styles.dropzoneHint, { color: theme.colors.mute }]}>
-                                Uploading document...
-                              </Text>
-                            </View>
-                          ) : (
-                            <>
-                              <View style={styles.dropzoneRow}>
-                                <Upload size={14} color={theme.colors.mute} />
-                                <Text
-                                  variant="caption"
-                                  weight="medium"
-                                  style={[styles.dropzoneTitle, { color: theme.colors.mute }]}
-                                >
-                                  {isReplacing ? 'Select replacement file' : 'Choose file to upload'}
-                                </Text>
-                              </View>
-                              <Text variant="micro" style={[styles.dropzoneHint, { color: theme.colors.mute }]}>
-                                PDF, PNG, JPG, WEBP, or DOC
-                              </Text>
-                            </>
-                          )}
-                        </Pressable>
-
-                        {/* Cancel replacement option */}
-                        {isReplacing && (
-                          <Pressable
-                            variant="buttonGhost"
-                            hitSlopToMin48
-                            style={styles.cancelReplaceBtn}
-                            onPress={() => setReplacingCode(null)}
-                            accessibilityLabel="Cancel replacement"
-                          >
-                            <Text variant="micro" style={[styles.cancelReplaceText, { color: theme.colors.mute }]}>
-                              Cancel
-                            </Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
+            <MobileMyDocumentsSection
+              isWide={isWide}
+              variant="embedded"
+              onPressManage={() => {
+                haptics.select();
+                router.push('/(app)/profile/documents');
+              }}
+            />
           </View>
         </View>
       </ScrollView>
@@ -1290,26 +890,9 @@ export default function ProfileScreen({ onPressBack, backRoute }: ProfileScreenP
             });
           }
           fetchProfileData();
+          queryClient.invalidateQueries({ queryKey: MOBILE_MY_DOCUMENTS_QUERY_KEY });
           if (refreshSession) refreshSession();
         }}
-      />
-
-      {/* In-App Document Viewer Modal */}
-      <MobileDocumentViewerModal
-        document={activeViewerDoc}
-        onClose={handleCloseViewer}
-      />
-
-      <ConfirmDialog
-        visible={Boolean(docToDelete)}
-        onClose={() => setDocToDelete(null)}
-        onConfirm={handleConfirmDeleteDocument}
-        title={`Remove ${docToDelete?.label || 'Document'}?`}
-        message="Are you sure you want to remove this document? This action cannot be undone."
-        confirmText="Remove Document"
-        cancelText="Cancel"
-        variant="danger"
-        isLoading={isDeletingDoc}
       />
 
       <ConfirmDialog
@@ -1621,150 +1204,5 @@ const styles = StyleSheet.create({
     gap: 6,
     flexWrap: 'wrap',
     flexShrink: 1,
-  },
-
-  // ─── Identity & Banking Documents Section ─────────────────────────
-  docSectionHeader: {
-    marginBottom: 14,
-    gap: 3,
-  },
-  docSectionSubtitle: {},
-  docGrid: {
-    gap: 12,
-  },
-  docGridWide: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    ...(Platform.OS === 'web'
-      ? ({
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-          gap: 14,
-        } as any)
-      : {}),
-  },
-  docSlotCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
-  },
-  docSlotCardHalf: {
-    ...(Platform.OS !== 'web' ? { width: '48.5%' } : {}),
-  },
-  docSlotHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  docSlotTitle: {},
-  uploadedBadgeSmall: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  uploadedBadgeSmallText: {},
-  docThumbImage: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  formatBadgeSquare: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  formatBadgeSquareText: {},
-  existingDocDetails: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  existingDocFileName: {},
-  existingDocCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    minHeight: 52,
-  },
-  existingDocLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  existingDocRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  docActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    minHeight: 32,
-  },
-  docActionBtnText: {},
-  docDeleteBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  dropzoneWrap: {
-    gap: 6,
-  },
-  dropzone: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderRadius: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    minHeight: 64,
-  },
-  dropzoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dropzoneTitle: {},
-  dropzoneHint: {},
-  uploadingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  cancelReplaceBtn: {
-    alignSelf: 'flex-end',
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-  },
-  cancelReplaceText: {
-    textDecorationLine: 'underline',
   },
 });

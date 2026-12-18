@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { authenticateUsersApiRequest, getUsersCorsHeaders, usersApiJson } from "@/lib/api/users-auth";
 import { createManagedUserAccount } from "@/lib/data/users/user-create";
-import { checkRateLimitAsync, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
+import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
 import { revalidatePath } from "next/cache";
 
 export async function OPTIONS(request: NextRequest) {
@@ -18,7 +18,7 @@ export async function OPTIONS(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+    const ip = getClientIp(request);
     const rl = await checkRateLimitAsync(`${ip}:api:users:create`, RATE_LIMIT_PROFILES.MUTATION_API);
     if (!rl.success) {
       return usersApiJson(

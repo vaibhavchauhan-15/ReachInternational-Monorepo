@@ -1,18 +1,15 @@
 /**
- * ReachInternational Mobile — Material Design 3 Circular Theme Reveal Layer
+ * ReachInternational Mobile — Non-Blocking GPU Circular Theme Reveal Layer
  *
- * A single GPU-composited ripple that expands from the theme toggle's origin and
- * covers the viewport before colors swap, so the switch reads as a deliberate
- * Material 3 "reveal" instead of a global repaint flash.
+ * A lightweight translucent GPU-composited radial wave expanding from the theme
+ * toggle's origin while theme tokens swap in one single pass underneath.
  *
- * Performance invariants:
- * - One animated View for the whole app lifetime window (mounted only while
- *   rippling); every frame runs on the UI thread via Reanimated.
- * - Only `transform: scale` is animated: no layout, no re-render per frame,
- *   no giant bitmaps — a fixed 64px circle is scaled up.
- * - The theme commit and the ripple unmount happen inside one synchronous batch,
- *   so the swap is hidden under an opaque circle (zero flash, single commit).
- * - Respects OS reduced-motion and a watchdog that can never leave a stuck theme.
+ * Performance & UX invariants:
+ * - One tiny 64px GPU-composited View scaled smoothly on the UI thread (scale + opacity).
+ * - Never blocks interaction (`pointerEvents="none"`) and never paints an opaque
+ *   black/white curtain over the UI, so content remains 100% readable throughout.
+ * - Synchronized with the 280ms Material 3 Emphasized easing curve and OS ReduceMotion.
+ * - Unmounts cleanly on completion with a short fail-safe watchdog.
  */
 
 import React from 'react';
@@ -20,6 +17,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
+  interpolate,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -28,11 +26,11 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { DARK_THEME, LIGHT_THEME } from '../../lib/theming/palettes';
 import {
+  clearThemeReveal,
   THEME_REVEAL_BASE_DIAMETER,
   THEME_REVEAL_DURATION_MS,
   useThemeReveal,
 } from '../../lib/theming/reveal';
-import { finishThemeReveal } from '../../lib/theming/store';
 
 /** `md.sys.motion.easing.emphasized` */
 const M3_REVEAL_EASING = Easing.bezier(0.05, 0.7, 0.1, 1.0);
@@ -43,7 +41,7 @@ export function ThemeRevealLayer(): React.ReactElement | null {
   const progress = useSharedValue(0);
   const maxScaleSV = useSharedValue(1);
   const revealId = reveal?.id ?? 0;
-  // Coverage scale: the final circle must reach the farthest viewport corner.
+  // Coverage scale: expands comfortably beyond the farthest viewport corner.
   const targetMaxScale = reveal
     ? (reveal.radius * 2 + THEME_REVEAL_BASE_DIAMETER) / THEME_REVEAL_BASE_DIAMETER
     : 1;
@@ -69,15 +67,15 @@ export function ThemeRevealLayer(): React.ReactElement | null {
         (finished) => {
           'worklet';
           if (finished) {
-            scheduleOnRN(finishThemeReveal, revealId);
+            scheduleOnRN(clearThemeReveal, revealId);
           }
         }
       )
     );
 
     const watchdog = setTimeout(() => {
-      finishThemeReveal(revealId);
-    }, THEME_REVEAL_DURATION_MS * 4);
+      clearThemeReveal(revealId);
+    }, THEME_REVEAL_DURATION_MS + 120);
 
     return () => {
       clearTimeout(watchdog);
@@ -87,14 +85,16 @@ export function ThemeRevealLayer(): React.ReactElement | null {
 
   const rippleStyle = useAnimatedStyle(() => {
     'worklet';
+    const p = progress.get();
     return {
-      transform: [{ scale: progress.get() * maxScaleSV.get() }],
+      opacity: interpolate(p, [0, 0.25, 1], [0.22, 0.12, 0]),
+      transform: [{ scale: interpolate(p, [0, 1], [0.35, maxScaleSV.get()]) }],
     };
   });
 
   if (!reveal) return null;
 
-  const surface = reveal.isDark ? DARK_THEME.colors.canvas : LIGHT_THEME.colors.canvas;
+  const waveColor = reveal.isDark ? DARK_THEME.colors.primary : LIGHT_THEME.colors.primary;
 
   return (
     <View pointerEvents="none" style={styles.root}>
@@ -104,7 +104,7 @@ export function ThemeRevealLayer(): React.ReactElement | null {
           {
             left: reveal.x - BASE_RADIUS,
             top: reveal.y - BASE_RADIUS,
-            backgroundColor: surface,
+            backgroundColor: waveColor,
           },
           rippleStyle,
         ]}

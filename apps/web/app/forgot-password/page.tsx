@@ -12,7 +12,19 @@ import {
   AnimatedArrowRight,
 } from "@/components/ui/animated-icons";
 import { forgotPassword, type AuthFormState } from "@/app/actions/auth";
-import { Button, Input } from "@/components/ui";
+import { Breadcrumb, Button, Input } from "@/components/ui";
+
+function isRedirectError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const err = error as Record<string, unknown>;
+  if (typeof err.digest === "string" && err.digest.startsWith("NEXT_REDIRECT")) {
+    return true;
+  }
+  if (err.message === "NEXT_REDIRECT") {
+    return true;
+  }
+  return false;
+}
 
 export default function ForgotPasswordPage() {
   const [state, setState] = useState<AuthFormState>({});
@@ -30,18 +42,6 @@ export default function ForgotPasswordPage() {
       });
     }
   };
-
-function isRedirectError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const err = error as Record<string, unknown>;
-  if (typeof err.digest === "string" && err.digest.startsWith("NEXT_REDIRECT")) {
-    return true;
-  }
-  if (err.message === "NEXT_REDIRECT") {
-    return true;
-  }
-  return false;
-}
 
   async function handleSubmit(formData: FormData) {
     setPending(true);
@@ -87,9 +87,19 @@ function isRedirectError(error: unknown): boolean {
         {/* Decorative top hairline glow */}
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-sky-500/50 to-transparent" />
 
+        {/* Desktop & Tablet Breadcrumb */}
+        <Breadcrumb
+          items={[
+            { label: "Sign In", href: "/login" },
+            { label: "Forgot Password" },
+          ]}
+          homeHref="/"
+          className="mb-6"
+        />
+
         <Link
           href="/login"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors mb-6 group"
+          className="inline-flex md:hidden items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors mb-6 group"
         >
           <AnimatedArrowLeft size={14} className="transition-transform group-hover:-translate-x-0.5" />
           Back to sign in

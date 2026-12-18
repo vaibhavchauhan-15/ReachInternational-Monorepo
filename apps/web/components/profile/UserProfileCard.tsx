@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { memo } from "react";
 import Link from "next/link";
 import {
@@ -8,7 +10,7 @@ import {
   AnimatedShieldAlert,
 } from "@/components/ui/animated-icons";
 import { LogOut, User as UserIcon, ChevronRight } from "lucide-react";
-import type { User as UserType } from "@/lib/types/database";
+import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 import { logout } from "@/app/actions/auth";
 
 export const ROLE_CONFIG: Record<
@@ -52,7 +54,7 @@ export function invalidateUserProfileCardCache() {
 }
 
 export interface UserProfileCardProps {
-  user: UserType;
+  user: ClientShellUser;
   onClose?: () => void;
   isMobileDrawer?: boolean;
 }
@@ -92,11 +94,11 @@ export const UserProfileCard = memo(function UserProfileCard({
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-[var(--color-ink)] truncate leading-4">
+            <p className="text-[13px] font-semibold text-[var(--color-ink)] truncate leading-snug">
               {fullName}
             </p>
             {user.email ? (
-              <p className="text-[11.5px] text-[var(--color-mute)] truncate mt-0.5 leading-4 select-text">
+              <p className="text-[11.5px] text-[var(--color-mute)] truncate mt-0.5 leading-snug select-text">
                 {user.email}
               </p>
             ) : null}
@@ -108,9 +110,12 @@ export const UserProfileCard = memo(function UserProfileCard({
       <div className="p-1.5">
         <Link
           href="/profile"
-          onClick={() => onClose?.()}
+          onClick={() => {
+            haptics.tap();
+            onClose?.();
+          }}
           aria-label={`View profile for ${fullName}`}
-          className="group w-full flex items-center justify-between h-9 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.985] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
+          className="group w-full flex items-center justify-between min-h-9 py-1 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.985] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <UserIcon
@@ -131,7 +136,7 @@ export const UserProfileCard = memo(function UserProfileCard({
         <form action={logout} className="w-full">
           <button
             type="submit"
-            className="group w-full flex items-center gap-2.5 h-9 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-error)] dark:text-[#f87171] hover:bg-[#ee0000]/[0.07] dark:hover:bg-[#f87171]/[0.12] active:scale-[0.985] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-error)]"
+            className="group w-full flex items-center gap-2.5 min-h-9 py-1 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-error)] dark:text-[#f87171] hover:bg-[#ee0000]/[0.07] dark:hover:bg-[#f87171]/[0.12] active:scale-[0.985] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-error)]"
           >
             <LogOut
               size={15}

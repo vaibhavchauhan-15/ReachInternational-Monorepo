@@ -4,13 +4,21 @@
  * 100% design parity with Web, and zero raw typography properties.
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   StyleSheet,
   RefreshControl,
 } from 'react-native';
-import Animated, { LinearTransition, Easing } from 'react-native-reanimated';
+import Animated, {
+  LinearTransition,
+  Easing,
+  ReduceMotion,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../lib/auth/useAuth';
 import { MobileHeader } from '../../components/ui/MobileHeader';
@@ -20,14 +28,14 @@ import {
 } from '../../components/navigation';
 import { Text } from '../../components/ui/Text';
 import { Pressable } from '../../components/ui/touch/Pressable';
-import { Touchable } from '../../components/ui/Touchable';
+import { SegmentedToggle, type SegmentedToggleItem } from '../../components/ui/SegmentedToggle';
 import { useTheme } from '../../components/ui/ThemeProvider';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { MobileSwipeToDelete } from '../../components/notifications/MobileSwipeToDelete';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
-import { deleteMotion } from '@reachinternational/design-tokens';
+import { deleteMotion, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   ChevronRight,
   Check,
@@ -42,7 +50,6 @@ import {
 import type { NotificationItem } from '@reachinternational/types';
 import {
   formatNotificationTimeIST,
-  capNotificationCount,
 } from '@reachinternational/utils';
 import { resolveNotificationNav } from '@reachinternational/permissions';
 import { haptics } from '../../lib/haptics';
@@ -80,12 +87,14 @@ function getPriorityLabel(priority?: string): string {
 interface NotificationRowProps {
   item: NotificationItem;
   userRole?: string;
+  reduceMotion: boolean;
   onPress: (item: NotificationItem) => void;
 }
 
 const NotificationRow = React.memo(function NotificationRow({
   item,
   userRole,
+  reduceMotion,
   onPress,
 }: NotificationRowProps) {
   const { theme } = useTheme();
@@ -94,6 +103,35 @@ const NotificationRow = React.memo(function NotificationRow({
   const priorityColor = getPriorityColor(item.priority, theme);
   const priorityLabel = getPriorityLabel(item.priority);
 
+  const unreadProgress = useSharedValue(isUnread ? 1 : 0);
+
+  useEffect(() => {
+    const target = isUnread ? 1 : 0;
+    if (reduceMotion) {
+      unreadProgress.set(target);
+      return;
+    }
+    unreadProgress.set(
+      withTiming(target, {
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+  }, [isUnread, reduceMotion, unreadProgress]);
+
+  const rowBgAnimatedStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      unreadProgress.value,
+      [0, 1],
+      [theme.colors.canvas, theme.colors.canvasElevated]
+    ),
+  }));
+
+  const stripOpacityStyle = useAnimatedStyle(() => ({
+    opacity: 0.45 + 0.55 * unreadProgress.value,
+  }));
+
   const nav = resolveNotificationNav(
     item.route_key,
     item.route_params,
@@ -101,88 +139,87 @@ const NotificationRow = React.memo(function NotificationRow({
   );
 
   return (
-    <Touchable
-      preset="card"
-      onPress={() => onPress(item)}
-      hitSlopToMin48={true}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.title}, ${timeFormatted}. ${isUnread ? 'Unread.' : 'Read.'} ${priorityLabel}.`}
-      style={[
-        styles.rowItem,
-        {
-          backgroundColor: isUnread
-            ? theme.colors.canvasElevated
-            : theme.colors.canvas,
-          borderBottomColor: theme.colors.hairline,
-        },
-      ]}
-    >
-      {/* Priority thin vertical strip: 4×12–12dp capsule, fully rounded
-          (borderRadius 2 = half of the 4dp width) on all four corners.
-          Decorative: no pointer events, no press feedback. Priority is also
-          conveyed via the accessibilityLabel. */}
-      <View
+    <Animated.View style={rowBgAnimatedStyle}>
+      <Pressable
+        variant="card"
+        pressScale={0.992}
+        haptic={false}
+        onPress={() => onPress(item)}
+        hitSlopToMin48={true}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.title}, ${timeFormatted}. ${isUnread ? 'Unread.' : 'Read.'} ${priorityLabel}.`}
         style={[
-          styles.priorityIndicatorBar,
+          styles.rowItem,
           {
-            backgroundColor: priorityColor,
-            opacity: isUnread ? 1 : 0.45,
+            borderBottomColor: theme.colors.hairlineSoft,
           },
         ]}
-        accessibilityElementsHidden={true}
-        importantForAccessibility="no"
-      />
+      >
+        {/* Priority thin vertical strip: 4×12–12dp capsule, fully rounded
+            (borderRadius 2 = half of the 4dp width) on all four corners.
+            Decorative: no pointer events, no press feedback. Priority is also
+            conveyed via the accessibilityLabel. */}
+        <Animated.View
+          style={[
+            styles.priorityIndicatorBar,
+            { backgroundColor: priorityColor },
+            stripOpacityStyle,
+          ]}
+          accessibilityElementsHidden={true}
+          importantForAccessibility="no"
+        />
 
-      {/* Main Body (Category icon removed per specification) */}
-      <View style={styles.itemContent}>
-        {/* Title and Timestamp Header Row */}
-        <View style={styles.headerRow}>
-          <Text
-            variant={isUnread ? 'heading' : 'body'}
-            style={[
-              styles.titleText,
-              { color: theme.colors.ink },
-            ]}
-            numberOfLines={1}
-          >
-            {item.title}
-          </Text>
-
-          <View style={styles.timeRow}>
-            {item.priority === 'critical' && (
-              <View
-                style={[
-                  styles.urgentDot,
-                  { backgroundColor: theme.colors.error },
-                ]}
-                accessibilityLabel="Urgent"
-              />
-            )}
-            <Text variant="micro" style={{ color: theme.colors.mute }}>
-              {timeFormatted}
+        {/* Main Body (Category icon removed per specification) */}
+        <View style={styles.itemContent}>
+          {/* Title and Timestamp Header Row */}
+          <View style={styles.headerRow}>
+            <Text
+              variant={isUnread ? 'heading' : 'body'}
+              style={[
+                styles.titleText,
+                { color: theme.colors.ink },
+              ]}
+              numberOfLines={1}
+            >
+              {item.title}
             </Text>
+
+            <View style={styles.timeRow}>
+              {item.priority === 'critical' && (
+                <View
+                  style={[
+                    styles.urgentDot,
+                    { backgroundColor: theme.colors.error },
+                  ]}
+                  accessibilityLabel="Urgent"
+                />
+              )}
+              <Text variant="micro" style={[styles.tabularText, { color: theme.colors.mute }]}>
+                {timeFormatted}
+              </Text>
+            </View>
           </View>
+
+          {/* Body Text */}
+          {Boolean(item.body) && (
+            <Text
+              variant="caption"
+              style={[styles.bodyText, { color: theme.colors.mute }]}
+              numberOfLines={2}
+            >
+              {item.body}
+            </Text>
+          )}
         </View>
 
-        {/* Body Text */}
-        {Boolean(item.body) && (
-          <Text
-            variant="caption"
-            style={[styles.bodyText, { color: theme.colors.mute }]}
-            numberOfLines={2}
-          >
-            {item.body}
-          </Text>
+        {/* Chevron indicator if navigation target exists */}
+        {Boolean(nav.mobileRoute) && (
+          <View style={styles.chevronContainer}>
+            <ChevronRight size={13} color={theme.colors.mute} />
+          </View>
         )}
-      </View>
-
-      {/* Chevron indicator if navigation target exists */}
-      {Boolean(nav.mobileRoute) && (
-        <View style={styles.chevronContainer}>
-          <ChevronRight size={13} color={theme.colors.mute} />
-        </View>
-      )}
-    </Touchable>
+      </Pressable>
+    </Animated.View>
   );
 });
 
@@ -273,6 +310,14 @@ export default function NotificationsScreen() {
     [deleteMutation]
   );
 
+  const filterOptions = useMemo<SegmentedToggleItem<'unread' | 'all'>[]>(
+    () => [
+      { id: 'unread', label: 'Unread', count: unreadCount > 0 ? unreadCount : undefined },
+      { id: 'all', label: 'All', count: totalCount > 0 ? totalCount : undefined },
+    ],
+    [unreadCount, totalCount]
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <CollapsibleTopChrome chrome={chrome}>
@@ -289,119 +334,41 @@ export default function NotificationsScreen() {
             styles.filterStrip,
             {
               backgroundColor: theme.colors.canvas,
-              borderBottomColor: theme.colors.hairline,
+              borderBottomColor: theme.colors.hairlineSoft,
             },
           ]}
         >
-          <View style={styles.pillContainer}>
-            <Pressable
-              variant="chip"
-              onPress={() => {
-                chrome.reset();
-                setFilter('unread');
-              }}
-            hitSlopToMin48={true}
-            style={[
-              styles.filterPill,
-              filter === 'unread'
-                ? [styles.activePill, { backgroundColor: theme.colors.ink }]
-                : [styles.inactivePill, { borderColor: theme.colors.hairline }],
-            ]}
-          >
-            <Text
-              variant="label"
-              style={{
-                color: filter === 'unread' ? theme.colors.canvas : theme.colors.mute,
-              }}
-            >
-              Unread
-            </Text>
-            {unreadCount > 0 && (
-              <View
-                style={[
-                  styles.unreadCountBadge,
-                  {
-                    backgroundColor:
-                      filter === 'unread' ? theme.colors.canvas : theme.colors.link,
-                  },
-                ]}
-              >
-                <Text
-                  variant="micro"
-                  style={{
-                    color: filter === 'unread' ? theme.colors.ink : '#ffffff',
-                  }}
-                >
-                  {capNotificationCount(unreadCount)}
-                </Text>
-              </View>
-            )}
-          </Pressable>
-
-          <Pressable
-            variant="chip"
-            onPress={() => {
+          <SegmentedToggle<'unread' | 'all'>
+            value={filter}
+            onChange={(next) => {
               chrome.reset();
-              setFilter('all');
+              setFilter(next);
             }}
+            options={filterOptions}
+            size="sm"
+            tone="ink"
+          />
+
+          {/* Mark All Read Action Button */}
+          <Pressable
+            variant="plain"
+            haptic={false}
+            onPress={handleMarkAllRead}
+            disabled={unreadCount === 0 || markAllReadMutation.isPending}
             hitSlopToMin48={true}
             style={[
-              styles.filterPill,
-              filter === 'all'
-                ? [styles.activePill, { backgroundColor: theme.colors.ink }]
-                : [styles.inactivePill, { borderColor: theme.colors.hairline }],
+              styles.markAllBtn,
+              {
+                backgroundColor: unreadCount > 0 ? theme.colors.infoSoft : 'transparent',
+                opacity: unreadCount > 0 ? 1 : 0.45,
+              },
             ]}
           >
-            <Text
-              variant="label"
-              style={{
-                color: filter === 'all' ? theme.colors.canvas : theme.colors.mute,
-              }}
-            >
-              All
+            <Check size={13} color={theme.colors.link} />
+            <Text variant="caption" weight="medium" style={[styles.markAllText, { color: theme.colors.link }]}>
+              Mark all read
             </Text>
-            {totalCount > 0 && (
-              <View
-                style={[
-                  styles.unreadCountBadge,
-                  {
-                    backgroundColor:
-                      filter === 'all' ? theme.colors.canvas : theme.colors.hairline,
-                  },
-                ]}
-              >
-                <Text
-                  variant="micro"
-                  style={{
-                    color: filter === 'all' ? theme.colors.ink : theme.colors.mute,
-                  }}
-                >
-                  {capNotificationCount(totalCount)}
-                </Text>
-              </View>
-            )}
           </Pressable>
-        </View>
-
-        {/* Mark All Read Action Button */}
-        <Pressable
-          variant="plain"
-          haptic={false}
-          onPress={handleMarkAllRead}
-          disabled={unreadCount === 0 || markAllReadMutation.isPending}
-          hitSlopToMin48={true}
-          style={[
-            styles.markAllBtn,
-            {
-              opacity: unreadCount > 0 ? 1 : 0.4,
-            },
-          ]}
-        >
-          <Check size={13} color={theme.colors.link} />
-          <Text variant="caption" style={[styles.markAllText, { color: theme.colors.link }]}>
-            Mark all read
-          </Text>
-        </Pressable>
         </View>
       </CollapsibleTopChrome>
 
@@ -413,7 +380,7 @@ export default function NotificationsScreen() {
               key={i}
               style={[
                 styles.skeletonCard,
-                { borderBottomColor: theme.colors.hairline },
+                { borderBottomColor: theme.colors.hairlineSoft },
               ]}
             >
               <View style={styles.skeletonLines}>
@@ -460,6 +427,7 @@ export default function NotificationsScreen() {
               <NotificationRow
                 item={item}
                 userRole={user?.role}
+                reduceMotion={reduceMotion}
                 onPress={handleItemPress}
               />
             </MobileSwipeToDelete>
@@ -488,7 +456,7 @@ export default function NotificationsScreen() {
                     key={i}
                     style={[
                       styles.skeletonCard,
-                      { borderBottomColor: theme.colors.hairline },
+                      { borderBottomColor: theme.colors.hairlineSoft },
                     ]}
                   >
                     <View style={styles.skeletonLines}>
@@ -527,41 +495,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-  },
-  pillContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-  },
-  filterPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: 8,
-    justifyContent: 'center',
-  },
-  activePill: {},
-  inactivePill: {
-    borderWidth: 1,
-  },
-  unreadCountBadge: {
-    paddingHorizontal: 5,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   markAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 32,
-    paddingHorizontal: 8,
+    gap: 5,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: radiusNumeric.md,
   },
   markAllText: {
     textAlign: 'center',
+  },
+  tabularText: {
+    fontVariant: ['tabular-nums'],
   },
   listContent: {
     flexGrow: 1,

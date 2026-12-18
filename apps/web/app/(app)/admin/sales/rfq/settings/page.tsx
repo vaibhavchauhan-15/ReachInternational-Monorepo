@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/dal";
 import { getBusinessProfile } from "@/lib/queries/rfq";
 import { RfqSettingsClient } from "./RfqSettingsClient";
+import RfqSettingsLoading from "./loading";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -13,6 +15,15 @@ export const metadata: Metadata = {
 
 export default async function RfqSettingsPage() {
   await requireRole("super_admin", "admin");
+
+  return (
+    <Suspense fallback={<RfqSettingsLoading />}>
+      <RfqSettingsContent />
+    </Suspense>
+  );
+}
+
+async function RfqSettingsContent() {
   const businessProfile = await getBusinessProfile();
 
   return (

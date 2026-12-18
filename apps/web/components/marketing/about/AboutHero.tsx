@@ -1,7 +1,8 @@
 import React from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { ChevronRight, ArrowDown } from 'lucide-react';
+import { ArrowDown } from 'lucide-react';
+import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { aboutContent } from '@/lib/about/content';
 import { Reveal } from '@/components/motion/Reveal';
 
@@ -56,32 +57,9 @@ export function AboutHero() {
         <div className="hero-text-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 pt-4 pb-12 sm:pb-16 lg:py-24 min-h-[calc(100svh-72px)] flex flex-col justify-between">
           <div>
             {/* Breadcrumb Navigation */}
-            <nav aria-label="Breadcrumb" className="mb-4">
-              <ol className="flex items-center gap-2 text-xs font-mono text-neutral-500 dark:text-neutral-400">
-                <li>
-                  <Link
-                    href="/"
-                    className="hover:text-neutral-900 dark:hover:text-white transition-colors py-1 inline-flex items-center min-h-[44px]"
-                  >
-                    Home
-                  </Link>
-                </li>
-                <li aria-hidden="true">
-                  <ChevronRight className="size-3.5 text-neutral-400 dark:text-neutral-600" />
-                </li>
-                <li className="text-neutral-900 dark:text-white font-medium py-1 inline-flex items-center min-h-[44px]" aria-current="page">
-                  About Us
-                </li>
-              </ol>
-            </nav>
+            <Breadcrumb items={[{ label: 'About Us' }]} homeHref="/" className="mb-4" />
 
             <Reveal>
-              {/* Technical Eyebrow */}
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-medium tracking-wide uppercase bg-sky-50 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/80 mb-5">
-                <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" aria-hidden="true" />
-                {hero.eyebrow}
-              </div>
-
               {/* Headline with CSS Line-Mask Reveal on Load (700ms, 80ms stagger per plan §4.1) */}
               <h1
                 id="about-hero-title"

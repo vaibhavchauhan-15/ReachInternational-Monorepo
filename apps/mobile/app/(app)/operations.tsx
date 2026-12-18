@@ -2,21 +2,26 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   View,
   StyleSheet,
-  ScrollView,
   RefreshControl,
 } from 'react-native';
-// Reanimated FadeIn removed: navigator handles UI-thread transitions without double-fading
+import Animated, {
+  Easing,
+  ReduceMotion,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import {
   useTheme,
   MobileHeader,
   HeaderActionItem,
-  Button,
-  Text,
-  useToast,
   ConfirmDialog,
   SegmentedToggle,
   ScrollArea,
+  useToast,
 } from '../../components/ui';
 import {
   CollapsibleTopChrome,
@@ -96,6 +101,62 @@ const ROSTER_REFRESH_KEYS = [
   ['operations', 'today-shift-summary'],
   ['dashboard'],
 ] as const;
+
+import type { StyleProp, ViewStyle } from 'react-native';
+
+const TAB_PANE_OPEN_EASING = Easing.bezier(0.16, 1, 0.3, 1);
+
+const AnimatedTabPane: React.FC<{
+  active: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}> = ({ active, style, children }) => {
+  const prefersReducedMotion = useReducedMotion();
+  const progress = useSharedValue(active ? 1 : 0);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      progress.value = active ? 1 : 0;
+      return;
+    }
+    if (prefersReducedMotion) {
+      progress.value = active ? 1 : 0;
+      return;
+    }
+    progress.value = withTiming(active ? 1 : 0, {
+      duration: active ? 180 : 120,
+      easing: TAB_PANE_OPEN_EASING,
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [active, prefersReducedMotion, progress]);
+
+  const animStyle = useAnimatedStyle(() => {
+    'worklet';
+    const p = progress.value;
+    return {
+      opacity: p,
+      transform: [{ translateY: interpolate(p, [0, 1], [6, 0]) }],
+    };
+  });
+
+  return (
+    <Animated.View
+      collapsable={false}
+      pointerEvents={active ? 'auto' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        { zIndex: active ? 2 : 0 },
+        animStyle,
+      ]}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
+    >
+      <View style={style}>{children}</View>
+    </Animated.View>
+  );
+};
 
 export default function OperationsScreen() {
   const { theme, isDark } = useTheme();
@@ -363,6 +424,7 @@ export default function OperationsScreen() {
     // Prefix invalidation also covers the paginated `today-shift-monitor-infinite` roster
     queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
     queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   }, [queryClient]);
 
   const handleMonitorEnterLog = useCallback(
@@ -454,95 +516,89 @@ export default function OperationsScreen() {
         )}
       </CollapsibleTopChrome>
 
-      {/* 2. TAB: OPERATOR LOG ENTRY (Mounted lazily on first visit, paused while inactive) */}
-      {(isOperator || mountedTabs.has('entry')) && (
-        <View
-          key="entry-tab"
-          collapsable={false}
-          style={[
-            styles.tabContainer,
-            { display: activeTab === 'entry' ? 'flex' : 'none' },
-          ]}
-        >
-          <ScrollArea
-            chrome={activeTab === 'entry' ? chrome : undefined}
-            style={styles.contentScroll}
-            contentContainerStyle={[
-              styles.contentContainer,
-              { paddingHorizontal: 0, paddingTop: chrome.topInset + spacingNumeric.sm },
-            ]}
-            scrollEventThrottle={16}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                progressViewOffset={chrome.topInset}
-                tintColor={theme.colors.link}
-              />
-            }
+      {/* 2. TAB PANES STAGE — Keep visited tabs alive with smooth 60fps UI-thread crossfade */}
+      <View style={styles.tabStage}>
+        {(isOperator || mountedTabs.has('entry')) && (
+          <AnimatedTabPane
+            key="entry-tab"
+            active={activeTab === 'entry'}
+            style={styles.tabContainer}
           >
-            <MobileOperatorEntryCard
-              isActive={isScreenFocused && activeTab === 'entry'}
-              entryContext={entryContext}
-              isLoading={isEntryLoading}
-              isError={isEntryError}
-              error={entryError}
-              onRetry={refetchEntryContext}
-              onSuccess={handleDataRefresh}
-              initialShift={typeof params.shift === 'string' ? params.shift : undefined}
-              initialMachine={typeof params.machine === 'string' ? params.machine : undefined}
-              initialDate={typeof params.date === 'string' ? params.date : undefined}
+            <ScrollArea
+              chrome={activeTab === 'entry' ? chrome : undefined}
+              style={styles.contentScroll}
+              contentContainerStyle={[
+                styles.contentContainer,
+                { paddingHorizontal: 0, paddingTop: chrome.topInset + spacingNumeric.sm },
+              ]}
+              scrollEventThrottle={16}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  progressViewOffset={chrome.topInset}
+                  tintColor={theme.colors.link}
+                />
+              }
+            >
+              <MobileOperatorEntryCard
+                isActive={isScreenFocused && activeTab === 'entry'}
+                entryContext={entryContext}
+                isLoading={isEntryLoading}
+                isError={isEntryError}
+                error={entryError}
+                onRetry={refetchEntryContext}
+                onSuccess={handleDataRefresh}
+                initialShift={typeof params.shift === 'string' ? params.shift : undefined}
+                initialMachine={typeof params.machine === 'string' ? params.machine : undefined}
+                initialDate={typeof params.date === 'string' ? params.date : undefined}
+              />
+            </ScrollArea>
+          </AnimatedTabPane>
+        )}
+
+        {/* 2.5. TODAY'S SHIFT MONITOR (SUPERVISORS / MANAGERS / ADMINS) */}
+        {!isOperator && mountedTabs.has('today') && (
+          <AnimatedTabPane
+            key="today-tab"
+            active={activeTab === 'today'}
+            style={styles.todayContainer}
+          >
+            <MobileTodayShiftMonitorTab
+              isActive={isScreenFocused && activeTab === 'today'}
+              actorId={user?.id}
+              userRole={role || userProfile?.role}
+              onEnterLog={handleMonitorEnterLog}
+              chrome={activeTab === 'today' ? chrome : undefined}
+              refreshing={refreshing}
+              onRefresh={onRefresh}
             />
-          </ScrollArea>
-        </View>
-      )}
+          </AnimatedTabPane>
+        )}
 
-      {/* 2.5. TODAY'S SHIFT MONITOR (SUPERVISORS / MANAGERS / ADMINS) */}
-      {!isOperator && mountedTabs.has('today') && (
-        <View
-          key="today-tab"
-          collapsable={false}
-          style={[
-            styles.todayContainer,
-            { display: activeTab === 'today' ? 'flex' : 'none' },
-          ]}
-        >
-          <MobileTodayShiftMonitorTab
-            isActive={isScreenFocused && activeTab === 'today'}
-            actorId={user?.id}
-            userRole={role || userProfile?.role}
-            onEnterLog={handleMonitorEnterLog}
-            chrome={activeTab === 'today' ? chrome : undefined}
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-          />
-        </View>
-      )}
-
-      {/* 3. TAB: OPERATOR LOG HISTORY (Lazy loaded on first click, kept alive with 0ms instant display toggle) */}
-      {mountedTabs.has('history') && hasLoadedHistory && (
-        <View
-          key="history-tab"
-          style={[
-            styles.historyContainer,
-            { display: activeTab === 'history' ? 'flex' : 'none' },
-          ]}
-        >
-          <MobileOperatorHistoryTab
-            isActive={isScreenFocused && activeTab === 'history'}
-            user={user}
-            assignedMachine={entryContext?.machine}
-            onEditLog={isAdmin ? handleEditLog : undefined}
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            pendingConflicts={pendingConflicts}
-            showAllConflicts={showAllConflicts}
-            setShowAllConflicts={setShowAllConflicts}
-            onOpenConflictModal={handleOpenConflictModal}
-            chrome={activeTab === 'history' ? chrome : undefined}
-          />
-        </View>
-      )}
+        {/* 3. TAB: OPERATOR LOG HISTORY (Lazy loaded on first visit, kept alive for instant re-entry) */}
+        {mountedTabs.has('history') && hasLoadedHistory && (
+          <AnimatedTabPane
+            key="history-tab"
+            active={activeTab === 'history'}
+            style={styles.historyContainer}
+          >
+            <MobileOperatorHistoryTab
+              isActive={isScreenFocused && activeTab === 'history'}
+              user={user}
+              assignedMachine={entryContext?.machine}
+              onEditLog={isAdmin ? handleEditLog : undefined}
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              pendingConflicts={pendingConflicts}
+              showAllConflicts={showAllConflicts}
+              setShowAllConflicts={setShowAllConflicts}
+              onOpenConflictModal={handleOpenConflictModal}
+              chrome={activeTab === 'history' ? chrome : undefined}
+            />
+          </AnimatedTabPane>
+        )}
+      </View>
 
       {/* Edit Machine Hour Log Modal (Admin Only) */}
       {editingLogRecord && isAdmin && (
@@ -681,6 +737,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  tabStage: {
+    flex: 1,
+    position: 'relative',
+  },
   tabContainer: {
     flex: 1,
     width: '100%',
@@ -699,37 +759,8 @@ const styles = StyleSheet.create({
     maxWidth: 1200,
     alignSelf: 'center',
   },
-  tabButtonGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
-    backgroundColor: 'transparent',
-    width: '100%',
-  },
-  tabOptionBtn: {
-    flex: 1,
-    minHeight: 44,
-  },
-  tabBadge: {
-    borderRadius: 9999,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    minWidth: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toggleSwitchWrapper: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
-    backgroundColor: 'transparent',
-    width: '100%',
-  },
   segmentedToggleWrapper: {
-    paddingHorizontal: 16,
+    paddingHorizontal: spacingNumeric.md,
     paddingTop: 8,
     paddingBottom: 6,
     backgroundColor: 'transparent',

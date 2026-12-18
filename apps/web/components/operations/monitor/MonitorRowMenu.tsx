@@ -78,20 +78,20 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   );
 
   const contactClasses = operatorPhone
-    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
-    : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-muted-foreground/30 cursor-not-allowed opacity-40";
+    ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
+    : "bg-[var(--color-hairline-soft-surface)] text-muted-foreground/40 cursor-not-allowed opacity-50";
 
   if (isUnassigned) {
     return (
       <Button
-        variant={isBreakdown ? "outline" : "primary"}
+        variant={isBreakdown ? "ghost" : "primary"}
         onClick={(e) => {
           e.stopPropagation();
           onInitiateAssign(row);
         }}
         className={`${dense ? "h-7 px-2.5 text-[10px] mx-auto" : "w-full mt-1 text-xs sm:text-sm"} font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] lg:min-h-0 ${
           isBreakdown
-            ? "border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10"
+            ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
             : isMaintenance
               ? "bg-amber-600 hover:bg-amber-500 text-white"
               : "bg-sky-600 hover:bg-sky-500 text-white"
@@ -139,14 +139,14 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
 
       {canEnterLog ? (
         <Button
-          variant={isEntered ? "outline" : "primary"}
+          variant={isEntered ? "ghost" : "primary"}
           onClick={(e) => {
             e.stopPropagation();
             onEnterLog(row);
           }}
           className={`${actionButton} ${dense ? "" : "flex-1"} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
             isEntered
-              ? "border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-500/10"
+              ? "bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20"
               : "bg-sky-600 hover:bg-sky-500 text-white"
           }`}
         >

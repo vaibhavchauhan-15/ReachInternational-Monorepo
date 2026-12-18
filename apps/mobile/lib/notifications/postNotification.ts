@@ -40,6 +40,22 @@ export function subscribeToPostNotifications(listener: NotificationListener): ()
   };
 }
 
+function resolveLocalAndroidChannel(
+  category: NotificationCategory,
+  severity: NotificationSeverity
+): string {
+  if (category === 'machine' && severity === 'error') {
+    return 'breakdown_alerts';
+  }
+  if (category === 'log_entry') {
+    return 'shift_reminders';
+  }
+  if (category === 'log_manage') {
+    return 'assignment_updates';
+  }
+  return 'general_updates';
+}
+
 /**
  * Dispatch an operational post notification strictly OUTSIDE the native app
  */
@@ -67,6 +83,7 @@ export async function postNotification(payload: PostNotificationPayload): Promis
           });
         }
       } else if (Platform.OS !== 'web') {
+        const channelId = resolveLocalAndroidChannel(item.category, item.severity || 'info');
         // Native Android / iOS: Present notification in the system notification shade / tray
         await Notifications.scheduleNotificationAsync({
           content: {
@@ -80,7 +97,7 @@ export async function postNotification(payload: PostNotificationPayload): Promis
               metadata: item.metadata,
             },
           },
-          trigger: null, // deliver immediately to device OS
+          trigger: Platform.OS === 'android' ? { channelId } : null,
         });
       }
     }

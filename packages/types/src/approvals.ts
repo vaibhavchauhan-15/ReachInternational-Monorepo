@@ -77,6 +77,7 @@ export interface AttachedDocumentSummary {
   status?: string;
   file_size_bytes?: number;
   mime_type?: string;
+  is_replacement?: boolean;
 }
 
 export interface ApprovalRequestListItem {

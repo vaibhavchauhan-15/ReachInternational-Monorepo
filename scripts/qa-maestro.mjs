@@ -31,6 +31,26 @@ function commandExists(cmd) {
   return res.status === 0;
 }
 
+function inspectAndroidFormFactor() {
+  try {
+    const sizeOut = spawnSync("adb", ["shell", "wm", "size"], { encoding: "utf8" }).stdout || "";
+    const densityOut = spawnSync("adb", ["shell", "wm", "density"], { encoding: "utf8" }).stdout || "";
+    const sizeMatch = sizeOut.match(/Override size:\s*(\d+)x(\d+)/i) || sizeOut.match(/Physical size:\s*(\d+)x(\d+)/i);
+    const densityMatch = densityOut.match(/Override density:\s*(\d+)/i) || densityOut.match(/Physical density:\s*(\d+)/i);
+    if (!sizeMatch || !densityMatch) return null;
+    const widthPx = Number(sizeMatch[1]);
+    const heightPx = Number(sizeMatch[2]);
+    const dpi = Number(densityMatch[1]);
+    if (!widthPx || !dpi) return null;
+    const shortestWidthDp = Math.round((Math.min(widthPx, heightPx) * 160) / dpi);
+    const widthDp = Math.round((widthPx * 160) / dpi);
+    const formFactor = widthDp >= 641 || shortestWidthDp >= 600 ? "Tablet (>= 641dp)" : "Phone (<= 640dp)";
+    return `${formFactor}, ${widthPx}x${heightPx}px @ ${dpi}dpi (~${widthDp}dp wide)`;
+  } catch {
+    return null;
+  }
+}
+
 function hasConnectedDevice() {
   if (commandExists("adb")) {
     const res = spawnSync("adb", ["devices"], { encoding: "utf8" });
@@ -40,7 +60,11 @@ function hasConnectedDevice() {
         .map((l) => l.trim())
         .filter((l) => l && !l.startsWith("List of devices"));
       if (lines.some((l) => /\bdevice$/.test(l))) {
-        return { platform: "android", detail: lines.join(", ") };
+        const formFactor = inspectAndroidFormFactor();
+        return {
+          platform: "android",
+          detail: formFactor ? `${lines.join(", ")} [${formFactor}]` : lines.join(", "),
+        };
       }
     }
   }
@@ -119,6 +143,9 @@ function main() {
   }
 
   console.log(`\n▶ Running Maestro on ${device.platform} (${device.detail})...`);
+  if (device.platform === "android") {
+    spawnSync("adb", ["logcat", "-c"], { encoding: "utf8" });
+  }
   const envArgs = [];
   if (process.env.MAESTRO_EMAIL) envArgs.push("-e", `MAESTRO_EMAIL=${process.env.MAESTRO_EMAIL}`);
   if (process.env.MAESTRO_PASSWORD)
@@ -128,6 +155,21 @@ function main() {
     cwd: ROOT_DIR,
     stdio: "inherit",
   });
+
+  if (device.platform === "android") {
+    const logOut =
+      spawnSync("adb", ["logcat", "-d", "-s", "ReactNativeJS:E", "AndroidRuntime:E"], {
+        encoding: "utf8",
+      }).stdout || "";
+    const fatalLines = logOut
+      .split(/\r?\n/)
+      .filter((l) => /FATAL EXCEPTION|ReactNativeJS.*(Error|Exception)/i.test(l));
+    if (fatalLines.length > 0) {
+      console.error("\n❌ Android logcat detected fatal React Native / runtime errors:");
+      console.error(fatalLines.slice(0, 10).join("\n"));
+      process.exit(1);
+    }
+  }
 
   process.exit(run.status ?? 1);
 }

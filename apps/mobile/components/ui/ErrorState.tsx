@@ -14,7 +14,7 @@
 
 import React, { useState } from 'react';
 import { View, StyleSheet, ActivityIndicator, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import {
@@ -164,7 +164,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   icon,
   testID = 'error-state-card',
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [isRetrying, setIsRetrying] = useState(false);
   const effectiveRetryLabel = actionLabel || retryLabel;
 
@@ -228,8 +229,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
       style={[
         compact ? styles.compactContainer : styles.fullContainer,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -253,7 +254,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
       {/* Title & Sanitized Explanation */}
       <Text
         variant={compact ? 'subheading' : 'heading'}
-        style={[styles.titleText, { color: theme.colors.ink }]}
+        style={[styles.titleText, { color: colors.ink }]}
         numberOfLines={2}
       >
         {title}
@@ -261,7 +262,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 
       <Text
         variant="body"
-        style={[styles.messageText, { color: theme.colors.mute }]}
+        style={[styles.messageText, { color: colors.mute }]}
         numberOfLines={compact ? 3 : 4}
       >
         {message}
@@ -279,17 +280,17 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
               disabled={isRetrying}
               style={[
                 styles.retryBtn,
-                { backgroundColor: theme.colors.ink },
+                { backgroundColor: colors.ink },
               ]}
               accessibilityRole="button"
               accessibilityLabel={effectiveRetryLabel}
             >
               {isRetrying ? (
-                <ActivityIndicator size="small" color={theme.colors.canvas} style={styles.spinner} />
+                <ActivityIndicator size="small" color={colors.canvas} style={styles.spinner} />
               ) : (
-                <RotateCcw size={14} color={theme.colors.canvas} style={styles.btnIcon} />
+                <RotateCcw size={14} color={colors.canvas} style={styles.btnIcon} />
               )}
-              <Text variant="label" style={{ color: theme.colors.canvas }}>
+              <Text variant="label" style={{ color: colors.canvas }}>
                 {isRetrying ? 'Retrying...' : effectiveRetryLabel}
               </Text>
             </Pressable>
@@ -305,7 +306,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
               accessibilityRole="button"
               accessibilityLabel={secondaryActionLabel}
             >
-              <Text variant="label" style={{ color: theme.colors.ink }}>
+              <Text variant="label" style={{ color: colors.ink }}>
                 {secondaryActionLabel}
               </Text>
             </Pressable>

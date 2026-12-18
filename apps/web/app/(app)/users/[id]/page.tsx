@@ -1,7 +1,7 @@
+import { Suspense } from "react";
 import { Metadata } from "next";
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getCurrentUser, requireRole } from "@/lib/dal";
+import { forbidden, notFound, redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/dal";
 import {
   resolveUserId,
   getUserById,
@@ -11,20 +11,38 @@ import {
   getUserRunningLogs,
   getUserAssignments,
   getUserAuditLogs,
+  getSupervisorSelectOptions,
 } from "@/lib/data/users";
-import { getUserDocumentsAction, getDocumentTypesAction } from "@/app/actions/documents";
-import { getSupervisorsAction } from "@/app/actions/auth";
-import { EmptyState } from "@/components/ui";
+import { getAuthorizedUserDocumentsData, getDocumentTypesData } from "@/lib/data/documents";
+import type { User } from "@/lib/types/database";
 import { UserDetailClient } from "./UserDetailClient";
+import UserDetailLoading from "./loading";
 
 export async function generateMetadata(props: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return {
+      title: "Employee Profile | ReachInternational Directory",
+    };
+  }
+
   const { id: rawId } = await props.params;
   const userId = await resolveUserId(decodeURIComponent(rawId));
   if (!userId) {
     return {
       title: "Employee Not Found | ReachInternational Directory",
+    };
+  }
+
+  const isAuthorizedStaff = ["super_admin", "admin", "manager", "hr", "supervisor"].includes(
+    currentUser.role
+  );
+  const isSelf = currentUser.id === userId;
+  if (!isAuthorizedStaff && !isSelf) {
+    return {
+      title: "Access Denied | ReachInternational Directory",
     };
   }
 
@@ -54,22 +72,7 @@ export default async function UserDetailPage(props: {
   const userId = await resolveUserId(decodeURIComponent(rawId));
 
   if (!userId) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Employee Account Not Found"
-          description="The requested employee identifier doesn't exist, has been removed, or you don't have permission to view it."
-          action={
-            <Link
-              href="/users"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to User Directory
-            </Link>
-          }
-        />
-      </div>
-    );
+    notFound();
   }
 
   // Authorization: Management roles (admin, super_admin, manager, hr, supervisor) or user viewing self
@@ -77,46 +80,31 @@ export default async function UserDetailPage(props: {
   const isSelf = currentUser.id === userId;
 
   if (!isAuthorizedStaff && !isSelf) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Access Restricted"
-          description="You do not have permission to inspect this employee profile."
-          action={
-            <Link
-              href="/users"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to User Directory
-            </Link>
-          }
-        />
-      </div>
-    );
+    forbidden();
   }
 
   const user = await getUserById(userId);
 
   if (!user) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Employee Account Not Found"
-          description="The requested employee profile could not be loaded or has been archived."
-          action={
-            <Link
-              href="/users"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to User Directory
-            </Link>
-          }
-        />
-      </div>
-    );
+    notFound();
   }
 
-  // High-performance concurrent queries: load all detail sections in parallel tailored to role
+  return (
+    <Suspense fallback={<UserDetailLoading />}>
+      <UserDetailContent userId={userId} user={user} currentUser={currentUser} />
+    </Suspense>
+  );
+}
+
+async function UserDetailContent({
+  userId,
+  user,
+  currentUser,
+}: {
+  userId: string;
+  user: User;
+  currentUser: User;
+}) {
   const isOperator = user.role === "operator";
   const isSupervisor = user.role === "supervisor";
   const isManagementViewer = ["super_admin", "admin", "manager", "hr"].includes(currentUser.role);
@@ -137,9 +125,12 @@ export default async function UserDetailPage(props: {
     isOperator ? getUserRunningLogs(userId, 50) : Promise.resolve([]),
     isOperator ? getUserAssignments(userId) : Promise.resolve([]),
     isManagementViewer ? getUserAuditLogs(userId, 50) : Promise.resolve([]),
-    getUserDocumentsAction(userId).catch(() => []),
-    getDocumentTypesAction().catch(() => []),
-    getSupervisorsAction().catch(() => []),
+    getAuthorizedUserDocumentsData(userId, {
+      userId: currentUser.id,
+      role: currentUser.role,
+    }).catch(() => []),
+    getDocumentTypesData().catch(() => []),
+    getSupervisorSelectOptions().catch(() => []),
     isSupervisor ? getUserSupervisedOperators(userId).catch(() => []) : Promise.resolve([]),
   ]);
 

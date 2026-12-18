@@ -25,6 +25,8 @@
     "qa:l1": "node scripts/qa-pipeline.mjs --level=1",
     "qa:l2": "node scripts/qa-pipeline.mjs --level=2",
     "qa:l3": "node scripts/qa-pipeline.mjs --level=3",
+    "qa:ui": "node scripts/qa-ui-5stage.mjs",
+    "qa:ui:full": "node scripts/qa-ui-5stage.mjs --mode=full",
     "qa:e2e": "pnpm --filter @reachinternational/web exec playwright test --project=chromium",
     "qa:e2e:all-browsers": "pnpm --filter @reachinternational/web exec playwright test",
     "qa:responsive": "pnpm --filter @reachinternational/web exec playwright test e2e/04-responsive-and-themes.spec.ts --project=chromium",
@@ -61,5 +63,5 @@
     "node-forge": ">=1.4.3",
     "unzipper": ">=0.12.5"
   },
-  "packageManager": "pnpm@11.21.0"
+  "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871"
 }

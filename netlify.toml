@@ -17,7 +17,7 @@
   # Node.js 22 LTS runtime (required for pnpm v11 & node:sqlite built-in module)
   NODE_VERSION = "22"
   # Authoritative monorepo package manager version (matching package.json & pnpm-workspace.yaml)
-  PNPM_VERSION = "11.21.0"
+  PNPM_VERSION = "12.29.0"
   # Netlify environment marker
   NETLIFY = "true"
   # Netlify Secrets Scanner Configuration
@@ -30,7 +30,7 @@
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_FL-1BqCcGNxYByFYzrBWuA_BvHMxVis"
   NEXT_PUBLIC_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRoYmJnZnpieWF0enZxYWZuc3FwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU2NTQyNDcsImV4cCI6MjEwMTIzMDI0N30.4ZHaKqZ-VIzB2-6kOkhIA-j0xpCmN5j5pJIWpfdyat8"
   NEXT_PUBLIC_APP_URL = "https://www.reachinternational.co.in"
-  NEXT_PUBLIC_APP_VERSION = "1.5.0"
+  NEXT_PUBLIC_APP_VERSION = "1.6.0"
   NEXT_PUBLIC_GA_MEASUREMENT_ID = "G-DC126P3SM9"
   NEXT_PUBLIC_ENABLE_AGENTATION = "false"
   NEXT_PUBLIC_ENABLE_PULL_TO_REFRESH = "true"

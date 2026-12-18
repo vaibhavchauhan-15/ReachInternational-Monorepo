@@ -12,6 +12,7 @@ import React, { createContext, memo, useContext, useEffect, useRef, useState, fo
 import {
   Pressable as RNPressable,
   Platform,
+  StyleSheet,
   type GestureResponderEvent,
   type Insets,
   type PressableProps as RNPressableProps,
@@ -29,6 +30,7 @@ import Animated, {
 import { haptics, type HapticKind } from '../../../lib/haptics';
 import { PRESS } from '../../../lib/motion/tokens';
 import { useReducedMotion } from '../../../lib/preferences/useReducedMotion';
+import { useIsDark } from '../ThemeProvider';
 import { getTouchFeedback, type TouchVariant } from './feedback';
 
 const AnimatedRNPressable = Animated.createAnimatedComponent(RNPressable);
@@ -118,8 +120,9 @@ export const Pressable = memo(
     }: PressableProps,
     ref
   ) {
+    const isDark = useIsDark();
     const reduceMotion = useReducedMotion();
-    const config = getTouchFeedback(variant);
+    const config = getTouchFeedback(variant, isDark);
 
     const isInteractive = !disabled && !loading;
     const progress = useSharedValue(0);
@@ -128,15 +131,17 @@ export const Pressable = memo(
     const hasPressedCallback = typeof style === 'function' || typeof children === 'function';
     const [isPressed, setIsPressed] = useState(false);
 
-    // Resolved micro-scale and opacity targets (UI thread only)
+    // Resolved micro-scale, opacity, and subtle surface tint targets (UI thread only)
     const scaleTarget = pressScale ?? config.scale;
     const opacityTarget = _activeOpacity ?? config.activeOpacity;
+    const overlayOpacityTarget = config.surfaceOverlayOpacity ?? 0;
     const resolvedInMs = pressInMs ?? config.inMs;
     const resolvedOutMs = pressOutMs ?? config.outMs;
 
     const hasScaleFeedback = !reduceMotion && scaleTarget !== 1.0;
     const hasOpacityFeedback = opacityTarget < 1.0;
-    const hasVisualFeedback = hasScaleFeedback || hasOpacityFeedback;
+    const hasOverlayFeedback = overlayOpacityTarget > 0;
+    const hasVisualFeedback = hasScaleFeedback || hasOpacityFeedback || hasOverlayFeedback;
 
     // Reset progress and pressed state when interaction state changes or on unmount
     useEffect(() => {
@@ -171,6 +176,17 @@ export const Pressable = memo(
       }
       return {
         opacity: 1 - (1 - opacityTarget) * p,
+      };
+    });
+
+    const overlayAnimStyle = useAnimatedStyle(() => {
+      'worklet';
+      const p = progress.value;
+      if (!hasOverlayFeedback || p <= 0.0001) {
+        return { opacity: 0 };
+      }
+      return {
+        opacity: overlayOpacityTarget * p,
       };
     });
 
@@ -272,6 +288,15 @@ export const Pressable = memo(
         ? resolvedChildren.map((child) => (child === '' || child === false ? null : child))
         : resolvedChildren;
 
+    const pressTintColor = isDark ? '#ffffff' : '#000000';
+    let overlayBorderRadius = 0;
+    if (hasOverlayFeedback && resolvedUserStyle) {
+      const flat = StyleSheet.flatten(resolvedUserStyle);
+      if (flat && typeof flat.borderRadius === 'number') {
+        overlayBorderRadius = flat.borderRadius;
+      }
+    }
+
     return (
       <PressProgressContext.Provider value={progress}>
         <AnimatedRNPressable
@@ -295,6 +320,16 @@ export const Pressable = memo(
           onLongPress={handleLongPress}
           style={finalStyle}
         >
+          {hasOverlayFeedback ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: pressTintColor, borderRadius: overlayBorderRadius },
+                overlayAnimStyle,
+              ]}
+            />
+          ) : null}
           {sanitizedChildren}
         </AnimatedRNPressable>
       </PressProgressContext.Provider>

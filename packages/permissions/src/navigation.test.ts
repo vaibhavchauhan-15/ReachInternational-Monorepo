@@ -69,6 +69,8 @@ test("route classification helpers classify accurately", () => {
   assert.equal(isProtectedRoute("/rfq"), true);
   assert.equal(isProtectedRoute("/request-a-quote"), false);
   assert.equal(isProtectedRoute("/request-a-quote/thank-you"), false);
+  assert.equal(isProtectedRoute("/services"), false);
+  assert.equal(isDeprecatedRoute("/services"), false);
   assert.equal(isProtectedRoute("/login"), false);
 
   assert.equal(isAuthRoute("/login"), true);
@@ -133,6 +135,23 @@ test("route classification helpers classify accurately", () => {
   assert.equal(isRouteAllowedForRole("/marketing/equipment", "marketing"), true);
   assert.equal(isRouteAllowedForRole("/marketing/equipment", "operator"), false);
   assert.equal(isRouteAllowedForRole("/marketing/equipment", "sales"), false);
+
+  // Segment-boundary matching & /admin fail-closed rules
+  assert.equal(isProtectedRoute("/users-guide"), false);
+  assert.equal(isProtectedRoute("/rfq-info"), false);
+  assert.equal(isDeprecatedRoute("/notification-center"), false);
+  assert.equal(isProtectedRoute("/admin"), true);
+  assert.equal(isProtectedRoute("/admin/unknown"), true);
+  assert.equal(isRouteAllowedForRole("/admin", "super_admin"), true);
+  assert.equal(isRouteAllowedForRole("/admin", "admin"), true);
+  assert.equal(isRouteAllowedForRole("/admin", "sales"), true);
+  assert.equal(isRouteAllowedForRole("/admin", "operator"), false);
+  assert.equal(isRouteAllowedForRole("/admin/unknown", "super_admin"), true);
+  assert.equal(isRouteAllowedForRole("/admin/unknown", "admin"), false);
+  assert.equal(isRouteAllowedForRole("/admin/unknown", "operator"), false);
+  assert.equal(isRouteAllowedForRole("/clients", "sales"), true);
+  assert.equal(isRouteAllowedForRole("/dashboard", "sales"), true);
+  assert.equal(isRouteAllowedForRole("/dashboard", "marketing"), true);
 });
 
 test("getDrawerItems returns correct overflow items and no /more exists in any role", () => {

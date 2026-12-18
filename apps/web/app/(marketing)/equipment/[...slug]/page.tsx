@@ -189,26 +189,28 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // ============================================================================
 // Page Component Handler
 // ============================================================================
+function parseListingSearchParams(rawSearchParams: Record<string, string | string[] | undefined>) {
+  return {
+    brandParam: typeof rawSearchParams.brand === "string" ? rawSearchParams.brand : undefined,
+    subtypeParam: typeof rawSearchParams.subtype === "string" ? rawSearchParams.subtype : undefined,
+    powerParam: typeof rawSearchParams.power === "string" ? rawSearchParams.power : undefined,
+    rentalParam: rawSearchParams.rental === "true",
+    purchaseParam: rawSearchParams.purchase === "true",
+    queryParam: typeof rawSearchParams.q === "string" ? rawSearchParams.q : undefined,
+    sortParam: typeof rawSearchParams.sort === "string" ? (rawSearchParams.sort as any) : "featured",
+    pageParam: typeof rawSearchParams.page === "string" ? parseInt(rawSearchParams.page, 10) : 1,
+  };
+}
+
 export default async function EquipmentCatchAllPage({
   params,
   searchParams,
 }: PageProps) {
   const { slug } = await params;
-  const rawSearchParams = await searchParams;
 
   if (!slug || slug.length === 0) {
     notFound();
   }
-
-  // Parse search params for listings
-  const brandParam = typeof rawSearchParams.brand === "string" ? rawSearchParams.brand : undefined;
-  const subtypeParam = typeof rawSearchParams.subtype === "string" ? rawSearchParams.subtype : undefined;
-  const powerParam = typeof rawSearchParams.power === "string" ? rawSearchParams.power : undefined;
-  const rentalParam = rawSearchParams.rental === "true";
-  const purchaseParam = rawSearchParams.purchase === "true";
-  const queryParam = typeof rawSearchParams.q === "string" ? rawSearchParams.q : undefined;
-  const sortParam = typeof rawSearchParams.sort === "string" ? (rawSearchParams.sort as any) : "featured";
-  const pageParam = typeof rawSearchParams.page === "string" ? parseInt(rawSearchParams.page, 10) : 1;
 
   // --------------------------------------------------------------------------
   // ROUTE RESOLVER: Case 1: /equipment/[segment] or legacy 1-segment category redirect
@@ -227,6 +229,17 @@ export default async function EquipmentCatchAllPage({
       }
       notFound();
     }
+
+    const {
+      brandParam,
+      subtypeParam,
+      powerParam,
+      rentalParam,
+      purchaseParam,
+      queryParam,
+      sortParam,
+      pageParam,
+    } = parseListingSearchParams(await searchParams);
 
     const [allCategoriesInSegment, filterOptions, equipmentList] = await Promise.all([
       getEquipmentCategories(segment.slug),
@@ -290,6 +303,16 @@ export default async function EquipmentCatchAllPage({
     // Check if second is an equipment category (e.g. /equipment/awp/boom-lifts)
     const category = await getCategoryBySlug(second);
     if (category) {
+      const {
+        brandParam,
+        subtypeParam,
+        powerParam,
+        rentalParam,
+        purchaseParam,
+        queryParam,
+        sortParam,
+        pageParam,
+      } = parseListingSearchParams(await searchParams);
       const segment = category.segment;
       const [allCategoriesInSegment, filterOptions, equipmentList] = await Promise.all([
         getEquipmentCategories(segment.slug),

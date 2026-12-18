@@ -258,14 +258,14 @@ export async function endAssignmentAction(payload: {
     }
 
     // Revalidate Tags
-    revalidateTag(TAGS.operationsAssignments, "max");
-    revalidateTag(TAGS.operations, "max");
-    revalidateTag(TAGS.todayShiftMonitor, "max");
-    revalidateTag(TAGS.machines, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
+    revalidateTag(TAGS.operationsAssignments, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     if (rpcResult?.machine_id) {
-      revalidateTag(TAGS.machineDetail(rpcResult.machine_id), "max");
-      revalidateTag(TAGS.operationAssignmentDetail(rpcResult.machine_id), "max");
+      revalidateTag(TAGS.machineDetail(rpcResult.machine_id), { expire: 0 });
+      revalidateTag(TAGS.operationAssignmentDetail(rpcResult.machine_id), { expire: 0 });
     }
 
     return { success: true, data: { success: true } };
@@ -330,15 +330,15 @@ export async function resolveHourLogConflictAction(payload: {
       return { success: false, error: rpcResult.error || "Failed to resolve conflict." };
     }
 
-    revalidateTag(TAGS.machines, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.operationsLogs, "max");
-    revalidateTag(TAGS.operations, "max");
-    revalidateTag(TAGS.operationLogDetail(parsed.data.logId), "max");
-    revalidateTag(OPERATIONS_CACHE_TAGS.logSummary(parsed.data.logId), "max");
-    revalidateTag(OPERATIONS_CACHE_TAGS.logDetails(parsed.data.logId), "max");
-    revalidateTag(OPERATIONS_CACHE_TAGS.logHistory(parsed.data.logId), "max");
-    revalidateTag(OPERATIONS_CACHE_TAGS.logAudit(parsed.data.logId), "max");
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.operationsLogs, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.operationLogDetail(parsed.data.logId), { expire: 0 });
+    revalidateTag(OPERATIONS_CACHE_TAGS.logSummary(parsed.data.logId), { expire: 0 });
+    revalidateTag(OPERATIONS_CACHE_TAGS.logDetails(parsed.data.logId), { expire: 0 });
+    revalidateTag(OPERATIONS_CACHE_TAGS.logHistory(parsed.data.logId), { expire: 0 });
+    revalidateTag(OPERATIONS_CACHE_TAGS.logAudit(parsed.data.logId), { expire: 0 });
 
     return { success: true, data: { success: true } };
   } catch (err: unknown) {
@@ -590,11 +590,13 @@ export async function updateAssignmentAction(payload: {
     }
 
     // Revalidate tags
-    revalidateTag(TAGS.operationsAssignments, "max");
-    revalidateTag(TAGS.operations, "max");
-    revalidateTag(TAGS.machines, "max");
-    revalidateTag(TAGS.machineDetail(existing.machine_id), "max");
-    revalidateTag(TAGS.operationAssignmentDetail(existing.machine_id), "max");
+    revalidateTag(TAGS.operationsAssignments, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machineDetail(existing.machine_id), { expire: 0 });
+    revalidateTag(TAGS.operationAssignmentDetail(existing.machine_id), { expire: 0 });
 
     return { success: true, data: { success: true, assignmentId: resultAssignmentId } };
   } catch (err: unknown) {

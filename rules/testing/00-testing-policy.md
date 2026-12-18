@@ -72,7 +72,8 @@ Testing in ReachInternational follows a mandatory four-stage lifecycle:
 | Execution Level | Trigger Condition | Mandatory Verification Scope |
 |---|---|---|
 | **Level 1 — Every Code Change** (`pnpm qa:l1`) | Any edit to `.ts`, `.tsx`, `.mjs`, `.sql` | • `pnpm qa:secrets`<br>• `pnpm typecheck` (7 workspaces)<br>• Relevant ESLint & typography/touch guards<br>• Targeted unit/module tests & parity checks |
-| **Level 2 — Feature Completion** (`pnpm qa:l2`) | New screen, action, API, UI change, or migration | • All Level 1 checks<br>• Full `pnpm test` + `pnpm qa:pgtap` (Dev DB RLS & constraints)<br>• Playwright Chromium E2E, 6-role RBAC, 8-viewport Light/Dark, `@axe-core/playwright`, Security Headers (`pnpm qa:e2e`)<br>• Mobile suite (`run-tests.mjs`) + Maestro (`pnpm qa:maestro`) |
+| **Fast UI Edit Loop** (`pnpm qa:ui`) | Any UI/UX, layout, style, form, or route edit | • **Stage 1**: Level 1 code/lint/typography/haptic/unit checks<br>• **Stage 2**: Interactive Playwright (`375×812`, `768×1024`, `1440×900` × Light/Dark)<br>• **Stage 3**: Screenshot capture + visual/geometry audit (`QA_CAPTURE_SCREENSHOTS=1`)<br>• **Stage 4**: Mobile Phone/Tablet breakpoints + `pnpm qa:maestro` (live Android when attached)<br>• **Stage 5**: `@axe-core/playwright`, keyboard/focus-trap, `44px` touch & UX parity audit *(defer Lighthouse CI unless public route changed)* |
+| **Level 2 — Feature Completion** (`pnpm qa:l2` / `pnpm qa:ui:full`) | New screen, action, API, UI change, or migration | • All Level 1 & Fast UI Loop checks<br>• Full `pnpm test` + `pnpm qa:pgtap` (Dev DB RLS & constraints)<br>• Playwright Chromium E2E, 6-role RBAC, 8-viewport Light/Dark, `@axe-core/playwright`, Security Headers (`pnpm qa:e2e`)<br>• Mobile suite (`index.mjs` / `run-tests.mjs`) + Maestro (`pnpm qa:maestro`) + Lighthouse CI (when public routes change) |
 | **Level 3 — Release Acceptance** (`pnpm qa:l3`) | Production deploy, schema refactor, package bump | • All Level 2 checks<br>• Cross-browser Playwright (`pnpm qa:e2e:all-browsers`) & Visual regression (`pnpm qa:visual`)<br>• Lighthouse CI (`pnpm qa:lighthouse`) & OWASP ZAP (`pnpm qa:zap`)<br>• Production Web build (`pnpm --filter @reachinternational/web build`) & `pnpm audit --audit-level=high` |
 
 ---
@@ -93,7 +94,9 @@ Testing in ReachInternational follows a mandatory four-stage lifecycle:
 ## 6. Actual Project Commands
 
 ```bash
-# 1. Automated Risk-Based QA Pipeline (Levels 1, 2, 3)
+# 1. Automated Risk-Based QA Pipeline & 5-Stage UI QA
+pnpm qa:ui                    # Fast 5-stage UI/UX loop for any UI/layout/form edit
+pnpm qa:ui:full               # Full 5-stage UI/UX release gate (all 8 viewports, visual baselines, LHCI)
 pnpm qa:l1
 pnpm qa:l2
 pnpm qa:l3

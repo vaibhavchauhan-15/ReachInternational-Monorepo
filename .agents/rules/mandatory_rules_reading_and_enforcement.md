@@ -29,11 +29,16 @@ Before undertaking ANY action, planning, analysis, code creation, bug fixing, re
    - `web_mobile_ui_consistency.md`
    - `web_mobile_parity.md`
    - `native_backend_architecture.md`
+   - `external_ui_component_theming.md`
+   - `find_the_selected_component_workflow.md`
+   - `post_change_5_stage_ui_qa.md`
 
 3. **Cross-Platform & Native Agent Skills**:
    `.agents/skills/`
    - `web-mobile-parity/SKILL.md` (100% Web & Mobile parity across UI/UX, behavior, responsiveness, design, layout, color, theme, typography)
    - `native-backend-architecture/SKILL.md` (Native mobile backend, TanStack Query, SecureStore, touch ergonomics)
+   - `find-the-selected/SKILL.md` (Triggered by `"Find the selected"` — search all matching MCPs/registries/CLIs, import reusable UI, normalize Geist tokens, and reuse)
+   - `heroui-react/SKILL.md` (HeroUI v3 React + Tailwind v4 documentation & compound API patterns)
 
 4. **Authoritative Security Baseline (`security/`)**:
    `security/`
@@ -93,6 +98,7 @@ Every AI session, task, user prompt, and code edit MUST strictly adhere to the f
 
 ### Phase 4: Compliance Verification & Test Evidence Reporting
 - Run automated verification (`pnpm typecheck`, linters, unit tests, mobile runners) as mandated by `rules/testing/`.
+- For ANY UI/UX, layout, component, style, form, route, modal, navigation, or client-state change, execute the **Risk-Tiered 5-Stage Post-Change UI/UX, Accessibility & UX Audit** in `.agents/rules/post_change_5_stage_ui_qa.md` (`pnpm qa:ui` fast loop or `pnpm qa:ui:full` / `pnpm qa:l2` / `pnpm qa:l3`).
 - Conclude task response with a complete Test Execution Report conforming to `rules/testing/14-test-reporting.md`.
 - Automatically update persistent project memory (`AI/STATE.md`, `AI/CURRENT_TASK.md`, `AI/CHANGELOG_AI.md`, and `README.md` if features/schemas/roles changed).
 

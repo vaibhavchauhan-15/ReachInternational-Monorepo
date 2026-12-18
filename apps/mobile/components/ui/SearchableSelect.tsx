@@ -11,7 +11,7 @@
  * - Light and Dark theme adaptation.
  */
 
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback, useId } from 'react';
 import {
   View,
   StyleSheet,
@@ -19,22 +19,28 @@ import {
   ScrollView,
   TextInput,
   Platform,
-  Modal,
-  TouchableWithoutFeedback,
   useWindowDimensions,
   Dimensions,
   Keyboard,
   type ViewStyle,
   type TextStyle,
 } from 'react-native';
+import { Portal } from '@rn-primitives/portal';
 import { haptics } from '../../lib/haptics';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text, useTypeStyle } from './Text';
 import { Icon } from './icon';
 import { Touchable } from './Touchable';
 import { AppModal } from './AppModal';
+import { useOverlayHost } from './overlay/OverlayHost';
+import { MotionPopoverSurface, usePopoverSurfaceMotion } from './overlay/MotionPopoverSurface';
 import { ChevronDown, Search, X, Check } from './icon';
 import { Badge } from './Badge';
+import { filterItemsBySearch } from '@reachinternational/utils';
+
+function extractSelectOptionFields(opt: SelectOption) {
+  return [opt.label, opt.description, opt.code, opt.badge, opt.value];
+}
 
 export interface SelectOption {
   value: string;
@@ -68,6 +74,7 @@ export interface SearchableSelectProps {
   onDropdownOpen?: () => void;
   inlineDescription?: boolean;
   compactText?: boolean;
+  surface?: 'canvas' | 'elevated';
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -91,8 +98,12 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   onDropdownOpen,
   inlineDescription = false,
   compactText = false,
+  surface = 'canvas',
 }) => {
-  const { theme, isDark } = useTheme();
+  const instanceId = useId();
+  const { registerOverlay, unregisterOverlay } = useOverlayHost();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const windowDim = useWindowDimensions();
   const [modalVisible, setModalVisible] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -105,6 +116,25 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     maxHeight: number;
   }>({ top: 0, left: 0, width: 300, maxHeight: 260 });
 
+  const isDropdownActive = presentation === 'dropdown' && isOpen;
+  const { mounted: dropdownMounted, animatedStyle: dropdownAnimStyle } =
+    usePopoverSurfaceMotion(isDropdownActive, -6);
+
+  useEffect(() => {
+    if (isDropdownActive) {
+      registerOverlay({
+        id: `searchable-select-${instanceId}`,
+        onDismiss: () => {
+          setIsOpen(false);
+          setSearchQuery('');
+        },
+      });
+    } else {
+      unregisterOverlay(`searchable-select-${instanceId}`);
+    }
+    return () => unregisterOverlay(`searchable-select-${instanceId}`);
+  }, [isDropdownActive, instanceId, registerOverlay, unregisterOverlay]);
+
   const containerRef = useRef<any>(null);
   const triggerRef = useRef<any>(null);
   const bodyTypeStyle = useTypeStyle('body');
@@ -115,14 +145,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   const filteredOptions = useMemo(() => {
     if (!searchQuery.trim()) return options;
-    const q = searchQuery.toLowerCase().trim();
-    return options.filter(
-      (opt) =>
-        opt.label.toLowerCase().includes(q) ||
-        (opt.description && opt.description.toLowerCase().includes(q)) ||
-        (opt.code && opt.code.toLowerCase().includes(q)) ||
-        (opt.badge && opt.badge.toLowerCase().includes(q))
-    );
+    return filterItemsBySearch(options, searchQuery, extractSelectOptionFields);
   }, [options, searchQuery]);
 
   const showSearch = searchable && options.length > 4;
@@ -280,11 +303,11 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     setSearchQuery('');
   };
 
-  const cardBorder = theme.colors.hairline;
-  const triggerBg = theme.colors.canvas;
-  const iconColor = theme.colors.mute;
+  const cardBorder = colors.hairline;
+  const triggerBg = surface === 'elevated' ? colors.canvasElevated : colors.canvas;
+  const iconColor = colors.mute;
 
-  const isDropdownActive = presentation === 'dropdown' && isOpen;
+  const isDropdownActiveNow = presentation === 'dropdown' && isOpen;
   const hasSelectedSubtitle = Boolean(selectedOption?.description);
 
   return (
@@ -298,9 +321,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       {label && (
         <View style={styles.labelRow}>
           <View style={styles.labelLeft}>
-            <Text variant="label" style={[{ color: theme.colors.ink }, labelStyle]}>
+            <Text variant="label" style={[{ color: colors.ink }, labelStyle]}>
               {label}
-              {required && <Text variant="label" style={{ color: theme.colors.error }}> *</Text>}
+              {required && <Text variant="label" style={{ color: colors.error }}> *</Text>}
             </Text>
           </View>
           {rightElement && (
@@ -324,9 +347,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             {
               backgroundColor: triggerBg,
               borderColor: error
-                ? theme.colors.error
-                : isDropdownActive
-                ? theme.colors.link
+                ? colors.error
+                : isDropdownActiveNow
+                ? (isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(2, 132, 199, 0.45)')
                 : cardBorder,
               opacity: disabled ? 0.6 : 1,
             },
@@ -347,8 +370,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                     styles.triggerText,
                     {
                       color: selectedOption
-                        ? theme.colors.ink
-                        : theme.colors.mute,
+                        ? colors.ink
+                        : colors.mute,
                     },
                   ]}
                   numberOfLines={1}
@@ -402,73 +425,67 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
           </View>
           <Icon
             name="chevron-down"
-            state={isDropdownActive ? 'open' : 'closed'}
+            state={isDropdownActiveNow ? 'open' : 'closed'}
             variant="body"
             color={iconColor}
           />
         </Touchable>
 
-        {/* Anchored Modal Popover Menu (presentation="dropdown")
-            Rendered inside a transparent Modal Portal so it is physically IMPOSSIBLE
-            for any sibling component, section, or card to overlap it or clip it. */}
-        {isDropdownActive && (
-          <Modal
-            visible={isOpen}
-            transparent={true}
-            animationType="fade"
-            onRequestClose={() => {
-              setIsOpen(false);
-              setSearchQuery('');
-            }}
-            statusBarTranslucent={true}
-            hardwareAccelerated={true}
-          >
-            {/* Fullscreen transparent dismiss backdrop */}
-            <Touchable
-              variant="card"
-              haptic={false}
-              style={StyleSheet.absoluteFill}
-              onPress={() => {
-                setIsOpen(false);
-                setSearchQuery('');
-              }}
-              accessibilityLabel="Close dropdown menu"
-            >
-              <View style={StyleSheet.absoluteFill} />
-            </Touchable>
-
-            {/* Dynamic Anchored Dropdown Menu */}
+        {/* Anchored Zero-Modal Portal Popover Menu with 60fps Reanimated Glide */}
+        {dropdownMounted && presentation === 'dropdown' && (
+          <Portal name={`searchable-select-${instanceId}`}>
             <View
               style={[
-                styles.dropdownMenu,
-                {
-                  position: 'absolute',
-                  top: dropdownPosition.top,
-                  left: dropdownPosition.left,
-                  width: dropdownPosition.width,
-                  maxHeight: dropdownPosition.maxHeight,
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                  zIndex: 99999,
-                  ...Platform.select({
-                    web: {
-                      boxShadow: isDark
-                        ? '0 10px 25px -5px rgba(0, 0, 0, 0.7), 0 8px 10px -6px rgba(0, 0, 0, 0.7)'
-                        : '0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                    } as any,
-                    ios: {
-                      shadowColor: '#000000',
-                      shadowOffset: { width: 0, height: 6 },
-                      shadowOpacity: 0.25,
-                      shadowRadius: 12,
-                    },
-                    android: {
-                      elevation: 16,
-                    },
-                  }),
-                },
+                styles.portalOverlayRoot,
+                Platform.OS === 'web' ? ({ position: 'fixed' } as any) : null,
               ]}
+              pointerEvents="box-none"
             >
+              <Touchable
+                variant="card"
+                haptic={false}
+                style={StyleSheet.absoluteFill}
+                onPress={() => {
+                  setIsOpen(false);
+                  setSearchQuery('');
+                }}
+                accessibilityLabel="Close dropdown menu"
+              >
+                <View style={StyleSheet.absoluteFill} />
+              </Touchable>
+
+              <MotionPopoverSurface
+                style={[
+                  styles.dropdownMenu,
+                  {
+                    position: 'absolute',
+                    top: dropdownPosition.top,
+                    left: dropdownPosition.left,
+                    width: dropdownPosition.width,
+                    maxHeight: dropdownPosition.maxHeight,
+                    backgroundColor: colors.canvasElevated,
+                    borderColor: colors.hairline,
+                    zIndex: 99999,
+                    ...Platform.select({
+                      web: {
+                        boxShadow: isDark
+                          ? '0 10px 25px -5px rgba(0, 0, 0, 0.65), 0 8px 10px -6px rgba(0, 0, 0, 0.6)'
+                          : '0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08)',
+                      } as any,
+                      ios: {
+                        shadowColor: '#000000',
+                        shadowOffset: { width: 0, height: 6 },
+                        shadowOpacity: 0.18,
+                        shadowRadius: 12,
+                      },
+                      android: {
+                        elevation: 16,
+                      },
+                    }),
+                  },
+                ]}
+                animatedStyle={dropdownAnimStyle}
+              >
               {/* Optional Search Bar */}
               {showSearch && (
                 <View style={styles.dropdownSearchRow}>
@@ -476,14 +493,14 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                     style={[
                       styles.dropdownSearchBox,
                       {
-                        backgroundColor: theme.colors.canvas,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: colors.canvas,
+                        borderColor: colors.hairline,
                       },
                     ]}
                   >
                     <Icon name={Search} variant="body" color={iconColor} />
                     <TextInput
-                      style={[styles.dropdownSearchInput, bodyTypeStyle, { color: theme.colors.ink }]}
+                      style={[styles.dropdownSearchInput, bodyTypeStyle, { color: colors.ink }]}
                       placeholder={searchPlaceholder}
                       placeholderTextColor={iconColor}
                       value={searchQuery}
@@ -510,7 +527,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               >
                 {filteredOptions.length === 0 ? (
                   <View style={styles.emptyContainer}>
-                    <Text variant="body" style={[styles.emptyText, { color: theme.colors.mute }]}>
+                    <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
                       No options found
                     </Text>
                   </View>
@@ -524,10 +541,10 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                         onPress={() => handleSelect(item)}
                         style={[
                           styles.dropdownItemRow,
-                          { borderBottomColor: theme.colors.hairline },
+                          { borderBottomColor: colors.hairlineSoft },
                           isSelected && {
                             backgroundColor: isDark
-                              ? 'rgba(2, 132, 199, 0.18)'
+                              ? 'rgba(2, 132, 199, 0.14)'
                               : '#f0f9ff',
                           },
                         ]}
@@ -545,7 +562,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                                 style={[
                                   styles.itemTitle,
                                   {
-                                    color: isSelected ? '#0284c7' : theme.colors.ink,
+                                    color: isSelected ? '#0284c7' : colors.ink,
                                   },
                                 ]}
                               >
@@ -589,8 +606,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   })
                 )}
               </ScrollView>
+              </MotionPopoverSurface>
             </View>
-          </Modal>
+          </Portal>
         )}
       </View>
 
@@ -619,7 +637,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 { borderBottomColor: isDark ? '#262626' : '#f0f0f0' },
               ]}
             >
-              <Text variant="heading" style={[styles.modalTitle, { color: theme.colors.ink }]}>
+              <Text variant="heading" style={[styles.modalTitle, { color: colors.ink }]}>
                 {modalTitle || label || 'Select Option'}
               </Text>
               <Touchable
@@ -628,7 +646,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 style={styles.closeBtn}
                 accessibilityLabel="Close"
               >
-                <Icon name={X} variant="subheading" color={theme.colors.ink} />
+                <Icon name={X} variant="subheading" color={colors.ink} />
               </Touchable>
             </View>
 
@@ -646,7 +664,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   >
                     <Icon name={Search} variant="body" color={iconColor} />
                     <TextInput
-                      style={[styles.searchInput, bodyTypeStyle, { color: theme.colors.ink }]}
+                      style={[styles.searchInput, bodyTypeStyle, { color: colors.ink }]}
                       placeholder={searchPlaceholder}
                       placeholderTextColor={iconColor}
                       value={searchQuery}
@@ -695,7 +713,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                               style={[
                                 styles.itemTitle,
                                 {
-                                  color: isSelected ? '#0284c7' : theme.colors.ink,
+                                  color: isSelected ? '#0284c7' : colors.ink,
                                 },
                               ]}
                             >
@@ -739,7 +757,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 }}
                 ListEmptyComponent={
                   <View style={styles.emptyContainer}>
-                    <Text variant="body" style={[styles.emptyText, { color: theme.colors.mute }]}>
+                    <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
                       No options found
                     </Text>
                   </View>
@@ -785,13 +803,13 @@ const styles: any = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   triggerWithSubtitle: {
-    minHeight: 52,
+    minHeight: 54,
     paddingVertical: 6,
   },
   triggerLeft: {
@@ -799,12 +817,14 @@ const styles: any = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flex: 1,
+    minWidth: 0,
   },
   triggerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     flexWrap: 'wrap',
+    flexShrink: 1,
   },
   triggerDesc: {},
   leftIconWrapper: {
@@ -824,6 +844,10 @@ const styles: any = StyleSheet.create({
     bottom: 0,
     backgroundColor: 'transparent',
     zIndex: 9999,
+  },
+  portalOverlayRoot: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9995,
   },
   dropdownMenu: {
     borderRadius: 12,
@@ -866,7 +890,7 @@ const styles: any = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 11,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     minHeight: 44,
   },
   modalOverlay: {

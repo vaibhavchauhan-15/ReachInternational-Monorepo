@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { noCacheJson, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
     const cronSecret = process.env.CRON_SECRET;
 
     if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const admin = createSupabaseAdminClient();
@@ -29,8 +30,11 @@ export async function POST(req: NextRequest) {
       .select("storage_path, thumb_path");
 
     if (docsError) {
-      console.error("[cron:cleanup-superseded] Error fetching active docs:", docsError);
-      return NextResponse.json({ error: docsError.message }, { status: 500 });
+      return safeApiErrorResponse(
+        "cron:cleanup-superseded:docs",
+        docsError,
+        "Failed to inspect active documents."
+      );
     }
 
     const activePaths = new Set<string>();
@@ -61,8 +65,11 @@ export async function POST(req: NextRequest) {
       .list("documents", { limit: 1000 });
 
     if (listUserFoldersError) {
-      console.error("[cron:cleanup-superseded] Error listing documents:", listUserFoldersError);
-      return NextResponse.json({ error: listUserFoldersError.message }, { status: 500 });
+      return safeApiErrorResponse(
+        "cron:cleanup-superseded:list",
+        listUserFoldersError,
+        "Failed to list user document folders."
+      );
     }
 
     if (userFolders && userFolders.length > 0) {
@@ -123,7 +130,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       purgedCount,
       activePathsCount: activePaths.size,
@@ -131,9 +138,7 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal error";
-    console.error("[cron:cleanup-superseded] Unhandled exception:", err);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeApiErrorResponse("cron:cleanup-superseded", err, "Internal error");
   }
 }
 

@@ -379,7 +379,9 @@ export function useMobileSignupDocumentUploads() {
       return { ok: true, session: sessionTokenRef.current };
     }
 
-    console.log('[MobileUploads] Session older than 1.5h — refreshing upload URLs…');
+    if (__DEV__) {
+      console.log('[MobileUploads] Session older than 1.5h — refreshing upload URLs…');
+    }
     sessionTokenRef.current    = null;
     sessionCreatedAtRef.current = null;
 

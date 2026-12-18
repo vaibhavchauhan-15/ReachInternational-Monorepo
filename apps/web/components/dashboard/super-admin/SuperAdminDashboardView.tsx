@@ -27,6 +27,7 @@ export async function SuperAdminDashboardView({
 }: SuperAdminDashboardViewProps) {
   const data = await getSuperAdminDashboard(userId);
   const totalUsers = data?.totalUsers ?? 0;
+  const inactiveUsers = data?.inactiveUsers ?? 0;
   const activeMachines = data?.activeMachines ?? 0;
   const totalClients = data?.totalClients ?? 0;
   const activeAssignments = data?.activeAssignments ?? 0;
@@ -35,14 +36,15 @@ export async function SuperAdminDashboardView({
   const alerts = data?.alerts ?? [];
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const topClients = analytics?.topClients ?? [];
-  const roleDistribution = analytics?.roleDistribution ?? [];
-  const approvalsBreakdown = analytics?.approvalsBreakdown ?? [];
-  const auditTrend = analytics?.auditTrend ?? [];
-  const auditCategories = analytics?.auditCategories ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
+  const roleDistribution = monthSlice?.roleDistribution ?? analytics?.roleDistribution ?? [];
+  const approvalsBreakdown = monthSlice?.approvalsBreakdown ?? analytics?.approvalsBreakdown ?? [];
+  const auditTrend = monthSlice?.auditTrend ?? analytics?.auditTrend ?? [];
+  const auditCategories = monthSlice?.auditCategories ?? analytics?.auditCategories ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
   const fleetByTf = pickTimeframeField(byTf, "fleetStatus");
@@ -85,7 +87,7 @@ export async function SuperAdminDashboardView({
       badges: [
         {
           label: "Active Clients",
-          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || s.summary.activeClients}`,
+          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || totalClients || s.summary.activeClients}`,
           tone: s.summary.activeClients > 0 ? ("info" as const) : ("neutral" as const),
           href: "/clients",
         },
@@ -97,8 +99,8 @@ export async function SuperAdminDashboardView({
     value: s.summary.usersCount,
     unit: "Staff",
     badges:
-      (s.summary.inactiveUsers ?? 0) > 0
-        ? [{ label: "Inactive", value: s.summary.inactiveUsers ?? 0, tone: "neutral" as const, href: "/users" }]
+      (s.summary.inactiveUsers ?? inactiveUsers) > 0
+        ? [{ label: "Inactive", value: s.summary.inactiveUsers ?? inactiveUsers, tone: "neutral" as const, href: "/users" }]
         : undefined,
   }));
 
@@ -241,8 +243,8 @@ export async function SuperAdminDashboardView({
             showTimeframeSelector
             kpiByTimeframe={usersKpiByTf}
             badges={
-              (monthSummary?.inactiveUsers ?? 0) > 0
-                ? [{ label: "Inactive", value: monthSummary?.inactiveUsers ?? 0, tone: "neutral", href: "/users" }]
+              (monthSummary?.inactiveUsers ?? inactiveUsers) > 0
+                ? [{ label: "Inactive", value: monthSummary?.inactiveUsers ?? inactiveUsers, tone: "neutral", href: "/users" }]
                 : undefined
             }
             className="md:col-span-1 lg:col-span-6"

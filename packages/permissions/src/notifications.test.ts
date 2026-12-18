@@ -48,4 +48,12 @@ describe("Notification Permissions & Route Resolution", () => {
     assert.strictEqual(nav.mobileRoute, "/(app)/dashboard");
     assert.strictEqual(nav.isAuthorized, true);
   });
+
+  it("restricts payroll deep links to payroll roles and supports sales/marketing dashboard & rfq", () => {
+    assert.strictEqual(resolveNotificationNav("payroll", null, "hr").isAuthorized, true);
+    assert.strictEqual(resolveNotificationNav("payroll", null, "operator").isAuthorized, false);
+    assert.strictEqual(resolveNotificationNav("rfq", null, "sales").isAuthorized, true);
+    assert.strictEqual(resolveNotificationNav("settings", null, "sales").isAuthorized, true);
+    assert.strictEqual(resolveNotificationNav("dashboard", null, "marketing").isAuthorized, true);
+  });
 });

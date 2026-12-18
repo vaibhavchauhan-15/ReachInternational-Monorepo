@@ -42,6 +42,31 @@ export const getActiveSupervisorsCached = unstable_cache(
   { revalidate: CACHE_TIERS.CLASS_C_OPERATIONAL, tags: [TAGS.users] }
 );
 
+export const getSupervisorSelectOptions = unstable_cache(
+  async (): Promise<Array<{ value: string; label: string }>> => {
+    const supabase = createSupabaseAdminClient();
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, full_name")
+      .eq("role", "supervisor")
+      .eq("status", "active")
+      .order("full_name", { ascending: true })
+      .limit(200);
+
+    if (error || !data) {
+      console.error("[DAL] Error fetching supervisors select list:", error?.message || error);
+      return [];
+    }
+
+    return data.map((s) => ({
+      value: s.id,
+      label: s.full_name,
+    }));
+  },
+  ["supervisor-select-options-v1"],
+  { revalidate: CACHE_TIERS.CLASS_C_OPERATIONAL, tags: [TAGS.users] }
+);
+
 export const getActiveWorkingLocationsCached = unstable_cache(
   async (): Promise<WorkingLocation[]> => {
     return [];

@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { View, StyleSheet, ActivityIndicator, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeSelector } from '../../lib/theming';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { Clock, RotateCcw, X } from './icon';
@@ -29,7 +29,7 @@ export const SlowNetworkBanner: React.FC<SlowNetworkBannerProps> = ({
   onDismiss,
   style,
 }) => {
-  const { theme, isDark } = useTheme();
+  const isDark = useThemeSelector((t) => t.colors === DARK_THEME.colors, visible) ?? false;
 
   if (!visible) return null;
 

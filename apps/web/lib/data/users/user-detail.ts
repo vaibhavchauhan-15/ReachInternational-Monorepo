@@ -117,7 +117,7 @@ function isValidUuid(id?: string | null): boolean {
 /**
  * Resolves a raw URL parameter (UUID or Employee ID like EMP-0001) to a canonical user UUID.
  */
-export async function resolveUserId(idOrCode: string): Promise<string | null> {
+export const resolveUserId = cache(async (idOrCode: string): Promise<string | null> => {
   if (!idOrCode || typeof idOrCode !== "string") return null;
   const trimmed = idOrCode.trim();
   if (isValidUuid(trimmed)) return trimmed;
@@ -141,7 +141,7 @@ export async function resolveUserId(idOrCode: string): Promise<string | null> {
   );
 
   return fn(trimmed);
-}
+});
 
 /**
  * Fetches active/assigned machines for an operator or supervisor.
@@ -472,7 +472,7 @@ export async function getUserSummaryKPIs(userId: string, role?: string): Promise
  * Fetches a single user by ID with full column projection and in-memory relation hydration.
  * Used for detailed inspect and page views.
  */
-export async function getUserById(userId: string): Promise<User | null> {
+export const getUserById = cache(async (userId: string): Promise<User | null> => {
   if (!userId) return null;
   await requireRole("admin", "super_admin", "manager", "hr", "supervisor");
 
@@ -508,13 +508,13 @@ export async function getUserById(userId: string): Promise<User | null> {
     }
   }
   return user;
-}
+});
 
 /**
  * Fetches a single user record with relation hydration without admin role check.
  * Used for authenticated user self-profile views (/profile).
  */
-export async function getUserDetail(userId: string): Promise<User | null> {
+export const getUserDetail = cache(async (userId: string): Promise<User | null> => {
   if (!userId) return null;
 
   const adminClient = createSupabaseAdminClient();
@@ -549,7 +549,7 @@ export async function getUserDetail(userId: string): Promise<User | null> {
     }
   }
   return user;
-}
+});
 
 /**
  * Fetches the user's active pending profile change request (if any).

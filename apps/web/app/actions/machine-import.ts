@@ -356,9 +356,10 @@ export async function importMachinesFromExcel(formData: FormData): Promise<BulkI
     },
   });
 
-  revalidateTag(TAGS.machines, "max");
-  revalidateTag(TAGS.machinesMeta, "max");
-  revalidateTag(TAGS.dashboardKpis, "max");
+  revalidateTag(TAGS.machines, { expire: 0 });
+  revalidateTag(TAGS.machinesMeta, { expire: 0 });
+  revalidateTag(TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.dashboardKpis, { expire: 0 });
 
   return result;
 }

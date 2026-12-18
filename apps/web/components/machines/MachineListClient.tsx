@@ -33,10 +33,11 @@ import { Highlight } from "@/components/ui/Highlight";
 import { AnimatedCounter } from "@/components/ui/Motion";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
-import { deleteMachine, getMachineExportDataAction, searchMachinesServerAction, getMachineModalOptionsAction, getPaginatedMachinesAction } from "@/app/actions/machines";
+import { deleteMachine, getMachineExportDataAction, getMachineModalOptionsAction, getPaginatedMachinesAction } from "@/app/actions/machines";
 import { MachineRowActionsMenu } from "./MachineRowActionsMenu";
 import { MachineKPIStrip } from "./MachineKPIStrip";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
+import { DEFAULT_SEARCH_DEBOUNCE_MS, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
 import {
   MACHINE_CAPABILITIES,
   hasMachineCapability,
@@ -100,6 +101,47 @@ const MachineHistoryQuickModal = dynamic(
   { ssr: false }
 );
 
+
+function extractMachineSearchFields(m: Machine) {
+  return [
+    m.machine_id,
+    m.machine_code,
+    m.model,
+    m.serial_number,
+    m.manufacturer,
+    m.client?.company_name,
+    m.client?.code,
+    m.client?.city,
+    m.current_supervisor?.full_name,
+    m.current_supervisor?.phone,
+    m.current_operator?.full_name,
+    m.current_operator?.phone,
+    ...(m.supervisors ?? []).flatMap((s) => [s?.full_name, s?.phone]),
+    ...(m.operators ?? []).flatMap((o) => [o?.full_name, o?.phone]),
+    m.status,
+    m.health_status,
+  ];
+}
+
+function resolveMachineSortParams(sort: string): { sortField: string; sortOrder: "asc" | "desc" } {
+  switch (sort) {
+    case "machine_id_desc":
+      return { sortField: "machine_id", sortOrder: "desc" };
+    case "model_asc":
+      return { sortField: "model", sortOrder: "asc" };
+    case "newest_yum":
+      return { sortField: "year_of_mfg", sortOrder: "desc" };
+    case "oldest_yum":
+      return { sortField: "year_of_mfg", sortOrder: "asc" };
+    case "highest_hmr":
+      return { sortField: "hour_meter", sortOrder: "desc" };
+    case "lowest_hmr":
+      return { sortField: "hour_meter", sortOrder: "asc" };
+    case "machine_id_asc":
+    default:
+      return { sortField: "machine_id", sortOrder: "asc" };
+  }
+}
 
 interface MachineListClientProps {
   machines: Machine[];
@@ -192,7 +234,7 @@ const PersonnelCell = memo(function PersonnelCell({
           onClick();
         }
       } : undefined}
-      className={`flex flex-col gap-0.5 min-w-0 py-0.5 justify-center outline-none ${
+      className={`relative flex flex-col gap-0.5 min-w-0 py-0.5 justify-center outline-none ${
         onClick
           ? "cursor-pointer group hover:opacity-85 focus-visible:ring-1 focus-visible:ring-sky-500 rounded-sm transition-opacity"
           : ""
@@ -764,20 +806,24 @@ export function MachineListClient({
   // Never downloads 100,000 rows to client RAM. Ultra-lean ~15KB network responses.
   const initialSearchParam = searchParams?.get("search") || currentSearch || "";
   const [localSearchTerm, setLocalSearchTerm] = useState(initialSearchParam);
-  const [searchResults, setSearchResults] = useState<Machine[] | null>(null);
-  const [searchTotalCount, setSearchTotalCount] = useState<number>(0);
-  const [searchTotalPages, setSearchTotalPages] = useState<number>(0);
-  const [searchPage, setSearchPage] = useState<number>(1);
+  const [committedSearchTerm, setCommittedSearchTerm] = useState(initialSearchParam);
+  const [searchResults, setSearchResults] = useState<Machine[] | null>(
+    initialSearchParam.trim() ? machines : null
+  );
+  const [searchResultsQuery, setSearchResultsQuery] = useState<string | null>(
+    initialSearchParam.trim() ? initialSearchParam.trim() : null
+  );
+  const [searchTotalCount, setSearchTotalCount] = useState<number>(
+    initialSearchParam.trim() ? total : 0
+  );
+  const [searchTotalPages, setSearchTotalPages] = useState<number>(
+    initialSearchParam.trim() ? totalPages : 0
+  );
+  const [searchPage, setSearchPage] = useState<number>(initialSearchParam.trim() ? page : 1);
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const isSearchActive = localSearchTerm.trim().length > 0;
-  const activeMachines = isSearchActive ? (searchResults ?? []) : machines;
-  const activeTotal = isSearchActive ? searchTotalCount : total;
-  const activeTotalPages = isSearchActive ? searchTotalPages : totalPages;
-  const activeCurrentPage = isSearchActive ? searchPage : page;
-  const activePageSize = isSearchActive ? 50 : pageSize;
+  const searchSeqRef = useRef(0);
 
   // Mobile Infinite Scroll State for Cards View (Chunk-by-chunk lazy loading)
   const [mobileMachinesList, setMobileMachinesList] = useState<Machine[]>(machines);
@@ -787,6 +833,66 @@ export function MachineListClient({
   const [loadMoreMobileError, setLoadMoreMobileError] = useState<string | null>(null);
   const mobileSentinelRef = useRef<HTMLDivElement>(null);
   const isFetchingMobileRef = useRef<boolean>(false);
+
+  const machinePoolScopeKey = `${currentStatus}:${currentHealthStatus}:${currentSupervisor}:${currentClientId}`;
+  const prevMachinePoolScopeRef = useRef(machinePoolScopeKey);
+  const [seenMachinesPool, setSeenMachinesPool] = useState<Machine[]>(machines);
+  useEffect(() => {
+    const scopeChanged = prevMachinePoolScopeRef.current !== machinePoolScopeKey;
+    if (scopeChanged) {
+      prevMachinePoolScopeRef.current = machinePoolScopeKey;
+    }
+    const incoming = [...machines, ...(scopeChanged ? [] : mobileMachinesList), ...(searchResults ?? [])];
+    if (incoming.length === 0 && !scopeChanged) return;
+    setSeenMachinesPool((prev) => {
+      const seed = scopeChanged ? [] : prev;
+      const map = new Map<string, Machine>();
+      for (const item of incoming) map.set(item.id, item);
+      for (const item of seed) {
+        if (map.size >= 1000) break;
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+      return Array.from(map.values());
+    });
+  }, [machines, mobileMachinesList, searchResults, machinePoolScopeKey]);
+
+  const hybridSearch = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: localSearchTerm,
+        committedQuery: committedSearchTerm,
+        baseItems: machines,
+        cachedPool: [...mobileMachinesList, ...seenMachinesPool],
+        serverItems: searchResults,
+        serverQuery: searchResultsQuery,
+        extractSearchFields: extractMachineSearchFields,
+        getId: (m) => m.id,
+      }),
+    [localSearchTerm, committedSearchTerm, machines, mobileMachinesList, seenMachinesPool, searchResults, searchResultsQuery]
+  );
+
+  const isSearchActive = hybridSearch.isSearchActive;
+  const activeMachines = hybridSearch.displayItems;
+  const hasServerSyncForCurrent =
+    isSearchActive &&
+    searchResults !== null &&
+    normalizeSearchQuery(searchResultsQuery) === normalizeSearchQuery(localSearchTerm);
+  const isTypingPendingSync =
+    isSearchActive && normalizeSearchQuery(localSearchTerm) !== normalizeSearchQuery(committedSearchTerm);
+  const isAwaitingFirstSearchHit =
+    isSearchActive && activeMachines.length === 0 && (isSearchLoading || isTypingPendingSync);
+  const activeTotal = hasServerSyncForCurrent
+    ? searchTotalCount
+    : isSearchActive
+    ? activeMachines.length
+    : total;
+  const activeTotalPages = hasServerSyncForCurrent
+    ? searchTotalPages
+    : isSearchActive
+    ? 1
+    : totalPages;
+  const activeCurrentPage = hasServerSyncForCurrent ? searchPage : isSearchActive ? 1 : page;
+  const activePageSize = hasServerSyncForCurrent ? 50 : pageSize;
 
   useEffect(() => {
     setMobileMachinesList(machines);
@@ -873,9 +979,9 @@ export function MachineListClient({
   const effectiveView: "table" | "cards" = isDesktop ? "table" : "cards";
 
   const displayedCardsMachines = useMemo(() => {
-    if (isSearchActive) return searchResults ?? [];
+    if (isSearchActive) return activeMachines;
     return mobileMachinesList;
-  }, [isSearchActive, searchResults, mobileMachinesList]);
+  }, [isSearchActive, activeMachines, mobileMachinesList]);
 
   const modalOptionsInFlightRef = useRef(false);
   const ensureModalOptionsLoaded = useCallback(async () => {
@@ -1184,60 +1290,94 @@ export function MachineListClient({
       if (!trimmed) {
         if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
         if (searchAbortRef.current) searchAbortRef.current.abort();
+        searchSeqRef.current++;
+        setCommittedSearchTerm("");
         setSearchResults(null);
+        setSearchResultsQuery(null);
         setSearchTotalCount(0);
         setSearchTotalPages(0);
         setSearchPage(1);
         setIsSearchLoading(false);
 
-        // Update the URL through the router (not history.replaceState) so the RSC tree
-        // refetches the unfiltered directory slice instead of leaving the last server
-        // search result set on screen after the query is cleared.
         if (typeof window !== "undefined") {
           const params = new URLSearchParams(window.location.search);
           params.delete("search");
           params.delete("page");
           const qs = params.toString();
-          router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+          const nextUrl = qs ? `${pathname}?${qs}` : pathname;
+          if (currentSearch && currentSearch.trim() !== "") {
+            router.replace(nextUrl, { scroll: false });
+          } else {
+            window.history.replaceState(null, "", nextUrl);
+          }
         }
         return;
       }
 
-      // Abort preceding in-flight server query to eliminate race conditions
       if (searchAbortRef.current) {
         searchAbortRef.current.abort();
       }
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+
       const controller = new AbortController();
       searchAbortRef.current = controller;
-      setIsSearchLoading(true);
+      const seqId = ++searchSeqRef.current;
 
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = setTimeout(async () => {
+        if (controller.signal.aborted || seqId !== searchSeqRef.current) return;
+        setIsSearchLoading(true);
+
         try {
-          const res = await searchMachinesServerAction(trimmed, {
-            status: currentStatus !== "all" ? currentStatus : undefined,
-            health_status: healthStatusFilter !== "all" ? healthStatusFilter : undefined,
-            current_supervisor_id: supervisorFilter !== "all" ? supervisorFilter : undefined,
-            client_id: clientFilter !== "all" ? clientFilter : undefined,
-            page: pageNum,
-            pageSize: 50,
+          const { sortField, sortOrder } = resolveMachineSortParams(sortBy);
+          const apiParams = new URLSearchParams({
+            search: trimmed,
+            page: String(pageNum),
+            pageSize: "50",
+            sortField,
+            sortOrder,
+          });
+          if (currentStatus && currentStatus !== "all") apiParams.set("status", currentStatus);
+          if (healthStatusFilter && healthStatusFilter !== "all") {
+            apiParams.set("health_status", healthStatusFilter);
+          }
+          if (supervisorFilter && supervisorFilter !== "all") {
+            apiParams.set("current_supervisor_id", supervisorFilter);
+          }
+          if (clientFilter && clientFilter !== "all") {
+            apiParams.set("client_id", clientFilter);
+          }
+
+          const response = await fetch(`/api/search/machines?${apiParams.toString()}`, {
+            method: "GET",
+            signal: controller.signal,
+            headers: { Accept: "application/json" },
+            cache: "no-store",
           });
 
-          if (!controller.signal.aborted) {
-            setSearchResults(res.machines);
-            setSearchTotalCount(res.total);
-            setSearchTotalPages(res.totalPages);
+          if (!response.ok) {
+            throw new Error(`Machine search failed (${response.status})`);
+          }
+
+          const res = (await response.json()) as {
+            machines?: Machine[];
+            total?: number;
+            totalPages?: number;
+          };
+
+          if (!controller.signal.aborted && seqId === searchSeqRef.current) {
+            setSearchResults(res.machines ?? []);
+            setSearchResultsQuery(trimmed);
+            setSearchTotalCount(res.total ?? 0);
+            setSearchTotalPages(res.totalPages ?? 0);
             setSearchPage(pageNum);
+            setCommittedSearchTerm(trimmed);
             setIsSearchLoading(false);
 
-            // Synchronize search and page in browser URL without full RSC tree refetch
             if (typeof window !== "undefined") {
               const params = new URLSearchParams(window.location.search);
-              if (trimmed) {
-                params.set("search", trimmed);
-              } else {
-                params.delete("search");
-              }
+              params.set("search", trimmed);
               if (pageNum > 1) {
                 params.set("page", String(pageNum));
               } else {
@@ -1247,15 +1387,27 @@ export function MachineListClient({
               window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
             }
           }
-        } catch (err: any) {
-          if (!controller.signal.aborted) {
+        } catch (err: unknown) {
+          const isAbort =
+            controller.signal.aborted ||
+            (err instanceof Error && err.name === "AbortError");
+          if (!isAbort && seqId === searchSeqRef.current) {
             console.error("[Search] Machine server query error:", err);
             setIsSearchLoading(false);
           }
         }
-      }, 180);
+      }, DEFAULT_SEARCH_DEBOUNCE_MS);
     },
-    [currentStatus, healthStatusFilter, supervisorFilter, clientFilter, pathname, router]
+    [
+      currentStatus,
+      healthStatusFilter,
+      supervisorFilter,
+      clientFilter,
+      sortBy,
+      currentSearch,
+      pathname,
+      router,
+    ]
   );
 
   // Initial mount: execute server search if search parameter is present in URL
@@ -1278,7 +1430,9 @@ export function MachineListClient({
       if (urlSearch.trim()) {
         executeServerSearch(urlSearch, urlPage);
       } else {
+        setCommittedSearchTerm("");
         setSearchResults(null);
+        setSearchResultsQuery(null);
         setSearchPage(1);
       }
     };
@@ -1289,9 +1443,6 @@ export function MachineListClient({
   const handleSearchChange = useCallback(
     (newSearch: string) => {
       setLocalSearchTerm(newSearch);
-      if (newSearch.trim()) {
-        setIsSearchLoading(true);
-      }
       executeServerSearch(newSearch, 1);
     },
     [executeServerSearch]
@@ -1315,8 +1466,11 @@ export function MachineListClient({
   const handleResetAllFilters = () => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (searchAbortRef.current) searchAbortRef.current.abort();
+    searchSeqRef.current++;
     setLocalSearchTerm("");
+    setCommittedSearchTerm("");
     setSearchResults(null);
+    setSearchResultsQuery(null);
     setSearchTotalCount(0);
     setSearchTotalPages(0);
     setSearchPage(1);
@@ -1333,13 +1487,18 @@ export function MachineListClient({
     });
   };
 
-  // If active filters change while searching, refresh the search results with new filters
+  // Reset local search pool & refresh server search when non-search filters or sort change
+  const nonSearchFilterKey = `${currentStatus}|${healthStatusFilter}|${supervisorFilter}|${clientFilter}|${sortBy}`;
+  const prevNonSearchFilterKeyRef = useRef(nonSearchFilterKey);
   useEffect(() => {
+    if (prevNonSearchFilterKeyRef.current === nonSearchFilterKey) return;
+    prevNonSearchFilterKeyRef.current = nonSearchFilterKey;
+    setSeenMachinesPool(machines);
     if (localSearchTerm.trim()) {
       executeServerSearch(localSearchTerm, 1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStatus, healthStatusFilter, supervisorFilter, clientFilter]);
+  }, [nonSearchFilterKey]);
 
   const handleDeleteConfirm = useCallback(() => {
     if (!deletingMachine) return;
@@ -1940,7 +2099,7 @@ export function MachineListClient({
   );
 
   return (
-    <div className="w-full max-w-7xl mx-auto flex flex-col gap-5 pb-24 md:pb-6">
+    <div className="w-full min-w-0 max-w-7xl mx-auto flex flex-col gap-5 pb-24 md:pb-6">
       {/* Canonical Page Header */}
       <PageHeader
         title={userRole === "operator" ? "Assigned Equipment" : "Machine Directory"}
@@ -2015,6 +2174,13 @@ export function MachineListClient({
         onResetFilters={handleResetAllFilters}
         onSubmitSearch={handleSearchSubmit}
         isLoading={isPending || isSearchLoading}
+        searchStatusHint={
+          isSearchActive
+            ? isSearchLoading
+              ? "Syncing..."
+              : `${activeTotal} ${activeTotal === 1 ? "match" : "matches"}`
+            : undefined
+        }
       >
         <div className="flex flex-col gap-3 w-full">
           {/* Responsive Custom Dropdown Filter Selectors for Status, Health, Client, Supervisor & Sort */}
@@ -2257,11 +2423,11 @@ export function MachineListClient({
       {/* Main Table / Grid Display — Mutually Exclusive View Rendering (M6) */}
       {effectiveView === "table" ? (
         /* Table Only View: mounts solely EnterpriseTable (Cards are completely unmounted) */
-        <div className="w-full">
+        <div className="w-full min-w-0">
               <EnterpriseTable
                 columns={isOperatorView ? operatorTableColumns : tableColumns}
                 data={activeMachines}
-                loading={isPending || isSearchLoading}
+                loading={isPending || isAwaitingFirstSearchHit}
                 selectable={canExport && !isOperatorView}
                 selectedIds={selectedIds}
                 onSelectionChange={setSelectedIds}
@@ -2309,7 +2475,7 @@ export function MachineListClient({
           ) : (
             /* Cards Only View: mounts solely Touch Cards (Table is completely unmounted) */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-              {isPending || isSearchLoading ? (
+              {isPending || isAwaitingFirstSearchHit ? (
                 <MobileMachineCardSkeletonList />
               ) : activeMachines.length === 0 ? (
                 userRole === "operator" ? (

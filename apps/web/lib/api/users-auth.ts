@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { buildCorsHeaders } from "@/lib/security/cors";
+import { NO_CACHE_HEADERS } from "@/lib/security/http";
 import type { UserRole } from "@reachinternational/permissions";
 
 /**
@@ -22,7 +23,10 @@ export function usersApiJson(
 ) {
   return NextResponse.json(body, {
     status: init.status ?? 200,
-    headers: getUsersCorsHeaders(init.request, init.methods),
+    headers: {
+      ...NO_CACHE_HEADERS,
+      ...getUsersCorsHeaders(init.request, init.methods),
+    },
   });
 }
 

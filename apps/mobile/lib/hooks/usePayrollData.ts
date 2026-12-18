@@ -9,11 +9,23 @@ import { supabase } from '../supabase';
 import {
   calculateOperatorSalary,
   calculatePayrollKpis,
+  filterItemsBySearch,
   type OperatorSalaryInput,
   type OperatorSalaryComputed,
   type PayrollSummaryKpis,
 } from '@reachinternational/utils';
 import type { HRPayrollSummary, HRPayrollOperator } from '@reachinternational/types';
+
+function extractPayrollSearchFields(op: HRPayrollOperator) {
+  return [
+    op.full_name,
+    op.phone,
+    op.city,
+    op.state,
+    op.bank_ifsc_code,
+    op.bank_account_number,
+  ];
+}
 
 export interface UsePayrollDataOptions {
   month: string; // "YYYY-MM"
@@ -84,22 +96,11 @@ export function usePayrollData({
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [rawOperators]);
 
-  // 2. Filtered & Sorted Operators (Delegated Business Logic)
+  // 2. Filtered & Sorted Operators (Delegated Business Logic + shared Web/Mobile search)
   const filteredOperators = useMemo(() => {
-    let list = [...rawOperators];
-    const q = searchQuery.toLowerCase().trim();
-
-    if (q) {
-      list = list.filter(
-        (op) =>
-          op.full_name.toLowerCase().includes(q) ||
-          (op.phone && op.phone.includes(q)) ||
-          (op.city && op.city.toLowerCase().includes(q)) ||
-          (op.state && op.state.toLowerCase().includes(q)) ||
-          (op.bank_ifsc_code && op.bank_ifsc_code.toLowerCase().includes(q)) ||
-          (op.bank_account_number && op.bank_account_number.toLowerCase().includes(q))
-      );
-    }
+    let list = searchQuery.trim()
+      ? filterItemsBySearch(rawOperators, searchQuery, extractPayrollSearchFields)
+      : [...rawOperators];
 
     if (payoutFilter === 'pending') {
       list = list.filter((op) => (op.balance_pay || 0) > 0);
@@ -177,6 +178,7 @@ export function usePayrollData({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payroll', month] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 

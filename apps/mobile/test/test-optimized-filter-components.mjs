@@ -70,7 +70,7 @@ const filterSidebarContent = fs.readFileSync(filterSidebarPath, 'utf8');
 
 check(filterSidebarContent.includes('styles.categorySection'), 'FilterCategoryCard uses clean section layout without nested card borders');
 check(!filterSidebarContent.includes('styles.categoryCard'), 'Nested categoryCard style with bulky border & padding is eliminated');
-check(filterSidebarContent.includes('theme.colors.hairlineSoft'), 'FilterCategoryCard renders real hairline divider between sections');
+check(filterSidebarContent.includes('colors.hairlineSoft'), 'FilterCategoryCard renders real hairline divider between sections');
 check(filterSidebarContent.includes('showIndex = false'), 'FilterCategoryCard disables numbered section prefixes by default');
 check(filterSidebarContent.includes('<Text variant="label"'), 'FilterCategoryCard uses clean label typography token');
 check(filterSidebarContent.includes('subtitle ?'), 'FilterCategoryCard renders subtitles only when explicitly provided');
@@ -167,6 +167,17 @@ check(filterSidebarContent.includes('label={`${activeFilterCount} active`}'), 'F
 
 console.log('\n--- 9. Runtime Filter & Sort Behavior Verification (VM Execution) ---');
 const ts = mobileReq('typescript');
+const searchUtilsSrc = fs.readFileSync(path.join(rootDir, 'packages/utils/src/search.ts'), 'utf8');
+const searchUtilsJS = ts.transpileModule(searchUtilsSrc, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const utilsSearchMod = { exports: {} };
+new vm.Script(`(function(exports,require,module){${searchUtilsJS}})`).runInThisContext()(
+  utilsSearchMod.exports,
+  () => ({}),
+  utilsSearchMod
+);
+const realSearchUtils = utilsSearchMod.exports;
 
 // 9a. Attendance Filter & Sort Accuracy
 const attendanceHookSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/lib/hooks/useAttendanceData.ts'), 'utf8');
@@ -189,6 +200,7 @@ function runAttendanceFilter(opts) {
     if (id === '@tanstack/react-query') return { useQuery: () => mockQuery, useInfiniteQuery: () => mockQuery };
     if (id === '../supabase') return { supabase: {} };
     if (id === '../queries/attendance') return {};
+    if (id === '@reachinternational/utils') return realSearchUtils;
     throw new Error(`Unexpected import: ${id}`);
   };
   new vm.Script(`(function(exports,require,module){${attendanceJS}})`).runInThisContext()(mod.exports, fakeRequire, mod);
@@ -205,6 +217,7 @@ check(runAttendanceFilter({ overtimeFilter: 'without_ot' }).rows.map((r) => r.em
 check(runAttendanceFilter({ overtimeFilter: 'no_ot' }).rows.map((r) => r.employee_id).join(',') === '2', "useAttendanceData handles mobile 'no_ot' alias accurately");
 check(runAttendanceFilter({ stateFilter: 'Maharashtra', sortBy: 'highest_ot' }).rows.map((r) => r.employee_id).join(',') === '3,1', 'useAttendanceData filters state & sorts highest_ot descending');
 check(runAttendanceFilter({ sortBy: 'name_asc' }).rows.map((r) => r.employee_id).join(',') === '2,3,1', 'useAttendanceData sorts name_asc alphabetically');
+check(runAttendanceFilter({ searchQuery: 'zoya 9800' }).rows.map((r) => r.employee_id).join(',') === '1', 'useAttendanceData searches multi-token name + phone via @reachinternational/utils');
 
 // 9b. Payroll Filter & Sort Accuracy
 const payrollHookSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/lib/hooks/usePayrollData.ts'), 'utf8');
@@ -227,7 +240,7 @@ function runPayrollFilter(opts) {
       useQueryClient: () => ({ invalidateQueries: () => {} }),
     };
     if (id === '../supabase') return { supabase: {} };
-    if (id === '@reachinternational/utils') return { calculateOperatorSalary: () => ({}), calculatePayrollKpis: () => ({}) };
+    if (id === '@reachinternational/utils') return { calculateOperatorSalary: () => ({}), calculatePayrollKpis: () => ({}), ...realSearchUtils };
     throw new Error(`Unexpected import: ${id}`);
   };
   new vm.Script(`(function(exports,require,module){${payrollJS}})`).runInThisContext()(mod.exports, fakeRequire, mod);
@@ -238,6 +251,7 @@ check(runPayrollFilter({ sortBy: 'sl_no' }).operators.map((o) => o.operator_id).
 check(runPayrollFilter({ sortBy: 'highest_net' }).operators.map((o) => o.operator_id).join(',') === 'p2,p1', 'usePayrollData sorts by highest_net descending');
 check(runPayrollFilter({ sortBy: 'highest_balance' }).operators.map((o) => o.operator_id).join(',') === 'p1,p2', 'usePayrollData sorts by highest_balance descending');
 check(runPayrollFilter({ stateFilter: 'Maharashtra' }).operators.map((o) => o.operator_id).join(',') === 'p1', 'usePayrollData filters by stateFilter');
+check(runPayrollFilter({ searchQuery: 'deepak' }).operators.map((o) => o.operator_id).join(',') === 'p2', 'usePayrollData filters by searchQuery via @reachinternational/utils');
 
 // 9c. Operations Natural Date Search Parsing
 const opsHookSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/lib/hooks/useOperationsData.ts'), 'utf8');

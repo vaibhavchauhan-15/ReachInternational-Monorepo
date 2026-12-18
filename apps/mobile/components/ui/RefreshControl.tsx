@@ -3,7 +3,7 @@ import {
   RefreshControl as RNRefreshControl,
   type RefreshControlProps as RNRefreshControlProps,
 } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { useThemeColor } from './ThemeProvider';
 
 export interface AppRefreshControlProps extends Omit<RNRefreshControlProps, 'tintColor' | 'colors'> {
   refreshing: boolean;
@@ -21,15 +21,15 @@ export function AppRefreshControl({
   enabled = true,
   ...rest
 }: AppRefreshControlProps) {
-  const { theme } = useTheme();
+  const linkColor = useThemeColor('link');
 
   return (
     <RNRefreshControl
       refreshing={refreshing}
       onRefresh={onRefresh}
       enabled={enabled}
-      tintColor={theme.colors.link}
-      colors={[theme.colors.link]}
+      tintColor={linkColor}
+      colors={[linkColor]}
       {...rest}
     />
   );

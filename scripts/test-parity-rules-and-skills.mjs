@@ -57,6 +57,7 @@ const REQUIRED_AGENT_RULES = [
   'web_mobile_ui_consistency.md',
   'web_mobile_parity.md',
   'native_backend_architecture.md',
+  'post_change_5_stage_ui_qa.md',
 ];
 
 const REQUIRED_CORE_SPECS = [
@@ -309,6 +310,10 @@ assert(
   `AGENTS.md mandates reading .agents/rules/native_backend_architecture.md`
 );
 assert(
+  agentsRootContent.includes('.agents/rules/post_change_5_stage_ui_qa.md'),
+  `AGENTS.md mandates reading .agents/rules/post_change_5_stage_ui_qa.md`
+);
+assert(
   agentsRootContent.includes('.agents/skills/native-backend-architecture/SKILL.md'),
   `AGENTS.md explicitly mandates reading .agents/skills/native-backend-architecture/SKILL.md`
 );
@@ -359,6 +364,10 @@ assert(
   `mandatory_rules_reading_and_enforcement.md lists native_backend_architecture.md`
 );
 assert(
+  mandatoryRulesContent.includes('post_change_5_stage_ui_qa.md'),
+  `mandatory_rules_reading_and_enforcement.md lists post_change_5_stage_ui_qa.md`
+);
+assert(
   mandatoryRulesContent.includes('native-backend-architecture'),
   `mandatory_rules_reading_and_enforcement.md lists native-backend-architecture skill`
 );
@@ -379,6 +388,21 @@ assert(
 assert(
   fileIndexContent.includes('.agents/rules/native_backend_architecture.md') && fileIndexContent.includes('.agents/skills/native-backend-architecture/SKILL.md'),
   `AI/FILE_INDEX.md indexes both the native architecture rule and agent skill`
+);
+assert(
+  fileIndexContent.includes('.agents/rules/post_change_5_stage_ui_qa.md') && fileIndexContent.includes('scripts/qa-ui-5stage.mjs'),
+  `AI/FILE_INDEX.md indexes the 5-stage UI QA rule and runner`
+);
+
+const rootPkgPath = path.join(ROOT_DIR, 'package.json');
+const rootPkgContent = fs.existsSync(rootPkgPath) ? fs.readFileSync(rootPkgPath, 'utf8') : '';
+assert(
+  rootPkgContent.includes('"qa:ui"') && rootPkgContent.includes('"qa:ui:full"'),
+  `package.json exposes qa:ui and qa:ui:full 5-stage UI QA scripts`
+);
+assert(
+  fs.existsSync(path.join(ROOT_DIR, 'scripts', 'qa-ui-5stage.mjs')),
+  `scripts/qa-ui-5stage.mjs 5-stage UI QA orchestrator exists`
 );
 
 const designTokensAgentsPath = path.join(ROOT_DIR, 'packages', 'design-tokens', 'AGENTS.md');

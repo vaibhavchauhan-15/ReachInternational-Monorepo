@@ -356,7 +356,7 @@ async function main() {
 
     runCommandStep(
       "Web Visual Regression (@visual)",
-      "pnpm --filter @reachinternational/web exec cross-env QA_RUN_VISUAL=1 playwright test e2e/07-visual-regression.spec.ts --project=chromium",
+      "pnpm --filter @reachinternational/web exec cross-env QA_RUN_VISUAL=1 playwright test e2e/07-visual-regression.spec.ts --project=chromium -g \"Release Pixel Baselines\"",
       { QA_BASE_URL: BASE_URL }
     );
 

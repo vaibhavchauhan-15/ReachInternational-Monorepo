@@ -7,8 +7,8 @@
  * - Decoupled from React Component tree: 0 Context re-renders on unrelated changes
  * - Single deduplicated Appearance listener with Android background suppression
  * - Atomic native chrome synchronization (expo-system-ui / StatusBar / DOM)
- * - Native: single Material 3 circular reveal from the trigger point, commit at cover
- *   (the ripple replaces per-surface color glides, so the total switch is one animation)
+ * - Native: immediate single-pass commit paired with a non-blocking GPU circular wave
+ *   and synchronized UI-thread chrome motion (zero opaque cover blankets)
  * - Web: GPU View Transitions API circular clip-path reveal on ::view-transition-new(root)
  * - Deferred storage persistence off interaction path
  */
@@ -25,11 +25,7 @@ import {
   type RNThemeType,
 } from './palettes';
 import { isReducedMotionActive } from '../preferences/useReducedMotion';
-import {
-  clearThemeReveal,
-  getThemeRevealSnapshot,
-  startThemeReveal,
-} from './reveal';
+import { clearThemeReveal, startThemeReveal } from './reveal';
 import type { ColorTokens } from '@reachinternational/design-tokens';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -114,14 +110,9 @@ function resolveIsDark(mode: ThemeMode, systemScheme: 'light' | 'dark'): boolean
 let currentIsDark = resolveIsDark(currentMode, currentSystemScheme);
 let currentTheme = getFrozenTheme(currentIsDark);
 
-// True when the latest commit swapped colors without a per-surface color glide,
-// either because the Material 3 circular reveal already performed the transition
-// or because the OS asks for reduced motion. ThemeMotionProvider reads this to
-// skip 400ms of UI-thread interpolateColor work on navigation chrome.
+// True when the latest commit swapped colors without a per-surface color glide
+// (initial hydration, OS reduced-motion, or Expo Web View Transition).
 let lastCommitInstant = false;
-
-// Target mode of the ripple currently in flight (null when idle).
-let pendingRevealMode: ThemeMode | null = null;
 
 function buildSnapshot(): ThemeSnapshot {
   return Object.freeze({
@@ -140,6 +131,17 @@ let cachedSnapshot: ThemeSnapshot = buildSnapshot();
 
 // Store subscribers
 const listeners = new Set<() => void>();
+const readyListeners = new Set<() => void>();
+
+function notifyReady(): void {
+  readyListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Guard against faulty listeners
+    }
+  });
+}
 
 function notify(): void {
   const nextIsDark = resolveIsDark(currentMode, currentSystemScheme);
@@ -222,8 +224,22 @@ if (Platform.OS !== 'web') {
     currentSystemScheme = normalized;
     if (currentMode === 'system') {
       const nextIsDark = normalized === 'dark';
-      // OS-driven polarity flips have no pointer origin: glide the chrome instead
-      // of rippling from a meaningless point.
+      // OS-driven polarity flips have no pointer origin: glide chrome smoothly.
+      lastCommitInstant = false;
+      syncNativeChrome(getFrozenTheme(nextIsDark), nextIsDark);
+      notify();
+    }
+  });
+
+  // Android often suppresses or drops Appearance change events while backgrounded.
+  // Refresh the genuine OS colorScheme when returning to active foreground.
+  AppState.addEventListener('change', (nextAppState) => {
+    if (nextAppState !== 'active') return;
+    const activeScheme = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+    if (activeScheme === currentSystemScheme) return;
+    currentSystemScheme = activeScheme;
+    if (currentMode === 'system') {
+      const nextIsDark = activeScheme === 'dark';
       lastCommitInstant = false;
       syncNativeChrome(getFrozenTheme(nextIsDark), nextIsDark);
       notify();
@@ -316,7 +332,7 @@ function persistThemePreference(mode: ThemeMode): void {
       } catch {}
     }
   };
-  setTimeout(persist, Platform.OS === 'web' ? 0 : 420);
+  setTimeout(persist, Platform.OS === 'web' ? 0 : 320);
 }
 
 function commitThemeChange(mode: ThemeMode, instantMotion = false): void {
@@ -327,13 +343,16 @@ function commitThemeChange(mode: ThemeMode, instantMotion = false): void {
   // 1. Synchronous native chrome update in the same tick
   syncNativeChrome(nextTheme, nextIsDark);
 
-  // 2. Apply NativeWind scheme alongside notify() in ONE single unified frame
-  //    (eliminates double full-tree re-renders across consecutive rAFs)
-  try {
-    colorScheme.set(mode);
-  } catch {}
+  // 2. Keep NativeWind scheme sync scoped strictly to Web; Native iOS/Android
+  //    renders purely via SceneThemeStoreContext so toggling avoids triggering
+  //    global Appearance/CSS-interop recalculation across paused warm tabs.
+  if (Platform.OS === 'web') {
+    try {
+      colorScheme.set(mode);
+    } catch {}
+  }
 
-  // 3. Tell the motion driver whether a per-surface color glide is still needed
+  // 3. Tell the motion driver whether a per-surface color glide is needed
   lastCommitInstant = instantMotion || isReducedMotionActive();
 
   // 4. Notify active subscribers synchronously via useSyncExternalStore
@@ -359,6 +378,7 @@ export async function hydrateThemeStore(): Promise<ThemeSnapshot> {
     if (!isReady) {
       isReady = true;
       notify();
+      notifyReady();
     }
     return cachedSnapshot;
   }
@@ -369,19 +389,16 @@ export async function hydrateThemeStore(): Promise<ThemeSnapshot> {
       currentMode = saved;
       currentIsDark = resolveIsDark(saved, currentSystemScheme);
       currentTheme = getFrozenTheme(currentIsDark);
-      // Initial cold-boot hydration should snap immediately instead of playing a 400ms fade/glide.
+      // Initial cold-boot hydration should snap immediately instead of playing a glide.
       lastCommitInstant = true;
       syncNativeChrome(currentTheme, currentIsDark);
-
-      try {
-        colorScheme.set(saved);
-      } catch {}
     }
   } catch {
     // Non-fatal fallback to system
   } finally {
     isReady = true;
     notify();
+    notifyReady();
   }
 
   return cachedSnapshot;
@@ -393,18 +410,12 @@ hydrateThemeStore().catch(() => {});
 /**
  * Dispatcher: Sets theme mode.
  * - Expo Web: GPU View Transitions circular clip-path reveal from trigger origin.
- * - Native iOS/Android: Single GPU-only circular reveal from trigger origin via ThemeRevealLayer;
- *   palette commits at full viewport coverage (`instantMotion = true`) so ThemeMotionProvider skips
- *   the 400ms color glide (never stacking two animations).
+ * - Native iOS/Android: Immediate single-pass palette commit paired with a non-blocking
+ *   translucent GPU circular wave (`ThemeRevealLayer`) and synchronized 280ms chrome glide.
  */
 export function setThemeMode(mode: ThemeMode, origin?: ThemeTransitionOrigin): void {
   if (mode === currentMode) {
-    // Returning to the current polarity cancels an in-flight ripple instead of
-    // letting it commit a theme the user already backed out of.
-    if (pendingRevealMode) {
-      pendingRevealMode = null;
-      clearThemeReveal();
-    }
+    clearThemeReveal();
     return;
   }
 
@@ -506,54 +517,24 @@ export function setThemeMode(mode: ThemeMode, origin?: ThemeTransitionOrigin): v
     return;
   }
 
-  // Native iOS/Android: Google Material 3 circular reveal from the trigger origin.
-  // Colors commit only once the ripple fully covers the viewport, so the swap is invisible.
-  // Bypass the ripple under OS reduced-motion OR when polarity is unchanged (e.g. system <-> same polarity).
+  // Native iOS/Android: Bypass wave under OS reduced-motion or same resolved polarity.
   if (isReducedMotionActive() || nextIsDark === currentIsDark) {
-    if (pendingRevealMode !== null) {
-      pendingRevealMode = null;
-      clearThemeReveal();
-    }
+    clearThemeReveal();
     commitThemeChange(mode, true);
     return;
   }
 
-  // The same target is already rippling — let the running animation finish.
-  if (pendingRevealMode === mode) return;
-
-  // A newer switch replaces the stale ripple without committing the abandoned target.
-  if (getThemeRevealSnapshot()) {
-    clearThemeReveal();
-  }
-
-  pendingRevealMode = mode;
+  // Commit immediately in a single pass alongside the non-blocking GPU circular wave
+  // so content stays visible, readable, and interactive with zero 2-3s curtain lock.
   startThemeReveal(point, nextIsDark);
+  commitThemeChange(mode, false);
 }
 
 /**
- * Called by the reveal layer once the ripple fully covers the viewport.
- * Commits the theme and unmounts the ripple inside one synchronous batch, so the
- * color swap happens underneath an opaque circle and can never flash.
+ * Legacy helper retained for API compatibility: clears an active reveal wave by id.
  */
 export function finishThemeReveal(id: number): void {
-  const reveal = getThemeRevealSnapshot();
-  // Id guard: a newer ripple already replaced this one.
-  if (!reveal || reveal.id !== id) return;
-  // Idempotent: an animation completion and the watchdog may both land here.
-  if (pendingRevealMode === null) return;
-
-  const targetMode = pendingRevealMode;
-  pendingRevealMode = null;
-
-  // Render 1: swap theme colors while the opaque ripple still covers everything.
-  commitThemeChange(targetMode, true);
-
-  // Render 2 (next frame): unmount the ripple only after the new theme has painted
-  // and the instant motion values have been applied. Unmounting in the same commit
-  // as the swap would expose one frame of stale canvas/interpolated chrome.
-  requestAnimationFrame(() => {
-    clearThemeReveal(id);
-  });
+  clearThemeReveal(id);
 }
 
 /**
@@ -635,6 +616,21 @@ export function getThemeColors(): RNThemeType['colors'] {
 
 export function isThemeReady(): boolean {
   return isReady;
+}
+
+export function subscribeThemeReady(listener: () => void): () => void {
+  readyListeners.add(listener);
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
+
+/**
+ * Subscribes strictly to theme store hydration readiness (`ready: boolean`).
+ * Triggers zero re-renders on subsequent theme polarity switches.
+ */
+export function useThemeReady(): boolean {
+  return useSyncExternalStore(subscribeThemeReady, isThemeReady, isThemeReady);
 }
 
 /**
@@ -771,20 +767,23 @@ export function useThemeColor<K extends keyof ColorTokens>(tokenKey: K): ColorTo
   return useSyncExternalStore(sceneStore.subscribe, getSelectedColor, getSelectedColor);
 }
 
+const noopThemeSubscribe = () => () => {};
+
 /**
  * Conditional fine-grained selector for any derived value from theme.
- * When `enabled` is false, returns undefined without ever re-rendering on theme changes.
+ * When `enabled` is false, returns undefined without subscribing or re-rendering on theme changes.
  */
 export function useThemeSelector<T>(
   selector: (theme: RNThemeType) => T,
   enabled = true
 ): T | undefined {
   const sceneStore = useContext(SceneThemeStoreContext);
+  const subscribe = enabled ? sceneStore.subscribe : noopThemeSubscribe;
   const getValue = useCallback(
     () => (enabled ? sceneStore.getSelector(selector) : undefined),
     [sceneStore, enabled, selector]
   );
-  return useSyncExternalStore(sceneStore.subscribe, getValue, getValue);
+  return useSyncExternalStore(subscribe, getValue, getValue);
 }
 
 /**

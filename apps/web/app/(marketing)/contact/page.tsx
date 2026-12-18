@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import {
   ContactHero,
   DepartmentCard,
-  RegionalHubs,
   ContactFaq,
 } from "@/components/marketing/contact";
 import { CONTACT_FAQS } from "@/components/marketing/contact/data";
@@ -97,9 +96,6 @@ export default function ContactPage() {
             </div>
           </div>
         </section>
-
-        {/* Regional Hubs & Operational Depots */}
-        <RegionalHubs />
 
         {/* Frequently Asked Questions */}
         <ContactFaq />

@@ -23,10 +23,11 @@ export interface SuperAdminDashboardCardProps {
   data: SuperAdminDashboardDTO | null;
 }
 
-export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = ({ data }) => {
+export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = React.memo(({ data }) => {
   const router = useRouter();
 
   const totalUsers = data?.totalUsers ?? 0;
+  const inactiveUsers = data?.inactiveUsers ?? 0;
   const activeMachines = data?.activeMachines ?? 0;
   const totalClients = data?.totalClients ?? 0;
   const activeAssignments = data?.activeAssignments ?? 0;
@@ -34,14 +35,15 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
   const recentAuditActions = data?.recentAuditActions ?? 0;
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const topClients = analytics?.topClients ?? [];
-  const roleDistribution = analytics?.roleDistribution ?? [];
-  const approvalsBreakdown = analytics?.approvalsBreakdown ?? [];
-  const auditTrend = analytics?.auditTrend ?? [];
-  const auditCategories = analytics?.auditCategories ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
+  const roleDistribution = monthSlice?.roleDistribution ?? analytics?.roleDistribution ?? [];
+  const approvalsBreakdown = monthSlice?.approvalsBreakdown ?? analytics?.approvalsBreakdown ?? [];
+  const auditTrend = monthSlice?.auditTrend ?? analytics?.auditTrend ?? [];
+  const auditCategories = monthSlice?.auditCategories ?? analytics?.auditCategories ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, 'dailyTrend');
   const fleetByTf = pickTimeframeField(byTf, 'fleetStatus');
@@ -84,7 +86,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
       badges: [
         {
           label: 'Active Clients',
-          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || s.summary.activeClients}`,
+          value: `${s.summary.activeClients}/${s.topClients.length || s.summary.totalClients || totalClients || s.summary.activeClients}`,
           tone: s.summary.activeClients > 0 ? ('info' as const) : ('neutral' as const),
           href: '/clients',
         },
@@ -96,8 +98,8 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
     value: s.summary.usersCount,
     unit: 'Staff',
     badges:
-      (s.summary.inactiveUsers ?? 0) > 0
-        ? [{ label: 'Inactive', value: s.summary.inactiveUsers ?? 0, tone: 'neutral' as const, href: '/users' }]
+      (s.summary.inactiveUsers ?? inactiveUsers) > 0
+        ? [{ label: 'Inactive', value: s.summary.inactiveUsers ?? inactiveUsers, tone: 'neutral' as const, href: '/users' }]
         : undefined,
   }));
 
@@ -189,7 +191,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={5} tabletSpan={1}>
+          <AnalyticsGridItem desktopSpan={5} tabletSpan={2}>
             <AnalyticsCard
               title="Fleet Deployment & Health"
               kpiValue={monthSummary?.fleetCount ?? activeMachines}
@@ -246,8 +248,8 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
               showTimeframeSelector
               kpiByTimeframe={usersKpiByTf}
               badges={
-                (monthSummary?.inactiveUsers ?? 0) > 0
-                  ? [{ label: 'Inactive', value: monthSummary?.inactiveUsers ?? 0, tone: 'neutral', href: '/users' }]
+                (monthSummary?.inactiveUsers ?? inactiveUsers) > 0
+                  ? [{ label: 'Inactive', value: monthSummary?.inactiveUsers ?? inactiveUsers, tone: 'neutral', href: '/users' }]
                   : undefined
               }
             >
@@ -291,7 +293,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
             </AnalyticsCard>
           </AnalyticsGridItem>
 
-          <AnalyticsGridItem desktopSpan={7} tabletSpan={2}>
+          <AnalyticsGridItem desktopSpan={7} tabletSpan={1}>
             <AnalyticsCard
               title="Audit & Security Activity"
               kpiValue={monthSummary?.auditEvents ?? recentAuditActions}
@@ -329,7 +331,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = (
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

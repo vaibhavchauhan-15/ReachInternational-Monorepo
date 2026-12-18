@@ -61,10 +61,11 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
+    authInterrupts: true,
     staleTimes: isDev
       ? {
           dynamic: 0,
-          static: 0,
+          static: 30,
         }
       : {
           dynamic: 60,
@@ -83,12 +84,17 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
-        source: "/notification",
-        destination: "/notifications",
+        source: "/signin",
+        destination: "/login",
         permanent: true,
       },
       {
         source: "/account-deletion",
+        destination: "/account-deletion-guide",
+        permanent: true,
+      },
+      {
+        source: "/account-deletion/guide",
         destination: "/account-deletion-guide",
         permanent: true,
       },
@@ -133,14 +139,59 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/settings/notifications",
+        destination: "/settings/notification",
+        permanent: true,
+      },
+      {
+        source: "/settings/preferences",
+        destination: "/settings/preference",
+        permanent: true,
+      },
+      {
+        source: "/settings/preferences/:path*",
+        destination: "/settings/preference/:path*",
+        permanent: true,
+      },
+      {
+        source: "/settings/accounts",
+        destination: "/settings/account",
+        permanent: true,
+      },
+      {
+        source: "/settings/accounts/:path*",
+        destination: "/settings/account/:path*",
+        permanent: true,
+      },
+      {
+        source: "/settings/about",
+        destination: "/settings/aboutapp",
+        permanent: true,
+      },
+      {
+        source: "/settings/about/:path*",
+        destination: "/settings/aboutapp/:path*",
+        permanent: true,
+      },
+      {
         source: "/settings/prefrence",
         destination: "/settings/preference",
         permanent: true,
       },
       {
-        source: "/services/:path*",
-        destination: "/#quote-promo",
-        permanent: false,
+        source: "/service",
+        destination: "/services",
+        permanent: true,
+      },
+      {
+        source: "/industries",
+        destination: "/#industries",
+        permanent: true,
+      },
+      {
+        source: "/industries/:slug*",
+        destination: "/#industries",
+        permanent: true,
       },
       {
         source: "/admin/marketing/equipment/:path*",
@@ -157,19 +208,19 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      ...(isDev
-        ? [
-            {
-              source: "/_next/static/:path*",
-              headers: [
-                {
-                  key: "Cache-Control",
-                  value: "no-store, no-cache, must-revalidate, max-age=0",
-                },
-              ],
-            },
-          ]
-        : []),
+      {
+        source: "/.well-known/apple-app-site-association",
+        headers: [
+          {
+            key: "Content-Type",
+            value: "application/json; charset=utf-8",
+          },
+          {
+            key: "Cache-Control",
+            value: "public, max-age=300",
+          },
+        ],
+      },
       {
         source: "/sw.js",
         headers: [

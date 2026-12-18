@@ -198,10 +198,10 @@ export default function AttendanceScreen() {
     enabled: isAllowed && isOperator && Boolean(user?.id),
   });
 
-  // 2. Manager Monthly Query (Roster summary for admins/managers)
+  // 2. Manager Monthly Query (Roster summary for admins/managers — 0ms instant filtering)
   const managementQuery = useAttendanceData({
     month: monthStr,
-    searchQuery: debouncedSearchQuery,
+    searchQuery,
     statusFilter,
     overtimeFilter,
     stateFilter,

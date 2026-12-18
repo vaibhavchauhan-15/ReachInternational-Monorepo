@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -68,6 +70,18 @@ const EQUIPMENT_SORT_OPTIONS: FilterOption[] = [
   { id: 'capacity_desc', label: 'Platform Capacity (High to Low)' },
 ];
 
+function extractEquipmentSearchFields(item: EquipmentAdminItem) {
+  return [
+    item.model_name,
+    item.model_number,
+    item.slug,
+    item.brand_name,
+    item.category_name,
+    item.power,
+    item.status,
+  ];
+}
+
 export default function MarketingEquipmentCatalogScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ status?: string }>();
@@ -84,7 +98,15 @@ export default function MarketingEquipmentCatalogScreen() {
   const [powerFilter, setPowerFilter] = useState('all');
   const [sortBy, setSortBy] = useState<EquipmentSortOption>('updated_desc');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const { data: summary, refetch: refetchSummary } = useMarketingSummary(canAccessMarketing);
   const { data: taxonomy } = useMarketingTaxonomy(canAccessMarketing);
@@ -93,6 +115,7 @@ export default function MarketingEquipmentCatalogScreen() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -104,7 +127,7 @@ export default function MarketingEquipmentCatalogScreen() {
     brandId,
     power: powerFilter,
     sortBy,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     enabled: canAccessMarketing,
   });
 
@@ -112,26 +135,36 @@ export default function MarketingEquipmentCatalogScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
-  const totalCount = data?.pages?.[0]?.total ?? 0;
+
+  const equipmentScopeKey = `${statusFilter}:${categoryId}:${brandId}:${powerFilter}:${sortBy}`;
+
+  const hybridModelSearch = useHybridSearch<EquipmentAdminItem>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: models,
+    filterKey: equipmentScopeKey,
+    serverItems: debouncedSearchQuery.trim() ? models : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractEquipmentSearchFields,
+    getId: (m) => m.id,
+  });
+
+  const displayedModels = hybridModelSearch.displayItems;
+  const totalCount = hybridModelSearch.isSearchActive
+    ? hybridModelSearch.isShowingServerResults
+      ? data?.pages?.[0]?.total ?? displayedModels.length
+      : displayedModels.length
+    : data?.pages?.[0]?.total ?? 0;
+  const showModelsSkeleton =
+    (isLoading && displayedModels.length === 0) || hybridModelSearch.isAwaitingServerFirstHit;
 
   const handleRefresh = async () => {
     await Promise.all([refetchSummary(), refetch()]);
   };
 
   useScreenSync({ screen: 'marketing', onRefresh: handleRefresh });
-
-  if (role && !canAccessMarketing) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <MobileHeader title="Marketing Catalog" showBack={true} backRoute="/dashboard" />
-        <PermissionDeniedView
-          featureName="Marketing Equipment Catalog"
-          currentRole={role}
-          requiredRoles={ALLOWED_MARKETING_ROLES}
-        />
-      </View>
-    );
-  }
 
   const categoryOptions = useMemo<FilterOption[]>(
     () => [
@@ -210,6 +243,19 @@ export default function MarketingEquipmentCatalogScreen() {
     return chips;
   }, [statusFilter, categoryId, categoryOptions, brandId, brandOptions, powerFilter, sortBy]);
 
+  if (role && !canAccessMarketing) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+        <MobileHeader title="Marketing Catalog" showBack={true} backRoute="/dashboard" />
+        <PermissionDeniedView
+          featureName="Marketing Equipment Catalog"
+          currentRole={role}
+          requiredRoles={ALLOWED_MARKETING_ROLES}
+        />
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <CollapsibleTopChrome chrome={chrome}>
@@ -249,14 +295,14 @@ export default function MarketingEquipmentCatalogScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && models.length === 0 ? (
+      {error && displayedModels.length === 0 && !hybridModelSearch.isAwaitingServerFirstHit ? (
         <View style={[styles.padded, { paddingTop: chrome.topInset + spacingNumeric.md }]}>
           <ErrorState error={error} onRetry={handleRefresh} />
         </View>
       ) : (
         <ScrollAreaFlatList<EquipmentAdminItem>
           chrome={chrome}
-          data={isLoading && models.length === 0 ? [] : models}
+          data={showModelsSkeleton ? [] : displayedModels}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[
             styles.listContent,
@@ -353,12 +399,12 @@ export default function MarketingEquipmentCatalogScreen() {
                 showFilterToggle={true}
                 isFilterOpen={filterOpen}
                 onToggleFilter={() => setFilterOpen(true)}
-                isLoading={isFetching && models.length > 0}
+                isLoading={hybridModelSearch.isSyncing}
               />
             </View>
           }
           ListEmptyComponent={
-            isLoading ? (
+            showModelsSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2].map((idx) => (
                   <Skeleton key={idx} height={116} borderRadius={radiusNumeric.lg} />

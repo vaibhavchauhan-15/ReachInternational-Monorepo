@@ -421,7 +421,7 @@ function DocumentReplaceBody({ ctx }: { ctx: CardCtx }) {
   const docs = item.documents || [];
 
   const replacementDocs = docs.filter(
-    (d) => d.id === item.id || d.label?.includes("(Replacement)")
+    (d) => d.id === item.id || d.is_replacement || d.label?.includes("(Replacement)")
   );
   if (replacementDocs.length === 0 && docs.length > 0) {
     replacementDocs.push(docs[0]);

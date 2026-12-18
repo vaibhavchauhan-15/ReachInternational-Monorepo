@@ -10,6 +10,7 @@ import {
   View,
   Pressable,
   Platform,
+  StyleSheet,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -35,6 +36,7 @@ export interface InputProps extends TextInputProps {
   id?: string;
   focusBorderColor?: string;
   isSuccess?: boolean;
+  surface?: 'canvas' | 'elevated';
 }
 
 const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
@@ -62,6 +64,7 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
       inputMode,
       focusBorderColor,
       isSuccess = false,
+      surface = 'canvas',
       placeholderTextColor,
       onFocus,
       onBlur,
@@ -143,22 +146,26 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
     const activeBorderColor = hasError
       ? '#ef4444'
       : isSuccessValid
-      ? (isDark ? '#34d399' : '#10b981')
-      : (focusBorderColor || (isDark ? '#0ea5e9' : '#0284c7'));
+      ? (isDark ? 'rgba(52, 211, 153, 0.7)' : 'rgba(16, 185, 129, 0.7)')
+      : (focusBorderColor || (isDark ? 'rgba(56, 189, 248, 0.65)' : 'rgba(2, 132, 199, 0.55)'));
 
     const inactiveBorderColor = hasError
-      ? (isDark ? '#f87171' : '#ee0000')
+      ? (isDark ? 'rgba(248, 113, 113, 0.75)' : 'rgba(238, 0, 0, 0.65)')
       : isSuccessValid
-      ? (isDark ? '#34d399' : '#10b981')
-      : (isDark ? '#262626' : '#ebebeb');
+      ? (isDark ? 'rgba(52, 211, 153, 0.55)' : 'rgba(16, 185, 129, 0.55)')
+      : (isDark ? '#2c2c2c' : '#e5e5e5');
 
     const effectiveBorderColor = isFocused ? activeBorderColor : inactiveBorderColor;
     const inputBackgroundColor = isDark ? '#141414' : '#fafafa';
+    const resolvedInputBackgroundColor =
+      surface === 'elevated' ? theme.colors.canvasElevated : inputBackgroundColor;
     const effectiveInputBg = isSuccessValid
       ? (isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.05)')
       : hasError
       ? (isDark ? 'rgba(239, 68, 68, 0.08)' : 'rgba(239, 68, 68, 0.03)')
-      : inputBackgroundColor;
+      : isFocused
+      ? theme.colors.canvasElevated
+      : resolvedInputBackgroundColor;
     const inputTextColor = theme.colors.ink;
     const effectivePlaceholderColor = placeholderTextColor || (isDark ? '#737373' : '#8f8f8f');
 
@@ -169,10 +176,29 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
         borderColor: effectiveBorderColor,
         borderWidth: 1,
         borderRadius: radiusNumeric.md,
-        minHeight: 44,
         paddingHorizontal: 14,
-        ...(leftIcon ? { paddingLeft: 40 } : {}),
-        ...(rightIcon || isPassword ? { paddingRight: 40 } : {}),
+        ...(Platform.OS !== 'web'
+          ? {
+              flex: 1,
+              width: '100%',
+              minWidth: 0,
+            }
+          : {}),
+        ...(props.multiline
+          ? {
+              minHeight: 92,
+              paddingTop: 10,
+              paddingBottom: 10,
+              textAlignVertical: 'top',
+            }
+          : {
+              minHeight: 46,
+              paddingVertical: 10,
+              textAlignVertical: 'center',
+              ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
+            }),
+        ...(leftIcon ? { paddingLeft: 42 } : {}),
+        ...(isPassword ? { paddingRight: 48 } : rightIcon ? { paddingRight: 42 } : {}),
         ...(props.editable === false ? { opacity: 0.6, backgroundColor: isDark ? '#1a1a1a' : '#f5f5f5' } : {}),
       };
 
@@ -180,7 +206,13 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
         baseStyle.outlineStyle = 'none';
         baseStyle.outline = 'none';
         if (isFocused) {
-          baseStyle.boxShadow = `0 0 0 1px ${activeBorderColor}`;
+          baseStyle.boxShadow = hasError
+            ? '0 0 0 2px rgba(239, 68, 68, 0.16)'
+            : isSuccessValid
+            ? '0 0 0 2px rgba(16, 185, 129, 0.16)'
+            : isDark
+            ? '0 0 0 2px rgba(56, 189, 248, 0.16)'
+            : '0 0 0 2px rgba(2, 132, 199, 0.12)';
         }
       }
 
@@ -189,21 +221,29 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
       effectiveInputBg,
       inputTextColor,
       effectiveBorderColor,
+      props.multiline,
       leftIcon,
       rightIcon,
       isPassword,
       props.editable,
       isDark,
       isFocused,
-      activeBorderColor,
+      hasError,
+      isSuccessValid,
       bodyStyle,
       style,
     ]);
 
     return (
-      <View style={containerStyle} className={cn('w-full', label && 'mb-3', containerClassName)}>
+      <View
+        style={Platform.OS !== 'web' ? [nativeInputStyles.container, label ? nativeInputStyles.containerWithLabel : undefined, containerStyle] : containerStyle}
+        className={Platform.OS === 'web' ? cn('w-full', label && 'mb-3', containerClassName) : containerClassName}
+      >
         {label && (
-          <View className="flex-row items-center mb-1.5" style={{ marginBottom: 6 }}>
+          <View
+            className={Platform.OS === 'web' ? 'flex-row items-center mb-1.5' : undefined}
+            style={nativeInputStyles.labelRow}
+          >
             {typeof label === 'string' ? (
               <Text
                 variant="label"
@@ -226,9 +266,16 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
             )}
           </View>
         )}
-        <View className="relative flex-row items-center w-full">
+        <View
+          className={Platform.OS === 'web' ? 'relative flex-row items-center w-full' : undefined}
+          style={Platform.OS !== 'web' ? nativeInputStyles.inputRow : undefined}
+        >
           {leftIcon && (
-            <View className="absolute left-3 z-10 items-center justify-center pointer-events-none">
+            <View
+              className={Platform.OS === 'web' ? 'absolute left-3 z-10 items-center justify-center pointer-events-none' : undefined}
+              pointerEvents="none"
+              style={Platform.OS !== 'web' ? nativeInputStyles.leftIconWrap : undefined}
+            >
               {leftIcon}
             </View>
           )}
@@ -247,23 +294,29 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
             onFocus={handleFocus}
             onBlur={handleBlur}
             {...webSecurityProps}
-            className={cn(
-              'web:flex h-11 native:h-12 w-full rounded-xl border px-3.5 text-base file:border-0 file:bg-transparent file:text-sm file:font-medium web:outline-none web:focus:outline-none web:focus-visible:outline-none web:transition-[border-color,box-shadow] web:duration-150',
-              leftIcon && 'pl-10',
-              (rightIcon || isPassword) && 'pr-10',
-              hasError && 'border-destructive',
-              props.editable === false && 'opacity-50 web:cursor-not-allowed',
-              className
-            )}
-            placeholderClassName={cn('text-muted-foreground', placeholderClassName)}
+            className={
+              Platform.OS === 'web'
+                ? cn(
+                    'web:flex min-h-[46px] w-full rounded-xl border px-3.5 text-base file:border-0 file:bg-transparent file:text-sm file:font-medium web:outline-none web:focus:outline-none web:focus-visible:outline-none web:transition-[border-color,box-shadow] web:duration-150',
+                    leftIcon && 'pl-10',
+                    isPassword ? 'pr-12' : rightIcon && 'pr-10',
+                    hasError && 'border-destructive',
+                    props.editable === false && 'opacity-50 web:cursor-not-allowed',
+                    className
+                  )
+                : className
+            }
+            placeholderClassName={
+              Platform.OS === 'web' ? cn('text-muted-foreground', placeholderClassName) : undefined
+            }
             style={resolvedInputStyle}
             {...props}
           />
           {isPassword ? (
             <Pressable
               onPress={() => setIsPasswordVisible((prev) => !prev)}
-              className="absolute right-3 z-10 items-center justify-center p-1"
-              style={{ zIndex: 10, minWidth: 44, minHeight: 44 }}
+              className={Platform.OS === 'web' ? 'absolute right-3 z-10 items-center justify-center p-1' : undefined}
+              style={nativeInputStyles.passwordBtn}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               accessibilityRole="button"
               accessibilityLabel={isPasswordVisible ? 'Hide password' : 'Show password'}
@@ -275,7 +328,10 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
               )}
             </Pressable>
           ) : rightIcon ? (
-            <View className="absolute right-3 z-10 items-center justify-center" style={{ zIndex: 10 }}>
+            <View
+              className={Platform.OS === 'web' ? 'absolute right-3 z-10 items-center justify-center' : undefined}
+              style={nativeInputStyles.rightIconWrap}
+            >
               {rightIcon}
             </View>
           ) : null}
@@ -300,6 +356,55 @@ const Input = React.forwardRef<React.ElementRef<typeof TextInput>, InputProps>(
     );
   }
 );
+
+const nativeInputStyles = StyleSheet.create({
+  container: {
+    width: '100%',
+  },
+  containerWithLabel: {
+    marginBottom: 12,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  inputRow: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    minWidth: 0,
+  },
+  leftIconWrap: {
+    position: 'absolute',
+    left: 14,
+    top: 0,
+    bottom: 0,
+    zIndex: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rightIconWrap: {
+    position: 'absolute',
+    right: 12,
+    top: 0,
+    bottom: 0,
+    zIndex: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  passwordBtn: {
+    position: 'absolute',
+    right: 2,
+    top: 0,
+    bottom: 0,
+    zIndex: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 44, minHeight: 44,
+  },
+});
 
 Input.displayName = 'Input';
 

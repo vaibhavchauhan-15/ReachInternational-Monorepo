@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { ChevronRight, ShieldCheck, Clock, Truck, Zap } from "lucide-react";
+import { ShieldCheck, Clock, Truck, Zap } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 
 export function ContactHero() {
   return (
@@ -13,24 +13,7 @@ export function ContactHero() {
 
       <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8 relative z-10">
         {/* Breadcrumb Navigation */}
-        <nav aria-label="Breadcrumbs" className="mb-4">
-          <ol className="flex items-center gap-2 text-xs font-mono text-neutral-500 dark:text-neutral-400">
-            <li>
-              <Link
-                href="/"
-                className="hover:text-neutral-900 dark:hover:text-white transition-colors"
-              >
-                Home
-              </Link>
-            </li>
-            <li aria-hidden="true">
-              <ChevronRight className="size-3.5 text-neutral-400 dark:text-neutral-600" />
-            </li>
-            <li className="text-neutral-900 dark:text-white font-medium" aria-current="page">
-              Contact Us
-            </li>
-          </ol>
-        </nav>
+        <Breadcrumb items={[{ label: "Contact Us" }]} homeHref="/" className="mb-4" />
 
         {/* Primary Page Title (Strictly one H1) */}
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-neutral-900 dark:text-white max-w-3xl leading-[1.15]">

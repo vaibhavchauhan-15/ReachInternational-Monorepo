@@ -45,47 +45,69 @@ export function verifyClientSecurityEnvironment(): { secure: boolean; errors: st
  * Deep-link route sanitizer: Prevents arbitrary route injection attacks via deep links.
  */
 export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): string {
-  // Support parameterized detail routes: /clients/[id], /audit/[id], /hiring/jobs/[id](/edit),
+  // Reject path traversal, embedded protocols, or non-relative targets immediately
+  const trimmedRoute = (incomingRoute || '').trim();
+  if (!trimmedRoute.startsWith('/') || trimmedRoute.includes('..') || /^\/{2,}|https?:|javascript:|data:/i.test(trimmedRoute)) {
+    console.warn(`[Security] Blocked unsafe deep-link target: '${incomingRoute}'. Redirecting to role home.`);
+    return getMobileRoleHomeRoute(role);
+  }
+
+  // Support parameterized detail routes: /clients/[id], /users/[id], /audit/[id], /hiring/jobs/[id](/edit),
   // /admin/sales/rfq/[id], /marketing/equipment/[id] (with optional /(app) group prefix)
   const normalizedRole = (role || 'operator').toLowerCase();
-  const bareRoute = incomingRoute.replace(/^\/\(app\)/, '').split('?')[0];
+  const basePath = trimmedRoute.split('?')[0];
+  const bareRoute = basePath.replace(/^\/\(app\)/, '') || '/';
   const CLIENT_DETAIL_REGEX = /^(\/(app))?\/clients\/[A-Za-z0-9_-]+$/;
 
-  if (CLIENT_DETAIL_REGEX.test(incomingRoute) || /^\/clients\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+  if (CLIENT_DETAIL_REGEX.test(basePath) || /^\/clients\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
     const canAccessClients = ['super_admin', 'admin', 'manager', 'supervisor', 'sales'].includes(normalizedRole);
     if (!canAccessClients) {
       console.warn(`[Security] Blocked unauthorized deep-link to client details for role '${role}'. Redirecting to role home.`);
       return getMobileRoleHomeRoute(role);
     }
-    return incomingRoute;
+    return trimmedRoute;
+  }
+
+  if (/^\/users\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
+    if (!['super_admin', 'admin', 'manager', 'hr', 'supervisor'].includes(normalizedRole)) {
+      return getMobileRoleHomeRoute(role);
+    }
+    return trimmedRoute;
+  }
+
+  if (bareRoute === '/hr') {
+    if (!['super_admin', 'admin', 'manager', 'hr'].includes(normalizedRole)) {
+      return getMobileRoleHomeRoute(role);
+    }
+    return trimmedRoute;
   }
 
   if (/^\/audit\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
     if (!['super_admin', 'admin', 'manager', 'supervisor', 'hr'].includes(normalizedRole)) {
       return getMobileRoleHomeRoute(role);
     }
-    return incomingRoute;
+    return trimmedRoute;
   }
 
   if (/^\/hiring\/jobs\/[A-Za-z0-9_-]+(\/edit)?$/.test(bareRoute)) {
     if (!['super_admin', 'admin', 'hr', 'manager'].includes(normalizedRole)) {
       return getMobileRoleHomeRoute(role);
     }
-    return incomingRoute;
+    return trimmedRoute;
   }
 
   if (/^\/admin\/sales\/rfq\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
     if (!['super_admin', 'admin', 'sales'].includes(normalizedRole)) {
       return getMobileRoleHomeRoute(role);
     }
-    return incomingRoute;
+    return trimmedRoute;
   }
 
   if (/^\/marketing\/equipment\/[A-Za-z0-9_-]+$/.test(bareRoute)) {
     if (!['super_admin', 'admin', 'manager', 'marketing'].includes(normalizedRole)) {
       return getMobileRoleHomeRoute(role);
     }
-    return incomingRoute;
+    return trimmedRoute;
   }
 
   const ALLOWED_ROUTES = [
@@ -211,6 +233,10 @@ export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): s
     '/(app)/profile/index',
     '/profile/edit',
     '/(app)/profile/edit',
+    '/profile/documents',
+    '/(app)/profile/documents',
+    '/notifications',
+    '/(app)/notifications',
     '/privacy',
     '/(app)/privacy',
     '/terms',
@@ -225,8 +251,8 @@ export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): s
     '/(app)/motion-lab',
   ];
 
-  if (ALLOWED_ROUTES.includes(incomingRoute)) {
-    return incomingRoute;
+  if (ALLOWED_ROUTES.includes(basePath)) {
+    return trimmedRoute;
   }
 
   console.warn(`[Security] Blocked unauthorized deep-link target: '${incomingRoute}'. Redirecting to role home.`);

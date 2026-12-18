@@ -23,7 +23,7 @@ import { haptics } from '../../lib/haptics';
 import { useMotion } from '../../lib/motion/useMotion';
 import { SearchInput } from './SearchInput';
 import { Text } from './Text';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { RotateCcw, SlidersHorizontal, X } from './icon';
 import { Pressable } from './touch/Pressable';
 
@@ -43,8 +43,12 @@ export interface FilterToolbarProps {
   searchQuery?: string;
   /** Function to update search query */
   onSearchChange?: (value: string) => void;
+  /** Optional callback fired when clear button is tapped */
+  onClearSearch?: () => void;
   /** Search input placeholder text */
   placeholder?: string;
+  /** Compact padding variant for secondary/nested toolbars */
+  variant?: 'default' | 'compact';
   /** Number of active filters (excluding default state) */
   activeFilterCount?: number;
   /** Callback when "Reset / Clear filters" is clicked */
@@ -78,7 +82,9 @@ export interface FilterToolbarProps {
 export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
   searchQuery,
   onSearchChange,
+  onClearSearch,
   placeholder = 'Search...',
+  variant = 'default',
   activeFilterCount = 0,
   onResetFilters,
   actions,
@@ -94,7 +100,8 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
   onToggleFilter,
   collapsibleChildren = false,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const { isReduced } = useMotion();
 
   const handleToggle = useCallback(() => {
@@ -114,9 +121,10 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
     <View
       style={[
         styles.cardContainer,
+        variant === 'compact' ? styles.cardContainerCompact : null,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -128,6 +136,7 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
             <SearchInput
               value={searchQuery}
               onChangeText={onSearchChange}
+              onClear={onClearSearch}
               placeholder={placeholder}
               isLoading={isLoading}
               onSubmitEditing={onSubmitSearch}
@@ -147,8 +156,8 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
             style={[
               styles.filterToggleBtn,
               {
-                backgroundColor: isHighlighted ? '#0284c7' : theme.colors.canvas,
-                borderColor: isHighlighted ? '#0284c7' : theme.colors.hairline,
+                backgroundColor: isHighlighted ? '#0369a1' : colors.canvas,
+                borderColor: isHighlighted ? 'transparent' : colors.hairline,
               },
             ]}
             accessibilityLabel="Toggle filters"
@@ -157,12 +166,12 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
           >
             <SlidersHorizontal
               size={13}
-              color={isHighlighted ? '#ffffff' : theme.colors.ink}
+              color={isHighlighted ? '#ffffff' : colors.ink}
             />
             <Text
               variant="label"
               weight="medium"
-              style={{ color: isHighlighted ? '#ffffff' : theme.colors.ink }}
+              style={{ color: isHighlighted ? '#ffffff' : colors.ink }}
             >
               Filter
             </Text>
@@ -171,7 +180,7 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
                 style={[
                   styles.activeBadge,
                   {
-                    backgroundColor: isHighlighted ? '#ffffff' : '#0284c7',
+                    backgroundColor: isHighlighted ? '#ffffff' : '#0369a1',
                   },
                 ]}
               >
@@ -179,7 +188,7 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
                   variant="micro"
                   weight="bold"
                   style={{
-                    color: isHighlighted ? '#0284c7' : '#ffffff',
+                    color: isHighlighted ? '#0369a1' : '#ffffff',
                   }}
                 >
                   {activeFilterCount}
@@ -202,15 +211,15 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
             style={[
               styles.resetBtn,
               {
-                backgroundColor: theme.colors.canvas,
-                borderColor: theme.colors.hairline,
+                backgroundColor: colors.canvas,
+                borderColor: colors.hairline,
               },
             ]}
             accessibilityLabel="Reset filters"
             accessibilityRole="button"
           >
-            <RotateCcw size={13} color={theme.colors.mute} />
-            <Text variant="label" style={{ color: theme.colors.mute }}>
+            <RotateCcw size={13} color={colors.mute} />
+            <Text variant="label" style={{ color: colors.mute }}>
               Reset
             </Text>
           </Pressable>
@@ -246,7 +255,8 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
                       styles.activeChip,
                       {
                         backgroundColor: chipBg,
-                        borderColor: 'rgba(2, 132, 199, 0.3)',
+                        borderColor: 'transparent',
+                        borderWidth: 0,
                       },
                     ]}
                   >
@@ -267,7 +277,8 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = React.memo(({
                     styles.activeChip,
                     {
                       backgroundColor: chipBg,
-                      borderColor: 'rgba(2, 132, 199, 0.3)',
+                      borderColor: 'transparent',
+                      borderWidth: 0,
                     },
                   ]}
                 >
@@ -323,6 +334,10 @@ const styles = StyleSheet.create({
         elevation: 1,
       },
     }),
+  },
+  cardContainerCompact: {
+    padding: 8,
+    gap: 6,
   },
   topRow: {
     flexDirection: 'row',

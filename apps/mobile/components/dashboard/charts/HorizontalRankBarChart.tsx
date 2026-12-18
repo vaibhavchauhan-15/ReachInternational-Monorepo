@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import Animated, {
   Easing,
@@ -9,10 +9,16 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
-import { useTheme } from '../../ui/ThemeProvider';
+import { Pressable } from '../../ui/touch/Pressable';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { DashboardSeriesItem, DashboardTimeframe } from '@reachinternational/types';
-import { formatChartHours, formatChartNumber } from '@reachinternational/utils';
+import {
+  allocatePercentagesTo100,
+  formatChartHours,
+  formatChartNumber,
+} from '@reachinternational/utils';
+import { haptics } from '../../../lib/haptics';
 import {
   getTimeframeEmptyHint,
   resolveChartToneColor,
@@ -27,7 +33,7 @@ const AnimatedFillBar: React.FC<{
   opacity: number;
   timeframe: DashboardTimeframe;
   delayMs: number;
-}> = ({ pct, color, opacity, timeframe, delayMs }) => {
+}> = React.memo(({ pct, color, opacity, timeframe, delayMs }) => {
   const widthPct = useSharedValue(0);
 
   useEffect(() => {
@@ -58,7 +64,7 @@ const AnimatedFillBar: React.FC<{
       ]}
     />
   );
-};
+});
 
 const AnimatedRankRowValue: React.FC<{
   value: number;
@@ -67,7 +73,7 @@ const AnimatedRankRowValue: React.FC<{
   timeframe: DashboardTimeframe;
   delayMs: number;
   color: string;
-}> = ({ value, isHoursUnit, unit, timeframe, delayMs, color }) => {
+}> = React.memo(({ value, isHoursUnit, unit, timeframe, delayMs, color }) => {
   const decimals = isHoursUnit ? (Number.isInteger(value) ? 0 : 1) : 0;
   const animatedVal = useAnimatedChartNumber(value, `${timeframe}-${value}`, {
     decimals,
@@ -87,7 +93,7 @@ const AnimatedRankRowValue: React.FC<{
       {formattedVal}
     </Text>
   );
-};
+});
 
 export interface HorizontalRankBarChartProps {
   items: DashboardSeriesItem[];
@@ -96,17 +102,28 @@ export interface HorizontalRankBarChartProps {
   secondaryLabel?: string;
 }
 
-export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = ({
+export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = React.memo(({
   items,
   byTimeframe,
   unit = 'h',
   secondaryLabel,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const timeframe = useAnalyticsTimeframe();
+  const [selectionState, setSelectionState] = useState<{
+    index: number;
+    timeframe: DashboardTimeframe;
+  } | null>(null);
 
-  const activeItems = byTimeframe?.[timeframe] ?? items;
+  const activeItems = useMemo(
+    () => byTimeframe?.[timeframe] ?? items,
+    [byTimeframe, timeframe, items]
+  );
   const hasAny = activeItems.some((i) => i.value > 0 || (i.secondaryValue ?? 0) > 0);
+  const sharePcts = useMemo(
+    () => allocatePercentagesTo100(activeItems.map((i) => i.value), 0),
+    [activeItems]
+  );
 
   if (activeItems.length === 0 || !hasAny) {
     return (
@@ -115,15 +132,15 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = ({
           style={[
             styles.emptyBox,
             {
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvas,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvas,
             },
           ]}
         >
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.body }}>
+          <Text variant="caption" weight="medium" style={{ color: colors.body }}>
             No ranking data for {getTimeframeEmptyHint(timeframe)}
           </Text>
-          <Text variant="micro" style={{ color: theme.colors.mute }}>
+          <Text variant="micro" style={{ color: colors.mute }}>
             Top contributors appear once operational activity is logged.
           </Text>
         </View>
@@ -133,29 +150,95 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = ({
 
   const maxVal = Math.max(...activeItems.map((i) => i.value), 1);
   const isHoursUnit = unit === 'h' || unit === 'hrs';
+  const selectedIdx =
+    selectionState && selectionState.timeframe === timeframe && selectionState.index < activeItems.length
+      ? selectionState.index
+      : null;
+  const activeItem = selectedIdx !== null ? activeItems[selectedIdx] : null;
+  const activePct = selectedIdx !== null ? sharePcts[selectedIdx] ?? 0 : 0;
+  const scaleTicks = [0, Math.round(maxVal * 0.5), Math.ceil(maxVal)];
+
+  const formatVal = (val: number) =>
+    isHoursUnit ? formatChartHours(val) : `${formatChartNumber(val, 0)}${unit ? ` ${unit}` : ''}`;
 
   return (
     <ChartTransition transitionKey={timeframe}>
       <View style={styles.list}>
+        {activeItem ? (
+          <View
+            style={[
+              styles.readoutPill,
+              {
+                backgroundColor: colors.hairlineSoft,
+                borderColor: colors.primary,
+              },
+            ]}
+          >
+            <Text variant="micro" weight="semibold" style={{ color: colors.ink }} numberOfLines={1}>
+              {activeItem.label}
+            </Text>
+            <View style={styles.readoutRight}>
+              {secondaryLabel && activeItem.secondaryValue != null ? (
+                <Text variant="micro" style={{ color: colors.mute }}>
+                  {activeItem.secondaryValue} {secondaryLabel} ·
+                </Text>
+              ) : null}
+              <Text variant="mono" weight="semibold" style={{ color: colors.ink }}>
+                {formatVal(activeItem.value)} ({activePct}%)
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {activeItems.map((item, idx) => {
           const pct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 6 : 0);
-          const barColor = resolveChartToneColor(item.tone, theme.colors);
+          const barColor = resolveChartToneColor(item.tone, colors);
           const delayMs = idx * 40;
+          const isSelected = selectedIdx === idx;
+          const isDimmed = selectedIdx !== null && !isSelected;
 
           return (
-            <View key={item.key} style={styles.rowBlock}>
+            <Pressable
+              key={item.key}
+              variant="ghost"
+              activeOpacity={0.92}
+              pressScale={0.99}
+              onPress={() => {
+                setSelectionState((prev) =>
+                  prev && prev.timeframe === timeframe && prev.index === idx
+                    ? null
+                    : { index: idx, timeframe }
+                );
+                try {
+                  haptics.select();
+                } catch {
+                  // ignore
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`${item.label}: ${formatVal(item.value)} (${sharePcts[idx] ?? 0}%)`}
+              style={[
+                styles.rowBlock,
+                isSelected && {
+                  backgroundColor: colors.hairlineSoft,
+                  borderColor: colors.hairline,
+                },
+                isDimmed && styles.rowDimmed,
+              ]}
+            >
               <View style={styles.labelRow}>
                 <Text
                   variant="caption"
-                  weight="medium"
-                  style={[styles.entityLabel, { color: theme.colors.ink }]}
+                  weight={isSelected ? 'semibold' : 'medium'}
+                  style={[styles.entityLabel, { color: colors.ink }]}
                   numberOfLines={2}
                 >
                   {item.label}
                 </Text>
                 <View style={styles.valueGroup}>
                   {secondaryLabel && item.secondaryValue != null ? (
-                    <Text variant="micro" style={{ color: theme.colors.mute }}>
+                    <Text variant="micro" style={{ color: colors.mute }}>
                       {item.secondaryValue} {secondaryLabel} ·
                     </Text>
                   ) : null}
@@ -165,12 +248,12 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = ({
                     unit={unit}
                     timeframe={timeframe}
                     delayMs={delayMs}
-                    color={item.value > 0 ? theme.colors.ink : theme.colors.mute}
+                    color={item.value > 0 ? colors.ink : colors.mute}
                   />
                 </View>
               </View>
 
-              <View style={[styles.track, { backgroundColor: theme.colors.hairlineSoft }]}>
+              <View style={[styles.track, { backgroundColor: colors.hairlineSoft }]}>
                 <AnimatedFillBar
                   pct={pct}
                   color={barColor}
@@ -179,20 +262,60 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = ({
                   delayMs={delayMs}
                 />
               </View>
-            </View>
+            </Pressable>
           );
         })}
+
+        <View style={styles.scaleRow}>
+          {scaleTicks.map((tick, idx) => (
+            <Text key={`${tick}-${idx}`} variant="micro" style={[styles.tabularText, { color: colors.mute }]}>
+              {isHoursUnit ? formatChartHours(tick) : formatChartNumber(tick, 0)}
+            </Text>
+          ))}
+        </View>
       </View>
     </ChartTransition>
   );
-};
+});
 
 const styles = StyleSheet.create({
   list: {
-    gap: spacingNumeric.sm,
+    gap: spacingNumeric.xs + 2,
+  },
+  readoutPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingNumeric.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radiusNumeric.sm,
+    borderWidth: 1,
+  },
+  readoutRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
   },
   rowBlock: {
     gap: 5,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: radiusNumeric.sm,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  rowDimmed: {
+    opacity: 0.45,
+  },
+  scaleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    marginTop: 2,
   },
   labelRow: {
     flexDirection: 'row',

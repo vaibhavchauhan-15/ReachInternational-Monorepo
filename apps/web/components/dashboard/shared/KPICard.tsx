@@ -56,7 +56,7 @@ const variantStyles = {
   },
 };
 
-export function KPICard({
+export const KPICard = React.memo(function KPICard({
   label,
   value,
   icon,
@@ -116,10 +116,10 @@ export function KPICard({
           </div>
           {trend && (
             <span
-              className={`inline-flex items-center text-[10px] sm:text-xs font-semibold px-1.5 py-0.5 rounded ${
+              className={`inline-flex items-center text-[10px] sm:text-xs font-semibold px-2 py-0.5 rounded-md ${
                 trend.isUp
-                  ? "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
-                  : "text-rose-700 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20"
+                  ? "text-emerald-700 dark:text-emerald-400 bg-emerald-500/12"
+                  : "text-rose-700 dark:text-rose-400 bg-rose-500/12"
               }`}
             >
               {trend.isUp ? "↑" : "↓"} {trend.value}
@@ -147,4 +147,4 @@ export function KPICard({
   }
 
   return content;
-}
+});

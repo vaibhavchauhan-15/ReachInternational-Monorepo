@@ -66,7 +66,7 @@ export interface DashboardAuditTrendPoint {
 export interface SuperAdminTimeframeSlice {
   dailyTrend: DashboardDailyMetricPoint[];
   fleetStatus: DashboardSeriesItem[];
-  shiftDurationHistogram: DashboardHistogramBin[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
   topClients: DashboardSeriesItem[];
   roleDistribution: DashboardSeriesItem[];
   auditTrend: DashboardAuditTrendPoint[];
@@ -79,7 +79,7 @@ export interface SuperAdminTimeframeSlice {
     overtimeHours: number;
     breakdowns: number;
     fleetCount: number;
-    shiftCount: number;
+    shiftCount?: number;
     activeClients: number;
     totalClients?: number;
     usersCount: number;
@@ -94,13 +94,13 @@ export interface SuperAdminTimeframeSlice {
 }
 
 export interface SuperAdminAnalyticsDTO {
-  dailyTrend: DashboardDailyMetricPoint[];
-  fleetStatus: DashboardSeriesItem[];
-  shiftDurationHistogram: DashboardHistogramBin[];
-  topClients: DashboardSeriesItem[];
-  roleDistribution: DashboardSeriesItem[];
-  auditTrend: DashboardAuditTrendPoint[];
-  auditCategories: DashboardSeriesItem[];
+  dailyTrend?: DashboardDailyMetricPoint[];
+  fleetStatus?: DashboardSeriesItem[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
+  topClients?: DashboardSeriesItem[];
+  roleDistribution?: DashboardSeriesItem[];
+  auditTrend?: DashboardAuditTrendPoint[];
+  auditCategories?: DashboardSeriesItem[];
   approvalsBreakdown?: DashboardSeriesItem[];
   auditSeverity?: DashboardSeriesItem[];
   byTimeframe?: Partial<Record<DashboardTimeframe, SuperAdminTimeframeSlice>>;
@@ -130,11 +130,11 @@ export interface AdminTimeframeSlice {
 }
 
 export interface AdminAnalyticsDTO {
-  dailyTrend: DashboardDailyMetricPoint[];
-  fleetStatus: DashboardSeriesItem[];
-  shiftDurationHistogram: DashboardHistogramBin[];
-  topClients: DashboardSeriesItem[];
-  roleDistribution: DashboardSeriesItem[];
+  dailyTrend?: DashboardDailyMetricPoint[];
+  fleetStatus?: DashboardSeriesItem[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
+  topClients?: DashboardSeriesItem[];
+  roleDistribution?: DashboardSeriesItem[];
   approvalsBreakdown?: DashboardSeriesItem[];
   byTimeframe?: Partial<Record<DashboardTimeframe, AdminTimeframeSlice>>;
 }
@@ -166,17 +166,17 @@ export interface ManagerTimeframeSlice {
 }
 
 export interface ManagerAnalyticsDTO {
-  dailyTrend: DashboardDailyMetricPoint[];
-  fleetStatus: DashboardSeriesItem[];
-  meterAgeHistogram: DashboardHistogramBin[];
-  shiftDurationHistogram: DashboardHistogramBin[];
-  topClients: DashboardSeriesItem[];
+  dailyTrend?: DashboardDailyMetricPoint[];
+  fleetStatus?: DashboardSeriesItem[];
+  meterAgeHistogram?: DashboardHistogramBin[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
+  topClients?: DashboardSeriesItem[];
   byTimeframe?: Partial<Record<DashboardTimeframe, ManagerTimeframeSlice>>;
 }
 
 export interface SupervisorTimeframeSlice {
   dailyTrend: DashboardDailyMetricPoint[];
-  shiftCompliance: DashboardSeriesItem[];
+  shiftCompliance?: DashboardSeriesItem[];
   shiftDurationHistogram: DashboardHistogramBin[];
   topMachines: DashboardSeriesItem[];
   fleetStatus?: DashboardSeriesItem[];
@@ -184,7 +184,7 @@ export interface SupervisorTimeframeSlice {
   summary: {
     submitted: number;
     pending: number;
-    totalOperators: number;
+    totalOperators?: number;
     breakdowns: number;
     overtimeEntries: number;
     logs: number;
@@ -200,10 +200,10 @@ export interface SupervisorTimeframeSlice {
 }
 
 export interface SupervisorAnalyticsDTO {
-  dailyTrend: DashboardDailyMetricPoint[];
-  shiftCompliance: DashboardSeriesItem[];
-  shiftDurationHistogram: DashboardHistogramBin[];
-  topMachines: DashboardSeriesItem[];
+  dailyTrend?: DashboardDailyMetricPoint[];
+  shiftCompliance?: DashboardSeriesItem[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
+  topMachines?: DashboardSeriesItem[];
   fleetStatus?: DashboardSeriesItem[];
   topOperators?: DashboardSeriesItem[];
   byTimeframe?: Partial<Record<DashboardTimeframe, SupervisorTimeframeSlice>>;
@@ -212,7 +212,7 @@ export interface SupervisorAnalyticsDTO {
 export interface HRTimeframeSlice {
   dailyAttendanceTrend: DashboardDailyMetricPoint[];
   roleDistribution: DashboardSeriesItem[];
-  profileRequestsBreakdown: DashboardSeriesItem[];
+  profileRequestsBreakdown?: DashboardSeriesItem[];
   shiftDurationHistogram: DashboardHistogramBin[];
   documentVerification?: DashboardSeriesItem[];
   payrollStatus?: DashboardSeriesItem[];
@@ -226,8 +226,8 @@ export interface HRTimeframeSlice {
     usersCount: number;
     profileCompletePct?: number;
     inactiveUsers?: number;
-    pendingRequests: number;
-    totalRequests: number;
+    pendingRequests?: number;
+    totalRequests?: number;
     documentsTotal?: number;
     pendingDocuments?: number;
     rejectedDocuments?: number;
@@ -243,10 +243,10 @@ export interface HRTimeframeSlice {
 }
 
 export interface HRAnalyticsDTO {
-  dailyAttendanceTrend: DashboardDailyMetricPoint[];
-  roleDistribution: DashboardSeriesItem[];
-  profileRequestsBreakdown: DashboardSeriesItem[];
-  shiftDurationHistogram: DashboardHistogramBin[];
+  dailyAttendanceTrend?: DashboardDailyMetricPoint[];
+  roleDistribution?: DashboardSeriesItem[];
+  profileRequestsBreakdown?: DashboardSeriesItem[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
   documentVerification?: DashboardSeriesItem[];
   payrollStatus?: DashboardSeriesItem[];
   hiringPipeline?: DashboardSeriesItem[];
@@ -277,11 +277,11 @@ export interface OperatorTimeframeSlice {
 }
 
 export interface OperatorAnalyticsDTO {
-  dailyTrend: DashboardDailyMetricPoint[];
-  shiftDurationHistogram: DashboardHistogramBin[];
+  dailyTrend?: DashboardDailyMetricPoint[];
+  shiftDurationHistogram?: DashboardHistogramBin[];
   shiftMix?: DashboardSeriesItem[];
   pending7d?: number;
-  todayCoverage: {
+  todayCoverage?: {
     submitted: number;
     pending: number;
     total: number;
@@ -304,6 +304,7 @@ export interface DashboardAlert {
 
 export interface SuperAdminDashboardDTO {
   totalUsers: number;
+  inactiveUsers?: number;
   activeMachines: number;
   totalClients: number;
   activeAssignments: number;
@@ -325,9 +326,9 @@ export interface AdminDashboardDTO {
   todayLogs: number;
   operationalKpis: {
     breakdowns: number;
-    overlappingLogs: number;
+    overlappingLogs?: number;
     overtimeEntries: number;
-    incompleteEntries: number;
+    incompleteEntries?: number;
   };
   alerts: DashboardAlert[];
   analytics?: AdminAnalyticsDTO;
@@ -340,7 +341,7 @@ export interface AdminDashboardDTO {
 export interface ManagerDashboardDTO {
   machineUtilization: {
     total: number;
-    active: number;
+    active?: number;
     rented: number;
     spare: number;
     breakdown: number;
@@ -349,6 +350,7 @@ export interface ManagerDashboardDTO {
     totalLogs: number;
     totalHours: number;
   };
+  totalClients?: number;
   activeAssignments: number;
   alerts: DashboardAlert[];
   analytics?: ManagerAnalyticsDTO;
@@ -361,6 +363,7 @@ export interface ManagerDashboardDTO {
 export interface SupervisorDashboardDTO {
   assignedMachines: number;
   assignedOperators: number;
+  agedPending?: number;
   todayLogs: {
     submitted: number;
     pending: number;
@@ -377,8 +380,10 @@ export interface SupervisorDashboardDTO {
 
 export interface HRDashboardDTO {
   totalEmployees: number;
+  inactiveUsers?: number;
+  profileCompletePct?: number;
   activeOperators: number;
-  pendingProfileChanges: number;
+  pendingProfileChanges?: number;
   todayLogsCount: number;
   openRoles?: number;
   newApplications?: number;
@@ -391,17 +396,19 @@ export interface HRDashboardDTO {
 // ---------------------------------------------------------------------------
 
 export interface OperatorDashboardDTO {
-  operator: {
+  hasMachine?: boolean;
+  hasClient?: boolean;
+  operator?: {
     id: string;
     name: string;
-  };
-  machine: {
+  } | null;
+  machine?: {
     id: string;
     name: string;
     model: string;
     serialNumber: string;
   } | null;
-  client: {
+  client?: {
     id: string;
     name: string;
     site: string;
@@ -413,7 +420,7 @@ export interface OperatorDashboardDTO {
     totalAssignedCount?: number;
     totalRunningHoursToday?: number;
   };
-  shift: {
+  shift?: {
     start: string;
     end: string;
   };

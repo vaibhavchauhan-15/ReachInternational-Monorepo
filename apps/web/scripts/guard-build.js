@@ -114,7 +114,12 @@ function cleanStaleDevArtifacts() {
   }
 }
 
+const { assertLocalNonProductionSupabase } = require("./guard-env");
+
 async function main() {
+  // Check 0: Prevent local builds from silently binding to Production Supabase
+  assertLocalNonProductionSupabase({ checkBuiltArtifacts: false, mode: "build" });
+
   // Check 1: Active dev process check
   const activeDev = getActiveDevProcess();
   if (activeDev) {

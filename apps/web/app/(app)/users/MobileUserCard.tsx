@@ -54,7 +54,7 @@ function getRoleBadge(role: string) {
     "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border-[var(--color-hairline)]";
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[10px] font-semibold leading-4 whitespace-nowrap shrink-0 ${tone}`}
+      className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[10px] font-semibold leading-snug whitespace-nowrap shrink-0 ${tone}`}
     >
       {formatRoleLabel(role)}
     </span>
@@ -91,7 +91,7 @@ function getStatusIndicator(status: string) {
   switch (status) {
     case "active":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-[1px] text-[10px] font-semibold leading-4 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-[1px] text-[10px] font-semibold leading-snug text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
           <span className="relative flex h-1.5 w-1.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500" />
@@ -101,14 +101,14 @@ function getStatusIndicator(status: string) {
       );
     case "inactive":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-1.5 py-[1px] text-[10px] font-semibold leading-4 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
+        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-1.5 py-[1px] text-[10px] font-semibold leading-snug text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
           <span className="inline-flex rounded-full h-1.5 w-1.5 bg-slate-400" />
           Inactive
         </span>
       );
     case "pending":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-[1px] text-[10px] font-semibold leading-4 text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-[1px] text-[10px] font-semibold leading-snug text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
           <span className="inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
           Pending
         </span>
@@ -273,7 +273,7 @@ export const MobileUserCard = memo(function MobileUserCard({
       {/* ── Identity chips: employee ID left, status + role pushed to the right ── */}
       <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap min-w-0">
         {user.employee_id ? (
-          <span className="font-mono text-[10px] leading-4 tracking-tight text-[var(--color-mute)] whitespace-nowrap truncate min-w-0">
+          <span className="font-mono text-[10px] leading-snug tracking-tight text-[var(--color-mute)] whitespace-nowrap truncate min-w-0">
             {highlightText(user.employee_id, searchTerm)}
           </span>
         ) : (

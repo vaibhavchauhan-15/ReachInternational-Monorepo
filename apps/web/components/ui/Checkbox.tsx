@@ -2,6 +2,7 @@
 
 import React, { forwardRef } from "react";
 import { AnimatedCheck, AnimatedMinus } from "./animated-icons";
+import { haptics, suppressWebHapticEvent } from "@/lib/haptics";
 
 export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "size"> {
   label?: React.ReactNode;
@@ -9,6 +10,7 @@ export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputE
   error?: string;
   indeterminate?: boolean;
   size?: "sm" | "md";
+  haptic?: boolean;
 }
 
 export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
@@ -19,6 +21,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
       error,
       indeterminate = false,
       size = "md",
+      haptic = true,
       className = "",
       id,
       name,
@@ -54,7 +57,14 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
               type="checkbox"
               checked={checked}
               disabled={disabled}
-              onChange={onChange}
+              onChange={(e) => {
+                if (haptic) {
+                  haptics.toggle(e.target.checked);
+                } else {
+                  suppressWebHapticEvent(e);
+                }
+                onChange?.(e);
+              }}
               className="sr-only"
               {...props}
             />

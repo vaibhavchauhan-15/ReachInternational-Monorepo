@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React from "react";
 import Link from "next/link";
 import type { DashboardAlert } from "@reachinternational/types";
 import { AlertCircle, AlertTriangle, Info, ArrowUpRight, CheckCircle2 } from "lucide-react";
@@ -52,22 +52,11 @@ const severityConfig = {
 };
 
 function AlertItem({ alert }: { alert: DashboardAlert }) {
-  const iconRef = useRef<{ startAnimation: () => void; stopAnimation: () => void } | null>(null);
   const config = severityConfig[alert.severity] || severityConfig.info;
   const Icon = config.icon;
 
-  const handleMouseEnter = () => {
-    iconRef.current?.startAnimation?.();
-  };
-
-  const handleMouseLeave = () => {
-    iconRef.current?.stopAnimation?.();
-  };
-
   const content = (
     <div
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
       className={`group flex items-start justify-between gap-2.5 p-3 sm:p-3.5 md:p-4 rounded-[var(--radius-md)] border transition-all duration-200 ${config.bg} ${config.border} ${
         alert.actionUrl
           ? "hover:border-[var(--color-ink)]/30 hover:shadow-whisper active:scale-[0.99] cursor-pointer"
@@ -76,18 +65,7 @@ function AlertItem({ alert }: { alert: DashboardAlert }) {
     >
       <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.iconBg}`}>
-          {React.isValidElement(Icon) ? (
-            React.cloneElement(Icon as React.ReactElement<any>, {
-              ref: iconRef,
-              size: 16,
-              className: `w-4 h-4 shrink-0 ${config.iconColor}`,
-            })
-          ) : typeof Icon === "function" || (typeof Icon === "object" && Icon !== null) ? (
-            (() => {
-              const IconComp = Icon as React.ComponentType<any>;
-              return <IconComp ref={iconRef} size={16} className={`w-4 h-4 shrink-0 ${config.iconColor}`} />;
-            })()
-          ) : null}
+          <Icon size={16} className={`w-4 h-4 shrink-0 ${config.iconColor}`} aria-hidden="true" />
         </div>
         <div className="min-w-0 pt-0.5">
           <h4 className={`text-xs sm:text-sm font-semibold leading-tight ${config.text}`}>
@@ -115,8 +93,6 @@ function AlertItem({ alert }: { alert: DashboardAlert }) {
       <Link
         href={alert.actionUrl}
         className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] rounded-[var(--radius-md)]"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
       >
         {content}
       </Link>

@@ -33,6 +33,7 @@ import {
   useChartMounted,
   useIsCompactViewport,
 } from "./chart-theme";
+import { useWebTypeScale } from "@/lib/preferences/store";
 
 export interface DistributionHistogramChartProps {
   bins: DashboardHistogramBin[];
@@ -41,7 +42,7 @@ export interface DistributionHistogramChartProps {
   height?: number;
 }
 
-export function DistributionHistogramChart({
+export const DistributionHistogramChart = React.memo(function DistributionHistogramChart({
   bins,
   byTimeframe,
   unitLabel = "entries",
@@ -50,6 +51,9 @@ export function DistributionHistogramChart({
   const mounted = useChartMounted();
   const isCompact = useIsCompactViewport();
   const timeframe = useAnalyticsTimeframe();
+  const { scale: fontScale } = useWebTypeScale();
+  const axisTickFontSize = Math.round((isCompact ? 10 : 11) * fontScale * 10) / 10;
+  const barLabelFontSize = Math.round(10 * fontScale * 10) / 10;
   const reduceMotion = Boolean(useReducedMotion());
   const colRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [pressedState, setPressedState] = useState<{
@@ -113,7 +117,9 @@ export function DistributionHistogramChart({
   const highlightedIndex = pressedIndex ?? activeIndex;
   const hasHighlight =
     highlightedIndex !== null && highlightedIndex >= 0 && highlightedIndex < chartBins.length;
-  const plotInset = { top: 20, right: 8, bottom: 30, left: 40 } as const;
+  const xAxisHeight = Math.ceil(30 * Math.max(fontScale, 1));
+  const yAxisWidth = Math.ceil(36 * Math.max(fontScale, 1));
+  const plotInset = { top: 20, right: 8, bottom: xAxisHeight, left: 4 + yAxisWidth } as const;
 
   const renderBinShape = (shapeProps: BarShapeProps) => {
     const { x, y, width, height: barHeight, originalDataIndex, index } = shapeProps;
@@ -225,10 +231,10 @@ export function DistributionHistogramChart({
                   <XAxis
                     dataKey="shortLabel"
                     interval={0}
-                    height={30}
+                    height={xAxisHeight}
                     tick={{
                       fill: CHART_LABEL_COLOR,
-                      fontSize: isCompact ? 10 : 11,
+                      fontSize: axisTickFontSize,
                       fontFamily: "var(--font-mono)",
                     }}
                     axisLine={{ stroke: "var(--color-hairline)" }}
@@ -238,13 +244,13 @@ export function DistributionHistogramChart({
                   <YAxis
                     tick={{
                       fill: CHART_AXIS_COLOR,
-                      fontSize: isCompact ? 10 : 11,
+                      fontSize: axisTickFontSize,
                       fontFamily: "var(--font-mono)",
                     }}
                     axisLine={false}
                     tickLine={false}
                     allowDecimals={false}
-                    width={36}
+                    width={yAxisWidth}
                   />
                   <Bar
                     dataKey="count"
@@ -259,7 +265,7 @@ export function DistributionHistogramChart({
                       dataKey="shareLabel"
                       position="top"
                       fill={CHART_LABEL_COLOR}
-                      fontSize={10}
+                      fontSize={barLabelFontSize}
                       fontFamily="var(--font-mono)"
                     />
                   </Bar>
@@ -384,4 +390,4 @@ export function DistributionHistogramChart({
       )}
     </ChartTransitionContainer>
   );
-}
+});

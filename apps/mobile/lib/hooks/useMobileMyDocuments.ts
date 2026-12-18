@@ -293,7 +293,7 @@ export function useMobileMyDocuments() {
 
   /**
    * Native mutation to replace a document:
-   * 1. Compresses picked image via expo-image-manipulator (JPEG 0.8, <= 1600px, 320px thumb).
+   * 1. Compresses picked image via expo-image-manipulator (JPEG 0.92, <= 2400px, 480px thumb).
    * 2. Requests signed upload URLs from POST /api/documents/upload-url.
    * 3. Streams directly to doc_staging via PUT (no server hop).
    * 4. Submits replacement to POST /api/documents/replace.
@@ -345,7 +345,7 @@ export function useMobileMyDocuments() {
         throw new Error('Failed to upload replacement image to storage');
       }
       if (!thumbOk) {
-        console.warn('[replaceMobileDocument] Thumbnail upload failed, continuing with main file');
+        throw new Error('Failed to upload replacement thumbnail to storage');
       }
 
       // 4. Submit replacement for server verification & review/swap
@@ -364,6 +364,7 @@ export function useMobileMyDocuments() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: MOBILE_MY_DOCUMENTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 
@@ -387,6 +388,7 @@ export function useMobileMyDocuments() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: MOBILE_MY_DOCUMENTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 

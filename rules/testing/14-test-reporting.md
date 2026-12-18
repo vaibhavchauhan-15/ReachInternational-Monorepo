@@ -58,11 +58,19 @@ Every AI task response involving code changes MUST conclude with this standardiz
 | Performance (LHCI) | `pnpm qa:lighthouse` | PASS / NOT RUN | Core Web Vitals & scores |
 | OWASP ZAP | `pnpm qa:zap` | PASS / BLOCKED | Baseline security scan |
 
+#### 5-Stage UI/UX, Accessibility & UX Audit Summary
+| Stage | Scope | Status | Evidence / Summary |
+|---|---|---|---|
+| Stage 1: Code-Level | Types, lint, typography/haptic guards, unit/bundle checks | `PASS / FAIL / NOT APPLICABLE` | `[e.g., typecheck 7/7, lint 0 errors, check-typography 0]` |
+| Stage 2: Browser Automation | Interactive Web flows (Desktop/Tablet/Mobile × Light/Dark) | `PASS / FAIL / NOT APPLICABLE` | `[routes, clicks/forms/filters tested, 0 overflow/5xx]` |
+| Stage 3: Visual Audit | Screenshot inspection & DESIGN.md Geist check (`qa:visual` on release) | `PASS / FAIL / BLOCKED / NOT APPLICABLE` | `[screenshots path / pixel diff status]` |
+| Stage 4: Real Mobile / Android | Phone + Tablet layouts, Maestro YAML & live Android emulator/device | `PASS / FAIL / BLOCKED / NOT APPLICABLE` | `[Android Phone/Tablet + adb/Maestro status; iOS separate]` |
+| Stage 5: A11y & UX Audit | `axe-core`, keyboard/focus-trap, 44px touch, UX states, LHCI (public/release) | `PASS / FAIL / NOT APPLICABLE` | `[0 critical/serious axe, keyboard/states verified, LHCI]` |
+
 #### Desktop / Tablet / Mobile & Theme Verification
-- **Viewports**: 320×568, 375×812, 430×932, 768×1024, 1024×768, 1366×768, 1440×900, 1920×1080 (Light & Dark themes, zero horizontal overflow).
-- **Web App**: `[Next.js 16.4 | Browsers: Chromium / Firefox / WebKit]`
-- **Android**: `[Node verifier / Maestro Android emulator]`
-- **iOS**: `[Node verifier | Physical/Simulator: NOT RUN - No macOS device available]`
+- **Web App (`apps/web`)**: `[Desktop (1366/1440/1920) | Tablet (768/1024) | Mobile (320/375/430) × Light & Dark | Browsers: Chromium / Firefox / WebKit]`
+- **Android (`apps/mobile`)**: `[Phone (<=640px) & Tablet (641-1023px) | Node verifier / Expo export / Maestro Android emulator]`
+- **iOS (`apps/mobile`)**: `[Node verifier / Expo export | Physical/Simulator: NOT RUN - No macOS device available]`
 
 #### Security, Performance & Reports
 - **Environment**: Development Project (`vlmxciuogczumumrwyot`) — Production untouched.

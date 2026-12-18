@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
@@ -7,18 +7,21 @@ import { ThemeScript } from "@/components/theme/ThemeScript";
 import { GoogleAnalytics } from "@/components/analytics";
 import { getAppUrl, getSupabaseUrl, hasSupabaseUrl } from "@/lib/env/client";
 
-const geistSans = Geist({
+const geistSans = localFont({
+  src: "./fonts/Geist-Variable.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
   display: "swap",
   preload: true,
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/GeistMono-Variable.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
   display: "swap",
   preload: false,
+  adjustFontFallback: false,
 });
 
 export const viewport: Viewport = {
@@ -88,9 +91,13 @@ import dynamic from "next/dynamic";
 import { ToastProvider } from "@/components/ui/Toast";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { WebOfflineBanner } from "@/components/ui/WebOfflineBanner";
-import { QueryClientProvider } from "@/components/providers/QueryClientProvider";
 import { ScrollRuntime } from "@/components/ui/scroll";
+import { AndroidAppBanner } from "@/components/app-promotion/AndroidAppBanner";
 import "@/components/ui/scroll/scroll.css";
+
+const showAgentation =
+  process.env.NODE_ENV !== "production" ||
+  process.env.NEXT_PUBLIC_ENABLE_AGENTATION === "true";
 
 const AgentationWrapper = dynamic(
   () => import("@/components/AgentationWrapper").then((m) => m.AgentationWrapper)
@@ -132,19 +139,18 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ThemeProvider>
-          <QueryClientProvider>
-            <ToastProvider>
-              <TooltipProvider delayDuration={200}>
-                <WebOfflineBanner />
-                <ScrollRuntime />
-                {children}
-                <AgentationWrapper />
-                <CookieConsent />
-                <GoogleAnalytics />
-                {process.env.VERCEL ? <Analytics /> : null}
-              </TooltipProvider>
-            </ToastProvider>
-          </QueryClientProvider>
+          <ToastProvider>
+            <TooltipProvider delayDuration={200}>
+              <WebOfflineBanner />
+              <ScrollRuntime />
+              {children}
+              {showAgentation ? <AgentationWrapper /> : null}
+              <CookieConsent />
+              <AndroidAppBanner />
+              <GoogleAnalytics />
+              {process.env.VERCEL ? <Analytics /> : null}
+            </TooltipProvider>
+          </ToastProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -6,6 +6,7 @@ import {
   authenticateApprovalsRequest,
   NO_CACHE_HEADERS,
 } from "@/lib/server/approvals-auth";
+import { safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -69,8 +70,7 @@ export async function GET(req: NextRequest) {
       { headers: NO_CACHE_HEADERS }
     );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("GET /api/approvals", err, "Failed to load approval requests.");
   }
 }
 
@@ -88,7 +88,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Invalid JSON request body." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
     const result = await submitApprovalAction(body);
 
     if (!result.success) {
@@ -97,7 +103,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result.data, { status: 201, headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("POST /api/approvals", err, "Failed to submit approval request.");
   }
 }

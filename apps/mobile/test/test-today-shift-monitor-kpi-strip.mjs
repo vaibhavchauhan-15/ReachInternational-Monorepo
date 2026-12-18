@@ -77,6 +77,33 @@ assert.ok(
     mobileTabSrc.includes('onSelectStatus={handleKpiStatusSelect}'),
   'MobileTodayShiftMonitorTab wires activeStatus and memoized onSelectStatus into TodayShiftMonitorKPIStrip'
 );
+assert.ok(
+  mobileTabSrc.includes('filterRoster(rows, {') &&
+    mobileTabSrc.includes('getEffectiveOperationsStatus') &&
+    mobileTabSrc.includes('TODAY_SHIFT_KPI_LABELS'),
+  'MobileTodayShiftMonitorTab delegates roster status/client/shift/search filtering & labels to shared @reachinternational/utils'
+);
+
+const mobileCardSrc = fs.readFileSync(
+  path.join(mobileRoot, 'components/operations/MobileTodayShiftCard.tsx'),
+  'utf8'
+);
+assert.ok(
+  mobileCardSrc.includes('isRosterRowBreakdown(row)') &&
+    mobileCardSrc.includes('isRosterRowMaintenance(row)') &&
+    mobileCardSrc.includes('isEntered && (isBreakdown || isMaintenance)'),
+  'MobileTodayShiftCard uses shared health helpers and renders machine health badge overlay on entered shifts'
+);
+
+const useOpsSrc = fs.readFileSync(
+  path.join(mobileRoot, 'lib/hooks/useOperationsData.ts'),
+  'utf8'
+);
+assert.ok(
+  useOpsSrc.includes('toTodayShiftSummary(summarizeRoster(all))') &&
+    useOpsSrc.includes('getEffectiveOperationsStatus(patchedRow)'),
+  'useOperationsData computes fallback summaries and optimistic transitions via effective status helpers'
+);
 console.log('✔ [MOBILE STATIC] Shared exports, memo, displayName, haptics, zero raw typography, and tab wiring verified.');
 
 // ── 2. Runtime Bundle + Chromium React-Native-Web Harness (<Profiler> & Interaction) ──

@@ -1,7 +1,10 @@
 import "server-only";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/dal";
+import { TAGS } from "@/lib/cache";
+import { buildSmartSearchTokenClauses } from "@reachinternational/utils";
 import type { AuditLogWithUser, UserRole } from "@/lib/types/database";
 
 export type AuditTab =
@@ -25,6 +28,7 @@ export interface AuditLogFilterParams {
   endDate?: string;
   page?: number;
   limit?: number;
+  includeMeta?: boolean;
 }
 
 export interface AuditTabCounts {
@@ -71,6 +75,21 @@ export function mapCategoryToAuditTab(category?: string): AuditTab {
   if (category === "document" || category === "documents") return "documents";
   return "others";
 }
+
+const getSuperAdminEmailsCached = unstable_cache(
+  async (): Promise<string[]> => {
+    const supabase = createSupabaseAdminClient();
+    const { data } = await supabase
+      .from("users")
+      .select("email")
+      .eq("role", "super_admin");
+    return (data || [])
+      .map((u) => u.email?.toLowerCase())
+      .filter((e): e is string => Boolean(e));
+  },
+  ["audit-super-admin-emails-v1"],
+  { revalidate: 60, tags: [TAGS.users] }
+);
 
 /**
  * Optimized audit log query with domain-specific tab filtering,
@@ -120,6 +139,7 @@ export const getAuditLogsFiltered = cache(
       endDate,
       page = 1,
       limit = 50,
+      includeMeta = true,
     } = params;
 
     // Resolve active tab: explicit tab takes precedence, fallback to category mapping, default to "machine"
@@ -216,11 +236,13 @@ export const getAuditLogsFiltered = cache(
 
     // ── Search Filter ──
     if (search) {
-      const s = search.replace(/[,()"\\\n\r]/g, "").trim();
-      if (s) {
-        query = query.or(
-          `action.ilike.%${s}%,entity_type.ilike.%${s}%,entity_id.ilike.%${s}%,actor_name.ilike.%${s}%,entity_name.ilike.%${s}%`
-        );
+      const clauses = buildSmartSearchTokenClauses(
+        search,
+        ["action", "entity_type", "entity_id", "actor_name", "entity_name", "ip_address"],
+        { prefixColumns: ["action", "actor_name", "entity_name"] }
+      );
+      for (const clause of clauses) {
+        query = query.or(clause);
       }
     }
 
@@ -241,19 +263,23 @@ export const getAuditLogsFiltered = cache(
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
     // Fetch tab counts via SQL aggregate RPC (1 query instead of loading every row),
-    // main paginated data, and 24h document view logs concurrently
+    // main paginated data, and 24h document view logs concurrently when metadata is needed.
+    const emptyCounts = { data: null, error: null };
+    const emptyVolume = { data: null };
     const [countRes, queryRes, volumeRes] = await Promise.all([
-      supabase.rpc("get_audit_tab_counts"),
+      includeMeta ? supabase.rpc("get_audit_tab_counts") : Promise.resolve(emptyCounts),
       query
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(fromIndex, toIndex),
-      supabase
-        .from("audit_logs")
-        .select("user_id, created_at, actor_name, actor_role, user:users!audit_logs_user_id_fkey(id, full_name, email, role)")
-        .eq("action", "document.view")
-        .gte("created_at", twentyFourHoursAgo)
-        .order("created_at", { ascending: false }),
+      includeMeta
+        ? supabase
+            .from("audit_logs")
+            .select("user_id, created_at, actor_name, actor_role, user:users!audit_logs_user_id_fkey(id, full_name, email, role)")
+            .eq("action", "document.view")
+            .gte("created_at", twentyFourHoursAgo)
+            .order("created_at", { ascending: false })
+        : Promise.resolve(emptyVolume),
     ]);
 
     let tabCounts: AuditTabCounts = {
@@ -279,7 +305,7 @@ export const getAuditLogsFiltered = cache(
         documents: Number(counts.documents ?? 0),
         others: Number(counts.others ?? 0),
       };
-    } else {
+    } else if (includeMeta) {
       // Compatibility fallback if get_audit_tab_counts RPC is not yet present on target DB
       const { data: legacyRows } = await supabase.from("audit_logs").select("action, category");
       let machineCount = 0;
@@ -393,16 +419,7 @@ export const getAuditLogsFiltered = cache(
 
     // ── PII Redaction ──
     if (currentUser.role !== "super_admin") {
-      const { data: superAdmins } = await supabase
-        .from("users")
-        .select("email")
-        .eq("role", "super_admin");
-
-      const superAdminEmails = new Set(
-        (superAdmins || [])
-          .map((u) => u.email?.toLowerCase())
-          .filter((e): e is string => Boolean(e))
-      );
+      const superAdminEmails = new Set(await getSuperAdminEmailsCached());
 
       finalLogs = finalLogs.map((log) => {
         const isSuperAdminActor = log.user?.role === "super_admin";

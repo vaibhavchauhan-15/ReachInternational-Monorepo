@@ -36,7 +36,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { showScrollChrome } from '../../lib/navigation/scrollChromeStore';
-import { SceneThemeStoreContext, createSceneThemeStore } from '../../lib/theming/store';
+import { SceneThemeStoreContext, createSceneThemeStore, useThemeColor } from '../../lib/theming/store';
 import {
   FAST_TRANSITION_SPEC,
   type FastTransitionKind,
@@ -396,7 +396,7 @@ type FastAppNavigatorContentProps = NavigatorContentProps<
 function FastAppNavigatorContent({
   state,
   descriptors,
-  sceneBackgroundColor = '#fafafa',
+  sceneBackgroundColor,
   tabBar,
   tabHistory,
   goBack,
@@ -404,6 +404,8 @@ function FastAppNavigatorContent({
   // Reconcile deep-linked tab history inside standard NavigationContent context
   unstable_useReconcileTabHistory();
 
+  const themeCanvasColor = useThemeColor('canvas');
+  const resolvedCanvasColor = sceneBackgroundColor ?? themeCanvasColor;
   const reduceMotion = useReducedMotion();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -800,7 +802,7 @@ function FastAppNavigatorContent({
   }, [routes, warmKeys, focusedKey, outgoingKey]);
 
   return (
-    <View style={[styles.root, { backgroundColor: sceneBackgroundColor }]}>
+    <View style={[styles.root, { backgroundColor: resolvedCanvasColor }]}>
       <View style={styles.sceneViewport}>
         {keysToRender.map((route) => {
           const descriptor = descriptors[route.key];
@@ -828,7 +830,7 @@ function FastAppNavigatorContent({
               activeKindSV={activeKindSV}
               tabDirSV={tabDirSV}
               screenWidthSV={screenWidthSV}
-              sceneBackgroundColor={sceneBackgroundColor}
+              sceneBackgroundColor={resolvedCanvasColor}
             />
           );
         })}

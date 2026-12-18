@@ -11,6 +11,7 @@ import { getClientSitesAction } from "@/app/actions/client-sites";
 import type { ClientSite } from "@/lib/data/clients";
 import dynamic from "next/dynamic";
 import {
+  FilterToolbar,
   MachineSelect,
   ClientSelect,
   UserSelect,
@@ -19,6 +20,7 @@ import {
   useToast,
   usePullToRefresh,
 } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import type {
   Machine,
   User,
@@ -76,6 +78,29 @@ const MachineHistoryQuickModal = dynamic(
     ),
   { ssr: false }
 );
+
+function extractRunningLogSearchFields(log: MachineHourLog) {
+  return [
+    (log as any).machine_code,
+    log.machine?.machine_code,
+    log.machine?.machine_name,
+    log.machine?.model,
+    log.machine?.serial_number,
+    log.operator?.full_name,
+    log.operator?.phone,
+    log.client?.company_name,
+    log.client?.client_id,
+    log.client?.code,
+    log.location,
+    log.shift,
+    log.shift_code,
+    log.remarks,
+    log.breakdown_duration,
+    log.log_date,
+  ];
+}
+
+const getRunningLogId = (log: MachineHourLog) => log.id;
 
 export interface OperationsLogsTabProps {
   machines: Machine[];
@@ -176,12 +201,16 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     }
   });
   const [committedSearch, setCommittedSearch] = useState<string>(initialSearch || "");
+  const prevInitialSearchRef = useRef(initialSearch);
 
   useEffect(() => {
-    if (initialSearch !== undefined && initialSearch !== committedSearch) {
-      setCommittedSearch(initialSearch);
+    if (prevInitialSearchRef.current !== initialSearch) {
+      prevInitialSearchRef.current = initialSearch;
+      if (initialSearch !== undefined) {
+        setCommittedSearch(initialSearch);
+      }
     }
-  }, [initialSearch, committedSearch]);
+  }, [initialSearch]);
 
   // Modals & export on demand
   const { toast } = useToast();
@@ -1450,6 +1479,206 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   const clientEmail = activeDbClient?.email || "—";
   const clientAddress = formatClientFullAddress(activeDbClient || activeClient) || "—";
 
+  const logsScopeKey = `${logsViewMode}|${logsSelectedMachineId}|${logsSelectedClientId}|${effectiveSelectedSite}|${effectiveSelectedClientMachineId}|${logsSelectedOperatorId}|${logsSelectedMonth}|${logsCustomStartDate}|${logsCustomEndDate}|${activeSort}`;
+
+  const [unfilteredLogsSnapshot, setUnfilteredLogsSnapshot] = useState<{
+    scopeKey: string;
+    logs: MachineHourLog[];
+    totalCount: number;
+    hasMore: boolean;
+  } | null>(() =>
+    !initialSearch?.trim()
+      ? {
+          scopeKey: logsScopeKey,
+          logs: activeLogs,
+          totalCount: activeTotalCount,
+          hasMore: activeLogs.length < activeTotalCount,
+        }
+      : null
+  );
+  const restoreLogsAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!committedSearch.trim()) {
+      setUnfilteredLogsSnapshot((prev) => {
+        if (
+          prev &&
+          prev.scopeKey === logsScopeKey &&
+          prev.logs === currentLogs &&
+          prev.totalCount === currentTotalLogsCount
+        ) {
+          return prev;
+        }
+        return {
+          scopeKey: logsScopeKey,
+          logs: currentLogs,
+          totalCount: currentTotalLogsCount,
+          hasMore: currentLogs.length < currentTotalLogsCount,
+        };
+      });
+    }
+  }, [committedSearch, logsScopeKey, currentLogs, currentTotalLogsCount]);
+
+  useEffect(() => {
+    return () => {
+      if (restoreLogsAbortRef.current) restoreLogsAbortRef.current.abort();
+    };
+  }, []);
+
+  const baseLogsSnapshot =
+    unfilteredLogsSnapshot?.scopeKey === logsScopeKey
+      ? unfilteredLogsSnapshot
+      : null;
+
+  const isLogsScopeCompleteLocally = Boolean(baseLogsSnapshot && !baseLogsSnapshot.hasMore);
+
+  const fetchRunningLogsSearchApi = useCallback(
+    async (query: string, signal: AbortSignal) => {
+      const apiParams = new URLSearchParams({
+        view: logsViewMode,
+        search: query,
+        month: logsSelectedMonth,
+        sort: activeSort || "date-desc",
+        page: "1",
+        pageSize: String(Math.min(100, Math.max(25, currentLogsPageSize || 25))),
+        fetchLogs: "true",
+      });
+      if (logsViewMode === "machine" && logsSelectedMachineId && logsSelectedMachineId !== "all") {
+        apiParams.set("machine", logsSelectedMachineId);
+      } else if (logsViewMode === "client") {
+        if (logsSelectedClientId && logsSelectedClientId !== "all") {
+          apiParams.set("client", logsSelectedClientId);
+        }
+        if (effectiveSelectedClientMachineId && effectiveSelectedClientMachineId !== "all") {
+          apiParams.set("machine", effectiveSelectedClientMachineId);
+        }
+        if (effectiveSelectedSite && effectiveSelectedSite !== "all") {
+          apiParams.set("site", effectiveSelectedSite);
+        }
+      } else if (logsViewMode === "operator" && logsSelectedOperatorId && logsSelectedOperatorId !== "all") {
+        apiParams.set("operator", logsSelectedOperatorId);
+      }
+      if (logsSelectedMonth === "custom") {
+        if (logsCustomStartDate) apiParams.set("start", logsCustomStartDate);
+        if (logsCustomEndDate) apiParams.set("end", logsCustomEndDate);
+      }
+
+      const response = await fetch(`/api/search/running-logs?${apiParams.toString()}`, {
+        method: "GET",
+        signal,
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        throw new Error(`Running logs search failed (${response.status})`);
+      }
+
+      const json = (await response.json()) as {
+        data?: {
+          hourLogs?: MachineHourLog[];
+          totalLogsCount?: number;
+        };
+      };
+      const items = json?.data?.hourLogs ?? [];
+      return {
+        items,
+        totalCount: json?.data?.totalLogsCount ?? items.length,
+      };
+    },
+    [
+      logsViewMode,
+      logsSelectedMonth,
+      logsCustomStartDate,
+      logsCustomEndDate,
+      logsSelectedMachineId,
+      logsSelectedClientId,
+      effectiveSelectedClientMachineId,
+      effectiveSelectedSite,
+      logsSelectedOperatorId,
+      activeSort,
+      currentLogsPageSize,
+    ]
+  );
+
+  const handleLogsSearchCommit = useCallback(
+    (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      setCommittedSearch(trimmed);
+      if (typeof window === "undefined") return;
+      const params = new URLSearchParams(window.location.search);
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.delete("page");
+      const qs = params.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+
+      if (!trimmed && !baseLogsSnapshot) {
+        if (restoreLogsAbortRef.current) restoreLogsAbortRef.current.abort();
+        const controller = new AbortController();
+        restoreLogsAbortRef.current = controller;
+        void fetchRunningLogsSearchApi("", controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            setUnfilteredLogsSnapshot({
+              scopeKey: logsScopeKey,
+              logs: res.items,
+              totalCount: res.totalCount,
+              hasMore: res.items.length < res.totalCount,
+            });
+          })
+          .catch(() => {
+            // Abort / transient failure ignored
+          });
+      }
+    },
+    [pathname, baseLogsSnapshot, fetchRunningLogsSearchApi, logsScopeKey]
+  );
+
+  const hybridSearch = useHybridSearch<MachineHourLog>({
+    baseItems: baseLogsSnapshot ? baseLogsSnapshot.logs : currentLogs,
+    cachedPool: currentLogs,
+    extractSearchFields: extractRunningLogSearchFields,
+    getId: getRunningLogId,
+    initialQuery: initialSearch || "",
+    skipServerWhenComplete: isLogsScopeCompleteLocally,
+    fetchServerSearch: fetchRunningLogsSearchApi,
+    onDebouncedCommit: handleLogsSearchCommit,
+    filterKey: logsScopeKey,
+  });
+
+  useEffect(() => {
+    hybridSearch.syncExternalQuery(initialSearch || "");
+  }, [initialSearch, hybridSearch.syncExternalQuery]);
+
+  const renderedLogs = useMemo(
+    () =>
+      hybridSearch.isSearchActive
+        ? hybridSearch.displayItems
+        : baseLogsSnapshot
+          ? baseLogsSnapshot.logs
+          : currentLogs,
+    [hybridSearch.isSearchActive, hybridSearch.displayItems, baseLogsSnapshot, currentLogs]
+  );
+
+  const renderedTotalCount = hybridSearch.isSearchActive
+    ? isLogsScopeCompleteLocally
+      ? renderedLogs.length
+      : hybridSearch.isShowingServerResults && hybridSearch.serverTotalCount !== null
+        ? hybridSearch.serverTotalCount
+        : renderedLogs.length
+    : baseLogsSnapshot
+      ? baseLogsSnapshot.totalCount
+      : currentTotalLogsCount;
+
+  const renderedTablePending = hybridSearch.isSearchActive
+    ? isPending || isClientLogsLoading || hybridSearch.isAwaitingServerFirstHit
+    : isPending || isClientDataLoading || isClientLogsLoading;
+
   // Aggregate metrics calculation for filtered logs (memoized to avoid forEach on every render)
   const aggregateMetrics = useMemo(() => {
     let localRun = 0;
@@ -1464,12 +1693,12 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       effectiveSelectedClientMachineId !== "all";
 
     const targetLogs = isMachineFiltered
-      ? currentLogs.filter(
+      ? renderedLogs.filter(
           (l) =>
             l.machine_id === effectiveSelectedClientMachineId ||
             (l.machine as any)?.id === effectiveSelectedClientMachineId
         )
-      : currentLogs;
+      : renderedLogs;
 
     targetLogs.forEach((log) => {
       const startMtr = log.start_meter ?? 0;
@@ -1485,14 +1714,14 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       if (log.log_date) uniqueDates.add(log.log_date.split("T")[0]);
     });
 
-    if (isMachineFiltered) {
+    if (isMachineFiltered || hybridSearch.isSearchActive) {
       return {
         totalFilteredRunHours: Math.round(localRun * 10) / 10,
         totalFilteredOtHours: Math.round(localOt * 10) / 10,
         totalFilteredWorkingHours: Math.round(localWorkingHours * 10) / 10,
         totalFilteredBreakdowns: localBkd,
         loggedDaysCount: uniqueDates.size,
-        totalMatchingLogs: targetLogs.length,
+        totalMatchingLogs: renderedTotalCount,
       };
     }
 
@@ -1510,7 +1739,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         : uniqueDates.size,
       totalMatchingLogs: currentTotalLogsCount ?? currentLogs.length,
     };
-  }, [currentLogs, currentSummary, currentTotalLogsCount, logsViewMode, effectiveSelectedClientMachineId]);
+  }, [renderedLogs, renderedTotalCount, hybridSearch.isSearchActive, currentLogs, currentSummary, currentTotalLogsCount, logsViewMode, effectiveSelectedClientMachineId]);
 
   const {
     totalFilteredRunHours,
@@ -1522,6 +1751,31 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   } = aggregateMetrics;
 
   const currentMonthValue = getCurrentMonthValue();
+  const logsActiveFilterCount =
+    (hybridSearch.searchQuery.trim() ? 1 : 0) +
+    (logsViewMode === "client" && effectiveSelectedSite !== "all" ? 1 : 0) +
+    (logsViewMode === "client" && effectiveSelectedClientMachineId !== "all" ? 1 : 0) +
+    (logsSelectedMonth !== currentMonthValue ? 1 : 0) +
+    (activeSort !== "date-desc" ? 1 : 0);
+
+  const handleResetLogsFilters = useCallback(() => {
+    hybridSearch.resetSearch();
+    setCommittedSearch("");
+    setLogsSelectedSite("");
+    setLogsSelectedClientMachineId("all");
+    setLogsSelectedMonth(currentMonthValue);
+    setActiveSort("date-desc");
+    handleFilterChange({
+      site: undefined,
+      machine: logsViewMode === "client" ? undefined : undefined,
+      month: currentMonthValue,
+      start: undefined,
+      end: undefined,
+      search: "",
+      sort: "date-desc",
+      page: 1,
+    });
+  }, [hybridSearch, currentMonthValue, logsViewMode, handleFilterChange]);
   const selectedMonthLabel = useMemo(() =>
     MONTH_NAMES.find((m) => m.value === logsSelectedMonth)?.label ||
     MONTH_NAMES.find((m) => m.value === currentMonthValue)?.label ||
@@ -1794,15 +2048,29 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
 
   return (
     <div className="space-y-4">
-      {/* FILTER & SEARCH TOOLBAR (PERMANENTLY EXPANDED) */}
-      <div className="rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 shadow-sm transition-all duration-200">
-        <div className="flex items-center justify-between gap-2.5">
-          {/* View Mode Switcher */}
-          <div className="flex items-center gap-1 overflow-x-auto p-1 bg-[var(--color-canvas)] rounded-xl border border-[var(--color-hairline)] shrink-0">
+      {/* CANONICAL FILTER & SEARCH TOOLBAR */}
+      <FilterToolbar
+        searchQuery={hybridSearch.searchQuery}
+        onSearchChange={hybridSearch.setSearchQuery}
+        placeholder="Search model, code, operator, remarks..."
+        defaultOpen={true}
+        variant="default"
+        isLoading={isClientDataLoading || hybridSearch.isSyncing}
+        searchStatusHint={
+          hybridSearch.isSearchActive
+            ? hybridSearch.isSyncing
+              ? "Syncing..."
+              : `${renderedTotalCount} ${renderedTotalCount === 1 ? "log" : "logs"}`
+            : undefined
+        }
+        activeFilterCount={logsActiveFilterCount}
+        onResetFilters={handleResetLogsFilters}
+        actions={
+          <div className="flex items-center gap-1 overflow-x-auto p-1 bg-[var(--color-hairline-soft-surface)] rounded-xl shrink-0">
             <button
               type="button"
               onClick={() => handleSubTabClick("machine")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 logsViewMode === "machine"
                   ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
                   : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -1813,7 +2081,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             <button
               type="button"
               onClick={() => handleSubTabClick("client")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 logsViewMode === "client"
                   ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
                   : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -1824,7 +2092,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             <button
               type="button"
               onClick={() => handleSubTabClick("operator")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 logsViewMode === "operator"
                   ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
                   : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -1833,10 +2101,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
               Operator
             </button>
           </div>
-        </div>
-
-        {/* Filter Dropdowns Section (Permanently Expanded) */}
-        <div className="pt-3 mt-3 border-t border-[var(--color-hairline)] space-y-3">
+        }
+      >
+        <div className="space-y-3">
                 {logsViewMode === "client" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
@@ -2029,7 +2296,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                   </div>
                 )}
         </div>
-      </div>
+      </FilterToolbar>
 
       {/* SUB-VIEW HEADER CARDS (INDEPENDENT LOADING STATES) */}
       {logsViewMode === "machine" && (
@@ -2091,42 +2358,42 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
 
       {/* DESKTOP LOGS TABLE */}
       <OperationsLogsTable
-        logs={currentLogs}
+        logs={renderedLogs}
         logsViewMode={logsViewMode}
         selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
         clientMachines={clientMachines}
-        isPending={isPending || isClientDataLoading || isClientLogsLoading}
+        isPending={renderedTablePending}
         currentPage={currentCurrentPage}
         logsPageSize={currentLogsPageSize}
-        totalMatchingLogs={totalMatchingLogs}
+        totalMatchingLogs={renderedTotalCount}
         onPageChange={handlePageChange}
         onPageSizeChange={handlePageSizeChange}
         onOpenConflictModal={handleOpenConflictModal}
         currentSort={activeSort}
         onSortChange={handleSortChange}
-        searchTerm={committedSearch}
+        searchTerm={hybridSearch.searchQuery}
       />
 
       {/* MOBILE TOUCH CARDS */}
       <OperationsLogsMobileList
-        logs={currentLogs}
+        logs={renderedLogs}
         logsViewMode={logsViewMode}
         selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
         clientMachines={clientMachines}
-        isPending={isPending || isClientDataLoading || isClientLogsLoading}
+        isPending={renderedTablePending}
         currentPage={currentCurrentPage}
         logsPageSize={currentLogsPageSize}
-        totalMatchingLogs={totalMatchingLogs}
+        totalMatchingLogs={renderedTotalCount}
         onPageChange={handlePageChange}
         onPageSizeChange={handlePageSizeChange}
         onOpenConflictModal={handleOpenConflictModal}
-        mobileLogsList={mobileLogsList}
+        mobileLogsList={hybridSearch.isSearchActive ? renderedLogs : mobileLogsList}
         isLoadingMoreMobile={isLoadingMoreMobile}
-        mobileHasMore={mobileHasMore}
+        mobileHasMore={hybridSearch.isSearchActive ? false : mobileHasMore}
         loadMoreMobileError={loadMoreMobileError}
         onMobileRetry={handleMobileRetry}
         mobileSentinelRef={mobileSentinelRef}
-        searchTerm={committedSearch}
+        searchTerm={hybridSearch.searchQuery}
       />
 
       {/* DYNAMIC ON-DEMAND MODALS */}
@@ -2142,7 +2409,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         <PrintableSupervisorLogsModal
           open={true}
           onClose={() => setShowSupervisorPrintModal(false)}
-          logs={currentLogs}
+          logs={renderedLogs}
           user={user!}
           viewMode={logsViewMode}
           selectedEntityId={
@@ -2171,7 +2438,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           clientMachines={clientMachines}
           customStartDate={logsCustomStartDate}
           customEndDate={logsCustomEndDate}
-          search={committedSearch}
+          search={hybridSearch.searchQuery}
           sort={activeSort === "date-desc" ? "date-desc" : "date-asc"}
         />
       )}

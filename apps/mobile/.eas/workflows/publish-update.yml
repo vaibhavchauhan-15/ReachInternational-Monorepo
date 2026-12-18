@@ -12,11 +12,14 @@ on:
 
 jobs:
   quality_gate:
-    name: Quality Gate & Typecheck
+    name: Quality Gate, Typecheck & Mobile Tests
     steps:
       - uses: eas/checkout
       - uses: eas/install_node_modules
+      - run: pnpm qa:secrets
       - run: pnpm typecheck
+      - run: pnpm --filter @reachinternational/mobile test
+      - run: pnpm --filter @reachinternational/mobile test:all
 
   publish_update:
     name: Publish EAS Update to Production Channel

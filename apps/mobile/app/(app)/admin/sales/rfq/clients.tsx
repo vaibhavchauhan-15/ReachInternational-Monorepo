@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, Linking } from 'react-native';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import { formatDate } from '@reachinternational/utils';
@@ -27,6 +27,19 @@ import {
   useRfqCompanies,
   type CompanyWithRfqStats,
 } from '../../../../../lib/hooks/useRfqData';
+import { useHybridSearch } from '../../../../../lib/hooks/useHybridSearch';
+
+function extractRfqCompanySearchFields(c: CompanyWithRfqStats) {
+  return [
+    c.name,
+    c.gstin,
+    c.city,
+    c.state_code,
+    c.primary_contact?.full_name,
+    c.primary_contact?.phone,
+    c.primary_contact?.email,
+  ];
+}
 
 const ALLOWED_RFQ_ROLES = ['super_admin', 'admin', 'sales'];
 
@@ -44,17 +57,17 @@ export default function RfqClientsScreen() {
     canAccessRfq
   );
 
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return companies;
-    return companies.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.city || '').toLowerCase().includes(q) ||
-        (c.primary_contact?.full_name || '').toLowerCase().includes(q) ||
-        (c.primary_contact?.phone || '').includes(q)
-    );
-  }, [companies, searchQuery]);
+  const hybridClientSearch = useHybridSearch<CompanyWithRfqStats>({
+    searchQuery,
+    committedQuery: searchQuery,
+    baseItems: companies,
+    serverItems: null,
+    isFetching,
+    extractSearchFields: extractRfqCompanySearchFields,
+    getId: (c) => c.id,
+  });
+
+  const filtered = hybridClientSearch.displayItems;
 
   if (role && !canAccessRfq) {
     return (

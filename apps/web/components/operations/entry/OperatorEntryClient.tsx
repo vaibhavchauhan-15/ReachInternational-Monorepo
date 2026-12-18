@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Send } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useToast, Button } from "@/components/ui";
+import { Breadcrumb, useToast, Button } from "@/components/ui";
 import {
   getISTDateString,
   computeBreakdownDuration,
@@ -985,12 +985,25 @@ export function OperatorEntryClient({
   };
 
   return (
-    <div className="w-full space-y-3.5 sm:space-y-6">
-      {/* 1. Operational Subnav Tab Switcher (Entry / History) */}
-      <EntryHeader
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
+    <div className="w-full">
+      <Breadcrumb
+        items={
+          activeTab === "history"
+            ? [
+                { label: "Shift", href: "/operations" },
+                { label: "Log History" },
+              ]
+            : [{ label: "Shift" }]
+        }
+        homeHref="/dashboard"
+        className="mb-4"
       />
+      <div className="w-full space-y-3.5 sm:space-y-6">
+        {/* 1. Operational Subnav Tab Switcher (Entry / History) */}
+        <EntryHeader
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+        />
 
       {/* 2. Log Entry Tab & 3. Log History Tab with smooth reduced-motion transitions */}
       <AnimatePresence mode="wait" initial={false}>
@@ -1145,6 +1158,7 @@ export function OperatorEntryClient({
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useSyncExter
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { NavItem } from "./types";
 import { SIDEBAR_WIDTH_COLLAPSED } from "@/components/ui/Sidebar";
 
@@ -75,6 +75,8 @@ function calculateFlyoutPosition(
   return { left, top: constrainedTop, caretTop };
 }
 
+const prefetchedFlyoutRoutes = new Map<string, number>();
+
 export function CollapsedSidebarFlyout({
   item,
   anchorEl,
@@ -86,6 +88,17 @@ export function CollapsedSidebarFlyout({
   onMouseLeave,
 }: CollapsedSidebarFlyoutProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const prefetchRouteOnce = useCallback(
+    (href: string) => {
+      const now = Date.now();
+      const prev = prefetchedFlyoutRoutes.get(href);
+      if (prev && now - prev < 30_000) return;
+      prefetchedFlyoutRoutes.set(href, now);
+      router.prefetch(href);
+    },
+    [router]
+  );
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -253,6 +266,8 @@ export function CollapsedSidebarFlyout({
                 <Link
                   key={sub.tab}
                   href={subUrl}
+                  onMouseEnter={() => prefetchRouteOnce(subUrl)}
+                  onFocus={() => prefetchRouteOnce(subUrl)}
                   onClick={onClose}
                   className={`flex items-center gap-2 w-full px-2.5 py-1.5 rounded-sm text-[13px] transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer ${
                     isSubActive

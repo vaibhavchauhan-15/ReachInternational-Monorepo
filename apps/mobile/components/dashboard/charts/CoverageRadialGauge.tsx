@@ -9,14 +9,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 import type { DashboardChartTone, DashboardTimeframe } from '@reachinternational/types';
 import {
   resolveChartToneColor,
   useAnalyticsTimeframe,
-  useAnimatedChartNumber,
 } from './chartTheme';
+import { AnimatedChartText } from './AnimatedChartText';
 import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -39,7 +39,7 @@ export interface CoverageRadialGaugeProps {
   size?: number;
 }
 
-export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
+export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = React.memo(({
   completed,
   total,
   label,
@@ -48,7 +48,7 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
   byTimeframe,
   size = 112,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const { isMobile } = useDashboardBreakpoints();
   const timeframe = useAnalyticsTimeframe();
   const slice = byTimeframe?.[timeframe];
@@ -66,8 +66,7 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const targetOffset = circumference * (1 - ratio);
-  const strokeColor = resolveChartToneColor(activeTone, theme.colors);
-  const animatedPct = useAnimatedChartNumber(pct, `${timeframe}-${pct}`, { durationMs: 540 });
+  const strokeColor = resolveChartToneColor(activeTone, colors);
 
   const animatedOffset = useSharedValue(circumference);
 
@@ -97,7 +96,7 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
               cy={size / 2}
               r={radius}
               fill="none"
-              stroke={theme.colors.hairlineSoft}
+              stroke={colors.hairlineSoft}
               strokeWidth={strokeWidth}
             />
             <AnimatedCircle
@@ -114,10 +113,15 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
           </G>
         </Svg>
         <View style={styles.centerOverlay}>
-          <Text variant="title" weight="bold" style={[styles.tabularText, { color: theme.colors.ink }]}>
-            {animatedPct}%
-          </Text>
-          <Text variant="micro" style={{ color: theme.colors.mute }}>
+          <AnimatedChartText
+            value={pct}
+            suffix="%"
+            resetKey={`${timeframe}-${pct}`}
+            variant="title"
+            weight="bold"
+            style={[styles.tabularText, { color: colors.ink }]}
+          />
+          <Text variant="micro" style={{ color: colors.mute }}>
             {activeCompleted}/{safeTotal}
           </Text>
         </View>
@@ -127,14 +131,14 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
         <Text
           variant="subheading"
           weight="semibold"
-          style={[!isMobile ? styles.textLeft : styles.textCenter, { color: theme.colors.ink }]}
+          style={[!isMobile ? styles.textLeft : styles.textCenter, { color: colors.ink }]}
         >
           {activeLabel}
         </Text>
         {activeSublabel ? (
           <Text
             variant="caption"
-            style={[!isMobile ? styles.textLeft : styles.textCenter, { color: theme.colors.mute }]}
+            style={[!isMobile ? styles.textLeft : styles.textCenter, { color: colors.mute }]}
           >
             {activeSublabel}
           </Text>
@@ -142,7 +146,7 @@ export const CoverageRadialGauge: React.FC<CoverageRadialGaugeProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

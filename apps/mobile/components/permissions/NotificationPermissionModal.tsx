@@ -13,7 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import { Text } from '../ui/Text';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeSelector, LIGHT_THEME, DARK_THEME } from '../ui/ThemeProvider';
 import { Dialog } from '../ui/overlay/Dialog';
 import { Touchable } from '../ui/Touchable';
 import { haptics } from '@/lib/haptics';
@@ -36,7 +36,8 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
   onClose,
   onResolved,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
+  const isDark = useThemeSelector((t) => t.colors === DARK_THEME.colors, visible) ?? false;
   const [isRequesting, setIsRequesting] = useState(false);
 
   const handleEnable = async () => {
@@ -87,14 +88,14 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
             styles.closeBtn,
             {
               backgroundColor: isDark ? '#262626' : '#f4f4f5',
-              borderColor: theme.colors.hairline,
+              borderColor: colors.hairline,
             },
           ]}
           onPress={handleDismiss}
           disabled={isRequesting}
           accessibilityLabel="Close notification permission dialog"
         >
-          <X size={16} color={theme.colors.mute} />
+          <X size={16} color={colors.mute} />
         </Touchable>
 
         {/* Hero Section */}
@@ -113,13 +114,13 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
           <Text
             variant="title"
             weight="semibold"
-            style={[styles.title, { color: theme.colors.ink }]}
+            style={[styles.title, { color: colors.ink }]}
           >
             Enable Fleet & Shift Notifications
           </Text>
           <Text
             variant="body"
-            style={[styles.subtitle, { color: theme.colors.mute }]}
+            style={[styles.subtitle, { color: colors.mute }]}
           >
             Stay updated with essential alerts for your assigned equipment, active shifts, and daily operations.
           </Text>
@@ -133,7 +134,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               styles.bulletItem,
               {
                 backgroundColor: isDark ? '#141414' : '#fafafa',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
@@ -152,13 +153,13 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               <Text
                 variant="subheading"
                 weight="semibold"
-                style={[styles.bulletTitle, { color: theme.colors.ink }]}
+                style={[styles.bulletTitle, { color: colors.ink }]}
               >
                 Shift Conflict & Overtime Alerts
               </Text>
               <Text
                 variant="caption"
-                style={[styles.bulletDesc, { color: theme.colors.mute }]}
+                style={[styles.bulletDesc, { color: colors.mute }]}
               >
                 Immediate notification if duplicate machine custody or overtime overlaps occur.
               </Text>
@@ -171,7 +172,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               styles.bulletItem,
               {
                 backgroundColor: isDark ? '#141414' : '#fafafa',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
@@ -190,13 +191,13 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               <Text
                 variant="subheading"
                 weight="semibold"
-                style={[styles.bulletTitle, { color: theme.colors.ink }]}
+                style={[styles.bulletTitle, { color: colors.ink }]}
               >
                 Machine Assignment Updates
               </Text>
               <Text
                 variant="caption"
-                style={[styles.bulletDesc, { color: theme.colors.mute }]}
+                style={[styles.bulletDesc, { color: colors.mute }]}
               >
                 Receive real-time alerts when equipment is assigned to your site or shift.
               </Text>
@@ -209,7 +210,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               styles.bulletItem,
               {
                 backgroundColor: isDark ? '#141414' : '#fafafa',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
@@ -228,13 +229,13 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               <Text
                 variant="subheading"
                 weight="semibold"
-                style={[styles.bulletTitle, { color: theme.colors.ink }]}
+                style={[styles.bulletTitle, { color: colors.ink }]}
               >
                 Strict Operational Privacy
               </Text>
               <Text
                 variant="caption"
-                style={[styles.bulletDesc, { color: theme.colors.mute }]}
+                style={[styles.bulletDesc, { color: colors.mute }]}
               >
                 Zero promotional spam. Notifications are strictly limited to your active work.
               </Text>
@@ -283,7 +284,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               styles.secondaryBtn,
               {
                 backgroundColor: isDark ? '#141414' : '#fafafa',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
             onPress={handleDismiss}
@@ -294,7 +295,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
             <Text
               variant="label"
               weight="medium"
-              style={[styles.secondaryBtnText, { color: theme.colors.mute }]}
+              style={[styles.secondaryBtnText, { color: colors.mute }]}
             >
               Maybe Later
             </Text>

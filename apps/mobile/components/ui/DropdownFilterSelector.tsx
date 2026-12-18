@@ -23,15 +23,21 @@ import {
 } from 'react-native';
 import { Portal } from '@rn-primitives/portal';
 import { radiusNumeric } from '@reachinternational/design-tokens';
-import { useTheme } from './ThemeProvider';
+import { filterItemsBySearch } from '@reachinternational/utils';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { SearchInput } from './SearchInput';
 import { Check, Icon } from './icon';
 import { useOverlayHost } from './overlay/OverlayHost';
+import { MotionPopoverSurface, usePopoverSurfaceMotion } from './overlay/MotionPopoverSurface';
 import type { FilterOption } from './FilterSidebar';
 
 export type { FilterOption };
+
+function extractDropdownFilterOptionFields(opt: FilterOption) {
+  return [opt.label, opt.id];
+}
 
 export interface DropdownFilterSelectorProps {
   label: string;
@@ -139,9 +145,11 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
   const value = valueProp !== undefined ? valueProp : (selectedId ?? '');
   const onChange = onChangeProp || onSelect || (() => {});
   const showSearch = showSearchProp || Boolean(searchable);
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const { mounted: menuMounted, animatedStyle: menuAnimStyle } = usePopoverSurfaceMotion(open, -6);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [coords, setCoords] = useState<{
     top: number;
@@ -193,8 +201,7 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
 
   const filteredOptions = useMemo(() => {
     if (!searchQuery.trim()) return options;
-    const q = searchQuery.toLowerCase().trim();
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    return filterItemsBySearch(options, searchQuery, extractDropdownFilterOptionFields);
   }, [options, searchQuery]);
 
   const computeViewportPosition = useCallback(
@@ -306,7 +313,7 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
         <View style={StyleSheet.absoluteFill} />
       </Pressable>
 
-      <View
+      <MotionPopoverSurface
         style={[
           styles.dropdownMenu,
           {
@@ -314,16 +321,17 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
             left: coords.left,
             width: coords.width,
             maxHeight: coords.maxHeight,
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
+        animatedStyle={menuAnimStyle}
       >
         {hasSearch ? (
-          <View style={[styles.menuSearchWrapper, { borderBottomColor: theme.colors.hairline }]}>
+          <View style={[styles.menuSearchWrapper, { borderBottomColor: colors.hairline }]}>
             <SearchInput
               placeholder={searchPlaceholder || `Search ${label.toLowerCase()}...`}
-              placeholderTextColor={theme.colors.mute}
+              placeholderTextColor={colors.mute}
               value={searchQuery}
               onChangeText={setSearchQuery}
               onClear={() => setSearchQuery('')}
@@ -339,7 +347,7 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
         >
           {filteredOptions.length === 0 ? (
             <View style={styles.noOptions}>
-              <Text variant="caption" style={{ color: theme.colors.mute }}>
+              <Text variant="caption" style={{ color: colors.mute }}>
                 No matching options
               </Text>
             </View>
@@ -355,9 +363,11 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
             ))
           )}
         </ScrollView>
-      </View>
+      </MotionPopoverSurface>
     </View>
   );
+
+  const activeFocusBorder = isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.38)';
 
   return (
     <View style={styles.container} testID={testID}>
@@ -375,8 +385,8 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
                   ? isDark
                     ? 'rgba(2, 132, 199, 0.12)'
                     : 'rgba(2, 132, 199, 0.08)'
-                  : theme.colors.canvas,
-              borderColor: open || isFiltered ? '#0284c7' : theme.colors.hairline,
+                  : colors.canvas,
+              borderColor: open || isFiltered ? activeFocusBorder : colors.hairline,
               opacity: disabled ? 0.5 : 1,
             },
           ]}
@@ -386,7 +396,7 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
         >
           <View style={styles.triggerLeft}>
             {showPrefix ? (
-              <Text variant="caption" style={{ color: theme.colors.mute }}>
+              <Text variant="caption" style={{ color: colors.mute }}>
                 {label}:
               </Text>
             ) : null}
@@ -399,10 +409,10 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
                 styles.triggerValue,
                 {
                   color: isFiltered
-                    ? '#0284c7'
+                    ? isDark ? '#38bdf8' : '#0284c7'
                     : selectedOption
-                      ? theme.colors.ink
-                      : theme.colors.mute,
+                      ? colors.ink
+                      : colors.mute,
                 },
               ]}
               numberOfLines={1}
@@ -413,13 +423,13 @@ export const DropdownFilterSelector: React.FC<DropdownFilterSelectorProps> = Rea
           <Icon
             name="chevron-down"
             size={13}
-            color={open || isFiltered ? '#0284c7' : theme.colors.mute}
+            color={open || isFiltered ? (isDark ? '#38bdf8' : '#0284c7') : colors.mute}
             state={open ? 'open' : 'closed'}
           />
         </Pressable>
       </View>
 
-      {open ? (
+      {menuMounted ? (
         presentation === 'modal' ? (
           <Modal
             visible

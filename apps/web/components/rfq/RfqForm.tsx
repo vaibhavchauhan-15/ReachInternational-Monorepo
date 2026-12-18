@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useTransition, useRef } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useState, useTransition, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ItemCard, type RfqFormItem } from "./ItemCard";
 import type { SlimEquipment } from "@/lib/queries/rfq";
 import { INDIAN_STATES } from "@/lib/rfq/states";
@@ -38,6 +38,29 @@ interface RfqFormProps {
   initialType?: "rental" | "purchase";
 }
 
+function RfqQuerySync({
+  onSync,
+}: {
+  onSync: (params: { equipment?: string; category?: string; type?: "rental" | "purchase" }) => void;
+}) {
+  const sp = useSearchParams();
+  const syncedRef = useRef(false);
+
+  useEffect(() => {
+    if (syncedRef.current) return;
+    syncedRef.current = true;
+    const equipment = sp.get("equipment") || undefined;
+    const category = sp.get("category") || undefined;
+    const typeParam = sp.get("type");
+    const type = typeParam === "purchase" ? "purchase" : typeParam === "rental" ? "rental" : undefined;
+    if (equipment || category || type) {
+      onSync({ equipment, category, type });
+    }
+  }, [sp, onSync]);
+
+  return null;
+}
+
 export function RfqForm({
   equipmentList,
   categories,
@@ -47,6 +70,7 @@ export function RfqForm({
 }: RfqFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const hasEditedItemsRef = useRef(false);
 
   // Contact & Company State
   const [contactName, setContactName] = useState("");
@@ -86,7 +110,38 @@ export function RfqForm({
   const isSubmittingRef = useRef(false);
 
   // Machine Item Handlers
+  const handleQuerySync = React.useCallback(
+    ({
+      equipment,
+      category,
+      type,
+    }: {
+      equipment?: string;
+      category?: string;
+      type?: "rental" | "purchase";
+    }) => {
+      if (hasEditedItemsRef.current) return;
+      setItems((prev) => {
+        if (prev.length !== 1) return prev;
+        const first = prev[0];
+        const nextType = type ?? first.requirement_type;
+        return [
+          {
+            ...first,
+            requirement_type: nextType,
+            equipment_id: equipment ?? first.equipment_id,
+            category_id: category ?? first.category_id,
+            duration_value: nextType === "rental" ? first.duration_value ?? 1 : null,
+            duration_unit: nextType === "rental" ? first.duration_unit ?? "month" : null,
+          },
+        ];
+      });
+    },
+    []
+  );
+
   const handleAddItem = () => {
+    hasEditedItemsRef.current = true;
     if (items.length >= 10) return;
     setItems((prev) => [
       ...prev,
@@ -104,6 +159,7 @@ export function RfqForm({
   };
 
   const handleUpdateItem = (index: number, updated: RfqFormItem) => {
+    hasEditedItemsRef.current = true;
     setItems((prev) => {
       const copy = [...prev];
       copy[index] = updated;
@@ -112,6 +168,7 @@ export function RfqForm({
   };
 
   const handleRemoveItem = (index: number) => {
+    hasEditedItemsRef.current = true;
     if (items.length <= 1) return;
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
@@ -276,6 +333,9 @@ export function RfqForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
+      <Suspense fallback={null}>
+        <RfqQuerySync onSync={handleQuerySync} />
+      </Suspense>
       {/* Alert Error Box */}
       {formError && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900 shadow-xs dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">

@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
 import { Badge } from '../../ui/Badge';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { toneColors, withAlpha, type Tone } from '../../../lib/theming/tone';
 import { toHref } from '../../../lib/routing/dashboardRoutes';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
@@ -48,7 +48,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
   badgeText,
   style,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const router = useRouter();
 
   const handlePress = () => {
@@ -56,14 +56,14 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
   };
 
   const isPrimary = variant === 'primary';
- const isWarning = variant === 'warning';
- const tone = toneColors(variantTone[variant], theme.colors);
- const iconBg = withAlpha(tone.fg, 0.16);
- const iconColor = tone.fg;
+  const isWarning = variant === 'warning';
+  const tone = toneColors(variantTone[variant], colors);
+  const iconBg = withAlpha(tone.fg, 0.16);
+  const iconColor = tone.fg;
   return (
     <Card
       onPress={handlePress}
-      className="p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex-row items-center justify-between"
+      className={Platform.OS === 'web' ? 'p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex-row items-center justify-between' : undefined}
       style={[styles.card, style]}
     >
       <View style={styles.leftRow}>
@@ -78,7 +78,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
               weight="semibold"
               style={[
                 styles.title,
- { color: theme.colors.ink },
+ { color: colors.ink },
               ]}
               numberOfLines={1}
             >
@@ -88,7 +88,8 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
               <Badge
                 variant={isWarning ? 'warning' : 'default'}
                 label={badgeText}
-                className="ml-2 py-0 px-2"
+                className={Platform.OS === 'web' ? 'ml-2 py-0 px-2' : undefined}
+                style={Platform.OS !== 'web' ? { marginLeft: 8, paddingVertical: 0, paddingHorizontal: 8 } : undefined}
               />
             ) : null}
           </View>
@@ -96,7 +97,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
             variant="caption"
             style={[
               styles.description,
- { color: theme.colors.mute },
+ { color: colors.mute },
             ]}
             numberOfLines={2}
           >
@@ -106,7 +107,7 @@ export const PrimaryAction: React.FC<PrimaryActionProps> = ({
       </View>
 
       <View style={styles.arrowContainer}>
-        <ArrowRight size={16} color={theme.colors.mute} />
+        <ArrowRight size={16} color={colors.mute} />
       </View>
     </Card>
   );

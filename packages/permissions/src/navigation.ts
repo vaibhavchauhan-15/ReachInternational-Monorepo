@@ -294,6 +294,7 @@ export const ACTIVE_PROTECTED_ROUTES: readonly string[] = [
   "/settings",
   "/profile",
   "/onboarding",
+  "/admin",
   "/admin/sales/rfq",
   "/rfq",
 ];
@@ -328,8 +329,6 @@ export const DEPRECATED_ROUTES: readonly string[] = [
   "/administration",
   "/branches",
   "/complaints",
-  "/services",
-  "/service",
   "/notifications",
   "/notification",
   "/audit-logs",
@@ -337,50 +336,86 @@ export const DEPRECATED_ROUTES: readonly string[] = [
   "/docs",
 ];
 
+/**
+ * Strips query string and hash fragment and normalizes trailing slashes
+ * so prefix checks operate strictly on canonical path segments.
+ */
+export function normalizePathname(pathname: string): string {
+  const withoutHash = pathname.split("#")[0] || "/";
+  const withoutQuery = withoutHash.split("?")[0] || "/";
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/, "") || "/";
+  }
+  return withoutQuery || "/";
+}
+
+/**
+ * Segment-boundary prefix match (`clean === prefix` or `clean` starts with `prefix + "/"`).
+ * Prevents accidental collisions like `/users-guide` matching `/users`.
+ */
+export function matchesRoutePrefix(pathname: string, prefix: string): boolean {
+  const cleanPath = normalizePathname(pathname);
+  const cleanPrefix = normalizePathname(prefix);
+  if (cleanPrefix === "/") {
+    return cleanPath === "/";
+  }
+  return cleanPath === cleanPrefix || cleanPath.startsWith(`${cleanPrefix}/`);
+}
+
 export function isProtectedRoute(pathname: string): boolean {
   return (
-    ACTIVE_PROTECTED_ROUTES.some((route) => pathname.startsWith(route)) ||
-    DEPRECATED_ROUTES.some((route) => pathname.startsWith(route))
+    ACTIVE_PROTECTED_ROUTES.some((route) => matchesRoutePrefix(pathname, route)) ||
+    DEPRECATED_ROUTES.some((route) => matchesRoutePrefix(pathname, route))
   );
 }
 
 export function isAuthRoute(pathname: string): boolean {
-  return AUTH_ROUTES.some((route) => pathname.startsWith(route));
+  return AUTH_ROUTES.some((route) => matchesRoutePrefix(pathname, route));
 }
 
 export function isPublicLegalRoute(pathname: string): boolean {
-  return PUBLIC_LEGAL_ROUTES.some((route) => pathname.startsWith(route));
+  return PUBLIC_LEGAL_ROUTES.some((route) => matchesRoutePrefix(pathname, route));
 }
 
 export function isDeprecatedRoute(pathname: string): boolean {
-  return DEPRECATED_ROUTES.some((route) => pathname.startsWith(route));
+  return DEPRECATED_ROUTES.some((route) => matchesRoutePrefix(pathname, route));
 }
 
 export function isRouteAllowedForRole(pathname: string, role: UserRole): boolean {
   // Super admin has unrestricted access to all routes
   if (role === "super_admin") return true;
 
+  const cleanPath = normalizePathname(pathname);
+
   // Universal authenticated routes
   if (
-    pathname === "/" ||
-    pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/settings") ||
-    pathname.startsWith("/profile") ||
-    pathname.startsWith("/onboarding")
+    cleanPath === "/" ||
+    matchesRoutePrefix(cleanPath, "/dashboard") ||
+    matchesRoutePrefix(cleanPath, "/settings") ||
+    matchesRoutePrefix(cleanPath, "/profile") ||
+    matchesRoutePrefix(cleanPath, "/onboarding")
   ) {
     return true;
   }
 
-  // Check matching nav item permissions
+  // Check matching nav item permissions on strict segment boundaries
   const matchingItem = NAV_ITEMS.find((item) =>
-    item.match.some((prefix) => pathname.startsWith(prefix))
+    item.match.some((prefix) => matchesRoutePrefix(cleanPath, prefix))
   );
 
   if (matchingItem) {
     return matchingItem.roles.includes(role);
   }
 
-  // Default to allowing if not explicitly restricted by known nav items
+  // Explicit guard for `/admin` root and sub-paths not matched by `/admin/sales/rfq`
+  if (cleanPath === "/admin" || cleanPath === "/admin/sales") {
+    return role === "admin" || role === "sales";
+  }
+  if (matchesRoutePrefix(cleanPath, "/admin")) {
+    return false;
+  }
+
+  // Default to allowing if not explicitly restricted by known route namespaces
   return true;
 }
 

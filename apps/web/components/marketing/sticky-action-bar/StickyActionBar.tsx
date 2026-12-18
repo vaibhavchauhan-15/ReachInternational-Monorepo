@@ -11,12 +11,16 @@ import { Phone, ArrowRight } from 'lucide-react'
  */
 export function StickyActionBar() {
   const pathname = usePathname()
-  const hidden = pathname?.startsWith('/contact') || pathname?.startsWith('/request-a-quote')
+  const hidden =
+    pathname?.startsWith('/contact') ||
+    pathname?.startsWith('/request-a-quote') ||
+    pathname?.startsWith('/download-app')
 
   if (hidden) return null
 
   return (
     <div
+      data-sticky-bottom-bar="true"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 flex gap-2.5 px-4 py-3"
       style={{
         backgroundColor: 'var(--surface-base)',
@@ -38,7 +42,7 @@ export function StickyActionBar() {
         Call us
       </Button>
       <Button
-        href="/request-a-quote/"
+        href="/request-a-quote"
         color="primary"
         size="md"
         className="flex-1 rounded-xl h-11"

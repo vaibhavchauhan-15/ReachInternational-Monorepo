@@ -7,9 +7,9 @@
 
 ## 1. Package Manager & Lockfile Integrity
 
-1. **Authoritative Package Manager**: The monorepo strictly enforces **`pnpm@11.21.0`** as declared in root `package.json`:
+1. **Authoritative Package Manager**: The monorepo strictly enforces **`pnpm@12.29.0`** as declared in root `package.json`:
    ```json
-   "packageManager": "pnpm@11.21.0"
+   "packageManager": "pnpm@12.29.0+..."
    ```
 2. **Frozen Lockfile Enforcement in CI**:
    All GitHub Actions CI workflows (`.github/workflows/ci.yml`) MUST install dependencies using:

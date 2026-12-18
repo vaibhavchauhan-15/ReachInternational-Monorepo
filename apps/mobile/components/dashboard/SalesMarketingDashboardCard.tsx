@@ -22,7 +22,7 @@ import type {
   MarketingDashboardSummary,
 } from '../../lib/queries/dashboard';
 
-export const SalesDashboardCard: React.FC<{ data: SalesDashboardSummary | null }> = ({ data }) => {
+export const SalesDashboardCard: React.FC<{ data: SalesDashboardSummary | null; isLoading?: boolean }> = React.memo(({ data, isLoading = false }) => {
   const activeRfqs = data?.totalActiveRfqs ?? 0;
   const newRfqs = data?.newRfqs ?? 0;
   const overdueFollowUps = data?.overdueFollowUps ?? 0;
@@ -52,6 +52,7 @@ export const SalesDashboardCard: React.FC<{ data: SalesDashboardSummary | null }
             kpiValue={activeRfqs}
             kpiUnit="Active"
             href="/admin/sales/rfq"
+            loading={isLoading && !data}
           >
             <CompositionDonutChart
               items={rfqPipelineItems}
@@ -67,6 +68,7 @@ export const SalesDashboardCard: React.FC<{ data: SalesDashboardSummary | null }
             kpiValue={totalClients}
             kpiUnit="Clients"
             href="/clients"
+            loading={isLoading && !data}
           >
             <HorizontalRankBarChart items={rfqBarItems} unit="" />
           </AnalyticsCard>
@@ -102,10 +104,11 @@ export const SalesDashboardCard: React.FC<{ data: SalesDashboardSummary | null }
       </ActionGrid>
     </View>
   );
-};
+});
 
-export const MarketingDashboardCard: React.FC<{ data: MarketingDashboardSummary | null }> = ({
+export const MarketingDashboardCard: React.FC<{ data: MarketingDashboardSummary | null; isLoading?: boolean }> = React.memo(({
   data,
+  isLoading = false,
 }) => {
   const totalModels = data?.totalModels ?? 0;
   const publishedModels = data?.publishedModels ?? 0;
@@ -133,6 +136,7 @@ export const MarketingDashboardCard: React.FC<{ data: MarketingDashboardSummary 
             kpiValue={publishedModels}
             kpiUnit={`/ ${totalModels}`}
             href="/marketing/equipment"
+            loading={isLoading && !data}
           >
             <CompositionDonutChart
               items={catalogItems}
@@ -148,6 +152,7 @@ export const MarketingDashboardCard: React.FC<{ data: MarketingDashboardSummary 
             kpiValue={newEnquiries}
             kpiUnit="New"
             href="/marketing/equipment/enquiries"
+            loading={isLoading && !data}
           >
             <HorizontalRankBarChart items={enquiryItems} unit="" />
           </AnalyticsCard>
@@ -183,7 +188,7 @@ export const MarketingDashboardCard: React.FC<{ data: MarketingDashboardSummary 
       </ActionGrid>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

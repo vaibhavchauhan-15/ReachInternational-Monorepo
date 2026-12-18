@@ -1,11 +1,11 @@
+import { Suspense } from "react";
 import { Metadata } from "next";
-import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import { resolveUserId, getUserById } from "@/lib/data/users";
 import { getAttendanceDetail, type AttendanceDetailResult } from "@/lib/data/attendance/attendance-detail";
-import { EmptyState } from "@/components/ui";
 import { AttendanceDetailClient } from "./AttendanceDetailClient";
+import AttendanceDetailLoading from "./loading";
 
 interface AttendanceDetailPageProps {
   params: Promise<{ userId: string }>;
@@ -13,6 +13,13 @@ interface AttendanceDetailPageProps {
 }
 
 export async function generateMetadata(props: AttendanceDetailPageProps): Promise<Metadata> {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return {
+      title: "Attendance Detail | ReachInternational",
+    };
+  }
+
   const { userId: rawUserId } = await props.params;
   const canonicalId = await resolveUserId(decodeURIComponent(rawUserId));
   if (!canonicalId) {
@@ -21,9 +28,25 @@ export async function generateMetadata(props: AttendanceDetailPageProps): Promis
     };
   }
 
+  const normalizedRole = (currentUser.role || "").toLowerCase().trim();
+  const isSelf = canonicalId.toLowerCase() === currentUser.id.toLowerCase();
+  const isAuthorizedStaff = ["super_admin", "admin", "hr", "manager", "supervisor"].includes(
+    normalizedRole
+  );
+  if ((normalizedRole === "operator" && !isSelf) || (normalizedRole !== "operator" && !isAuthorizedStaff)) {
+    return {
+      title: "Attendance Detail | ReachInternational",
+    };
+  }
+
   const user = await getUserById(canonicalId);
-  const empCode = user?.employee_id || user?.id.slice(0, 8) || "";
-  const name = user?.full_name || "Employee";
+  if (!user) {
+    return {
+      title: "Employee Not Found | ReachInternational Attendance",
+    };
+  }
+  const empCode = user.employee_id || user.id.slice(0, 8) || "";
+  const name = user.full_name || "Employee";
 
   return {
     title: `${name} (${empCode}) | Attendance Detail | ReachInternational`,
@@ -60,22 +83,7 @@ export default async function AttendanceDetailPage({
   }
 
   if (!canonicalUserId) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Employee Not Found"
-          description="The requested employee could not be found, has been removed, or you do not have permission to view their attendance."
-          action={
-            <Link
-              href="/attendance"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to Attendance
-            </Link>
-          }
-        />
-      </div>
-    );
+    notFound();
   }
 
   const now = new Date();
@@ -89,6 +97,36 @@ export default async function AttendanceDetailPage({
   }
 
   const monthStr = `${year}-${String(month).padStart(2, "0")}`;
+
+  return (
+    <Suspense fallback={<AttendanceDetailLoading />}>
+      <AttendanceDetailContent
+        canonicalUserId={canonicalUserId}
+        year={year}
+        month={month}
+        monthStr={monthStr}
+        currentUserRole={currentUser.role}
+        isSelf={currentUser.id === canonicalUserId}
+      />
+    </Suspense>
+  );
+}
+
+async function AttendanceDetailContent({
+  canonicalUserId,
+  year,
+  month,
+  monthStr,
+  currentUserRole,
+  isSelf,
+}: {
+  canonicalUserId: string;
+  year: number;
+  month: number;
+  monthStr: string;
+  currentUserRole: string;
+  isSelf: boolean;
+}) {
   let data: AttendanceDetailResult;
   let loadError: string | null = null;
   try {
@@ -131,8 +169,8 @@ export default async function AttendanceDetailPage({
     <AttendanceDetailClient
       data={data}
       currentMonth={monthStr}
-      userRole={currentUser.role}
-      isSelf={currentUser.id === canonicalUserId}
+      userRole={currentUserRole}
+      isSelf={isSelf}
       loadError={loadError}
     />
   );

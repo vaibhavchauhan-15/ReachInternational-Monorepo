@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { noCacheJson, safeApiErrorResponse } from '@/lib/security/http';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +30,12 @@ export async function POST(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return noCacheJson({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const parsed = subscriptionSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid subscription payload' }, { status: 400 });
+      return noCacheJson({ error: 'Invalid subscription payload' }, { status: 400 });
     }
 
     const { endpoint, keys, installationId, vapidVersion } = parsed.data;
@@ -49,20 +50,24 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      // Invalid endpoint host/format are client-data problems (4xx); anything
-      // else is transient.
       const isClientData =
         error.message.includes('invalid_endpoint_host') ||
         error.message.includes('invalid_token_format');
-      return NextResponse.json(
-        { error: error.message },
-        { status: isClientData ? 400 : 500 }
+      if (isClientData) {
+        return noCacheJson(
+          { error: 'Invalid push subscription endpoint or key format.' },
+          { status: 400 }
+        );
+      }
+      return safeApiErrorResponse(
+        'PushResubscribe:register_push_device',
+        error,
+        'Failed to register push subscription.'
       );
     }
 
-    return NextResponse.json({ success: true });
+    return noCacheJson({ success: true });
   } catch (err) {
-    console.error('[PushResubscribe] Unexpected error:', err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return safeApiErrorResponse('PushResubscribe', err, 'Internal error');
   }
 }

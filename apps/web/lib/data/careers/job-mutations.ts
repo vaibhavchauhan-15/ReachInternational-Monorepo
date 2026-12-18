@@ -43,13 +43,15 @@ async function dispatchMarketingRevalidation(tags: string[]) {
 }
 
 function invalidateHiringTags(jobId: string, slug?: string) {
-  revalidateTag(TAGS.hiringList, "max");
-  revalidateTag(TAGS.hiringKpis, "max");
-  revalidateTag(TAGS.hiringJob(jobId), "max");
-  revalidateTag(TAGS.careersList, "max");
+  revalidateTag(TAGS.hiringList, { expire: 0 });
+  revalidateTag(TAGS.hiringKpis, { expire: 0 });
+  revalidateTag(TAGS.hiringJob(jobId), { expire: 0 });
+  revalidateTag(TAGS.careersList, { expire: 0 });
   if (slug) {
-    revalidateTag(TAGS.careerDetail(slug), "max");
+    revalidateTag(TAGS.careerDetail(slug), { expire: 0 });
   }
+  revalidateTag(TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.dashboardCharts, { expire: 0 });
   dispatchMarketingRevalidation([TAGS.careersList, ...(slug ? [TAGS.careerDetail(slug)] : [])]);
 }
 

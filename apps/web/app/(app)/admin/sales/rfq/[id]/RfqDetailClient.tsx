@@ -16,6 +16,7 @@ import {
   saveQuotationDraftAction,
   sendQuotationAction,
 } from "@/app/actions/rfq";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import {
   FileText,
   User,
@@ -282,12 +283,20 @@ export function RfqDetailClient({
   return (
     <div className="space-y-6">
       {/* Top Navigation & Status Bar */}
-      <div className="flex flex-col gap-4 border-b border-neutral-200 pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-neutral-800">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/sales/rfq"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-          >
+      <div className="flex flex-col gap-2 border-b border-neutral-200 pb-5 dark:border-neutral-800">
+        <Breadcrumb
+          items={[
+            { label: "Quote Requests", href: "/admin/sales/rfq" },
+            { label: rfq.rfq_number },
+          ]}
+          homeHref="/dashboard"
+        />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/sales/rfq"
+              className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+            >
             <ChevronLeft className="h-4 w-4" />
           </Link>
           <div>
@@ -350,6 +359,7 @@ export function RfqDetailClient({
               </button>
             )
           )}
+        </div>
         </div>
       </div>
 

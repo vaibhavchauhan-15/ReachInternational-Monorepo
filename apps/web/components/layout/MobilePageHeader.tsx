@@ -65,6 +65,19 @@ const PAGE_TITLES: Record<string, string> = {
   "/reports": "Reports",
   "/profile": "Profile",
   "/settings": "Settings",
+  "/settings/account": "Account",
+  "/settings/account/change-password": "Change Password",
+  "/settings/account/forgot-password": "Forgot Password",
+  "/settings/account/change-email": "Change Email",
+  "/settings/notification": "Notifications",
+  "/settings/preference": "Preferences",
+  "/settings/preference/font-size": "Font Size",
+  "/settings/aboutapp": "About App",
+  "/settings/aboutapp/whats-new": "What's New",
+  "/settings/aboutapp/about-us": "About Us",
+  "/settings/aboutapp/app-info": "App Info",
+  "/settings/aboutapp/cookies": "Cookies & Storage",
+  "/settings/aboutapp/support": "Support & Contact",
   "/privacy": "Privacy Policy",
   "/terms": "Terms of Service",
   "/account-deletion": "Account Deletion Guide",
@@ -135,7 +148,9 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const showBack = !ROOT_PAGES.has(pathname);
   const normalizedPath =
     pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-  const showMoreMenu = !HIDE_MORE_MENU_PAGES.has(normalizedPath);
+  const showMoreMenu =
+    !HIDE_MORE_MENU_PAGES.has(normalizedPath) &&
+    !normalizedPath.startsWith("/settings/");
 
   // Machine controls derive from the shared capability matrix, never from hardcoded roles.
   const canAddMachine =
@@ -324,7 +339,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
         data-mobile-chrome-header="true"
         className="sticky top-0 z-40 md:hidden w-full print:hidden will-change-transform transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
       >
-        <header className="relative z-10 w-full h-12 bg-[var(--color-canvas)]/95 backdrop-blur-md border-b border-[var(--color-hairline)] flex items-center px-1.5 select-none">
+        <header className="relative z-10 w-full min-h-12 py-1 bg-[var(--color-canvas)]/95 backdrop-blur-md border-b border-[var(--color-hairline)] flex items-center px-1.5 select-none">
           {showBack ? (
             <button
               type="button"

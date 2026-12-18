@@ -19,35 +19,25 @@ import {
   View,
   StyleSheet,
   ActivityIndicator,
-  ScrollView,
   Platform,
-  LayoutAnimation,
 } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Pressable } from '../ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   Truck,
   Building2,
-  MapPin,
   Lock,
-  Unlock,
   AlertTriangle,
-  SlidersHorizontal,
   Calendar,
   Clock,
   Send,
   CheckCircle2,
-  ChevronDown,
   UserCheck,
-  Check,
-  X,
   AlertCircle,
   PauseCircle,
-  Coffee,
 } from '../ui/icon';
 import {
   computeShiftTiming,
@@ -64,9 +54,8 @@ import {
   resolveOperatorEntryConstraints,
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
-  type ShiftMatchTarget,
 } from '@reachinternational/utils';
-import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, type SelectOption } from '../ui';
+import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, MotionCollapsible, type SelectOption } from '../ui';
 import type { OperatorEntryContext, ClientShiftCode } from '@reachinternational/types';
 import { CreateHourLogSchema } from '@reachinternational/validation';
 import { supabase } from '../../lib/supabase';
@@ -79,15 +68,12 @@ import { Text, useTypeStyle } from '../ui/Text';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { TimeInput } from '../ui/TimeInput';
-import { ShiftCardSelector, formatCompactShiftRange, getShiftDisplayTitle, type ShiftCardItem } from '../ui/ShiftCardSelector';
-import { OperatorEntrySkeleton } from './OperationsSkeleton';
+import { ShiftCardSelector, getShiftDisplayTitle, type ShiftCardItem } from '../ui/ShiftCardSelector';
 import {
   useOperationsMachinesLazy,
   useOperationsClientsLazy,
   useOperationsClientShifts,
   useOperatorEntryContext,
-  type LazyMachineOption,
-  type LazyClientOption,
 } from '../../lib/hooks/useOperationsData';
 
 const DRAFT_STORAGE_KEY = '@reach_operator_log_draft';
@@ -168,7 +154,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     initialMachine,
     initialDate,
   }) {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const { toast } = useToast();
   const { isOffline } = useNetworkStatus();
   const { user } = useAuth();
@@ -415,8 +402,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   const [standbyReason, setStandbyReason] = useState<string>(DEFAULT_STANDBY_REASON);
   const [standbyMinutes, setStandbyMinutes] = useState<number>(0);
 
-  // Submission State
+  // Submission & Local Draft Feedback State
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [lastDraftSave, setLastDraftSave] = useState<string | null>(null);
   const submittingRef = useRef<boolean>(false);
 
   // Sync with currentContext when loaded
@@ -544,7 +532,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
   const handleToggleBreakdown = useCallback(() => {
     haptics.toggle(!isBreakdown);
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setIsBreakdown((prev) => !prev);
   }, [isBreakdown]);
 
@@ -691,6 +678,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             breakdownEndTime,
             breakdownReason,
             savedAt: new Date().toISOString(),
+          })
+        );
+        setLastDraftSave(
+          new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
           })
         );
       } catch {
@@ -853,7 +846,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     shiftTiming.endDateTime.getTime() > Date.now() + 60 * 1000
   );
 
-  // Unassigned shift warning check
+  // Unassigned / already-logged shift warning checks
   const isCurrentShiftUnassigned = Boolean(
     activeShift &&
       assignedShiftCodes &&
@@ -863,6 +856,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           c.replace(/^shift\s*/i, '').trim().toUpperCase() ===
           activeShift.code.replace(/^shift\s*/i, '').trim().toUpperCase()
       )
+  );
+
+  const isCurrentShiftLogged = Boolean(
+    !isVariableShift &&
+    activeShift &&
+    (currentContext?.today_logged_shift_codes || []).some((c: string) =>
+      isShiftCodeEqual(c, activeShift.code)
+    )
   );
 
   // Manual Draft Save
@@ -882,6 +883,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           breakdownEndTime,
           breakdownReason,
           savedAt: new Date().toISOString(),
+        })
+      );
+      setLastDraftSave(
+        new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
         })
       );
       haptics.confirm();
@@ -1401,6 +1408,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       });
 
       await AsyncStorage.removeItem(DRAFT_STORAGE_KEY);
+      setLastDraftSave(null);
       haptics.confirm();
 
       const successTitle = 'Daily Log Submitted';
@@ -1442,6 +1450,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             notifyMachineStatusChanged(effectiveMachine?.machine_id || 'Machine', 'breakdown');
           }
           await AsyncStorage.removeItem(DRAFT_STORAGE_KEY);
+          setLastDraftSave(null);
           haptics.confirm();
           postNotification({
             category: 'log_entry',
@@ -1519,9 +1528,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       label: item.label,
       badge: item.badge || undefined,
       badgeVariant: item.isToday ? 'success' : 'neutral',
-      icon: <Calendar size={14} color="#0284c7" />,
+      icon: <Calendar size={14} color={colors.link} />,
     }));
-  }, [selectableDates]);
+  }, [selectableDates, colors.link]);
 
   if ((isError && !entryContext) || (isError && !currentContext)) {
     return (
@@ -1529,8 +1538,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         style={[
           styles.outerCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -1558,21 +1567,21 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         style={[
           styles.outerCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
         <View style={styles.titleBlock}>
-          <Text variant="heading" style={[styles.mainHeading, { color: theme.colors.ink }]}>
+          <Text variant="heading" style={[styles.mainHeading, { color: colors.ink }]}>
             Daily Machine Log Entry
           </Text>
-          <Text variant="caption" style={[styles.mainSubtitle, { color: theme.colors.mute }]}>
+          <Text variant="caption" style={[styles.mainSubtitle, { color: colors.mute }]}>
             Fill in your shift meters and operational status
           </Text>
         </View>
 
-        <View style={[styles.titleDivider, { backgroundColor: theme.colors.hairline }]} />
+        <View style={[styles.titleDivider, { backgroundColor: colors.hairline }]} />
 
         <EmptyState
           variant="empty"
@@ -1580,7 +1589,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           description="You do not have any machine assigned, and no machinery is rented at your worksite for this date. Please contact your site supervisor."
           actionLabel="Refresh Assignment"
           onAction={onSuccess || onRetry}
-          icon={<Truck size={28} color={theme.colors.mute} />}
+          icon={<Truck size={28} color={colors.mute} />}
         />
       </View>
     );
@@ -1593,44 +1602,43 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       style={[
         styles.outerCard,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
       ]}
     >
       {/* Title Block (Screenshot 1) */}
       <View style={styles.titleBlock}>
-        <Text variant="heading" style={[styles.mainHeading, { color: theme.colors.ink }]}>
+        <Text variant="heading" style={[styles.mainHeading, { color: colors.ink }]}>
           Daily Machine Log Entry
         </Text>
-        <Text variant="caption" style={[styles.mainSubtitle, { color: theme.colors.mute }]}>
+        <Text variant="caption" style={[styles.mainSubtitle, { color: colors.mute }]}>
           Fill in your shift meters and operational status
         </Text>
       </View>
 
-      <View style={[styles.titleDivider, { backgroundColor: theme.colors.hairline }]} />
+      <View style={[styles.titleDivider, { backgroundColor: colors.hairline }]} />
 
       {/* 1. SELECT MACHINE SECTION */}
       <View
         style={[
           styles.sectionBox,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
-            borderColor: theme.colors.hairline,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : colors.canvas,
           },
         ]}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute, marginBottom: 0 }]}>
-              {entryConstraints.isMachineLocked ? 'ASSIGNED MACHINE' : 'SELECT MACHINE'}
+        <View style={styles.sectionTopRow}>
+          <View style={styles.sectionTitleCluster}>
+            <Text variant="mono" style={[styles.sectionLabel, { color: colors.mute, marginBottom: 0 }]}>
+              {entryConstraints.isMachineLocked ? 'ASSIGNED MACHINE (LOCKED)' : 'SELECT MACHINE'}
             </Text>
             {entryConstraints.isMachineLocked ? (
               <Badge
                 variant="neutral"
                 size="sm"
                 shape="pill"
-                icon={<Lock size={10} color={theme.colors.mute} />}
+                icon={<Lock size={10} color={colors.mute} />}
                 label="Fixed M/C"
               />
             ) : entryConstraints.machineType === 'variable' ? (
@@ -1639,25 +1647,19 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           </View>
           {Boolean(activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name) && (
             <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 5,
-                paddingHorizontal: 10,
-                paddingVertical: 3,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: theme.colors.hairline,
-                backgroundColor: theme.colors.canvasElevated,
-                maxWidth: '58%',
-              }}
+              style={[
+                styles.clientPill,
+                {
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : colors.canvasElevated,
+                },
+              ]}
             >
-              <Building2 size={12} color={isDark ? '#4ade80' : '#16a34a'} />
+              <Building2 size={12} color={isDark ? '#4ade80' : '#059669'} />
               <Text
                 variant="caption"
                 weight="semibold"
                 numberOfLines={1}
-                style={{ color: theme.colors.ink, flexShrink: 1 }}
+                style={{ color: colors.ink, flexShrink: 1 }}
               >
                 {activeClient?.company_name || (activeMachine as any)?.client_name || currentContext?.client?.company_name}
               </Text>
@@ -1678,35 +1680,34 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           }}
           onDropdownOpen={() => setHasOpenedMachineSelect(true)}
           placeholder={isLoadingMachines ? 'Loading machinery...' : 'Select machine...'}
-          leftIcon={<Truck size={16} color={isDark ? '#38bdf8' : '#0284c7'} />}
+          leftIcon={<Truck size={16} color={colors.link} />}
           presentation="dropdown"
           searchable={true}
           compactText={true}
           searchPlaceholder="Search machine ID, model, serial..."
         />
         {entryConstraints.isMachineLocked && entryConstraints.ruleDescription ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
-            <Lock size={11} color={theme.colors.mute} />
-            <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+          <View style={styles.lockNoteRow}>
+            <Lock size={11} color={colors.mute} />
+            <Text variant="caption" style={{ color: colors.mute, flex: 1 }}>
               {entryConstraints.ruleDescription}
             </Text>
           </View>
         ) : null}
       </View>
 
-      {/* 2. HMR SECTION (Screenshot 1) */}
+      {/* 2. HMR SECTION */}
       <View
         style={[
           styles.sectionBox,
+          styles.sectionSpacing,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
-            borderColor: theme.colors.hairline,
-            marginTop: 12,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : colors.canvas,
           },
         ]}
       >
         <View style={styles.sectionHeaderRow}>
-          <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
+          <Text variant="mono" style={[styles.sectionLabel, { color: colors.mute, marginBottom: 0 }]}>
             HMR
           </Text>
 
@@ -1718,7 +1719,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           ) : runningHours > 0 ? (
             <Badge variant="success" size="sm" shape="pill" label={`${runningHours.toFixed(1)} hrs`} />
           ) : (
-            <Badge variant="outline" size="sm" shape="pill" label="0.0 hrs" />
+            <Badge variant="neutral" size="sm" shape="pill" label="0.0 hrs" />
           )}
         </View>
 
@@ -1726,7 +1727,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           {/* Start Meter Field */}
           <View style={[styles.meterField, styles.meterColumn]}>
           <View style={styles.meterLabelRow}>
-            <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+            <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               Start <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
           </View>
@@ -1752,10 +1753,11 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               style={[
                 styles.meterInput,
                 monoTypeStyle,
+                styles.tabularNums,
                 {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                  color: theme.colors.ink,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: colors.hairline,
+                  color: colors.ink,
                 },
               ]}
             />
@@ -1765,10 +1767,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           {/* End Meter Field */}
           <View style={[styles.meterField, styles.meterColumn]}>
           <View style={styles.meterLabelRow}>
-            <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+            <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               End <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
-            <Text variant="mono" style={{ color: theme.colors.mute }}>
+            <Text variant="mono" style={[styles.tabularNums, { color: colors.mute }]}>
               Min: {startNum.toFixed(1)}
             </Text>
           </View>
@@ -1791,15 +1793,16 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             style={[
               styles.meterInput,
               monoTypeStyle,
+              styles.tabularNums,
               {
-                backgroundColor: isStandby ? (isDark ? 'rgba(255,255,255,0.05)' : '#f8fafc') : theme.colors.canvasElevated,
-                borderColor: isMeterRegressed ? '#ef4444' : theme.colors.hairline,
-                color: theme.colors.ink,
+                backgroundColor: isStandby ? colors.hairlineSoft : colors.canvasElevated,
+                borderColor: isMeterRegressed ? colors.error : colors.hairline,
+                color: colors.ink,
               },
             ]}
           />
           {isStandby && (
-            <Text variant="caption" style={[styles.helperText, { color: theme.colors.mute }]}>
+            <Text variant="caption" style={[styles.helperText, { color: colors.mute }]}>
               Meters locked identical for machine idle standby.
             </Text>
           )}
@@ -1813,17 +1816,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         </View>
       </View>
 
-      {/* 3. LAST SHIFT SECTION (Screenshot 1 & 2) */}
+      {/* 3. LAST SHIFT SECTION */}
       <View
         style={[
           styles.lastShiftCard,
           {
-            backgroundColor: isDark ? '#022c22' : '#f0fdf4',
-            borderColor: isDark ? '#065f46' : '#bbf7d0',
+            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.10)' : 'rgba(16, 185, 129, 0.07)',
           },
         ]}
       >
-        <View style={styles.lastShiftHeader}>
+        <View
+          style={[
+            styles.lastShiftHeader,
+            {
+              borderBottomColor: isDark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(16, 185, 129, 0.18)',
+            },
+          ]}
+        >
           <Text variant="mono" style={[styles.lastShiftLabel, { color: isDark ? '#6ee7b7' : '#047857' }]}>
             LAST SHIFT
           </Text>
@@ -1831,7 +1840,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             <Badge
               variant="info"
               size="sm"
-              icon={<UserCheck size={11} color={isDark ? '#38bdf8' : '#0284c7'} />}
+              shape="pill"
+              icon={<UserCheck size={11} color={colors.link} />}
               label="Assisted Entry"
             />
           )}
@@ -1868,7 +1878,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
                 Last Recorded Date
               </Text>
-              <Text variant="mono" style={[styles.lastShiftRowValue, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
+              <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
                 {formatDate(last_log.log_date)}
               </Text>
             </View>
@@ -1877,7 +1887,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
                 Shift End Time
               </Text>
-              <Text variant="mono" style={[styles.lastShiftRowValue, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
+              <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
                 {formatTo12Hour(last_log.end_time) || last_log.end_time || '—'}
               </Text>
             </View>
@@ -1886,41 +1896,53 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
                 Last Entry By
               </Text>
-              <Text variant="mono" style={[styles.lastShiftRowValue, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
-                {last_log.entered_by_name || last_log.operator_name || 'Rohit Singh'}
+              <Text
+                variant="mono"
+                numberOfLines={1}
+                style={[styles.lastShiftRowValue, { color: isDark ? '#ecfdf5' : '#064e3b', maxWidth: '58%' }]}
+              >
+                {last_log.entered_by_name || last_log.operator_name || 'Operator'}
               </Text>
             </View>
           </View>
         ) : (
-          <Text variant="caption" style={{ color: isDark ? '#a7f3d0' : '#065f46', marginTop: 4 }}>
-            No previous shift log recorded for this machine yet. First Entry
-          </Text>
+          <View style={styles.lastShiftEmptyRow}>
+            <Text variant="caption" style={{ color: isDark ? '#a7f3d0' : '#065f46', flex: 1 }}>
+              No previous shift log recorded for this machine yet.
+            </Text>
+            <Badge variant="success" size="sm" shape="pill" label="First Entry" />
+          </View>
         )}
       </View>
 
-      {/* 4. SHIFT SECTION (Screenshot 2 & 3) */}
+      {/* 4. SHIFT SECTION */}
       <View
         style={[
           styles.sectionBox,
+          styles.sectionSpacing,
           {
             backgroundColor: isStandby
-              ? isDark ? 'rgba(245, 158, 11, 0.08)' : '#fffbeb'
-              : isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)',
+              ? isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(245, 158, 11, 0.06)'
+              : isDark ? 'rgba(255,255,255,0.03)' : colors.canvas,
+            borderWidth: isStandby ? 1 : 0,
             borderColor: isStandby
-              ? isDark ? 'rgba(245, 158, 11, 0.4)' : '#fde68a'
-              : theme.colors.hairline,
-            marginTop: 12,
+              ? isDark ? 'rgba(245, 158, 11, 0.25)' : 'rgba(245, 158, 11, 0.22)'
+              : 'transparent',
           },
         ]}
       >
         {/* Shift Header Row */}
         <View style={styles.shiftHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text variant="mono" style={[styles.sectionLabel, { color: theme.colors.mute }]}>
+          <View style={styles.sectionTitleCluster}>
+            <Text variant="mono" style={[styles.sectionLabel, { color: colors.mute, marginBottom: 0 }]}>
               {isStandby ? 'STANDBY MODE' : 'SHIFT'}
             </Text>
-            {isVariableShift ? (
+            {isStandby ? (
+              <Badge variant="warning" size="sm" shape="pill" label="Machine Idle Today" />
+            ) : isVariableShift ? (
               <Badge variant="info" size="sm" shape="pill" label="Variable Shift" />
+            ) : activeShift ? (
+              <Badge variant="info" size="sm" shape="pill" label={getShiftDisplayTitle(activeShift)} />
             ) : null}
           </View>
 
@@ -1941,7 +1963,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             value={logDate}
             onChange={(val) => setLogDate(val)}
             placeholder="Select shift date..."
-            leftIcon={<Calendar size={15} color="#0284c7" />}
+            leftIcon={<Calendar size={15} color={colors.link} />}
             presentation="dropdown"
             searchable={false}
           />
@@ -1952,7 +1974,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           <View style={{ marginTop: 12, gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <PauseCircle size={15} color={isDark ? '#fbbf24' : '#d97706'} />
-              <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+              <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
                 Select Standby Reason <Text style={{ color: '#ef4444' }}>*</Text>
               </Text>
             </View>
@@ -1972,14 +1994,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                       minHeight: 44,
                       paddingHorizontal: 12,
                       paddingVertical: 10,
-                      borderRadius: 8,
-                      borderWidth: 1,
+                      borderRadius: radiusNumeric.sm,
+                      borderWidth: isSelected ? 1 : 0,
                       backgroundColor: isSelected
-                        ? isDark ? 'rgba(245, 158, 11, 0.2)' : '#fef3c7'
-                        : isDark ? 'rgba(255,255,255,0.03)' : '#ffffff',
+                        ? isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(245, 158, 11, 0.12)'
+                        : colors.canvasElevated,
                       borderColor: isSelected
-                        ? isDark ? '#f59e0b' : '#d97706'
-                        : theme.colors.hairline,
+                        ? isDark ? 'rgba(251, 191, 36, 0.4)' : 'rgba(217, 119, 6, 0.35)'
+                        : 'transparent',
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1991,7 +2013,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                       style={{
                         color: isSelected
                           ? isDark ? '#fbbf24' : '#92400e'
-                          : theme.colors.ink,
+                          : colors.ink,
                       }}
                     >
                       {r.label}
@@ -2005,7 +2027,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                           height: 16,
                           borderRadius: 8,
                           borderWidth: 1,
-                          borderColor: theme.colors.hairline,
+                          borderColor: colors.hairline,
                         }}
                       />
                     )}
@@ -2014,7 +2036,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               })}
             </View>
 
-            <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 4 }}>
+            <Text variant="caption" style={{ color: colors.mute, marginTop: 4 }}>
               Machine idle log preserves operator attendance and customer contract availability. Operating meters remain unchanged (0.0 running hours). This entry will be submitted for supervisor review.
             </Text>
           </View>
@@ -2023,12 +2045,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           <View style={{ marginTop: 12, gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Clock size={14} color="#0284c7" />
-                <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
+                <Clock size={14} color={colors.link} />
+                <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
                   Shift Timings
                 </Text>
               </View>
-              <Text variant="caption" style={{ color: theme.colors.mute }}>
+              <Text variant="caption" style={{ color: colors.mute }}>
                 Enter real start & end times
               </Text>
             </View>
@@ -2057,15 +2079,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             {shiftEstimate.mechanicalWarning && (
               <View
                 style={[
-                  styles.unassignedWarningBanner,
+                  styles.advisoryBanner,
                   {
-                    backgroundColor: isDark ? '#451a03' : '#fffbeb',
-                    borderColor: isDark ? '#92400e' : '#fde68a',
+                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
                     marginTop: 4,
                   },
                 ]}
               >
-                <AlertTriangle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
+                <AlertTriangle size={14} color={colors.warning} />
                 <Text
                   variant="caption"
                   style={{
@@ -2083,12 +2104,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           <View style={{ marginTop: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
               {entryConstraints.isShiftLocked ? (
-                <Lock size={14} color="#0284c7" />
+                <Lock size={14} color={colors.link} />
               ) : (
-                <Clock size={15} color="#0284c7" />
+                <Clock size={15} color={colors.link} />
               )}
-              <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink }]}>
-                {entryConstraints.isShiftLocked ? 'Assigned Shift Slot' : 'Select Shift Slot'} <Text style={{ color: '#ef4444' }}>*</Text>
+              <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
+                {entryConstraints.isShiftLocked ? 'Assigned Shift Slot' : 'Select Shift Slot'} <Text style={{ color: colors.error }}>*</Text>
               </Text>
             </View>
 
@@ -2102,9 +2123,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 isLocked={entryConstraints.isShiftLocked}
               />
             ) : (
-              <View style={[styles.unassignedWarningBanner, { backgroundColor: isDark ? '#171717' : '#f8fafc', borderColor: theme.colors.hairline }]}>
-                <AlertTriangle size={14} color={theme.colors.mute} />
-                <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+              <View style={[styles.advisoryBanner, { backgroundColor: colors.canvasElevated }]}>
+                <AlertTriangle size={14} color={colors.mute} />
+                <Text variant="caption" style={{ color: colors.mute, flex: 1 }}>
                   No fixed shifts configured for this client yet. Create shifts in Client &rarr; Shifts.
                 </Text>
               </View>
@@ -2114,18 +2135,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             {!currentContext?.assigned_machine?.id && (
               <View
                 style={[
-                  styles.unassignedWarningBanner,
+                  styles.advisoryBanner,
                   {
-                    backgroundColor: isDark ? '#451a03' : '#fffbeb',
-                    borderColor: isDark ? '#92400e' : '#fde68a',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
+                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
                     marginTop: 8,
                   },
                 ]}
               >
-                <AlertTriangle size={14} color={isDark ? '#fbbf24' : '#d97706'} />
+                <AlertTriangle size={14} color={colors.warning} />
                 <Text
                   variant="micro"
                   style={{
@@ -2140,34 +2157,55 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
             {entryConstraints.isShiftLocked && entryConstraints.allowedShiftCodes.length > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                <Lock size={12} color={theme.colors.mute} />
-                <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
+                <Lock size={12} color={colors.mute} />
+                <Text variant="caption" style={{ color: colors.mute, flex: 1 }}>
                   Locked to supervisor-assigned shift ({entryConstraints.allowedShiftCodes.join(', ')}).
                 </Text>
               </View>
             ) : null}
 
+            {/* Duplicate shift warning when selected fixed shift is already logged for date */}
+            {!isVariableShift && isCurrentShiftLogged && (
+              <View
+                style={[
+                  styles.advisoryBanner,
+                  {
+                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
+                    marginTop: 8,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={colors.warning} />
+                <Text
+                  variant="micro"
+                  style={{
+                    color: isDark ? '#fbbf24' : '#92400e',
+                    flex: 1,
+                  }}
+                >
+                  {selectedShiftCode} is already recorded on this machine for {formatDate(logDate)}. Select an open shift above or switch to another machine.
+                </Text>
+              </View>
+            )}
+
             {/* Optional notice if another shift was assigned (non-locked overrides only) */}
             {!entryConstraints.isShiftLocked && isCurrentShiftUnassigned && (
               <View
                 style={[
-                  styles.unassignedWarningBanner,
+                  styles.advisoryBanner,
                   {
-                    backgroundColor: isDark ? '#1e293b' : '#f8fafc',
-                    borderColor: isDark ? '#334155' : '#e2e8f0',
-                    flexDirection: 'row',
-                    alignItems: 'center',
+                    backgroundColor: colors.canvasElevated,
                     justifyContent: 'space-between',
                     marginTop: 8,
                   },
                 ]}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                  <AlertCircle size={13} color={isDark ? '#94a3b8' : '#64748b'} />
+                  <AlertCircle size={13} color={colors.mute} />
                   <Text
                     variant="micro"
                     style={{
-                      color: theme.colors.mute,
+                      color: colors.mute,
                       flex: 1,
                     }}
                   >
@@ -2176,16 +2214,17 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 </View>
                 {resolvedInitialShift && (
                   <Pressable
+                    variant="buttonSecondary"
                     haptic="select"
                     onPress={() => handleSelectShift(resolvedInitialShift)}
-                    style={{
-                      backgroundColor: isDark ? '#334155' : '#e2e8f0',
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderRadius: 6,
-                    }}
+                    style={[
+                      styles.switchShiftQuickBtn,
+                      {
+                        backgroundColor: colors.hairlineSoft,
+                      },
+                    ]}
                   >
-                    <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+                    <Text variant="caption" weight="semibold" style={{ color: colors.ink }}>
                       Switch to Shift {assignedShiftCodes.join(', ')}
                     </Text>
                   </Pressable>
@@ -2197,19 +2236,18 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             {isFutureShift && (
               <View
                 style={[
-                  styles.unassignedWarningBanner,
+                  styles.advisoryBanner,
                   {
-                    backgroundColor: isDark ? '#082f49' : '#f0f9ff',
-                    borderColor: isDark ? '#0284c7' : '#bae6fd',
+                    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.12)' : 'rgba(14, 165, 233, 0.08)',
                     marginTop: 8,
                   },
                 ]}
               >
-                <Clock size={11} color={isDark ? '#38bdf8' : '#0284c7'} />
+                <Clock size={12} color={colors.link} />
                 <Text
                   variant="micro"
                   style={{
-                    color: isDark ? '#38bdf8' : '#0369a1',
+                    color: colors.link,
                     flex: 1,
                   }}
                 >
@@ -2226,41 +2264,45 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         <View
           style={[
             styles.breakdownCard,
+            styles.sectionSpacing,
             {
               backgroundColor: isBreakdown
-                ? isDark ? '#450a0a' : '#fff1f2'
-                : theme.colors.canvas,
+                ? isDark ? 'rgba(244, 63, 94, 0.09)' : 'rgba(244, 63, 94, 0.05)'
+                : isDark ? 'rgba(255,255,255,0.03)' : colors.canvas,
+              borderWidth: isBreakdown ? 1 : 0,
               borderColor: isBreakdown
-                ? isDark ? '#991b1b' : '#fecdd3'
-                : theme.colors.hairline,
-              marginTop: 12,
+                ? isDark ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.22)'
+                : 'transparent',
             },
           ]}
         >
           <View style={styles.breakdownHeaderRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : theme.colors.mute} />
-              <Text variant="subheading" style={[styles.breakdownTitle, { color: theme.colors.ink }]}>
+              <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : colors.mute} />
+              <Text variant="subheading" style={[styles.breakdownTitle, { color: colors.ink }]}>
                 Machine Breakdown
               </Text>
             </View>
 
             <Pressable
-              variant="buttonDanger"
+              variant={isBreakdown ? 'buttonDanger' : 'buttonSecondary'}
               haptic="toggle"
               onPress={handleToggleBreakdown}
               style={[
                 styles.breakdownToggleBtn,
                 {
-                  backgroundColor: isBreakdown ? '#e11d48' : '#0284c7',
-                  borderColor: isBreakdown ? '#e11d48' : '#0284c7',
+                  backgroundColor: isBreakdown
+                    ? colors.error
+                    : colors.canvasElevated,
+                  borderWidth: isBreakdown ? 0 : 1,
+                  borderColor: isBreakdown ? 'transparent' : colors.hairline,
                 },
               ]}
             >
               <Text
                 variant="label"
                 style={{
-                  color: '#ffffff',
+                  color: isBreakdown ? '#ffffff' : colors.mute,
                 }}
               >
                 {isBreakdown ? 'Remove' : '+ Add'}
@@ -2268,9 +2310,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             </Pressable>
           </View>
 
-          {/* Expanded Breakdown Fields with Smooth Animation */}
-          {isBreakdown && (
-            <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.breakdownExpandedContent}>
+          {/* Expanded Breakdown Fields with Smooth UI-Thread MotionCollapsible */}
+          <MotionCollapsible expanded={isBreakdown} maxHeight={460}>
+            <View
+              style={[
+                styles.breakdownExpandedContent,
+                { borderTopColor: isDark ? 'rgba(244, 63, 94, 0.22)' : 'rgba(244, 63, 94, 0.18)' },
+              ]}
+            >
               {/* Breakdown Start */}
               <TimeInput
                 label="Breakdown Start"
@@ -2296,16 +2343,16 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                   style={[
                     styles.durationWindowBadge,
                     {
-                      backgroundColor: isDark ? '#450a0a' : '#ffe4e6',
-                      borderColor: isDark ? '#991b1b' : '#fecdd3',
+                      backgroundColor: isDark ? 'rgba(244, 63, 94, 0.14)' : 'rgba(244, 63, 94, 0.08)',
                     },
                   ]}
                 >
                   <Text
                     variant="mono"
-                    style={{
-                      color: isDark ? '#fb7185' : '#e11d48',
-                    }}
+                    style={[
+                      styles.tabularNums,
+                      { color: isDark ? '#fb7185' : '#e11d48' },
+                    ]}
                   >
                     Duration: {breakdownStats.fullBreakdownString || `${breakdownStartTime} - ${breakdownEndTime} (${breakdownStats.durationDecimalHours} hrs)`}
                   </Text>
@@ -2314,7 +2361,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
               {/* Optional Remarks Textarea */}
               <View style={{ marginTop: 8 }}>
-                <Text variant="label" style={[styles.inputLabel, { color: theme.colors.ink, marginBottom: 4 }]}>
+                <Text variant="label" style={[styles.inputLabel, { color: colors.ink, marginBottom: 4 }]}>
                   Remarks (Optional)
                 </Text>
                 <Textarea
@@ -2322,26 +2369,26 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                   value={breakdownReason}
                   onChangeText={setBreakdownReason}
                   placeholder="Optional remark (leave empty if none)..."
-                  placeholderTextColor={theme.colors.mute}
+                  placeholderTextColor={colors.mute}
                   style={[
                     styles.reasonInput,
                     microTypeStyle,
                     {
-                      backgroundColor: theme.colors.canvasElevated,
-                      borderColor: theme.colors.hairline,
-                      color: theme.colors.ink,
+                      backgroundColor: colors.canvasElevated,
+                      borderColor: colors.hairline,
+                      color: colors.ink,
                     },
                   ]}
                 />
               </View>
-            </Animated.View>
-          )}
+            </View>
+          </MotionCollapsible>
         </View>
       )}
 
-      {/* Footer Auto-save Notice & CTAs (Screenshot 2 & 3) */}
-      <Text variant="caption" style={[styles.draftNotice, { color: theme.colors.mute }]}>
-        Draft is auto-saved on this device.
+      {/* Footer Auto-save Notice & CTAs */}
+      <Text variant="caption" style={[styles.draftNotice, { color: colors.mute }]}>
+        {lastDraftSave ? `Draft saved locally at ${lastDraftSave}` : 'Draft is auto-saved on this device.'}
       </Text>
 
       <View style={styles.actionButtonsRow}>
@@ -2353,32 +2400,32 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           style={[
             styles.saveDraftBtn,
             {
-              backgroundColor: theme.colors.canvasElevated,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.hairlineSoft,
             },
           ]}
         >
-          <Text variant="label" style={[styles.saveDraftBtnText, { color: theme.colors.ink }]}>
+          <Text variant="label" style={[styles.saveDraftBtnText, { color: colors.ink }]}>
             Save Draft
           </Text>
         </Pressable>
 
         {/* Submit Daily Log CTA */}
         <Pressable
-          variant="fab"
+          variant="buttonPrimary"
           onPress={handleSubmit}
           disabled={isSubmitting || !activeMachine?.id || isMeterRegressed || isOver24Hours}
           style={[
             styles.submitBtn,
+            { backgroundColor: colors.primary },
             (!activeMachine?.id || isMeterRegressed || isOver24Hours) && { opacity: 0.5 },
           ]}
         >
           {isSubmitting ? (
-            <ActivityIndicator size="small" color="#ffffff" />
+            <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
             <>
-              <Send size={15} color="#ffffff" style={{ marginRight: 6 }} />
-              <Text variant="label" style={styles.submitBtnText}>
+              <Send size={15} color={colors.onPrimary} style={{ marginRight: 6 }} />
+              <Text variant="label" style={[styles.submitBtnText, { color: colors.onPrimary }]}>
                 {isStandby ? 'Submit Standby Log' : 'Submit Daily Log'}
               </Text>
             </>
@@ -2391,24 +2438,11 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
 const styles = StyleSheet.create({
   outerCard: {
-    marginHorizontal: 16,
-    borderRadius: 16,
+    marginHorizontal: spacingNumeric.md,
+    borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    padding: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-    marginBottom: 110,
-  },
-  loadingCard: {
-    marginHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: spacingNumeric.md,
+    marginBottom: spacingNumeric.md,
   },
   titleBlock: {
     marginBottom: 10,
@@ -2423,63 +2457,49 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
+    borderRadius: radiusNumeric.md,
+    padding: spacingNumeric.md,
+  },
+  sectionSpacing: {
+    marginTop: 12,
+  },
+  sectionTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 8,
+    flexWrap: 'wrap',
+  },
+  sectionTitleCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  clientPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radiusNumeric.full,
+    maxWidth: '58%',
+  },
+  lockNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
   },
   sectionLabel: {
     marginBottom: 8,
-  },
-  infoCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 10,
-    gap: 10,
-  },
-  iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  infoContent: {
-    flex: 1,
-  },
-  infoTitle: {
-  },
-  serialBadge: {
-    marginTop: 4,
-    borderRadius: 9999,
-    borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 1.5,
-    alignSelf: 'flex-start',
-  },
-  serialBadgeText: {
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginTop: 3,
-  },
-  locationText: {
-    flex: 1,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
-  },
-  rtChip: {
-    borderRadius: 9999,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
   },
   meterField: {
     marginTop: 2,
@@ -2501,47 +2521,41 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
   },
-  lockToggleBtn: {
-    padding: 2,
-  },
-  lockRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   meterInput: {
-    height: 48,
-    borderRadius: 12,
+    height: 46,
+    borderRadius: radiusNumeric.md,
     borderWidth: 1,
     paddingHorizontal: 14,
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
   },
   helperText: {
     marginTop: 4,
   },
   lastShiftCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
+    borderRadius: radiusNumeric.md,
+    padding: spacingNumeric.md,
     marginTop: 12,
   },
   lastShiftHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingBottom: 8,
     marginBottom: 8,
+    borderBottomWidth: 1,
   },
   lastShiftLabel: {
   },
-  assistedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: '#e0f2fe',
-  },
   lastShiftRows: {
     gap: 4,
+  },
+  lastShiftEmptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   lastShiftRow: {
     flexDirection: 'row',
@@ -2557,107 +2571,79 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  manualToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  durationBadge: {
-  },
-  datePickerBtn: {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  datePickerText: {
-  },
-  todayBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  unassignedWarningBanner: {
+  advisoryBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 6,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.sm,
     marginTop: 6,
   },
+  switchShiftQuickBtn: {
+    minHeight: 44,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   breakdownCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
+    borderRadius: radiusNumeric.md,
+    padding: spacingNumeric.md,
   },
   breakdownHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   breakdownTitle: {
   },
   breakdownToggleBtn: {
+    minHeight: 44,
+    minWidth: 76,
     paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 20,
-    borderWidth: 1,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   breakdownExpandedContent: {
-    marginTop: 10,
-    paddingTop: 10,
+    marginTop: 12,
+    paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(244, 63, 94, 0.2)',
   },
   durationWindowBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.sm,
     marginTop: 8,
   },
   reasonInput: {
-    borderRadius: 10,
+    borderRadius: radiusNumeric.sm,
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    minHeight: 46,
+    minHeight: 52,
     textAlignVertical: 'top',
   },
-  statusBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 10,
-  },
   draftNotice: {
-    marginTop: 12,
-    marginBottom: 8,
+    marginTop: 14,
+    marginBottom: 10,
   },
   actionButtonsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   saveDraftBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
+    minHeight: 46,
+    height: 46,
+    borderRadius: radiusNumeric.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2665,59 +2651,13 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     flex: 1.4,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#0284c7',
+    minHeight: 46,
+    height: 46,
+    borderRadius: radiusNumeric.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitBtnText: {
-    color: '#ffffff',
-  },
-  selectionMetaRow: {
-    marginTop: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  metaBadgeGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  modalCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    marginBottom: 6,
-  },
-  dateSelectItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderBottomWidth: 1,
-    borderRadius: 8,
-  },
-  dateBadgePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 4,
   },
 });

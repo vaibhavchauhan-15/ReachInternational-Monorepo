@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X, ArrowRight } from "lucide-react";
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from "@reachinternational/utils";
 import { cn } from "@/lib/utils";
 
 export interface EquipmentSearchProps {
@@ -11,6 +12,7 @@ export interface EquipmentSearchProps {
   className?: string;
   autoFocus?: boolean;
   onSearchChange?: (val: string) => void;
+  debounceMs?: number;
   targetUrl?: string;
 }
 
@@ -31,6 +33,7 @@ export function EquipmentSearch({
   className,
   autoFocus = false,
   onSearchChange,
+  debounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
   targetUrl = "/equipment",
 }: EquipmentSearchProps) {
   const router = useRouter();
@@ -38,13 +41,26 @@ export function EquipmentSearch({
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPendingDebounce = () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     setValue(initialValue);
   }, [initialValue]);
 
+  useEffect(() => {
+    return () => clearPendingDebounce();
+  }, []);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    clearPendingDebounce();
     const query = value.trim();
     if (onSearchChange) {
       onSearchChange(query);
@@ -56,6 +72,7 @@ export function EquipmentSearch({
   };
 
   const handleClear = () => {
+    clearPendingDebounce();
     setValue("");
     if (onSearchChange) {
       onSearchChange("");
@@ -64,6 +81,7 @@ export function EquipmentSearch({
   };
 
   const handleSelectSuggestion = (suggestion: string) => {
+    clearPendingDebounce();
     setValue(suggestion);
     if (onSearchChange) {
       onSearchChange(suggestion);
@@ -106,9 +124,27 @@ export function EquipmentSearch({
           type="search"
           value={value}
           onChange={(e) => {
-            setValue(e.target.value);
+            const nextValue = e.target.value;
+            setValue(nextValue);
             if (onSearchChange) {
-              onSearchChange(e.target.value);
+              clearPendingDebounce();
+              if (!nextValue.trim()) {
+                onSearchChange("");
+              } else {
+                debounceTimerRef.current = setTimeout(() => {
+                  onSearchChange(nextValue);
+                }, debounceMs);
+              }
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              if (value.length > 0) {
+                e.preventDefault();
+                handleClear();
+              } else if (isFocused) {
+                setIsFocused(false);
+              }
             }
           }}
           onFocus={() => setIsFocused(true)}

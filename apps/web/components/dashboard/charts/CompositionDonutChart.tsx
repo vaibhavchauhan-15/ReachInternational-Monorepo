@@ -6,6 +6,8 @@ import {
   PieChart,
   Pie,
   Cell,
+  Sector,
+  type PieSectorShapeProps,
 } from "recharts";
 import { useReducedMotion } from "framer-motion";
 import type { DashboardSeriesItem, DashboardTimeframe } from "@reachinternational/types";
@@ -36,7 +38,7 @@ export interface CompositionDonutChartProps {
   height?: number;
 }
 
-export function CompositionDonutChart({
+export const CompositionDonutChart = React.memo(function CompositionDonutChart({
   items,
   byTimeframe,
   centerValue,
@@ -117,7 +119,7 @@ export function CompositionDonutChart({
         >
           <div
             ref={ringRef}
-            className="relative w-[160px] @[320px]:w-[144px] shrink-0"
+            className="relative w-[164px] @[320px]:w-[148px] shrink-0"
             style={{ height: resolvedHeight }}
           >
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -130,14 +132,92 @@ export function CompositionDonutChart({
                   cy="50%"
                   startAngle={90}
                   endAngle={-270}
-                  innerRadius="60%"
-                  outerRadius="86%"
+                  innerRadius="58%"
+                  outerRadius="81%"
                   paddingAngle={nonZeroSlices.length > 1 ? 2.5 : 0}
                   stroke="none"
                   isAnimationActive={!reduceMotion}
                   animationBegin={60}
                   animationDuration={560}
                   animationEasing="ease-out"
+                  shape={(shapeProps: PieSectorShapeProps) => {
+                    const {
+                      cx,
+                      cy,
+                      innerRadius: ir,
+                      outerRadius: or,
+                      startAngle,
+                      endAngle,
+                      cornerRadius,
+                      payload,
+                    } = shapeProps;
+                    const slice = payload as
+                      | { itemIndex?: number; tone?: keyof typeof CHART_TONE_COLOR }
+                      | undefined;
+                    const itemIndex = slice?.itemIndex;
+                    const toneColor =
+                      slice?.tone ? CHART_TONE_COLOR[slice.tone] : CHART_TONE_COLOR.primary;
+                    const isSelected = itemIndex !== undefined && activeIndex === itemIndex;
+                    const hasSelection = activeIndex !== null;
+
+                    if (isSelected) {
+                      return (
+                        <g
+                          data-pie-sector-state="selected"
+                          className="cursor-pointer outline-none"
+                          style={{
+                            filter: `drop-shadow(0 3px 8px color-mix(in srgb, ${toneColor} 34%, transparent))`,
+                          }}
+                        >
+                          {/* Outer semantic accent halo ring */}
+                          <Sector
+                            cx={cx}
+                            cy={cy}
+                            innerRadius={or + 4.5}
+                            outerRadius={or + 7.5}
+                            startAngle={startAngle}
+                            endAngle={endAngle}
+                            cornerRadius={2}
+                            fill={toneColor}
+                            fillOpacity={0.34}
+                            pointerEvents="none"
+                          />
+                          {/* Popped-out active category sector */}
+                          <Sector
+                            cx={cx}
+                            cy={cy}
+                            innerRadius={Math.max(ir - 1.5, 0)}
+                            outerRadius={or + 3.5}
+                            startAngle={startAngle}
+                            endAngle={endAngle}
+                            cornerRadius={3}
+                            fill={toneColor}
+                            fillOpacity={1}
+                            stroke="var(--color-canvas-elevated)"
+                            strokeWidth={1.75}
+                          />
+                        </g>
+                      );
+                    }
+
+                    return (
+                      <Sector
+                        cx={cx}
+                        cy={cy}
+                        innerRadius={ir}
+                        outerRadius={or}
+                        startAngle={startAngle}
+                        endAngle={endAngle}
+                        cornerRadius={cornerRadius ?? 2}
+                        fill={toneColor}
+                        fillOpacity={!hasSelection ? 1 : 0.34}
+                        stroke="none"
+                        data-pie-sector-state={hasSelection ? "dimmed" : "idle"}
+                        className="cursor-pointer outline-none"
+                        style={{ transition: "fill-opacity 150ms ease" }}
+                      />
+                    );
+                  }}
                   onMouseEnter={(_, sliceIdx) => {
                     const slice = nonZeroSlices[sliceIdx];
                     if (slice) showHover(slice.itemIndex, ringRef.current);
@@ -148,20 +228,13 @@ export function CompositionDonutChart({
                     if (slice) toggleTap(slice.itemIndex, ringRef.current);
                   }}
                 >
-                  {nonZeroSlices.map((slice) => {
-                    const isSelected = activeIndex === slice.itemIndex;
-                    const hasSelection = activeIndex !== null;
-                    return (
-                      <Cell
-                        key={slice.key}
-                        fill={CHART_TONE_COLOR[slice.tone]}
-                        fillOpacity={!hasSelection || isSelected ? 1 : 0.35}
-                        stroke={isSelected ? "var(--color-ink)" : "transparent"}
-                        strokeWidth={isSelected ? 2 : 0}
-                        className="cursor-pointer outline-none"
-                      />
-                    );
-                  })}
+                  {nonZeroSlices.map((slice) => (
+                    <Cell
+                      key={slice.key}
+                      fill={CHART_TONE_COLOR[slice.tone]}
+                      className="cursor-pointer outline-none"
+                    />
+                  ))}
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
@@ -210,19 +283,31 @@ export function CompositionDonutChart({
                   onFocus={() => showFocus(idx, ringRef.current)}
                   onBlur={hideFocus}
                   onClick={() => toggleTap(idx, ringRef.current)}
-                  className={`w-full min-h-[36px] sm:min-h-[26px] flex items-center justify-between gap-2 px-2 py-0.5 rounded-[var(--radius-sm)] border text-xs text-left transition-colors touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+                  className={`w-full min-h-[44px] sm:min-h-[28px] flex items-center justify-between gap-2 px-2 py-1 rounded-[var(--radius-sm)] border text-xs text-left transition-colors touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
                     isSelected
-                      ? "bg-[var(--color-hairline-soft)] border-[var(--color-ink)]/25"
+                      ? "bg-[var(--color-hairline-soft)]"
                       : "border-transparent hover:bg-[var(--color-hairline-soft)]/70"
                   } ${isDimmed ? "opacity-60" : "opacity-100"}`}
+                  style={
+                    isSelected
+                      ? {
+                          borderColor: `color-mix(in srgb, ${CHART_TONE_COLOR[item.tone]} 55%, transparent)`,
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       aria-hidden="true"
                       className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform ${
-                        isSelected ? "scale-125 ring-2 ring-[var(--color-ink)]/30" : ""
+                        isSelected ? "scale-125" : ""
                       }`}
-                      style={{ backgroundColor: CHART_TONE_COLOR[item.tone] }}
+                      style={{
+                        backgroundColor: CHART_TONE_COLOR[item.tone],
+                        boxShadow: isSelected
+                          ? `0 0 0 3px color-mix(in srgb, ${CHART_TONE_COLOR[item.tone]} 26%, transparent)`
+                          : undefined,
+                      }}
                     />
                     <span
                       className={`truncate ${
@@ -283,4 +368,4 @@ export function CompositionDonutChart({
       )}
     </ChartTransitionContainer>
   );
-}
+});

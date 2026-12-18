@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CompanyWithRfqStats } from "@/lib/queries/rfq";
 import { mergeCompanyAction } from "@/app/actions/rfq";
+import { Breadcrumb, FilterToolbar } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import {
   Building2,
   User,
-  Search,
   Merge,
   ChevronLeft,
   Mail,
@@ -17,6 +18,18 @@ import {
   AlertTriangle,
   Loader2,
 } from "lucide-react";
+
+function extractRfqCompanySearchFields(c: CompanyWithRfqStats) {
+  return [
+    c.name,
+    c.gstin,
+    c.city,
+    c.state_code,
+    c.primary_contact?.full_name,
+    c.primary_contact?.phone,
+    c.primary_contact?.email,
+  ];
+}
 
 interface ClientsDirectoryClientProps {
   companies: CompanyWithRfqStats[];
@@ -30,21 +43,19 @@ export function ClientsDirectoryClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [search, setSearch] = useState("");
   const [showMergeModal, setShowMergeModal] = useState(false);
   const [sourceCompanyId, setSourceCompanyId] = useState("");
   const [targetCompanyId, setTargetCompanyId] = useState("");
   const [mergeError, setMergeError] = useState<string | null>(null);
 
-  const filteredCompanies = companies.filter((c) => {
-    if (!search.trim()) return true;
-    const term = search.toLowerCase();
-    const nameMatch = c.name?.toLowerCase().includes(term);
-    const gstinMatch = c.gstin?.toLowerCase().includes(term);
-    const cityMatch = c.city?.toLowerCase().includes(term);
-    const contactMatch = c.primary_contact?.full_name?.toLowerCase().includes(term);
-    return nameMatch || gstinMatch || cityMatch || contactMatch;
+  const hybridClientSearch = useHybridSearch<CompanyWithRfqStats>({
+    baseItems: companies,
+    extractSearchFields: extractRfqCompanySearchFields,
+    getId: (c) => c.id,
+    skipServerWhenComplete: true,
   });
+
+  const filteredCompanies = hybridClientSearch.displayItems;
 
   const handleMerge = () => {
     if (!sourceCompanyId || !targetCompanyId) {
@@ -75,47 +86,58 @@ export function ClientsDirectoryClient({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/sales/rfq"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-              Client Companies & Accounts ({companies.length})
-            </h1>
-            <p className="text-xs text-neutral-500">
-              Directory of client organizations and key contact stakeholders established via RFQs.
-            </p>
-          </div>
-        </div>
-
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setShowMergeModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-          >
-            <Merge className="h-3.5 w-3.5 text-neutral-500" />
-            Merge Duplicate Companies
-          </button>
-        )}
-      </div>
-
-      {/* Search Input */}
-      <div className="relative">
-        <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
-        <input
-          type="text"
-          placeholder="Search companies by name, GSTIN, city, contact person..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full rounded-lg border border-neutral-200 bg-white py-2 pl-9 pr-3 text-xs text-neutral-900 shadow-2xs focus:border-sky-500 focus:outline-hidden dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+      <div className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "Quote Requests", href: "/admin/sales/rfq" },
+            { label: "Clients Directory" },
+          ]}
+          homeHref="/dashboard"
         />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/sales/rfq"
+              className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+                Client Companies & Accounts ({companies.length})
+              </h1>
+              <p className="text-xs text-neutral-500">
+                Directory of client organizations and key contact stakeholders established via RFQs.
+              </p>
+            </div>
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowMergeModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+            >
+              <Merge className="h-3.5 w-3.5 text-neutral-500" />
+              Merge Duplicate Companies
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Canonical Search Toolbar */}
+      <FilterToolbar
+        searchQuery={hybridClientSearch.searchQuery}
+        onSearchChange={hybridClientSearch.setSearchQuery}
+        placeholder="Search companies by name, GSTIN, city, contact person..."
+        searchStatusHint={
+          hybridClientSearch.isSearchActive
+            ? `${filteredCompanies.length} ${filteredCompanies.length === 1 ? "company" : "companies"}`
+            : undefined
+        }
+        activeFilterCount={hybridClientSearch.searchQuery.trim() ? 1 : 0}
+        onResetFilters={() => hybridClientSearch.resetSearch()}
+      />
 
       {/* Company Cards Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -1,13 +1,13 @@
 # Mobile Application Security Architecture — `apps/mobile`
 
-> **EXPO SDK 57 / REACT NATIVE 0.86 MOBILE SECURITY ARCHITECTURE & BOUNDARIES**  
+> **EXPO SDK 58 / REACT NATIVE 0.88 MOBILE SECURITY ARCHITECTURE & BOUNDARIES**  
 > *This document defines the native mobile security boundaries, hardware keystore integration, offline queue protections, deep link sanitization, and session handling for `apps/mobile`.*
 
 ---
 
 ## 1. Mobile Architecture Overview
 
-ReachInternational Mobile is built on **Expo SDK 57 (React Native 0.86)**:
+ReachInternational Mobile is built on **Expo SDK 58 (React Native 0.88)**:
 - **Routing**: Expo Router (file-based: `app/(app)` for protected, `app/(auth)` for public auth, root `_layout.tsx` with Supabase `onAuthStateChange` listener).
 - **Authentication & Keystore**: Uses `@supabase/supabase-js`. Tokens are encrypted in hardware via **`expo-secure-store`** backed by Android KeyStore / iOS Keychain.
 - **Server State**: Managed via TanStack Query (`@tanstack/react-query`) with 30s stale time and background refetching.

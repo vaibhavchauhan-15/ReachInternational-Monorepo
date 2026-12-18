@@ -34,6 +34,7 @@ import {
 import { AnimatedCounter } from "@/components/ui/Motion";
 import { getAttendanceSummaryAction, getAttendanceExportAction } from "@/app/actions/attendance";
 import type { AttendanceSummaryResult, AttendanceEmployee, AttendanceKpis } from "@/lib/data/attendance/attendance-summary";
+import { DEFAULT_SEARCH_DEBOUNCE_MS, mergeHybridSearchDisplay } from "@reachinternational/utils";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import type { UserRole } from "@reachinternational/types";
 import {
@@ -41,6 +42,29 @@ import {
   AttendanceDesktopTable,
   AttendanceMobileCard,
 } from "@/components/attendance";
+
+function useAbortableQuery() {
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, []);
+
+  const begin = useCallback(() => {
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seqId = ++seqRef.current;
+    return { controller, seqId };
+  }, []);
+
+  const isCurrent = useCallback((seqId: number) => seqId === seqRef.current, []);
+
+  return { begin, isCurrent };
+}
 
 interface AttendanceClientProps {
   initialData: AttendanceSummaryResult;
@@ -53,6 +77,10 @@ function formatMinutes(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function extractAttendanceSearchFields(emp: AttendanceEmployee) {
+  return [emp.full_name, emp.phone, emp.role, emp.city, emp.state, emp.status];
 }
 
 function getInitials(name: string): string {
@@ -78,9 +106,9 @@ export function AttendanceClient({
   const [activeMonth, setActiveMonth] = useState<string>(
     searchParams.get("month") || initialMonth
   );
-  const [searchQuery, setSearchQuery] = useState<string>(
-    searchParams.get("search") || ""
-  );
+  const initialUrlSearch = searchParams.get("search") || "";
+  const [searchQuery, setSearchQuery] = useState<string>(initialUrlSearch);
+  const [committedSearch, setCommittedSearch] = useState<string>(initialUrlSearch);
   const [statusFilter, setStatusFilter] = useState<string>(
     searchParams.get("status") || "all"
   );
@@ -122,6 +150,24 @@ export function AttendanceClient({
   );
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const { begin: beginAbortableQuery, isCurrent: isCurrentQuerySeq } =
+    useAbortableQuery();
+  const [seenAttendancePool, setSeenAttendancePool] = useState<AttendanceEmployee[]>(
+    initialData.rows || []
+  );
+
+  useEffect(() => {
+    if (!displayedRows.length) return;
+    setSeenAttendancePool((prev) => {
+      const map = new Map<string, AttendanceEmployee>();
+      for (const item of displayedRows) map.set(item.employee_id, item);
+      for (const item of prev) {
+        if (map.size >= 1000) break;
+        if (!map.has(item.employee_id)) map.set(item.employee_id, item);
+      }
+      return Array.from(map.values());
+    });
+  }, [displayedRows]);
 
   // Synchronize state when server props update
   useEffect(() => {
@@ -131,9 +177,9 @@ export function AttendanceClient({
     setScheduledDaysCount(initialData.scheduledDays || 0);
     setHasMore((initialData.rows?.length || 0) < (initialData.total || 0));
     setCurrentPageNum(initialPage);
-  }, [initialData, initialPage]);
+  }, [initialData, initialPage, initialUrlSearch]);
 
-  // Execute server query across the WHOLE database
+  // Execute abortable server query across the database
   const executeQuery = useCallback(
     async (params: {
       month?: string;
@@ -149,6 +195,17 @@ export function AttendanceClient({
       const targetOvertime = params.overtime !== undefined ? params.overtime : overtimeFilter;
       const targetState = params.state !== undefined ? params.state : stateFilter;
       const targetSortBy = params.sortBy !== undefined ? params.sortBy : sortByFilter;
+
+      if (
+        (params.month !== undefined && params.month !== activeMonth) ||
+        (params.status !== undefined && params.status !== statusFilter) ||
+        (params.overtime !== undefined && params.overtime !== overtimeFilter) ||
+        (params.state !== undefined && params.state !== stateFilter)
+      ) {
+        setSeenAttendancePool([]);
+      }
+
+      const { controller, seqId } = beginAbortableQuery();
 
       setIsQueryLoading(true);
       setLoadMoreError(null);
@@ -168,18 +225,36 @@ export function AttendanceClient({
 
       try {
         const [y, m] = targetMonth.split("-").map(Number);
-        const res = await getAttendanceSummaryAction(y, m, {
-          search: targetSearch.trim() || null,
-          status: targetStatus !== "all" ? targetStatus : null,
-          overtime: targetOvertime !== "all" ? targetOvertime : null,
-          state: targetState !== "all" ? targetState : null,
-          sortBy: targetSortBy !== "name_asc" ? targetSortBy : null,
-          page: 1,
-          pageSize: 25,
+        const apiParams = new URLSearchParams({
+          year: String(y),
+          month: String(m),
+          page: "1",
+          pageSize: "25",
+        });
+        if (targetSearch.trim()) apiParams.set("search", targetSearch.trim());
+        if (targetStatus && targetStatus !== "all") apiParams.set("status", targetStatus);
+        if (targetOvertime && targetOvertime !== "all") apiParams.set("overtime", targetOvertime);
+        if (targetState && targetState !== "all") apiParams.set("state", targetState);
+        if (targetSortBy && targetSortBy !== "name_asc") apiParams.set("sortBy", targetSortBy);
+
+        const response = await fetch(`/api/search/attendance?${apiParams.toString()}`, {
+          method: "GET",
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+          cache: "no-store",
         });
 
+        if (!response.ok) {
+          throw new Error(`Attendance search failed (${response.status})`);
+        }
+
+        const res = (await response.json()) as AttendanceSummaryResult;
+        if (controller.signal.aborted || !isCurrentQuerySeq(seqId)) return;
+
         if (res) {
-          setDisplayedRows(res.rows || []);
+          const nextRows = res.rows || [];
+          setDisplayedRows(nextRows);
+          setCommittedSearch(targetSearch.trim());
           setTotalCount(res.total || 0);
           setCurrentKpis(
             res.kpis || {
@@ -193,27 +268,58 @@ export function AttendanceClient({
           );
           setScheduledDaysCount(res.scheduledDays || 0);
           setCurrentPageNum(1);
-          setHasMore((res.rows?.length || 0) < (res.total || 0));
+          setHasMore(nextRows.length < (res.total || 0));
         }
-      } catch (err: any) {
-        console.error("Failed to query attendance:", err);
-        toast("error", err?.message || "Failed to load records");
+      } catch (err: unknown) {
+        const isAbort =
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError");
+        if (!isAbort && isCurrentQuerySeq(seqId)) {
+          console.error("Failed to query attendance:", err);
+          toast(
+            "error",
+            err instanceof Error ? err.message : "Failed to load records"
+          );
+        }
       } finally {
-        setIsQueryLoading(false);
+        if (!controller.signal.aborted && isCurrentQuerySeq(seqId)) {
+          setIsQueryLoading(false);
+        }
       }
     },
-    [activeMonth, searchQuery, statusFilter, overtimeFilter, stateFilter, sortByFilter, pathname, toast]
+    [
+      activeMonth,
+      searchQuery,
+      statusFilter,
+      overtimeFilter,
+      stateFilter,
+      sortByFilter,
+      pathname,
+      toast,
+      beginAbortableQuery,
+      isCurrentQuerySeq,
+    ]
   );
 
-  // Debounced search input handler (300ms)
+  // Hybrid debounced search input handler (0ms local match + 250ms abortable server sync)
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, []);
+
   const handleSearchChange = useCallback(
     (newQuery: string) => {
       setSearchQuery(newQuery);
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      if (!newQuery.trim()) {
+        executeQuery({ search: "" });
+        return;
+      }
       searchTimerRef.current = setTimeout(() => {
         executeQuery({ search: newQuery });
-      }, 300);
+      }, DEFAULT_SEARCH_DEBOUNCE_MS);
     },
     [executeQuery]
   );
@@ -273,6 +379,7 @@ export function AttendanceClient({
   const resetFilters = () => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     setSearchQuery("");
+    setCommittedSearch("");
     setStatusFilter("all");
     setOvertimeFilter("all");
     setStateFilter("all");
@@ -285,6 +392,41 @@ export function AttendanceClient({
       sortBy: "name_asc",
     });
   };
+
+  const hasServerSyncForCurrent =
+    searchQuery.trim().length > 0 &&
+    committedSearch.trim().toLowerCase() === searchQuery.trim().toLowerCase();
+
+  const hybridAttendance = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: searchQuery,
+        committedQuery: committedSearch,
+        baseItems: displayedRows,
+        cachedPool: seenAttendancePool,
+        serverItems: hasServerSyncForCurrent ? displayedRows : null,
+        serverQuery: hasServerSyncForCurrent ? committedSearch : null,
+        extractSearchFields: extractAttendanceSearchFields,
+        getId: (e) => e.employee_id,
+      }),
+    [searchQuery, committedSearch, displayedRows, seenAttendancePool, hasServerSyncForCurrent]
+  );
+
+  const renderedRows = hybridAttendance.displayItems;
+  const isTypingPendingSync =
+    hybridAttendance.isSearchActive && searchQuery.trim() !== committedSearch.trim();
+  const isAwaitingFirstSearchHit =
+    hybridAttendance.isSearchActive &&
+    renderedRows.length === 0 &&
+    (isQueryLoading || isTypingPendingSync);
+  const tableIsQueryLoading = hybridAttendance.isSearchActive
+    ? isAwaitingFirstSearchHit
+    : isQueryLoading;
+  const activeDisplayTotal = hasServerSyncForCurrent
+    ? totalCount
+    : hybridAttendance.isSearchActive
+    ? renderedRows.length
+    : totalCount;
 
   // Infinite Scroll Handler (Loads next 25-item chunk in the background)
   const isFetchingRef = useRef(false);
@@ -438,82 +580,79 @@ export function AttendanceClient({
   );
 
   // Active filter chips
-  const filterChips = useMemo(() => {
-    const chips = [];
-    if (statusFilter && statusFilter !== "all") {
-      const labelMap: Record<string, string> = {
-        present: "Present",
-        absent: "Absent",
-        half_day: "Half Day",
-        has_absences: "Has Absences",
-        perfect: "Perfect",
-      };
-      chips.push({
-        id: "status",
-        label: "Attendance",
-        valueLabel: labelMap[statusFilter] || statusFilter,
-        onRemove: () => handleStatusFilterChange("all"),
-      });
-    }
-    if (overtimeFilter && overtimeFilter !== "all") {
-      const labelMap: Record<string, string> = {
-        with_ot: "With Overtime",
-        no_ot: "No Overtime",
-      };
-      chips.push({
-        id: "overtime",
-        label: "Overtime",
-        valueLabel: labelMap[overtimeFilter] || overtimeFilter,
-        onRemove: () => handleOvertimeFilterChange("all"),
-      });
-    }
-    if (stateFilter && stateFilter !== "all") {
-      chips.push({
-        id: "state",
-        label: "State",
-        valueLabel: stateFilter,
-        onRemove: () => handleStateFilterChange("all"),
-      });
-    }
-    if (sortByFilter && sortByFilter !== "name_asc") {
-      const labelMap: Record<string, string> = {
-        name_desc: "Name (Z → A)",
-        present_desc: "Most Present",
-        absent_desc: "Most Absent",
-        worked_desc: "Most Worked",
-        ot_desc: "Most Overtime",
-      };
-      chips.push({
-        id: "sortBy",
-        label: "Sort",
-        valueLabel: labelMap[sortByFilter] || sortByFilter,
-        onRemove: () => handleSortByFilterChange("name_asc"),
-      });
-    }
-    if (searchQuery.trim()) {
-      chips.push({
-        id: "search",
-        label: "Search",
-        valueLabel: searchQuery.trim(),
-        onRemove: () => {
-          setSearchQuery("");
-          executeQuery({ search: "" });
-        },
-      });
-    }
-    return chips;
-  }, [
-    statusFilter,
-    overtimeFilter,
-    stateFilter,
-    sortByFilter,
-    searchQuery,
-    handleStatusFilterChange,
-    handleOvertimeFilterChange,
-    handleStateFilterChange,
-    handleSortByFilterChange,
-    executeQuery,
-  ]);
+  const filterChips = [
+    ...(statusFilter && statusFilter !== "all"
+      ? [
+          {
+            id: "status",
+            label: "Attendance",
+            valueLabel:
+              {
+                present: "Present",
+                absent: "Absent",
+                half_day: "Half Day",
+                has_absences: "Has Absences",
+                perfect: "Perfect",
+              }[statusFilter] || statusFilter,
+            onRemove: () => handleStatusFilterChange("all"),
+          },
+        ]
+      : []),
+    ...(overtimeFilter && overtimeFilter !== "all"
+      ? [
+          {
+            id: "overtime",
+            label: "Overtime",
+            valueLabel:
+              {
+                with_ot: "With Overtime",
+                no_ot: "No Overtime",
+              }[overtimeFilter] || overtimeFilter,
+            onRemove: () => handleOvertimeFilterChange("all"),
+          },
+        ]
+      : []),
+    ...(stateFilter && stateFilter !== "all"
+      ? [
+          {
+            id: "state",
+            label: "State",
+            valueLabel: stateFilter,
+            onRemove: () => handleStateFilterChange("all"),
+          },
+        ]
+      : []),
+    ...(sortByFilter && sortByFilter !== "name_asc"
+      ? [
+          {
+            id: "sortBy",
+            label: "Sort",
+            valueLabel:
+              {
+                name_desc: "Name (Z → A)",
+                present_desc: "Most Present",
+                absent_desc: "Most Absent",
+                worked_desc: "Most Worked",
+                ot_desc: "Most Overtime",
+              }[sortByFilter] || sortByFilter,
+            onRemove: () => handleSortByFilterChange("name_asc"),
+          },
+        ]
+      : []),
+    ...(searchQuery.trim()
+      ? [
+          {
+            id: "search",
+            label: "Search",
+            valueLabel: searchQuery.trim(),
+            onRemove: () => {
+              setSearchQuery("");
+              executeQuery({ search: "" });
+            },
+          },
+        ]
+      : []),
+  ];
 
   // Full-month unpaginated CSV export across whole dataset
   const handleExportCSV = useCallback(async () => {
@@ -668,12 +807,20 @@ export function AttendanceClient({
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
           onSubmitSearch={handleSearchSubmit}
+          isLoading={isQueryLoading}
+          searchStatusHint={
+            hybridAttendance.isSearchActive
+              ? isQueryLoading
+                ? "Syncing..."
+                : `${activeDisplayTotal} ${activeDisplayTotal === 1 ? "match" : "matches"}`
+              : undefined
+          }
           placeholder="Search by employee name, phone, or location..."
           activeFilterCount={activeFilterCount}
           onResetFilters={resetFilters}
           actions={
             <div className="text-xs text-[var(--color-mute)] px-2 whitespace-nowrap hidden sm:block">
-              {totalCount} employee{totalCount !== 1 ? "s" : ""}
+              {activeDisplayTotal} employee{activeDisplayTotal !== 1 ? "s" : ""}
             </div>
           }
         >
@@ -714,12 +861,12 @@ export function AttendanceClient({
 
       {/* 5. Desktop High-Density Table */}
       <AttendanceDesktopTable
-        displayedRows={displayedRows}
-        isQueryLoading={isQueryLoading}
-        hasMore={hasMore}
+        displayedRows={renderedRows}
+        isQueryLoading={tableIsQueryLoading}
+        hasMore={hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore}
         isLoadingMore={isLoadingMore}
         loadMoreError={loadMoreError}
-        totalCount={totalCount}
+        totalCount={activeDisplayTotal}
         activeMonth={activeMonth}
         searchQuery={searchQuery}
         statusFilter={statusFilter}
@@ -733,9 +880,9 @@ export function AttendanceClient({
 
       {/* 6. Mobile Touch Cards View (≤640px) */}
       <div className="block md:hidden space-y-3">
-        {isQueryLoading ? (
+        {tableIsQueryLoading ? (
           <AttendanceMobileCardSkeleton count={4} />
-        ) : displayedRows.length === 0 ? (
+        ) : renderedRows.length === 0 ? (
           <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-6">
             <EmptyState
               icon={<AnimatedCalendarCheck size={28} />}
@@ -752,7 +899,7 @@ export function AttendanceClient({
           </div>
         ) : (
           <>
-            {displayedRows.map((emp) => (
+            {renderedRows.map((emp) => (
               <AttendanceMobileCard
                 key={emp.employee_id}
                 emp={emp}
@@ -762,7 +909,7 @@ export function AttendanceClient({
             ))}
 
             {/* Infinite Scroll Mobile Sentinel */}
-            {hasMore && (
+            {(hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore) && (
               <div ref={mobileSentinelRef} className="py-2">
                 {isLoadingMore && <AttendanceMobileCardSkeleton count={2} />}
                 {loadMoreError && (
@@ -780,10 +927,10 @@ export function AttendanceClient({
               </div>
             )}
 
-            {!isQueryLoading && !hasMore && displayedRows.length > 0 && (
+            {!tableIsQueryLoading && !hasMore && renderedRows.length > 0 && (
               <div className="py-4 text-center text-xs text-[var(--color-mute)] flex items-center justify-center gap-3 select-none">
                 <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
-                <span className="font-medium">All {totalCount} attendance records loaded</span>
+                <span className="font-medium">All {activeDisplayTotal} attendance records loaded</span>
                 <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
               </div>
             )}

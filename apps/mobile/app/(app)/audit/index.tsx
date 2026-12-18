@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { formatDateTime } from '@reachinternational/utils';
+import { DEFAULT_SEARCH_DEBOUNCE_MS, formatDateTime } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -80,6 +81,20 @@ function getSeverityBadgeVariant(severity?: string | null): 'info' | 'warning' |
   return 'neutral';
 }
 
+function extractAuditSearchFields(item: AuditLogItem) {
+  return [
+    item.action,
+    item.category,
+    item.severity,
+    item.actor_name,
+    item.actor_role,
+    item.entity_type,
+    item.entity_id,
+    item.entity_name,
+    item.ip_address,
+  ];
+}
+
 export default function AuditIndexScreen() {
   const router = useRouter();
   const { theme } = useTheme();
@@ -91,11 +106,19 @@ export default function AuditIndexScreen() {
 
   const [activeTab, setActiveTab] = useState<AuditTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [severity, setSeverity] = useState('all');
   const [actorRole, setActorRole] = useState('all');
   const [dateRange, setDateRange] = useState<AuditDateRange>('all');
   const [sortOrder, setSortOrder] = useState<AuditSortOrder>('newest');
   const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const {
     data: countsData,
@@ -108,6 +131,7 @@ export default function AuditIndexScreen() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -115,7 +139,7 @@ export default function AuditIndexScreen() {
     refetch,
   } = useAuditLogsInfinite({
     tab: activeTab,
-    search: searchQuery,
+    search: debouncedSearchQuery,
     severity,
     actorRole,
     dateRange,
@@ -127,7 +151,30 @@ export default function AuditIndexScreen() {
     () => (data?.pages || []).flatMap((p) => p.items),
     [data]
   );
-  const totalCount = data?.pages?.[0]?.total ?? 0;
+
+  const auditScopeKey = `${activeTab}:${severity}:${actorRole}:${dateRange}:${sortOrder}`;
+
+  const hybridAuditSearch = useHybridSearch<AuditLogItem>({
+    searchQuery,
+    committedQuery: debouncedSearchQuery,
+    baseItems: logs,
+    filterKey: auditScopeKey,
+    serverItems: debouncedSearchQuery.trim() ? logs : null,
+    serverQuery: data?.pages?.[0]?.searchQuery ?? '',
+    isPlaceholderData,
+    isFetching,
+    extractSearchFields: extractAuditSearchFields,
+    getId: (l) => l.id,
+  });
+
+  const displayedLogs = hybridAuditSearch.displayItems;
+  const totalCount = hybridAuditSearch.isSearchActive
+    ? hybridAuditSearch.isShowingServerResults
+      ? data?.pages?.[0]?.total ?? displayedLogs.length
+      : displayedLogs.length
+    : data?.pages?.[0]?.total ?? 0;
+  const showAuditSkeleton =
+    (isLoading && displayedLogs.length === 0) || hybridAuditSearch.isAwaitingServerFirstHit;
 
   const handleRefresh = async () => {
     await Promise.all([refetchCounts(), refetch()]);
@@ -245,7 +292,7 @@ export default function AuditIndexScreen() {
         showFilterToggle={true}
         isFilterOpen={filterOpen}
         onToggleFilter={() => setFilterOpen(true)}
-        isLoading={isFetching && logs.length > 0}
+        isLoading={hybridAuditSearch.isSyncing}
       />
     </View>
   );
@@ -271,7 +318,7 @@ export default function AuditIndexScreen() {
         />
       </CollapsibleTopChrome>
 
-      {error && logs.length === 0 ? (
+      {error && displayedLogs.length === 0 && !hybridAuditSearch.isAwaitingServerFirstHit ? (
         <View style={[styles.errorWrap, { paddingTop: chrome.topInset + spacingNumeric.sm }]}>
           {controlsSection}
           <ErrorState error={error} onRetry={handleRefresh} />
@@ -279,7 +326,7 @@ export default function AuditIndexScreen() {
       ) : (
         <ScrollAreaFlatList<AuditLogItem>
           chrome={chrome}
-          data={isLoading && logs.length === 0 ? [] : logs}
+          data={showAuditSkeleton ? [] : displayedLogs}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={controlsSection}
           contentContainerStyle={[
@@ -300,7 +347,7 @@ export default function AuditIndexScreen() {
             />
           }
           ListEmptyComponent={
-            isLoading ? (
+            showAuditSkeleton ? (
               <View style={styles.skeletonList}>
                 {[0, 1, 2, 3, 4].map((idx) => (
                   <Skeleton key={idx} height={116} borderRadius={radiusNumeric.lg} />

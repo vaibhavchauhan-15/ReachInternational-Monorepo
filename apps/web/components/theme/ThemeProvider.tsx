@@ -2,6 +2,8 @@
 
 import React, { useEffect, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { attachWebHapticsRuntime } from "@/lib/haptics";
+import { ensureWebPreferencesInitialized } from "@/lib/preferences/storage";
 
 export type Theme = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -392,6 +394,8 @@ function getServerResolvedSnapshot(): ResolvedTheme {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     ensureStoreInitialized();
+    ensureWebPreferencesInitialized();
+    return attachWebHapticsRuntime();
   }, []);
 
   return <>{children}</>;

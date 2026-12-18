@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
 import { Pressable } from '../../ui/touch/Pressable';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import type { DashboardSeriesItem, DashboardTimeframe } from '@reachinternational/types';
 import { allocatePercentagesTo100, formatChartNumber } from '@reachinternational/utils';
@@ -19,10 +19,11 @@ import {
   getTimeframeEmptyHint,
   resolveChartToneColor,
   useAnalyticsTimeframe,
-  useAnimatedChartNumber,
 } from './chartTheme';
+import { AnimatedChartText } from './AnimatedChartText';
 import { useDashboardBreakpoints } from '../../../lib/hooks/useDashboardBreakpoints';
 import { haptics } from '../../../lib/haptics';
+import { withAlpha } from '../../../lib/theming/tone';
 import { ChartTransition } from './ChartTransition';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -38,7 +39,7 @@ const AnimatedSegmentCircle: React.FC<{
   dashOffset: number;
   opacity: number;
   progress: SharedValue<number>;
-}> = ({
+}> = React.memo(({
   cx,
   cy,
   r,
@@ -72,7 +73,7 @@ const AnimatedSegmentCircle: React.FC<{
       animatedProps={animatedProps}
     />
   );
-};
+});
 
 export interface CompositionDonutChartProps {
   items: DashboardSeriesItem[];
@@ -83,7 +84,7 @@ export interface CompositionDonutChartProps {
   size?: number;
 }
 
-export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
+export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React.memo(({
   items,
   byTimeframe,
   centerValue,
@@ -91,7 +92,7 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
   centerLabel = 'TOTAL',
   size = 136,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const { isMobile } = useDashboardBreakpoints();
   const timeframe = useAnalyticsTimeframe();
   const sweepProgress = useSharedValue(0);
@@ -104,11 +105,6 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
     .map((item, idx) => ({ ...item, itemIndex: idx }))
     .filter((item) => item.value > 0);
   const resolvedCenter = centerByTimeframe?.[timeframe] ?? (byTimeframe ? total : centerValue ?? total);
-  const animatedCenter = useAnimatedChartNumber(
-    typeof resolvedCenter === 'number' ? resolvedCenter : 0,
-    `${timeframe}-${String(resolvedCenter)}`,
-    { durationMs: 540 }
-  );
 
   useEffect(() => {
     setSelectedIdx(null);
@@ -127,15 +123,15 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
           style={[
             styles.emptyBox,
             {
-              borderColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvas,
+              borderColor: colors.hairline,
+              backgroundColor: colors.canvas,
             },
           ]}
         >
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.body }}>
+          <Text variant="caption" weight="medium" style={{ color: colors.body }}>
             No distribution records for {getTimeframeEmptyHint(timeframe)}
           </Text>
-          <Text variant="micro" style={{ color: theme.colors.mute }}>
+          <Text variant="micro" style={{ color: colors.mute }}>
             Breakdown slices populate as records become active.
           </Text>
         </View>
@@ -146,16 +142,56 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
   const activeItem = selectedIdx !== null && selectedIdx < activeItems.length ? activeItems[selectedIdx] : null;
   const activePct = selectedIdx !== null ? percentages[selectedIdx] ?? 0 : 0;
 
-  const strokeWidth = 18;
-  const radius = (size - strokeWidth) / 2;
+  const strokeWidth = 17;
+  const radius = (size - strokeWidth - 14) / 2;
   const circumference = 2 * Math.PI * radius;
   const gapAngle = nonZero.length > 1 ? 2.5 : 0;
   let cumulativeRatio = 0;
 
+  const handleRingPress = (e: GestureResponderEvent) => {
+    const native = e.nativeEvent as GestureResponderEvent['nativeEvent'] & {
+      offsetX?: number;
+      offsetY?: number;
+    };
+    const locX = native.locationX ?? native.offsetX;
+    const locY = native.locationY ?? native.offsetY;
+    if (typeof locX !== 'number' || typeof locY !== 'number' || total <= 0) return;
+    const dx = locX - size / 2;
+    const dy = locY - size / 2;
+    const dist = Math.hypot(dx, dy);
+    if (dist < radius - strokeWidth) return;
+    // Clockwise angle starting from 12 o'clock (-90deg)
+    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const clockwiseFromTop = (deg + 90 + 360) % 360;
+    const targetRatio = clockwiseFromTop / 360;
+    let running = 0;
+    for (const slice of nonZero) {
+      const r = slice.value / total;
+      if (targetRatio >= running && targetRatio <= running + r + 0.0001) {
+        setSelectedIdx((prev) => (prev === slice.itemIndex ? null : slice.itemIndex));
+        try {
+          haptics.tap();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      running += r;
+    }
+  };
+
   return (
     <ChartTransition transitionKey={timeframe}>
       <View style={[styles.container, !isMobile && styles.containerRow]}>
-        <View style={[styles.ringWrapper, { width: size, height: size }]}>
+        <Pressable
+          variant="ghost"
+          activeOpacity={1}
+          pressScale={1}
+          onPress={handleRingPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${centerLabel} breakdown chart`}
+          style={[styles.ringWrapper, { width: size, height: size }]}
+        >
           <Svg width={size} height={size}>
             <G rotation={-90} origin={`${size / 2}, ${size / 2}`}>
               <Circle
@@ -163,7 +199,7 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
                 cy={size / 2}
                 r={radius}
                 fill="none"
-                stroke={theme.colors.hairlineSoft}
+                stroke={colors.hairlineSoft}
                 strokeWidth={strokeWidth}
               />
               {nonZero.map((item) => {
@@ -172,39 +208,79 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
                 const dashOffset = -cumulativeRatio * circumference;
                 cumulativeRatio += ratio;
                 const isSelected = selectedIdx === item.itemIndex;
-                const opacity = selectedIdx === null || isSelected ? 1 : 0.35;
+                const opacity = selectedIdx === null || isSelected ? 1 : 0.34;
+                const toneColor = resolveChartToneColor(item.tone, colors);
                 return (
-                  <AnimatedSegmentCircle
-                    key={item.key}
-                    cx={size / 2}
-                    cy={size / 2}
-                    r={radius}
-                    stroke={resolveChartToneColor(item.tone, theme.colors)}
-                    strokeWidth={isSelected ? strokeWidth + 2 : strokeWidth}
-                    targetSegLen={segLen}
-                    circumference={circumference}
-                    dashOffset={dashOffset}
-                    opacity={opacity}
-                    progress={sweepProgress}
-                  />
+                  <React.Fragment key={item.key}>
+                    {isSelected ? (
+                      <>
+                        <AnimatedSegmentCircle
+                          cx={size / 2}
+                          cy={size / 2}
+                          r={radius + strokeWidth / 2 + 4}
+                          stroke={toneColor}
+                          strokeWidth={3}
+                          targetSegLen={segLen * ((radius + strokeWidth / 2 + 4) / radius)}
+                          circumference={2 * Math.PI * (radius + strokeWidth / 2 + 4)}
+                          dashOffset={dashOffset * ((radius + strokeWidth / 2 + 4) / radius)}
+                          opacity={0.35}
+                          progress={sweepProgress}
+                        />
+                        <AnimatedSegmentCircle
+                          cx={size / 2}
+                          cy={size / 2}
+                          r={radius}
+                          stroke={colors.canvasElevated}
+                          strokeWidth={strokeWidth + 5}
+                          targetSegLen={segLen}
+                          circumference={circumference}
+                          dashOffset={dashOffset}
+                          opacity={1}
+                          progress={sweepProgress}
+                        />
+                      </>
+                    ) : null}
+                    <AnimatedSegmentCircle
+                      cx={size / 2}
+                      cy={size / 2}
+                      r={radius}
+                      stroke={toneColor}
+                      strokeWidth={isSelected ? strokeWidth + 2 : strokeWidth}
+                      targetSegLen={segLen}
+                      circumference={circumference}
+                      dashOffset={dashOffset}
+                      opacity={opacity}
+                      progress={sweepProgress}
+                    />
+                  </React.Fragment>
                 );
               })}
             </G>
           </Svg>
 
-          <View style={styles.centerOverlay}>
-            <Text variant="title" weight="bold" style={[styles.centerValue, { color: theme.colors.ink }]}>
-              {activeItem
-                ? formatChartNumber(activeItem.value, 0)
-                : typeof resolvedCenter === 'number'
-                ? formatChartNumber(animatedCenter, 0)
-                : resolvedCenter}
-            </Text>
-            <Text variant="micro" style={[styles.centerLabel, { color: theme.colors.mute }]}>
+          <View style={styles.centerOverlay} pointerEvents="none">
+            {activeItem ? (
+              <Text variant="title" weight="bold" style={[styles.centerValue, { color: colors.ink }]}>
+                {formatChartNumber(activeItem.value, 0)}
+              </Text>
+            ) : typeof resolvedCenter === 'number' ? (
+              <AnimatedChartText
+                value={resolvedCenter}
+                resetKey={`${timeframe}-${String(resolvedCenter)}`}
+                variant="title"
+                weight="bold"
+                style={[styles.centerValue, { color: colors.ink }]}
+              />
+            ) : (
+              <Text variant="title" weight="bold" style={[styles.centerValue, { color: colors.ink }]}>
+                {resolvedCenter}
+              </Text>
+            )}
+            <Text variant="micro" style={[styles.centerLabel, { color: colors.mute }]}>
               {activeItem ? `${activePct}%` : centerLabel}
             </Text>
           </View>
-        </View>
+        </Pressable>
 
         <View style={styles.legendList}>
           {activeItems.map((item, idx) => {
@@ -227,9 +303,10 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
                 accessibilityLabel={`${item.label}: ${item.value} (${pct}%)`}
                 style={[
                   styles.legendRow,
+                  isMobile && styles.legendRowMobile,
                   isSelected && {
-                    backgroundColor: theme.colors.hairlineSoft,
-                    borderColor: theme.colors.hairline,
+                    backgroundColor: colors.hairlineSoft,
+                    borderColor: withAlpha(resolveChartToneColor(item.tone, colors), 0.55),
                   },
                 ]}
               >
@@ -237,13 +314,13 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
                   <View
                     style={[
                       styles.legendDot,
-                      { backgroundColor: resolveChartToneColor(item.tone, theme.colors) },
+                      { backgroundColor: resolveChartToneColor(item.tone, colors) },
                     ]}
                   />
                   <Text
                     variant="caption"
                     weight={isSelected ? 'semibold' : 'normal'}
-                    style={[styles.legendName, { color: isSelected ? theme.colors.ink : theme.colors.body }]}
+                    style={[styles.legendName, { color: isSelected ? colors.ink : colors.body }]}
                     numberOfLines={1}
                   >
                     {item.label}
@@ -253,11 +330,11 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
                   <Text
                     variant="mono"
                     weight="semibold"
-                    style={[styles.tabularText, { color: theme.colors.ink }]}
+                    style={[styles.tabularText, { color: colors.ink }]}
                   >
                     {formatChartNumber(item.value, 0)}
                   </Text>
-                  <Text variant="micro" style={[styles.pctText, { color: theme.colors.mute }]}>
+                  <Text variant="micro" style={[styles.pctText, { color: colors.mute }]}>
                     {pct}%
                   </Text>
                 </View>
@@ -268,7 +345,7 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = ({
       </View>
     </ChartTransition>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -312,12 +389,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacingNumeric.xs,
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: 6,
     paddingVertical: 4,
     borderRadius: radiusNumeric.sm,
     borderWidth: 1,
     borderColor: 'transparent',
+  },
+  legendRowMobile: {
+    minHeight: 44,
   },
   legendLeft: {
     flexDirection: 'row',

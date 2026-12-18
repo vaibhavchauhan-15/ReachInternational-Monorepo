@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 import { getAppUrl, getSupabaseUrl } from "../lib/env";
 
 // App Version
-export const SHELL_VERSION = "1.0.0";
+export const SHELL_VERSION = "1.6.0";
 export const SHELL_USER_AGENT_SUFFIX = `ReachInternationalApp/${SHELL_VERSION} (${Platform.OS}; MobileShell)`;
 
 /**

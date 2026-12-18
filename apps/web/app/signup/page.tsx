@@ -5,8 +5,8 @@ import { useFormDraft, saveFileDraft, removeFileDraft, readFileDraft, clearFileD
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Info, FileText, X, Loader2, RefreshCw, FileCheck2, CheckCircle2, AlertCircle } from "lucide-react";
-import { useSignupDocumentUploads, type DocumentUploadSlot } from "@/lib/hooks/useSignupDocumentUploads";
+import { Info, Check, CheckCircle2, AlertCircle, ArrowLeft } from "lucide-react";
+import { useSignupDocumentUploads } from "@/lib/hooks/useSignupDocumentUploads";
 import type { DocType } from "@reachinternational/utils";
 import { DocumentUploadCard } from "@/components/documents/DocumentUploadCard";
 import {
@@ -14,11 +14,8 @@ import {
   AnimatedLock,
   AnimatedUser,
   AnimatedPhone,
-  AnimatedMapPin,
   AnimatedShieldCheck,
   AnimatedCreditCard,
-  AnimatedClock,
-  AnimatedUpload,
   AnimatedBuilding2,
   AnimatedBriefcase,
 } from "@/components/ui/animated-icons";
@@ -35,9 +32,9 @@ import {
 } from "@reachinternational/validation";
 import { useRouter } from "next/navigation";
 import {
-  Button,
   Input,
   Alert,
+  Breadcrumb,
   SearchableSelect,
   CustomTimePicker,
   ReachInternationalLogo,
@@ -56,7 +53,6 @@ import {
   validateBankAccountNumber,
   validateIfscCode,
   formatIfscCode,
-  INDIAN_STATES,
   getStateById,
   computeShiftTiming,
   MACHINE_CATEGORY_SELECT_OPTIONS,
@@ -65,16 +61,11 @@ import {
 } from "@reachinternational/utils";
 
 const signupRoleOptions: SelectOption[] = [
-  { value: "manager", label: "Manager" },
-  { value: "supervisor", label: "Supervisor" },
-  { value: "hr", label: "HR" },
   { value: "operator", label: "Operator" },
+  { value: "supervisor", label: "Supervisor" },
+  { value: "manager", label: "Manager" },
+  { value: "hr", label: "HR" },
 ];
-
-const stateSelectOptions: SelectOption[] = INDIAN_STATES.map((s) => ({
-  value: String(s.id),
-  label: s.name,
-}));
 
 // Allowlist for draft persistence — passwords are strictly excluded for security
 const DRAFT_FIELDS = [
@@ -377,11 +368,55 @@ export default function SignupPage() {
 
   const passwordsMatch = useMemo(() => {
     return Boolean(
-      formValues.password &&
-      formValues.confirm_password &&
+      formValues.password.length >= 8 &&
+      formValues.confirm_password.length >= 8 &&
       formValues.password === formValues.confirm_password
     );
   }, [formValues.password, formValues.confirm_password]);
+
+  const passwordMetrics = useMemo(() => {
+    const pw = formValues.password;
+    const hasMinLen = pw.length >= 8;
+    const hasUpper = /[A-Z]/.test(pw);
+    const hasLower = /[a-z]/.test(pw);
+    const hasNum = /\d/.test(pw);
+    const hasSpecial = /[^A-Za-z0-9]/.test(pw);
+
+    let score = 0;
+    if (pw.length > 0) {
+      if (hasMinLen) score += 1;
+      if (hasUpper && hasLower) score += 1;
+      if (hasNum) score += 1;
+      if (hasSpecial) score += 1;
+    }
+
+    let strengthLabel = "Weak";
+    let barColor = "bg-rose-500";
+    let labelColor = "text-rose-600 dark:text-rose-400";
+    if (score >= 4) {
+      strengthLabel = "Strong";
+      barColor = "bg-emerald-500";
+      labelColor = "text-emerald-600 dark:text-emerald-400";
+    } else if (score === 3) {
+      strengthLabel = "Good";
+      barColor = "bg-sky-500";
+      labelColor = "text-sky-600 dark:text-sky-400";
+    } else if (score === 2) {
+      strengthLabel = "Fair";
+      barColor = "bg-amber-500";
+      labelColor = "text-amber-600 dark:text-amber-400";
+    }
+
+    return {
+      score,
+      strengthLabel,
+      barColor,
+      labelColor,
+      hasMinLen,
+      hasUpperLower: hasUpper && hasLower,
+      hasNum,
+    };
+  }, [formValues.password]);
 
   const isAllMandatoryFilled = useMemo(() => {
     return (
@@ -1024,33 +1059,55 @@ export default function SignupPage() {
           Right: Dedicated Registration Workspace (60% width on desktop)
           Clean floating card, responsive single-focus view on mobile
           ============================================================ */}
-      <div className="relative flex-1 lg:w-[60%] w-full min-h-screen lg:h-full flex flex-col justify-between items-center px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-3.5 xl:px-10 xl:py-4 overflow-y-auto bg-[var(--color-canvas)]">
+      <div className="relative flex-1 lg:w-[60%] w-full min-h-screen lg:h-full flex flex-col justify-between items-center px-4 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-6 xl:px-10 xl:py-8 overflow-y-auto bg-[var(--color-canvas)]">
         {/* Top Spacer for balanced desktop vertical distribution */}
         <div className="hidden lg:block w-full h-1 shrink-0" />
-        <div className="w-full flex items-center justify-center my-auto py-1 sm:py-1.5">
+        <div className="w-full flex items-center justify-center my-auto py-1 sm:py-2">
           <motion.div
             initial={{ opacity: 0, y: 8, scale: 0.99 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-xl lg:max-w-2xl bg-[var(--color-canvas-elevated)] rounded-2xl border border-[var(--color-hairline)] p-4 sm:p-5 lg:p-5.5 shadow-2xl text-[var(--color-ink)] relative overflow-hidden"
+            className="w-full max-w-xl lg:max-w-2xl bg-[var(--color-canvas-elevated)] rounded-2xl border border-[var(--color-hairline)] p-5 sm:p-7 lg:p-8 shadow-[var(--shadow-floating)] text-[var(--color-ink)] relative overflow-hidden"
           >
+            {/* Desktop & Tablet Breadcrumb */}
+            <Breadcrumb
+              items={[
+                { label: "Sign In", href: "/login" },
+                { label: "Create Account" },
+              ]}
+              homeHref="/"
+              className="mb-4"
+            />
+
+            {/* Mobile Only: Back to Sign In */}
+            <Link
+              href="/login"
+              className="inline-flex md:hidden items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors mb-4 group"
+            >
+              <ArrowLeft size={14} className="transition-transform group-hover:-translate-x-0.5" />
+              <span>Back to sign in</span>
+            </Link>
+
             {/* Mobile Only: Top Header Logo */}
-            <div className="flex lg:hidden flex-col items-center justify-center mb-2.5 sm:mb-3">
+            <div className="flex lg:hidden flex-col items-center justify-center mb-4">
               <Link href="/" className="flex items-center group focus:outline-none" aria-label="Reach International">
                 <ReachInternationalLogo variant="full" size={26} />
               </Link>
             </div>
 
-            {/* Card Header — Clean title */}
-            <div className="mb-3 sm:mb-3.5">
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-ink)]">
+            {/* Card Header */}
+            <div className="mb-5">
+              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
                 Create an account
               </h2>
+              <p className="text-xs sm:text-[13px] text-[var(--color-mute)] mt-1">
+                Enter your details to request platform access
+              </p>
             </div>
 
             {/* Global Error Banner */}
             {state.error && Object.keys(fieldErrors).length === 0 && (
-              <div className="mb-3">
+              <div className="mb-4">
                 <Alert
                   variant="error"
                   onDismiss={() => setState((prev) => ({ ...prev, error: undefined }))}
@@ -1062,7 +1119,7 @@ export default function SignupPage() {
 
             {/* Draft Restored Notice */}
             {restoredAt && !draftDismissed && (
-              <div className="mb-3">
+              <div className="mb-4">
                 <Alert
                   variant="info"
                   onDismiss={() => setDraftDismissed(true)}
@@ -1070,7 +1127,7 @@ export default function SignupPage() {
                     <button
                       type="button"
                       onClick={handleStartFresh}
-                      className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
                     >
                       Start fresh
                     </button>
@@ -1082,54 +1139,88 @@ export default function SignupPage() {
             )}
 
             {/* Registration Progress Stepper */}
-            <div className="mb-3.5 p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]/80">
+            <div className="mb-5 p-3 sm:p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-ink)]">
-                  Registration Progress
+                <span className="text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--color-mute)]">
+                  Setup Progress
                 </span>
-                <span className="text-[11px] font-medium text-[var(--color-mute)]">
-                  {completedSectionsCount} of 6 steps completed ({progressPercent}%)
+                <span
+                  className={`text-[11px] font-mono font-medium tabular-nums ${
+                    completedSectionsCount === 6
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-sky-600 dark:text-sky-400"
+                  }`}
+                >
+                  {completedSectionsCount}/6 completed ({progressPercent}%)
                 </span>
               </div>
               {/* Progress Bar Track */}
-              <div className="w-full h-1.5 rounded-full bg-[var(--color-hairline)] overflow-hidden mb-2.5">
+              <div className="w-full h-1 rounded-full bg-[var(--color-hairline)] overflow-hidden mb-2.5">
                 <motion.div
-                  className="h-full bg-emerald-500 rounded-full"
+                  className={`h-full rounded-full transition-colors ${
+                    completedSectionsCount === 6 ? "bg-emerald-500" : "bg-[var(--color-primary)]"
+                  }`}
                   initial={{ width: 0 }}
                   animate={{ width: `${progressPercent}%` }}
                   transition={{ duration: 0.3, ease: "easeOut" }}
                 />
               </div>
-              {/* Quick Section Jump Chips */}
-              <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
-                {[
-                  { num: 1, label: "Role", done: section1Complete },
-                  { num: 2, label: "Shift", done: section2Complete },
-                  { num: 3, label: "Address", done: section3Complete },
-                  { num: 4, label: "Bank", done: section4Complete },
-                  { num: 5, label: "ID", done: section5Complete },
-                  { num: 6, label: "Login", done: section6Complete },
-                ].map((step) => (
-                  <button
-                    key={step.num}
-                    type="button"
-                    onClick={() => scrollToSection(step.num)}
-                    className={`flex items-center justify-center gap-1 py-1 px-1 rounded-md text-[10px] sm:text-[11px] font-semibold border transition-all cursor-pointer ${
-                      step.done
-                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15"
-                        : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-mute)] hover:border-[var(--color-hairline-hover)] hover:text-[var(--color-ink)]"
-                    }`}
-                    title={`Jump to step ${step.num}: ${step.label}`}
-                  >
-                    <span>{step.done ? "✓" : step.num}</span>
-                    <span className="truncate hidden sm:inline">{step.label}</span>
-                  </button>
-                ))}
-              </div>
+              {/* Quick Section Jump Pills */}
+              {(() => {
+                const signupSteps = [
+                  { num: 1, label: "Account", title: "Account & Role", done: section1Complete },
+                  { num: 2, label: "Shift", title: "Work Shift Schedule", done: section2Complete },
+                  { num: 3, label: "Address", title: "Address Details", done: section3Complete },
+                  { num: 4, label: "Bank", title: "Banking Details", done: section4Complete },
+                  { num: 5, label: "ID", title: "Identity Verification", done: section5Complete },
+                  { num: 6, label: "Security", title: "Security Credentials", done: section6Complete },
+                ];
+                const currentActiveStep = signupSteps.find((s) => !s.done)?.num ?? 6;
+                const activeStepInfo = signupSteps.find((s) => s.num === currentActiveStep);
+
+                return (
+                  <>
+                    <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
+                      {signupSteps.map((step) => {
+                        const isActiveStep = !step.done && step.num === currentActiveStep;
+                        return (
+                          <button
+                            key={step.num}
+                            type="button"
+                            onClick={() => scrollToSection(step.num)}
+                            className={`flex items-center justify-center gap-1 min-h-[36px] py-1 px-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                              step.done
+                                ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
+                                : isActiveStep
+                                ? "bg-sky-500/10 border-sky-500/35 text-sky-700 dark:text-sky-300 font-semibold"
+                                : "bg-[var(--color-hairline-soft)] border-[var(--color-hairline)] text-[var(--color-mute)] hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)]"
+                            }`}
+                            title={`Jump to step ${step.num}: ${step.title}`}
+                          >
+                            {step.done ? (
+                              <Check size={12} className="shrink-0 stroke-[2.5]" />
+                            ) : (
+                              <span className="font-mono text-[10px]">{step.num}</span>
+                            )}
+                            <span className="truncate hidden sm:inline">{step.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {activeStepInfo && (
+                      <p className="mt-2 text-center text-[11px] text-[var(--color-mute)] sm:hidden">
+                        {completedSectionsCount === 6
+                          ? "All 6 sections complete · Ready to submit"
+                          : `Step ${activeStepInfo.num} of 6 · ${activeStepInfo.title}`}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Registration Form */}
-            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-2.5 sm:gap-3">
+            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5 sm:gap-4">
               {/* Hidden Inputs for Shift Timing */}
               <input type="hidden" name="shift_start_time" value={formValues.shift_start_time} />
               <input type="hidden" name="shift_end_time" value={formValues.shift_end_time} />
@@ -1151,154 +1242,168 @@ export default function SignupPage() {
                 isMandatory={true}
                 isCompleted={section1Complete}
               >
-                {/* Row 1: Full Name | Email */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
-                  <Input
-                    id="signup-full-name"
-                    name="full_name"
-                    label="Full Name"
-                    type="text"
-                    value={formValues.full_name}
-                    onChange={(e) => handleChange("full_name", e.target.value)}
-                    placeholder="Rahul Sharma"
-                    required
-                    autoComplete="name"
-                    error={fieldErrors.full_name}
-                    hint="Enter your official name as shown on your Aadhaar card."
-                    icon={<AnimatedUser size={15} />}
-                  />
-
-                  <Input
-                    id="signup-email"
-                    name="email"
-                    label="Email Address"
-                    type="email"
-                    value={formValues.email}
-                    onChange={(e) => handleChange("email", e.target.value)}
-                    placeholder="rahul@domain.com"
-                    required
-                    autoComplete="email"
-                    error={fieldErrors.email}
-                    hint="Used for account login and notifications."
-                    icon={<AnimatedMail size={15} />}
-                  />
-                </div>
-
-                {/* Row 2: Mobile Number | Role */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
-                  <Input
-                    id="signup-phone"
-                    name="phone"
-                    label="Mobile Number"
-                    type="tel"
-                    value={formValues.phone}
-                    onChange={(e) => handleChange("phone", e.target.value)}
-                    placeholder="+91 98765 43210"
-                    required
-                    autoComplete="tel"
-                    error={fieldErrors.phone}
-                    hint="10-digit mobile number for shift alerts and WhatsApp updates."
-                    icon={<AnimatedPhone size={15} />}
-                  />
-
-                  {/* Account Role Dropdown */}
-                  <div id="signup-role-container" className="flex flex-col gap-1 w-full">
-                    <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
-                      <span>Role Requested</span>
-                      <span className="text-rose-500 font-semibold">*</span>
-                    </label>
-                    <input type="hidden" name="role" value={formValues.role} />
-                    <SearchableSelect
-                      options={signupRoleOptions}
-                      value={formValues.role}
-                      onChange={(val) => {
-                        handleChange("role", val);
-                        if (!isSupervisedRole(val)) {
-                          handleChange("supervisor_id", "");
-                        }
-                        if (val !== "operator") {
-                          handleChange("machine_category", "");
-                          handleChange("license_number", "");
-                          handleSlotFileChange("driving_license", null);
-                          setFieldErrors((prev) => {
-                            const copy = { ...prev };
-                            delete copy.machine_category;
-                            delete copy.license_number;
-                            delete copy.license_file;
-                            return copy;
-                          });
-                        }
-                      }}
-                      placeholder="Select role..."
-                      clearable={false}
-                      error={fieldErrors.role}
+                <div className="space-y-3">
+                  {/* Row 1: Full Name | Email */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      id="signup-full-name"
+                      name="full_name"
+                      label="Full Name"
+                      type="text"
+                      value={formValues.full_name}
+                      onChange={(e) => handleChange("full_name", e.target.value)}
+                      placeholder="Rahul Sharma"
+                      required
+                      autoComplete="name"
+                      surface="elevated"
+                      error={fieldErrors.full_name}
                       icon={<AnimatedUser size={15} />}
-                      className="w-full text-xs sm:text-[13px]"
                     />
-                    <p className="text-[11px] text-[var(--color-mute)] mt-0.5">Select your job position at Reach International.</p>
+
+                    <Input
+                      id="signup-email"
+                      name="email"
+                      label="Email Address"
+                      type="email"
+                      value={formValues.email}
+                      onChange={(e) => handleChange("email", e.target.value)}
+                      placeholder="rahul@domain.com"
+                      required
+                      autoComplete="email"
+                      surface="elevated"
+                      error={fieldErrors.email}
+                      icon={<AnimatedMail size={15} />}
+                    />
                   </div>
+
+                  {/* Row 2: Mobile Number | Role */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      id="signup-phone"
+                      name="phone"
+                      label="Mobile Number"
+                      type="tel"
+                      value={formValues.phone}
+                      onChange={(e) => handleChange("phone", e.target.value)}
+                      placeholder="+91 98765 43210"
+                      required
+                      autoComplete="tel"
+                      surface="elevated"
+                      error={fieldErrors.phone}
+                      icon={<AnimatedPhone size={15} />}
+                    />
+
+                    {/* Account Role Dropdown */}
+                    <div id="signup-role-container" className="flex flex-col gap-1 w-full">
+                      <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
+                        <span>Role Requested</span>
+                        <span className="text-rose-500 font-semibold">*</span>
+                      </label>
+                      <input type="hidden" name="role" value={formValues.role} />
+                      <SearchableSelect
+                        options={signupRoleOptions}
+                        value={formValues.role}
+                        onChange={(val) => {
+                          handleChange("role", val);
+                          if (!isSupervisedRole(val)) {
+                            handleChange("supervisor_id", "");
+                          }
+                          if (val !== "operator") {
+                            handleChange("machine_category", "");
+                            handleChange("license_number", "");
+                            handleSlotFileChange("driving_license", null);
+                            setFieldErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy.machine_category;
+                              delete copy.license_number;
+                              delete copy.license_file;
+                              return copy;
+                            });
+                          }
+                        }}
+                        placeholder="Select role..."
+                        clearable={false}
+                        surface="elevated"
+                        ariaLabel="Role Requested"
+                        error={fieldErrors.role}
+                        icon={<AnimatedUser size={15} />}
+                        className="w-full text-xs sm:text-[13px]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Row 3: Conditional Supervisor & Machine Category Selectors */}
+                  {(isSupervisedRole(formValues.role) || formValues.role === "operator") && (
+                    <div
+                      className={`grid gap-3 pt-3 border-t border-[var(--color-hairline)] ${
+                        isSupervisedRole(formValues.role) && formValues.role === "operator"
+                          ? "grid-cols-1 sm:grid-cols-2"
+                          : "grid-cols-1"
+                      }`}
+                    >
+                      {isSupervisedRole(formValues.role) && (
+                        <div id="signup-supervisor" className="flex flex-col gap-1 w-full">
+                          <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
+                            <span>Select Supervisor</span>
+                            <span className="text-rose-500 font-semibold">*</span>
+                          </label>
+                          <input type="hidden" name="supervisor_id" value={formValues.supervisor_id} />
+                          <SearchableSelect
+                            options={supervisorOptions}
+                            value={formValues.supervisor_id}
+                            onChange={(val) => handleChange("supervisor_id", val)}
+                            placeholder={
+                              loadingSupervisors
+                                ? "Loading supervisors..."
+                                : supervisorError
+                                ? supervisorError
+                                : supervisorOptions.length === 0
+                                ? "No active supervisors found"
+                                : "Select supervisor..."
+                            }
+                            clearable={true}
+                            surface="elevated"
+                            ariaLabel="Select Supervisor"
+                            error={fieldErrors.supervisor_id}
+                            icon={<AnimatedShieldCheck size={15} />}
+                            className="w-full text-xs sm:text-[13px]"
+                          />
+                          {Boolean(supervisorError) && (
+                            <button
+                              type="button"
+                              onClick={loadSupervisors}
+                              className="text-xs text-rose-500 hover:text-rose-600 font-medium text-left cursor-pointer transition-colors"
+                            >
+                              {supervisorError} Click here to retry.
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {formValues.role === "operator" && (
+                        <div id="signup-machine-category" className="flex flex-col gap-1 w-full">
+                          <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
+                            <span>Machine Category</span>
+                            <span className="text-rose-500 font-semibold">*</span>
+                          </label>
+                          <input type="hidden" name="machine_category" value={formValues.machine_category} />
+                          <SearchableSelect
+                            options={MACHINE_CATEGORY_SELECT_OPTIONS}
+                            value={formValues.machine_category}
+                            onChange={(val) => handleChange("machine_category", val)}
+                            placeholder="Select machine category..."
+                            clearable={true}
+                            surface="elevated"
+                            ariaLabel="Machine Category"
+                            error={fieldErrors.machine_category}
+                            icon={<AnimatedBriefcase size={15} />}
+                            className="w-full text-xs sm:text-[13px]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-
-                {/* Row 3: Conditional Supervisor Selector when Role is Operator */}
-                {isSupervisedRole(formValues.role) && (
-                  <div id="signup-supervisor" className="flex flex-col gap-1 w-full pt-1 border-t border-[var(--color-hairline)]/60">
-                    <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
-                      <span>Select Supervisor</span>
-                      <span className="text-rose-500 font-semibold">*</span>
-                    </label>
-                    <input type="hidden" name="supervisor_id" value={formValues.supervisor_id} />
-                    <SearchableSelect
-                      options={supervisorOptions}
-                      value={formValues.supervisor_id}
-                      onChange={(val) => handleChange("supervisor_id", val)}
-                      placeholder={
-                        loadingSupervisors
-                          ? "Loading supervisors..."
-                          : supervisorError
-                          ? supervisorError
-                          : supervisorOptions.length === 0
-                          ? "No active supervisors found"
-                          : "Search or scroll to select supervisor..."
-                      }
-                      clearable={true}
-                      error={fieldErrors.supervisor_id}
-                      icon={<AnimatedShieldCheck size={15} />}
-                      className="w-full text-xs sm:text-[13px]"
-                    />
-                    {Boolean(supervisorError) && (
-                      <button
-                        type="button"
-                        onClick={loadSupervisors}
-                        className="text-[11px] text-rose-500 hover:text-rose-600 font-medium text-left cursor-pointer transition-colors"
-                      >
-                        {supervisorError} Click here to retry.
-                      </button>
-                    )}
-                    <p className="text-[11px] text-[var(--color-mute)] mt-0.5">Choose the site manager who oversees your work shift.</p>
-                  </div>
-                )}
-
-                {/* Row 4: Conditional Machine Category Selector when Role is Operator */}
-                {formValues.role === "operator" && (
-                  <div id="signup-machine-category" className="flex flex-col gap-1 w-full pt-1 border-t border-[var(--color-hairline)]/60">
-                    <label className="text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] select-none flex items-center gap-1">
-                      <span>Machine Category</span>
-                      <span className="text-rose-500 font-semibold">*</span>
-                    </label>
-                    <input type="hidden" name="machine_category" value={formValues.machine_category} />
-                    <SearchableSelect
-                      options={MACHINE_CATEGORY_SELECT_OPTIONS}
-                      value={formValues.machine_category}
-                      onChange={(val) => handleChange("machine_category", val)}
-                      placeholder="Select machine category..."
-                      clearable={true}
-                      error={fieldErrors.machine_category}
-                      icon={<AnimatedBriefcase size={15} />}
-                      className="w-full text-xs sm:text-[13px]"
-                    />
-                    <p className="text-[11px] text-[var(--color-mute)] mt-0.5">Select the primary equipment you are certified to operate.</p>
-                  </div>
-                )}
               </FormSectionCard>
 
               {/* Section 2: Work Shift Schedule */}
@@ -1310,16 +1415,17 @@ export default function SignupPage() {
                 isCompleted={section2Complete}
                 headerAction={
                   shiftTimingSummary?.isValid ? (
-                    <span className="inline-flex items-center text-[10px] font-semibold font-mono text-sky-600 dark:text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-500/20">
+                    <span className="inline-flex items-center text-[11px] font-semibold font-mono tabular-nums text-sky-600 dark:text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-500/20">
                       {shiftTimingSummary.durationMinutes % 60 === 0
                         ? `${shiftTimingSummary.durationMinutes / 60}h`
                         : `${Number(shiftTimingSummary.durationHours.toFixed(1))}h`}
+                      {shiftTimingSummary.isOvernight ? " · Overnight" : ""}
                     </span>
                   ) : null
                 }
               >
                 {/* Shift Start Time | Shift End Time */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div id="signup-shift-start">
                     <CustomTimePicker
                       label="Shift Start Time"
@@ -1328,6 +1434,7 @@ export default function SignupPage() {
                       placeholder="08:00 AM"
                       required
                       hideIcon
+                      surface="elevated"
                       error={fieldErrors.shift_start_time}
                     />
                   </div>
@@ -1339,6 +1446,7 @@ export default function SignupPage() {
                       placeholder="08:00 PM"
                       required
                       hideIcon
+                      surface="elevated"
                       error={fieldErrors.shift_end_time}
                     />
                   </div>
@@ -1364,6 +1472,7 @@ export default function SignupPage() {
                   errors={fieldErrors}
                   required={true}
                   idPrefix="signup"
+                  fieldSurface="elevated"
                 />
               </FormSectionCard>
 
@@ -1375,14 +1484,14 @@ export default function SignupPage() {
                 isMandatory={true}
                 isCompleted={section4Complete}
               >
-                <div className="space-y-2.5 sm:space-y-3">
+                <div className="space-y-3">
                   {/* Salary Transfer Guidance Notice */}
-                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-[11px] sm:text-xs text-sky-800 dark:text-sky-200">
+                  <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-sky-500/[0.06] border border-sky-500/15 text-xs text-sky-900 dark:text-sky-200">
                     <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-                    <span>Your monthly salary will be transferred to this bank account. Please ensure the Account Number and IFSC match your passbook or cheque.</span>
+                    <span>Salary is disbursed to this account. Match details with your passbook or cheque.</span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input
                       id="signup-bank-account"
                       name="bank_account_number"
@@ -1395,8 +1504,8 @@ export default function SignupPage() {
                       placeholder="9 to 18-digit Account Number"
                       maxLength={20}
                       required
+                      surface="elevated"
                       error={fieldErrors.bank_account_number}
-                      hint="Enter 9 to 18 digits printed on your passbook."
                       icon={<AnimatedCreditCard size={15} />}
                     />
 
@@ -1412,8 +1521,8 @@ export default function SignupPage() {
                       maxLength={11}
                       required
                       autoCapitalize="characters"
+                      surface="elevated"
                       error={fieldErrors.bank_ifsc_code}
-                      hint="11-character code printed on cheque or passbook (e.g. SBIN0001234)."
                       icon={<AnimatedBuilding2 size={15} />}
                     />
                   </div>
@@ -1422,12 +1531,13 @@ export default function SignupPage() {
                   <DocumentUploadCard
                     title="Bank Account Document"
                     required
-                    helperText="Upload Passbook / Cheque / Statement (JPG or PNG)"
+                    helperText="Upload passbook, cheque, or statement"
                     docType="bank_document"
                     slot={docSlots.bank_document}
                     onFileSelect={(file) => handleSlotFileChange("bank_document", file)}
                     onRetry={() => retryUpload("bank_document")}
                     fieldError={fieldErrors.bank_document_file}
+                    surface="elevated"
                   />
                 </div>
               </FormSectionCard>
@@ -1440,9 +1550,9 @@ export default function SignupPage() {
                 isMandatory={true}
                 isCompleted={section5Complete}
               >
-                <div className="space-y-2.5 sm:space-y-3">
+                <div className="space-y-3">
                   {/* Aadhaar Card Number | Driving Licence Number (Mandatory only for operators) */}
-                  <div className={`grid ${formValues.role === "operator" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"} gap-2 sm:gap-2.5`}>
+                  <div className={`grid ${formValues.role === "operator" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"} gap-3`}>
                     <Input
                       id="signup-aadhaar"
                       name="aadhaar_number"
@@ -1454,8 +1564,8 @@ export default function SignupPage() {
                       placeholder="12-digit Aadhaar Number"
                       maxLength={14}
                       required
+                      surface="elevated"
                       error={fieldErrors.aadhaar_number}
-                      hint="12-digit UIDAI number. Will be formatted as XXXX XXXX XXXX."
                       icon={<AnimatedShieldCheck size={15} />}
                     />
 
@@ -1471,25 +1581,26 @@ export default function SignupPage() {
                         placeholder="e.g. MH12 20110012345"
                         maxLength={25}
                         required
+                        surface="elevated"
                         error={fieldErrors.license_number}
-                        hint="Mandatory for equipment operators (Forklift, Boom Lift, etc.)."
                         icon={<AnimatedCreditCard size={15} />}
                       />
                     )}
                   </div>
 
                   {/* Document Uploads: Aadhaar Card & Driving Licence (Mandatory only for operators) */}
-                  <div className={`grid ${formValues.role === "operator" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"} gap-2 sm:gap-2.5`}>
+                  <div className={`grid ${formValues.role === "operator" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"} gap-3`}>
                     {/* Aadhaar Upload Card */}
                     <DocumentUploadCard
                       title="Aadhaar Document"
                       required
-                      helperText="Upload Aadhaar (JPG or PNG)"
+                      helperText="Upload Aadhaar card photo"
                       docType="aadhaar"
                       slot={docSlots.aadhaar}
                       onFileSelect={(file) => handleSlotFileChange("aadhaar", file)}
                       onRetry={() => retryUpload("aadhaar")}
                       fieldError={fieldErrors.aadhaar_file}
+                      surface="elevated"
                     />
 
                     {/* Licence Upload Card: Only for operators */}
@@ -1497,12 +1608,13 @@ export default function SignupPage() {
                       <DocumentUploadCard
                         title="Licence Document"
                         required={true}
-                        helperText="Upload Licence (JPG or PNG)"
+                        helperText="Upload driving licence photo"
                         docType="driving_license"
                         slot={docSlots.driving_license}
                         onFileSelect={(file) => handleSlotFileChange("driving_license", file)}
                         onRetry={() => retryUpload("driving_license")}
                         fieldError={fieldErrors.license_file}
+                        surface="elevated"
                       />
                     )}
                   </div>
@@ -1517,57 +1629,111 @@ export default function SignupPage() {
                 isMandatory={true}
                 isCompleted={section6Complete}
               >
-                {/* Password | Confirm Password */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
-                  <Input
-                    id="signup-password"
-                    name="password"
-                    label="Password"
-                    type="password"
-                    value={formValues.password}
-                    onChange={(e) => handleChange("password", e.target.value)}
-                    placeholder="••••••••••••"
-                    required
-                    autoComplete="new-password"
-                    error={fieldErrors.password}
-                    isSuccess={passwordsMatch && !fieldErrors.password}
-                    hint="At least 8 characters with letters and numbers. Keep it secret."
-                    icon={<AnimatedLock size={15} />}
-                  />
+                <div className="space-y-3">
+                  {/* Password | Confirm Password */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      id="signup-password"
+                      name="password"
+                      label="Password"
+                      type="password"
+                      value={formValues.password}
+                      onChange={(e) => handleChange("password", e.target.value)}
+                      placeholder="••••••••••••"
+                      required
+                      autoComplete="new-password"
+                      surface="elevated"
+                      error={fieldErrors.password}
+                      isSuccess={passwordsMatch && !fieldErrors.password}
+                      icon={<AnimatedLock size={15} />}
+                    />
 
-                  <Input
-                    id="signup-confirm-password"
-                    name="confirm_password"
-                    label="Confirm Password"
-                    type="password"
-                    value={formValues.confirm_password}
-                    onChange={(e) => handleChange("confirm_password", e.target.value)}
-                    placeholder="••••••••••••"
-                    required
-                    autoComplete="new-password"
-                    error={fieldErrors.confirm_password}
-                    isSuccess={passwordsMatch && !fieldErrors.confirm_password}
-                    hint="Type the exact same password again to verify."
-                    icon={<AnimatedLock size={15} />}
-                  />
+                    <Input
+                      id="signup-confirm-password"
+                      name="confirm_password"
+                      label="Confirm Password"
+                      type="password"
+                      value={formValues.confirm_password}
+                      onChange={(e) => handleChange("confirm_password", e.target.value)}
+                      placeholder="••••••••••••"
+                      required
+                      autoComplete="new-password"
+                      surface="elevated"
+                      error={fieldErrors.confirm_password}
+                      isSuccess={passwordsMatch && !fieldErrors.confirm_password}
+                      icon={<AnimatedLock size={15} />}
+                    />
+                  </div>
+
+                  {/* Live Password Strength Meter (shown only while typing) */}
+                  {formValues.password.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex-1 grid grid-cols-4 gap-1">
+                          {[1, 2, 3, 4].map((seg) => (
+                            <div
+                              key={seg}
+                              className={`h-1 rounded-full transition-colors ${
+                                passwordMetrics.score >= seg
+                                  ? passwordMetrics.barColor
+                                  : "bg-[var(--color-hairline)]"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className={`text-[11px] font-semibold min-w-[44px] text-right ${passwordMetrics.labelColor}`}>
+                          {passwordMetrics.strengthLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          { label: "8+ chars", met: passwordMetrics.hasMinLen },
+                          { label: "Upper & lower", met: passwordMetrics.hasUpperLower },
+                          { label: "1+ number", met: passwordMetrics.hasNum },
+                        ].map((chip) => (
+                          <span
+                            key={chip.label}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] border transition-colors ${
+                              chip.met
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium"
+                                : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-mute)]"
+                            }`}
+                          >
+                            {chip.met ? (
+                              <Check size={10} className="shrink-0 stroke-[2.5]" />
+                            ) : (
+                              <span className="w-1 h-1 rounded-full bg-[var(--color-faint)] shrink-0" />
+                            )}
+                            <span>{chip.label}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Real-time Password Match / Mismatch Status */}
+                  {passwordsMatch && !fieldErrors.password && !fieldErrors.confirm_password && (
+                    <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="shrink-0" />
+                      <span>Passwords match</span>
+                    </p>
+                  )}
+                  {formValues.confirm_password.length > 0 && !passwordsMatch && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+                      <AlertCircle size={13} className="shrink-0" />
+                      <span>Passwords do not match</span>
+                    </p>
+                  )}
                 </div>
-                {passwordsMatch && !fieldErrors.password && !fieldErrors.confirm_password && (
-                  <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                    <CheckCircle2 size={12} className="shrink-0" />
-                    Passwords match
-                  </p>
-                )}
-                <p className="text-[11px] text-[var(--color-mute)] mt-2">
-                  Password must be at least 8 characters long. Make sure both passwords match.
-                </p>
               </FormSectionCard>
 
               {/* Note banner: Shown ONLY after successful submit */}
               {isSubmittedSuccess && (
-                <div className="flex items-start gap-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-2.5 sm:p-3 text-[11px] sm:text-xs leading-relaxed text-emerald-800 dark:text-emerald-200">
+                <div className="flex items-start gap-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs leading-relaxed text-emerald-800 dark:text-emerald-200">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <strong className="font-bold text-emerald-900 dark:text-emerald-100">Note: </strong>
+                    <strong className="font-semibold text-emerald-900 dark:text-emerald-100">Note: </strong>
                     Account status will be &ldquo;pending&rdquo; until approved by an administrator.
                   </div>
                 </div>
@@ -1589,7 +1755,7 @@ export default function SignupPage() {
                     return next;
                   });
                 }}
-                className={`p-3 rounded-xl border transition-all cursor-pointer select-none ${
+                className={`p-3 rounded-xl border transition-colors cursor-pointer select-none ${
                   fieldErrors.terms
                     ? "border-rose-500/60 bg-rose-500/5 dark:bg-rose-500/10 ring-1 ring-rose-500/30"
                     : agreedToTerms
@@ -1614,12 +1780,12 @@ export default function SignupPage() {
                         });
                       }
                     }}
-                    className="mt-0.5 h-4.5 w-4.5 rounded border-[var(--color-hairline)] text-sky-600 focus:ring-sky-500/20 focus:ring-2 focus:ring-offset-0 cursor-pointer accent-sky-600 shrink-0"
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--color-hairline)] text-sky-600 focus:ring-sky-500/20 focus:ring-2 focus:ring-offset-0 cursor-pointer accent-sky-600 shrink-0"
                   />
                   <div className="flex-1">
                     <label
                       htmlFor="agree_to_terms"
-                      className="text-[11px] sm:text-xs text-[var(--color-mute)] leading-relaxed cursor-pointer block"
+                      className="text-xs text-[var(--color-mute)] leading-relaxed cursor-pointer block"
                       onClick={(e) => e.stopPropagation()}
                     >
                       I have read and agree to the{" "}
@@ -1645,7 +1811,7 @@ export default function SignupPage() {
                       .
                     </label>
                     {fieldErrors.terms && (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium mt-1 flex items-center gap-1">
+                      <p className="text-xs text-rose-600 dark:text-rose-400 font-medium mt-1 flex items-center gap-1">
                         <AlertCircle size={12} className="shrink-0" />
                         {fieldErrors.terms}
                       </p>
@@ -1655,7 +1821,7 @@ export default function SignupPage() {
               </div>
 
               {/* Submit CTA Button with validation feedback & double-click guard */}
-              <div className="pt-0.5">
+              <div className="pt-1">
                 <FormSubmitButton
                   isReady={isAllMandatoryFilled && isMandatoryReady && !isAnyUploading}
                   loading={pending || isAnyUploading}
@@ -1669,7 +1835,7 @@ export default function SignupPage() {
             </form>
 
             {/* Footer */}
-            <div className="mt-3.5 pt-3 border-t border-[var(--color-hairline)] flex items-center justify-center gap-1.5 text-xs sm:text-[13px]">
+            <div className="mt-5 pt-4 border-t border-[var(--color-hairline)] flex items-center justify-center gap-1.5 text-xs sm:text-[13px]">
               <span className="text-[var(--color-mute)]">
                 Already have an account?
               </span>

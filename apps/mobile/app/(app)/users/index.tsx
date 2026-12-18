@@ -61,7 +61,8 @@ import { resetUserPasswordMobile } from '../../../lib/hooks/useUserDetailData';
 import { haptics } from '../../../lib/haptics';
 import { useScreenSync } from '../../../lib/offline';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
-import { INDIAN_STATES, sanitizeDatabaseError } from '@reachinternational/utils';
+import { DEFAULT_SEARCH_DEBOUNCE_MS, INDIAN_STATES, sanitizeDatabaseError } from '@reachinternational/utils';
+import { useHybridSearch } from '../../../lib/hooks/useHybridSearch';
 import {
   Users,
   UserCheck,
@@ -157,6 +158,20 @@ const DEFAULT_USERS_FILTERS = {
   sortBy: 'newest',
 };
 
+function extractUserSearchFields(u: UserRecord) {
+  return [
+    u.full_name,
+    u.email,
+    u.phone,
+    u.employee_id,
+    u.city,
+    u.district,
+    u.state,
+    u.role,
+    u.status,
+  ];
+}
+
 /** Stable separator: a module-level component so the list never remounts rows' siblings. */
 const ListItemSeparator = () => <View style={styles.listItemSeparator} />;
 
@@ -195,7 +210,7 @@ export default function UsersScreen() {
     storageKey: 'reach_filters_users',
     defaultSearch: typeof localParams.search === 'string' ? localParams.search.trim() : '',
     defaultFilters: DEFAULT_USERS_FILTERS,
-    debounceMs: 280,
+    debounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
   });
 
   const roleFilter = filters.roleFilter;
@@ -251,12 +266,14 @@ export default function UsersScreen() {
     summary: directorySummary,
     supervisors: directorySupervisors,
     isLoading: isUsersLoading,
+    isPlaceholderData,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
     refetch: refetchInfiniteUsers,
     isRefetching,
     error: infiniteError,
+    resolvedSearchQuery,
   } = useUsersDirectory({
     filters: directoryFilters,
     role: currentUserRole,
@@ -303,15 +320,37 @@ export default function UsersScreen() {
       .map((u) => (localUserPatches[u.id] ? { ...u, ...localUserPatches[u.id] } : u));
   }, [flatUsers, deletedUserIds, localUserPatches]);
 
+  const userFilterScopeKey = `${roleFilter}:${statusFilter}:${stateFilter}:${supervisorFilter}:${kycFilter}:${dateRangeFilter}:${sortBy}`;
+
+  const hybridSearch = useHybridSearch<UserRecord>({
+    searchQuery: search,
+    committedQuery: debouncedSearch,
+    baseItems: users,
+    filterKey: userFilterScopeKey,
+    serverItems: debouncedSearch.trim() ? users : null,
+    serverQuery: resolvedSearchQuery,
+    isPlaceholderData,
+    isFetching: isSearching || isUsersLoading || isRefetching,
+    extractSearchFields: extractUserSearchFields,
+    getId: (u) => u.id,
+  });
+
+  const displayedUsers = hybridSearch.displayItems;
   // "Showing X of Y" = filtered total for the current filter state.
   const totalUsersCount = Math.max(0, serverTotalCount + totalCountDelta);
+  const displayedUsersTotal = hybridSearch.isSearchActive
+    ? hybridSearch.isShowingServerResults
+      ? totalUsersCount
+      : displayedUsers.length
+    : totalUsersCount;
   // Directory KPI = unfiltered staff total from the summary RPC (never the filtered count).
   const staffTotalCount = directorySummary?.total ?? 0;
   const activeCount = directorySummary?.active ?? 0;
   const operatorCount = directorySummary?.operators ?? 0;
   const pendingCount = pendingRequestsData?.total ?? 0;
 
-  const showLoading = (isUsersLoading && users.length === 0) || isSearching;
+  const showLoading =
+    (isUsersLoading && displayedUsers.length === 0) || hybridSearch.isAwaitingServerFirstHit;
   const initialError = infiniteError ? 'Failed to load user accounts.' : null;
 
   // Modals & Action States
@@ -787,7 +826,7 @@ export default function UsersScreen() {
         theme={theme}
         onPress={handleUserCardPress}
         onLongPress={handleUserCardLongPress}
-        searchTerm={debouncedSearch}
+        searchTerm={search}
         onViewDetails={openUserDetail}
         onOpenMoreActions={handleOpenMoreActions}
         canEdit={canEditUsers}
@@ -803,7 +842,7 @@ export default function UsersScreen() {
       theme,
       handleUserCardPress,
       handleUserCardLongPress,
-      debouncedSearch,
+      search,
       openUserDetail,
       handleOpenMoreActions,
       canEditUsers,
@@ -818,8 +857,8 @@ export default function UsersScreen() {
   const keyExtractor = useCallback((item: UserRecord) => item.id, []);
 
   const flatListExtraData = useMemo(
-    () => `${isDark}:${isSelectMode}:${selectedIds.length}:${debouncedSearch}`,
-    [isDark, isSelectMode, selectedIds.length, debouncedSearch]
+    () => `${isDark}:${isSelectMode}:${selectedIds.length}:${search}`,
+    [isDark, isSelectMode, selectedIds.length, search]
   );
 
   const renderListEmpty = useCallback(() => {
@@ -949,7 +988,7 @@ export default function UsersScreen() {
 
       <ScrollAreaFlatList<UserDirectoryRow>
         {...chrome.scrollProps}
-        data={showLoading || initialError ? [] : users}
+        data={showLoading || initialError ? [] : displayedUsers}
         extraData={flatListExtraData}
         keyExtractor={keyExtractor}
         renderItem={renderUserCardItem}
@@ -1035,7 +1074,7 @@ export default function UsersScreen() {
               activeFilterCount={activeFilterCount}
               onResetFilters={handleResetAllFilters}
               onSubmitSearch={handleSearchSubmit}
-              isLoading={isSearching}
+              isLoading={hybridSearch.isSyncing}
               showFilterToggle
               isFilterOpen={filterPanelOpen}
               onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
@@ -1158,20 +1197,20 @@ export default function UsersScreen() {
 
             {/* Results count indicator */}
             <View style={styles.resultsCountRow}>
-              {showLoading && users.length === 0 ? (
+              {showLoading ? (
                 <Skeleton width={160} height={14} borderRadius={radiusNumeric.sm} style={{ marginVertical: 0 }} />
               ) : (
                 <Text variant="caption" style={{ color: theme.colors.mute }}>
                   Showing{' '}
                   <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-                    {users.length}
+                    {displayedUsers.length}
                   </Text>{' '}
                   of{' '}
                   <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-                    {totalUsersCount}
+                    {displayedUsersTotal}
                   </Text>{' '}
-                  {users.length === 1 ? 'staff member' : 'staff members'}
-                  {activeFilterCount > 0 && totalUsersCount > users.length && (
+                  {displayedUsers.length === 1 ? 'staff member' : 'staff members'}
+                  {activeFilterCount > 0 && displayedUsersTotal > displayedUsers.length && (
                     <Text variant="caption" style={{ color: theme.colors.mute }}>
                       {' '}(filtered)
                     </Text>

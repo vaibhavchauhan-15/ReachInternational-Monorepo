@@ -22,7 +22,7 @@ import {
   type StyleProp,
 } from 'react-native';
 import { Search, X } from './icon';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { radiusNumeric, type TypeVariant } from '@reachinternational/design-tokens';
 import { useTypeStyle } from './Text';
 import { haptics } from '../../lib/haptics';
@@ -66,7 +66,8 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
   onBlur,
   ...restProps
 }, ref) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<any>(null);
 
@@ -92,8 +93,8 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
     inputRef.current?.focus();
   };
 
-  const activeBorderColor = isDark ? '#38bdf8' : '#0284c7';
-  const inactiveBorderColor = theme.colors.hairline;
+  const activeBorderColor = isDark ? 'rgba(56, 189, 248, 0.65)' : 'rgba(2, 132, 199, 0.55)';
+  const inactiveBorderColor = colors.hairline;
   const effectiveBorderColor = isFocused ? activeBorderColor : inactiveBorderColor;
 
   const height = size === 'sm' ? 34 : size === 'lg' ? 44 : 36;
@@ -113,16 +114,18 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
         {
           height,
           borderRadius,
-          backgroundColor: theme.colors.canvas,
+          backgroundColor: isFocused
+            ? colors.canvasElevated
+            : colors.canvas,
           borderColor: effectiveBorderColor,
-          borderWidth: isFocused ? 1.5 : 1,
+          borderWidth: 1,
         },
         isFocused &&
           Platform.OS === 'web' &&
           ({
             boxShadow: isDark
-              ? '0 0 0 1px rgba(56, 189, 248, 0.35)'
-              : '0 0 0 1px rgba(2, 132, 199, 0.25)',
+              ? '0 0 0 2px rgba(56, 189, 248, 0.18)'
+              : '0 0 0 2px rgba(2, 132, 199, 0.14)',
           } as any),
         containerStyle,
       ]}
@@ -139,7 +142,7 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
         ) : (
           <Search
             size={14}
-            color={isFocused ? (isDark ? '#38bdf8' : '#0284c7') : theme.colors.mute}
+            color={isFocused ? (isDark ? '#38bdf8' : '#0284c7') : colors.mute}
           />
         )}
       </View>
@@ -150,7 +153,7 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={placeholderTextColor || theme.colors.mute}
+        placeholderTextColor={placeholderTextColor || colors.mute}
         autoFocus={autoFocus}
         onFocus={handleFocus}
         onBlur={handleBlur}
@@ -178,7 +181,7 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
           styles.input,
           typeStyleObj,
           {
-            color: theme.colors.ink,
+            color: colors.ink,
           },
           inputStyle,
         ]}
@@ -194,7 +197,7 @@ export const SearchInput = React.forwardRef<any, SearchInputProps>(({
           accessibilityLabel="Clear search input"
           style={styles.clearBtn}
         >
-          <X size={13} color={theme.colors.mute} />
+          <X size={13} color={colors.mute} />
         </Pressable>
       ) : rightIcon ? (
         rightIcon

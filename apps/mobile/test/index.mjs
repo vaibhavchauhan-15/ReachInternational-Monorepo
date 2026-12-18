@@ -200,6 +200,13 @@ export const SUITES = [
     description: 'Pending user registration approvals, profile update diffs, atomic RPCs, confirm dialogs, zero raw typography',
   },
   {
+    id: 'hybrid-search-render-stability',
+    file: 'test-hybrid-search-render-stability.mjs',
+    name: 'Hybrid Search & Users Directory Render Stability',
+    category: 'users',
+    description: 'useUsersDirectory memoization, useHybridSearch seenPool Object.is bailout, React 19 zero passive update loops',
+  },
+  {
     id: 'unified-approvals',
     file: 'test-unified-approval-engine.mjs',
     name: 'Unified Approval Engine & Queue',

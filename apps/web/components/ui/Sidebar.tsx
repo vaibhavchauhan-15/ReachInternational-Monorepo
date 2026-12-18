@@ -78,21 +78,9 @@ export function SidebarProvider({
   const isInteractive =
     controlledIsInteractive !== undefined ? controlledIsInteractive : internalIsInteractive;
 
-  React.useEffect(() => {
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setInternalIsInteractive(true);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      if (raf2) cancelAnimationFrame(raf2);
-    };
-  }, []);
-
   const setCollapsed = React.useCallback(
     (value: boolean | ((prev: boolean) => boolean)) => {
+      setInternalIsInteractive(true);
       const nextValue = typeof value === "function" ? value(collapsed) : value;
       if (!isControlled) {
         setInternalCollapsed(nextValue);
@@ -254,7 +242,7 @@ export function SidebarGroupLabel({
           ? hideDividerWhenCollapsed
             ? "h-0 my-0 px-0 opacity-0 pointer-events-none"
             : "h-3 my-0.5 px-0"
-          : "h-5 mb-0.5 px-2.5",
+          : "min-h-5 mb-0.5 px-2.5",
         className
       )}
       {...props}
@@ -332,7 +320,7 @@ export const SidebarMenuButton = React.forwardRef<HTMLElement, SidebarMenuButton
         data-active={active ? "true" : undefined}
         data-collapsed={collapsed ? "true" : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center w-full h-9 rounded-sm cursor-pointer select-none text-[13.5px] leading-5 overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+          "group group/nav interactive-parent relative flex items-center w-full min-h-9 py-1 rounded-sm cursor-pointer select-none text-[13.5px] leading-snug overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
           isInteractive
             ? "transition-[background-color,color,box-shadow,scale,padding] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
             : "transition-none",
@@ -392,7 +380,7 @@ export const SidebarMenuSubButton = React.forwardRef<HTMLElement, SidebarMenuSub
         ref={ref}
         type={Component === "button" ? (type || "button") : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center gap-2 w-full h-8 px-2.5 rounded-sm text-[12.5px] leading-4 transition-[background-color,color,translate,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
+          "group group/nav interactive-parent relative flex items-center gap-2 w-full min-h-8 py-1 px-2.5 rounded-sm text-[12.5px] leading-snug transition-[background-color,color,translate,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
           active
             ? "text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
             : "font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5",

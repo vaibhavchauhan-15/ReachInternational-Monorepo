@@ -21,8 +21,9 @@ import { View, StyleSheet, Platform, AppState, type AppStateStatus, useWindowDim
 import { Stack, usePathname, ThemeProvider as NavThemeProvider } from 'expo-router';
 import { useNavigationMotion } from '../lib/motion';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, focusManager, useQueryClient } from '@tanstack/react-query';
+import { focusManager, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { queryClient } from '../lib/queryClient';
 import {
   asyncStoragePersister,
   dehydrateOptions,
@@ -31,7 +32,7 @@ import {
 } from '../lib/optimistic/persist';
 import { AuthProvider, useAuth } from '../lib/auth/useAuth';
 import { supabase } from '../lib/supabase';
-import { ThemeProvider, useTheme, useThemeMotion } from '../components/ui/ThemeProvider';
+import { ThemeProvider, useThemeMotion, useThemeReady } from '../components/ui/ThemeProvider';
 import { ThemeRevealLayer } from '../components/ui/ThemeRevealLayer';
 import { DARK_THEME, LIGHT_THEME, NAV_THEME, useIsDark, useThemeColor } from '../lib/theming';
 import * as SplashScreen from 'expo-splash-screen';
@@ -41,7 +42,9 @@ import { postNotification } from '../lib/notifications/postNotification';
 import {
   setupForegroundNotificationHandler,
   setupNotificationResponseListener,
+  setupPushTokenRefreshListener,
   registerForPushNotifications,
+  hasRegisteredPushToken,
   syncAppBadge,
 } from '../lib/notifications/registerPush';
 import { TypeScaleProvider, useTypeScale } from '../lib/typography/TypeScaleProvider';
@@ -57,23 +60,18 @@ import { isAgentationEnabled, getAgentationEndpoint, getSentryDsn } from '../lib
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function MobileAgentation() {
-  if (Platform.OS !== 'web') {
-    return null;
-  }
-
-  if (!isAgentationEnabled()) {
-    return null;
-  }
-
+  const isWebEnabled = Platform.OS === 'web' && isAgentationEnabled();
   const [isMounted, setIsMounted] = React.useState(false);
   const pathname = usePathname();
 
   React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
+    if (isWebEnabled) {
+      setIsMounted(true);
+    }
+  }, [isWebEnabled]);
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!isWebEnabled || typeof window === 'undefined') return;
     try {
       const savedPosition = localStorage.getItem('feedback-toolbar-position');
       if (savedPosition) {
@@ -92,9 +90,9 @@ function MobileAgentation() {
     } catch {
       // Ignore storage errors
     }
-  }, [pathname]);
+  }, [isWebEnabled, pathname]);
 
-  if (!isMounted) {
+  if (!isWebEnabled || !isMounted) {
     return null;
   }
 
@@ -243,16 +241,6 @@ function MobileWebStyles() {
   return null;
 }
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes cache stale time
-      retry: 2,
-      refetchOnReconnect: false, // Managed by SyncCoordinator for screen-scoped revalidation (prevents tab refetch storms)
-    },
-  },
-});
-
 syncCoordinator.setQueryClient(queryClient);
 
 // React Native has no window focus events, so AppState is the focus signal for TanStack Query.
@@ -270,46 +258,68 @@ function MobileOperatorAlertsListener() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  // Freshness resilience: invalidate operational and notification caches without mutating inbox state.
-  // Debounced by 500 ms: one mutation can emit several realtime events, and without the debounce
-  // each event started its own refetch burst across every operational query.
+  // Freshness resilience: invalidate active operational and notification caches on real foreground returns
+  // and realtime broadcasts without triggering an unnecessary refetch storm on cold mount or brief overlays.
+  // Debounced by 500 ms so clustered events collapse into a single invalidation batch.
+  const FOREGROUND_AWAY_MIN_MS = 10_000;
+  const FOREGROUND_SYNC_COOLDOWN_MS = 30_000;
   const syncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const syncOperationalCaches = React.useCallback(() => {
-  if (!user?.id) return;
-  if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-  syncTimerRef.current = setTimeout(() => {
-  syncTimerRef.current = null;
-  try {
-  queryClient.invalidateQueries({ queryKey: ['operator', 'entry-context', user.id] });
-  queryClient.invalidateQueries({ queryKey: ['operations', 'logs'] });
-  queryClient.invalidateQueries({ queryKey: ['today-shift-monitor'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
-  // Role dashboards are derived from every collection above, so they follow the same signal.
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-  } catch (err) {
-  console.warn('[OperationalCaches] Invalidation notice:', err);
-  }
-  }, 500);
-  }, [user?.id, queryClient]);
+  const backgroundedAtRef = React.useRef<number | null>(null);
+  const lastSyncAtRef = React.useRef<number>(0);
+
+  const syncOperationalCaches = React.useCallback(
+    (forceImmediate = false) => {
+      if (!user?.id) return;
+      const now = Date.now();
+      if (!forceImmediate && now - lastSyncAtRef.current < FOREGROUND_SYNC_COOLDOWN_MS) {
+        return;
+      }
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        syncTimerRef.current = null;
+        lastSyncAtRef.current = Date.now();
+        try {
+          queryClient.invalidateQueries({
+            queryKey: ['operator', 'entry-context', user.id],
+            refetchType: 'active',
+          });
+          queryClient.invalidateQueries({ queryKey: ['operations', 'logs'], refetchType: 'active' });
+          queryClient.invalidateQueries({ queryKey: ['today-shift-monitor'], refetchType: 'active' });
+          queryClient.invalidateQueries({ queryKey: ['notifications'], refetchType: 'active' });
+          // Role dashboards are derived from every collection above, so they follow the same signal.
+          queryClient.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'active' });
+        } catch (err) {
+          console.warn('[OperationalCaches] Invalidation notice:', err);
+        }
+      }, 500);
+    },
+    [user?.id, queryClient]
+  );
 
   React.useEffect(() => () => {
-  if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
   }, []);
 
   React.useEffect(() => {
     if (!user?.id) return;
 
-    // 1. Initial operational cache invalidation on mount / authentication
-    syncOperationalCaches();
-
-    // 2. Re-sync operational caches when app transitions back to active foreground
+    // 1. Re-sync operational caches only when returning from genuine backgrounding (>= 10s away)
     const subscription = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
-      if (nextAppState === 'active') {
-        syncOperationalCaches();
+      if (nextAppState !== 'active') {
+        if (backgroundedAtRef.current === null) {
+          backgroundedAtRef.current = Date.now();
+        }
+        return;
+      }
+
+      const backgroundedAt = backgroundedAtRef.current;
+      backgroundedAtRef.current = null;
+      if (backgroundedAt !== null && Date.now() - backgroundedAt >= FOREGROUND_AWAY_MIN_MS) {
+        syncOperationalCaches(false);
       }
     });
 
-    // 3. Realtime WebSocket listener for immediate background data & notification invalidation
+    // 2. Realtime WebSocket listener for immediate background data & notification invalidation
     const alertChannel = supabase.channel(`operator-alerts:${user.id}`);
     alertChannel
       .on(
@@ -329,7 +339,7 @@ function MobileOperatorAlertsListener() {
       .on('broadcast', { event: 'assisted_shift_logged' }, (eventPayload) => {
         const data = eventPayload?.payload;
         if (data) {
-          syncOperationalCaches();
+          syncOperationalCaches(true);
         }
       })
       .subscribe();
@@ -340,16 +350,34 @@ function MobileOperatorAlertsListener() {
     };
   }, [user?.id, queryClient, syncOperationalCaches]);
 
-  // Push Notifications: Register device token and handle incoming notification taps
+  // Push Notifications: Register device token, monitor token rotation, and handle incoming notification taps
   React.useEffect(() => {
     if (!user?.id) return;
 
     registerForPushNotifications().catch(() => {});
     syncAppBadge().catch(() => {});
     const unsubscribeResponse = setupNotificationResponseListener();
+    const unsubscribeTokenRefresh = setupPushTokenRefreshListener();
+
+    // Retry registration cleanly on foreground resume if transient offline login or Settings opt-in skipped initial capture
+    const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        syncAppBadge().catch(() => {});
+        hasRegisteredPushToken()
+          .then((registered) => {
+            if (!registered) {
+              return registerForPushNotifications();
+            }
+            return null;
+          })
+          .catch(() => {});
+      }
+    });
 
     return () => {
       unsubscribeResponse();
+      unsubscribeTokenRefresh();
+      appStateSub.remove();
     };
   }, [user?.id]);
 
@@ -369,6 +397,7 @@ function MobileOfflineSyncListener() {
       queryClient.invalidateQueries({ queryKey: ['machines'] });
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
       queryClient.invalidateQueries({ queryKey: ['today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 
       postNotification({
         category: 'log_entry',
@@ -416,7 +445,7 @@ const ROOT_DARK_CANVAS = DARK_THEME.colors.canvas;
 
 function ThemedAppContainer() {
   const isDark = useIsDark();
-  const canvasColor = useThemeColor('canvas');
+  const canvasColor = isDark ? ROOT_DARK_CANVAS : ROOT_LIGHT_CANVAS;
   const navTheme = isDark ? NAV_THEME.dark : NAV_THEME.light;
   const motion = useNavigationMotion();
   const themeMotion = useThemeMotion();
@@ -429,12 +458,14 @@ function ThemedAppContainer() {
     };
   });
 
-  const stackDissolveAnimatedStyle = useAnimatedStyle(() => {
-    'worklet';
-    return {
-      opacity: themeMotion ? themeMotion.dissolveSV.get() : 1,
-    };
-  });
+  const stackScreenOptions = React.useMemo(
+    () => ({
+      headerShown: false,
+      contentStyle: { backgroundColor: canvasColor },
+      ...motion.stackDefault,
+    }),
+    [canvasColor, motion.stackDefault]
+  );
 
   React.useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -467,38 +498,30 @@ function ThemedAppContainer() {
     <NavThemeProvider value={navTheme}>
       <Animated.View style={[styles.container, { backgroundColor: canvasColor }, rootCanvasAnimatedStyle]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <Animated.View style={[styles.container, stackDissolveAnimatedStyle]}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: canvasColor },
-              ...motion.stackDefault,
+        <Stack screenOptions={stackScreenOptions}>
+          <Stack.Screen name="index" options={{ animation: motion.stackModalTransparent.animation }} />
+          <Stack.Screen name="(auth)" options={{ animation: motion.stackModalTransparent.animation }} />
+          <Stack.Screen name="(app)" options={{ animation: motion.stackModalTransparent.animation }} />
+          <Stack.Screen
+            name="privacy"
+            options={{
+              ...motion.stackModalSheet,
             }}
-          >
-            <Stack.Screen name="index" options={{ animation: motion.stackModalTransparent.animation }} />
-            <Stack.Screen name="(auth)" options={{ animation: motion.stackModalTransparent.animation }} />
-            <Stack.Screen name="(app)" options={{ animation: motion.stackModalTransparent.animation }} />
-            <Stack.Screen
-              name="privacy"
-              options={{
-                ...motion.stackModalSheet,
-              }}
-            />
-            <Stack.Screen
-              name="terms"
-              options={{
-                ...motion.stackModalSheet,
-              }}
-            />
-            <Stack.Screen
-              name="+not-found"
-              options={{
-                title: 'Oops!',
-                animation: motion.stackModalTransparent.animation,
-              }}
-            />
-          </Stack>
-        </Animated.View>
+          />
+          <Stack.Screen
+            name="terms"
+            options={{
+              ...motion.stackModalSheet,
+            }}
+          />
+          <Stack.Screen
+            name="+not-found"
+            options={{
+              title: 'Oops!',
+              animation: motion.stackModalTransparent.animation,
+            }}
+          />
+        </Stack>
         <PortalHost />
         <MobileOperatorAlertsListener />
         <MobileOfflineSyncListener />
@@ -536,10 +559,32 @@ import * as Sentry from '@sentry/react-native';
 const mobileSentryDsn = getSentryDsn();
 const isMobileProduction = process.env.NODE_ENV === 'production' && !__DEV__;
 
+const SENSITIVE_SENTRY_KEY_REGEX = /aadhaar|licen[cs]e|bank|ifsc|salary|password|secret|token|authorization|cookie|email|phone|street/i;
+
+function scrubSentryUrl(url: string): string {
+  return url.replace(/([?&](?:token|access_token|refresh_token|code|key|sig|secret|X-Amz-Signature)=)[^&#]*/gi, '$1[Filtered]');
+}
+
+function scrubSentryRecord(record?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!record || typeof record !== 'object') return record;
+  const scrubbed: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (SENSITIVE_SENTRY_KEY_REGEX.test(k)) {
+      scrubbed[k] = '[Filtered]';
+    } else if (typeof v === 'string') {
+      scrubbed[k] = scrubSentryUrl(v);
+    } else {
+      scrubbed[k] = v;
+    }
+  }
+  return scrubbed;
+}
+
 // Sentry is strictly activated for production releases and completely disabled during local development
 Sentry.init({
   dsn: mobileSentryDsn,
   enabled: isMobileProduction && Boolean(mobileSentryDsn),
+  sendDefaultPii: false,
   tracesSampleRate: isMobileProduction ? 0.05 : 0,
   integrations: [
     Sentry.reactNativeTracingIntegration(),
@@ -547,6 +592,32 @@ Sentry.init({
   _experiments: {
     // Enable performance tracing for Expo Router strictly in production
     profilesSampleRate: isMobileProduction ? 0.05 : 0,
+  },
+  beforeSend(event) {
+    if (event.user) {
+      event.user = { id: event.user.id };
+    }
+    if (event.request) {
+      if (event.request.headers) {
+        event.request.headers = scrubSentryRecord(event.request.headers) as Record<string, string>;
+      }
+      if (event.request.url) {
+        event.request.url = scrubSentryUrl(event.request.url);
+      }
+      if (event.request.query_string && typeof event.request.query_string === 'string') {
+        event.request.query_string = scrubSentryUrl(event.request.query_string);
+      }
+    }
+    if (event.extra) {
+      event.extra = scrubSentryRecord(event.extra);
+    }
+    return event;
+  },
+  beforeBreadcrumb(breadcrumb) {
+    if (breadcrumb.data) {
+      breadcrumb.data = scrubSentryRecord(breadcrumb.data);
+    }
+    return breadcrumb;
   },
 });
 
@@ -559,7 +630,7 @@ function TypographyGate({ children }: { children: React.ReactNode }) {
     'GeistMono-Medium': require('../assets/fonts/GeistMono-Medium.ttf'),
   });
   const { ready: typeReady } = useTypeScale();
-  const { ready: themeReady } = useTheme();
+  const themeReady = useThemeReady();
   const done = (fontsLoaded || !!fontError) && typeReady && themeReady;
 
   React.useEffect(() => {
@@ -662,4 +733,4 @@ const styles = StyleSheet.create({
   },
 });
 
-
+

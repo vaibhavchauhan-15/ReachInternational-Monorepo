@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { BusinessProfile } from "@reachinternational/types";
 import { INDIAN_STATES } from "@/lib/rfq/states";
 import { updateBusinessProfileAction } from "@/app/actions/rfq";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import {
   Building2,
   ChevronLeft,
@@ -90,20 +91,29 @@ export function RfqSettingsClient({ initialProfile }: RfqSettingsClientProps) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link
-          href="/admin/sales/rfq"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Link>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-            Business Profile & Quotation PDF Configuration
-          </h1>
-          <p className="text-xs text-neutral-500">
-            Configure legal entity details, bank accounts, default terms, and notification targets used for official RFQ quotations.
-          </p>
+      <div className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "Quote Requests", href: "/admin/sales/rfq" },
+            { label: "Business Settings" },
+          ]}
+          homeHref="/dashboard"
+        />
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/sales/rfq"
+            className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 shadow-2xs hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+              Business Profile & Quotation PDF Configuration
+            </h1>
+            <p className="text-xs text-neutral-500">
+              Configure legal entity details, bank accounts, default terms, and notification targets used for official RFQ quotations.
+            </p>
+          </div>
         </div>
       </div>
 

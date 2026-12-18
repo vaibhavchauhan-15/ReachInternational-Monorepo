@@ -15,6 +15,7 @@ export interface MobileFormSectionCardProps {
   isReadOnly?: boolean;
   headerAction?: React.ReactNode;
   hideCompletedBadge?: boolean;
+  surfaceTone?: 'elevated' | 'canvas';
   children: React.ReactNode;
   style?: ViewStyle;
 }
@@ -29,23 +30,28 @@ export const MobileFormSectionCard: React.FC<MobileFormSectionCardProps> = ({
   isReadOnly = false,
   headerAction,
   hideCompletedBadge = false,
+  surfaceTone = 'elevated',
   children,
   style,
 }) => {
   const { theme, isDark } = useTheme();
+  const cardBg =
+    surfaceTone === 'canvas'
+      ? (isDark ? '#121212' : '#fafafa')
+      : (isDark ? '#141414' : '#ffffff');
 
   return (
     <View
       style={[
         styles.container,
         {
-          backgroundColor: isDark ? '#141414' : '#ffffff',
+          backgroundColor: cardBg,
           borderColor: isCompleted && !isReadOnly
-            ? '#10b981'
+            ? (isDark ? 'rgba(52, 211, 153, 0.45)' : 'rgba(16, 185, 129, 0.45)')
             : isDark
             ? '#262626'
             : '#ebebeb',
-          borderWidth: isCompleted && !isReadOnly ? 1.5 : 1,
+          borderWidth: 1,
         },
         style,
       ]}
@@ -65,15 +71,15 @@ export const MobileFormSectionCard: React.FC<MobileFormSectionCardProps> = ({
                       ? '#262626'
                       : '#e4e4e7'
                     : isDark
-                    ? '#0ea5e9'
-                    : '#0284c7',
+                    ? 'rgba(14, 165, 233, 0.16)'
+                    : 'rgba(2, 132, 199, 0.08)',
                   borderColor: isCompleted && !isReadOnly
                     ? '#10b981'
                     : isReadOnly
                     ? (isDark ? '#3f3f46' : '#d4d4d8')
                     : isDark
-                    ? '#38bdf8'
-                    : '#0284c7',
+                    ? 'rgba(56, 189, 248, 0.45)'
+                    : 'rgba(2, 132, 199, 0.35)',
                 },
               ]}
             >
@@ -87,7 +93,9 @@ export const MobileFormSectionCard: React.FC<MobileFormSectionCardProps> = ({
                       ? '#ffffff'
                       : isReadOnly
                       ? (isDark ? '#a1a1aa' : '#71717a')
-                      : '#ffffff',
+                      : isDark
+                      ? '#38bdf8'
+                      : '#0284c7',
                   },
                 ]}
               >
@@ -131,7 +139,7 @@ export const MobileFormSectionCard: React.FC<MobileFormSectionCardProps> = ({
                 View Only
               </Text>
             </View>
-          ) : isCompleted && !headerAction && !hideCompletedBadge ? (
+          ) : isCompleted && !hideCompletedBadge ? (
             <View
               style={[
                 styles.completedBadge,
@@ -187,20 +195,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: spacingNumeric.xs,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    marginBottom: spacingNumeric.sm,
+    marginBottom: 12,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacingNumeric.xs,
     flex: 1,
+    minWidth: 0,
   },
   stepCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: radiusNumeric.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -216,9 +225,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   completedBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -246,6 +255,8 @@ const styles = StyleSheet.create({
     marginBottom: spacingNumeric.sm,
   },
   content: {
-    gap: spacingNumeric.sm,
+    gap: 14,
+    width: '100%',
+    minWidth: 0,
   },
 });

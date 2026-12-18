@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, forwardRef } from "react";
+import { haptics, suppressWebHapticEvent } from "@/lib/haptics";
 
 interface RadioGroupContextType {
   name?: string;
@@ -58,16 +59,22 @@ export interface RadioProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
   value: string;
   label?: React.ReactNode;
   description?: React.ReactNode;
+  haptic?: boolean;
 }
 
 export const Radio = forwardRef<HTMLInputElement, RadioProps>(
-  ({ value, label, description, className = "", id, disabled = false, onChange, ...props }, ref) => {
+  ({ value, label, description, haptic = true, className = "", id, disabled = false, onChange, ...props }, ref) => {
     const group = useContext(RadioGroupContext);
     const radioId = id || (group?.name ? `${group.name}-${value}` : value);
     const isChecked = group ? group.value === value : props.checked;
     const isDisabled = disabled || group?.disabled;
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (haptic) {
+        haptics.select();
+      } else {
+        suppressWebHapticEvent(e);
+      }
       onChange?.(e);
       if (group?.onChange) {
         group.onChange(value);

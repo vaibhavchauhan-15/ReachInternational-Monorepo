@@ -8,15 +8,19 @@
  * 3. Haptic Feedback (Enable/Disable)
  */
 
-import React, { useCallback } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useMemo } from 'react';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 import {
   Card,
-  useTheme,
+  DARK_THEME,
+  useThemeColors,
+  useThemeMode,
+  useSetThemeMode,
   Text,
-  Button,
   Switch,
+  ToggleSwitch,
+  type ToggleSwitchOption,
 } from '../../../../components/ui';
 import { Pressable } from '../../../../components/ui/touch/Pressable';
 import { SettingsScreenContainer } from '../../../../components/settings';
@@ -35,14 +39,20 @@ import { usePreferences } from '../../../../lib/preferences/store';
 import { useTypeScale } from '../../../../lib/typography/TypeScaleProvider';
 
 const THEME_OPTIONS = [
-  { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
   { id: 'system', label: 'System' },
 ];
 
 export default function PreferencesSettingsScreen() {
   const router = useRouter();
-  const { theme, isDark, mode, setMode } = useTheme();
+  const { width } = useWindowDimensions();
+  const isCompactPhone = width < 360;
+  const isTabletOrDesktop = width >= 640;
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
+  const mode = useThemeMode();
+  const setMode = useSetThemeMode();
   const { hapticsEnabled, setHapticsEnabled } = usePreferences();
   const { preset } = useTypeScale();
 
@@ -53,6 +63,28 @@ export default function PreferencesSettingsScreen() {
   const handleThemeChange = useCallback((newMode: string, origin?: Parameters<typeof setMode>[1]) => {
     setMode(newMode as 'light' | 'dark' | 'system', origin);
   }, [setMode]);
+
+  const themeToggleOptions = useMemo<ToggleSwitchOption<'light' | 'dark' | 'system'>[]>(
+    () =>
+      THEME_OPTIONS.map((option) => {
+        const isSelected = mode === option.id;
+        const IconComponent =
+          option.id === 'dark' ? Moon : option.id === 'light' ? Sun : Monitor;
+
+        return {
+          id: option.id as 'light' | 'dark' | 'system',
+          label: option.label,
+          icon: (
+            <IconComponent
+              size={isCompactPhone ? 14 : 16}
+              color={isSelected ? '#ffffff' : isDark ? colors.mute : '#52525b'}
+            />
+          ),
+          accessibilityLabel: `${option.label} theme`,
+        };
+      }),
+    [mode, isCompactPhone, isDark, colors.mute]
+  );
 
   const handleToggleHaptics = useCallback((val: boolean) => {
     setHapticsEnabled(val);
@@ -75,31 +107,14 @@ export default function PreferencesSettingsScreen() {
       onPressBack={handleBack}
       contentContainerStyle={styles.containerContent}
     >
-      {/* Section 1: Appearance & Typography */}
-      <View style={styles.sectionHeader}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.sectionTitle, { color: theme.colors.mute }]}
-        >
-          APPEARANCE & TYPOGRAPHY
-        </Text>
-        <Text
-          variant="caption"
-          style={[styles.sectionSubtitle, { color: theme.colors.mute }]}
-        >
-          Calibrate visual appearance, theme mode, and reading typography scaling.
-        </Text>
-      </View>
-
       {/* 1. Theme Card */}
       <Card
         variant="elevated"
         style={[
           styles.themeCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -120,74 +135,45 @@ export default function PreferencesSettingsScreen() {
             <Text
               variant="subheading"
               weight="semibold"
-              style={[styles.cardTitle, { color: theme.colors.ink }]}
+              style={[styles.cardTitle, { color: colors.ink }]}
               numberOfLines={1}
             >
               Theme Mode
             </Text>
             <Text
               variant="caption"
-              style={[styles.cardSubtitle, { color: theme.colors.mute }]}
+              style={[styles.cardSubtitle, { color: colors.mute }]}
               numberOfLines={2}
             >
-              Synchronize with device OS or force dark/light appearance
+              Choose Light, Dark, or System
             </Text>
           </View>
         </View>
 
-        <View style={styles.themeSelectorGroup}>
-          {THEME_OPTIONS.map((option) => {
-            const isSelected = mode === option.id;
-            const IconComponent =
-              option.id === 'dark'
-                ? Moon
-                : option.id === 'light'
-                ? Sun
-                : Monitor;
-
-            return (
-              <Button
-                key={option.id}
-                variant={isSelected ? 'primary' : 'outline'}
-                size="md"
-                shape="rounded"
-                style={styles.themeOptionBtn}
-                onPress={(e) => handleThemeChange(option.id, e)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                haptic="select"
-                leftIcon={
-                  <IconComponent
-                    size={16}
-                    color={
-                      isSelected
-                        ? '#ffffff'
-                        : isDark
-                        ? theme.colors.mute
-                        : '#52525b'
-                    }
-                  />
-                }
-              >
-                {option.label}
-              </Button>
-            );
-          })}
-        </View>
+        <ToggleSwitch<'light' | 'dark' | 'system'>
+          options={themeToggleOptions}
+          value={mode}
+          onChange={handleThemeChange}
+          size={isCompactPhone ? 'sm' : 'md'}
+          tone="brand"
+          fullWidth
+          optionStyle={isCompactPhone ? styles.themeToggleOptionCompact : undefined}
+          accessibilityLabel="Theme mode"
+        />
       </Card>
 
       {/* 2. Font Size Card */}
       <Pressable
         variant="card"
         haptic="select"
-        onPress={() => router.push('/settings/preferences/font-size' as any)}
+        onPress={() => router.push('/settings/preferences/font-size' as Href)}
         accessibilityRole="button"
-        accessibilityLabel="Navigate to Font Size settings"
+        accessibilityLabel={`Navigate to Font Size settings (${fontLabel})`}
         style={[
           styles.navCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -207,48 +193,40 @@ export default function PreferencesSettingsScreen() {
           <Text
             variant="subheading"
             weight="semibold"
-            style={[styles.cardTitle, { color: theme.colors.ink }]}
+            style={[styles.cardTitle, { color: colors.ink }]}
             numberOfLines={1}
           >
             Font Size
           </Text>
           <Text
             variant="caption"
-            style={[styles.cardSubtitle, { color: theme.colors.mute }]}
+            style={[styles.cardSubtitle, { color: colors.mute }]}
+            numberOfLines={2}
+          >
+            Adjust display text size
+          </Text>
+        </View>
+        {isTabletOrDesktop ? (
+          <Text
+            variant="mono"
+            style={[styles.valueLabel, { color: colors.mute }]}
             numberOfLines={1}
           >
             {fontLabel}
           </Text>
-        </View>
+        ) : null}
         <View style={styles.chevronBox}>
-          <ChevronRight size={18} color={theme.colors.mute} />
+          <ChevronRight size={18} color={colors.mute} />
         </View>
       </Pressable>
-
-      {/* Section 2: Tactile & Touch Ergonomics */}
-      <View style={styles.sectionHeader}>
-        <Text
-          variant="caption"
-          weight="semibold"
-          style={[styles.sectionTitle, { color: theme.colors.mute }]}
-        >
-          TACTILE & TOUCH ERGONOMICS
-        </Text>
-        <Text
-          variant="caption"
-          style={[styles.sectionSubtitle, { color: theme.colors.mute }]}
-        >
-          Physical vibration feedback during button presses and shift log submissions.
-        </Text>
-      </View>
 
       {/* 3. Haptic Feedback Card */}
       <View
         style={[
           styles.navCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -268,17 +246,17 @@ export default function PreferencesSettingsScreen() {
           <Text
             variant="subheading"
             weight="semibold"
-            style={[styles.cardTitle, { color: theme.colors.ink }]}
+            style={[styles.cardTitle, { color: colors.ink }]}
             numberOfLines={1}
           >
             Haptic Feedback
           </Text>
           <Text
             variant="caption"
-            style={[styles.cardSubtitle, { color: theme.colors.mute }]}
+            style={[styles.cardSubtitle, { color: colors.mute }]}
             numberOfLines={2}
           >
-            Tactile vibration feedback on interactions and confirmations
+            Tactile vibration on taps
           </Text>
         </View>
         <View style={styles.switchWrapper}>
@@ -298,18 +276,6 @@ const styles = StyleSheet.create({
   containerContent: {
     gap: 12,
   },
-  sectionHeader: {
-    marginTop: 10,
-    marginBottom: 2,
-    paddingHorizontal: 4,
-    gap: 2,
-  },
-  sectionTitle: {
-    textTransform: 'uppercase',
-  },
-  sectionSubtitle: {
-    marginTop: 1,
-  },
   themeCard: {
     padding: 16,
     borderRadius: radiusNumeric.lg,
@@ -321,15 +287,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  themeSelectorGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    width: '100%',
-  },
-  themeOptionBtn: {
-    flex: 1,
-    minHeight: 44,
+  themeToggleOptionCompact: {
     paddingHorizontal: 6,
   },
   navCard: {
@@ -351,6 +309,7 @@ const styles = StyleSheet.create({
   },
   textColumn: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   cardTitle: {
@@ -358,6 +317,9 @@ const styles = StyleSheet.create({
   },
   cardSubtitle: {
     marginTop: 1,
+  },
+  valueLabel: {
+    flexShrink: 0,
   },
   switchWrapper: {
     marginLeft: 8,

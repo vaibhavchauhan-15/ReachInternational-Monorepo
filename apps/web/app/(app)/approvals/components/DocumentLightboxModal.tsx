@@ -6,6 +6,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCw,
+  RefreshCw,
   CheckCircle2,
   XCircle,
   FileText,
@@ -75,12 +76,20 @@ function DocumentLightboxModalInner({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [useThumbFallback, setUseThumbFallback] = useState(false);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(
-    doc?.signed_url || doc?.thumb_signed_url || null
+    doc?.signed_url || null
   );
+  const [resolvedThumbUrl, setResolvedThumbUrl] = useState<string | null>(
+    doc?.thumb_signed_url || null
+  );
+  const [resolvedMimeType, setResolvedMimeType] = useState<string | null>(
+    doc?.mime_type || null
+  );
+  const [isRefreshingUrl, setIsRefreshingUrl] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const hasAutoRefreshedRef = useRef(false);
   const viewRef = useRef<View>({ zoom: 1, rotation: 0, x: 0, y: 0 });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchRef = useRef<{ dist: number; zoom: number; mid: { x: number; y: number } } | null>(null);
@@ -89,29 +98,99 @@ function DocumentLightboxModalInner({
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const syncFrameRef = useRef<number | null>(null);
 
-  // Always prioritize the full original document (signed_url); fall back to API lookup.
-  useEffect(() => {
-    if (!doc) return;
-    if (doc.signed_url) return;
-    if (userId && doc.document_type_code) {
-      let active = true;
-      fetch(`/api/admin/documents/${userId}/${doc.document_type_code}`)
-        .then(async (res) => (res.ok ? ((await res.json()) as { signedUrl?: string }) : null))
-        .then((data: { signedUrl?: string } | null) => {
-          if (active && data?.signedUrl) {
-            setResolvedUrl(data.signedUrl);
-          } else if (active) {
-            setResolvedUrl(doc.thumb_signed_url || null);
-          }
-        })
-        .catch(() => {
-          if (active) setResolvedUrl(doc.thumb_signed_url || null);
-        });
-      return () => {
-        active = false;
-      };
+  const isReplacementDoc = Boolean(
+    doc?.is_replacement || doc?.label?.includes("(Replacement)")
+  );
+
+  const fetchFreshPreviewUrl = useCallback(async (): Promise<{
+    signedUrl: string | null;
+    thumbSignedUrl: string | null;
+    mimeType: string | null;
+  }> => {
+    if (!doc) return { signedUrl: null, thumbSignedUrl: null, mimeType: null };
+    const qs = new URLSearchParams();
+    if (userId) qs.set("userId", userId);
+    if (doc.document_type_code) qs.set("docType", doc.document_type_code);
+    if (isReplacementDoc) qs.set("isReplacement", "1");
+
+    const viewRes = await fetch(
+      `/api/approvals/documents/${encodeURIComponent(doc.id)}/view?${qs.toString()}`,
+      { cache: "no-store" }
+    ).catch(() => null);
+
+    if (viewRes?.ok) {
+      const payload = (await viewRes.json().catch(() => null)) as {
+        signedUrl?: string | null;
+        thumbSignedUrl?: string | null;
+        mimeType?: string | null;
+      } | null;
+      if (payload?.signedUrl || payload?.thumbSignedUrl) {
+        return {
+          signedUrl: payload.signedUrl || null,
+          thumbSignedUrl: payload.thumbSignedUrl || null,
+          mimeType: payload.mimeType || null,
+        };
+      }
     }
-  }, [doc, userId]);
+
+    // Legacy user_documents fallback — never used for replacements so an old active doc is never masked as a replacement.
+    if (!isReplacementDoc && userId && doc.document_type_code) {
+      const legacyRes = await fetch(
+        `/api/admin/documents/${encodeURIComponent(userId)}/${encodeURIComponent(doc.document_type_code)}`,
+        { cache: "no-store" }
+      ).catch(() => null);
+      if (legacyRes?.ok) {
+        const legacyData = (await legacyRes.json().catch(() => null)) as {
+          signedUrl?: string | null;
+          mimeType?: string | null;
+        } | null;
+        if (legacyData?.signedUrl) {
+          return {
+            signedUrl: legacyData.signedUrl,
+            thumbSignedUrl: null,
+            mimeType: legacyData.mimeType || null,
+          };
+        }
+      }
+    }
+
+    return { signedUrl: null, thumbSignedUrl: null, mimeType: null };
+  }, [doc, userId, isReplacementDoc]);
+
+  const handleRefreshPreview = useCallback(async () => {
+    if (!doc) return;
+    setIsRefreshingUrl(true);
+    setFailedUrl(null);
+    setUseThumbFallback(false);
+    try {
+      const fresh = await fetchFreshPreviewUrl();
+      if (fresh.signedUrl) setResolvedUrl(fresh.signedUrl);
+      if (fresh.thumbSignedUrl) setResolvedThumbUrl(fresh.thumbSignedUrl);
+      if (fresh.mimeType) setResolvedMimeType(fresh.mimeType);
+    } finally {
+      setIsRefreshingUrl(false);
+    }
+  }, [doc, fetchFreshPreviewUrl]);
+
+  // Always prioritize the full original document (signed_url); fall back to on-demand API lookup.
+  useEffect(() => {
+    if (!doc || doc.signed_url) return;
+    let active = true;
+    setIsRefreshingUrl(true);
+    fetchFreshPreviewUrl()
+      .then((fresh) => {
+        if (!active) return;
+        if (fresh.signedUrl) setResolvedUrl(fresh.signedUrl);
+        if (fresh.thumbSignedUrl) setResolvedThumbUrl(fresh.thumbSignedUrl);
+        if (fresh.mimeType) setResolvedMimeType(fresh.mimeType);
+      })
+      .finally(() => {
+        if (active) setIsRefreshingUrl(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doc, fetchFreshPreviewUrl]);
 
   // ── Smooth, lightweight view engine ─────────────────────────────────────────
   // Gestures mutate the DOM transform imperatively (zero re-renders per move) and
@@ -316,21 +395,23 @@ function DocumentLightboxModalInner({
   if (!doc) return null;
 
   const originalUrl = resolvedUrl || doc.signed_url || null;
-  const thumbnailUrl = doc.thumb_signed_url || null;
+  const thumbnailUrl = resolvedThumbUrl || doc.thumb_signed_url || null;
   // The original uploaded document is always shown; the verified thumbnail is
   // only a silent last-resort fallback if the original fails to render.
   const imageUrl = useThumbFallback
     ? thumbnailUrl || originalUrl
     : originalUrl || thumbnailUrl;
 
+  const effectiveMime = resolvedMimeType || doc.mime_type;
   const isPdf =
-    doc.mime_type === "application/pdf" ||
+    effectiveMime === "application/pdf" ||
     doc.label?.toLowerCase().endsWith(".pdf") ||
     Boolean(imageUrl && imageUrl.split("?")[0]?.toLowerCase().endsWith(".pdf"));
 
   // Loading / error state is derived from the active URL — no effect-driven resets.
   const imageError = imageUrl !== null && imageUrl === failedUrl;
-  const imageLoading = imageUrl !== null && imageUrl !== loadedUrl && imageUrl !== failedUrl;
+  const imageLoading =
+    isRefreshingUrl || (imageUrl !== null && imageUrl !== loadedUrl && imageUrl !== failedUrl);
 
   const isPending = doc.verification_status === "pending";
   const isViewDirty = zoom !== 1 || rotation !== 0 || offset.x !== 0 || offset.y !== 0;
@@ -438,16 +519,35 @@ function DocumentLightboxModalInner({
             </div>
           )}
 
-          {imageError || !imageUrl ? (
-            <div className="flex flex-col items-center justify-center p-8 text-center text-neutral-400 dark:text-neutral-500 space-y-2">
+          {imageError || (!imageUrl && !isRefreshingUrl) ? (
+            <div className="flex flex-col items-center justify-center p-8 text-center text-neutral-400 dark:text-neutral-500 space-y-3">
               <FileText size={48} className="opacity-30" aria-hidden="true" />
-              <p className="text-xs font-medium">Document image unavailable or expired</p>
-              <p className="text-[11px] text-neutral-500 max-w-xs">
-                The document is securely encrypted in the vault. Please refresh or open via user
-                profile.
-              </p>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-[var(--color-ink)]">
+                  Document image unavailable or expired
+                </p>
+                <p className="text-[11px] text-neutral-500 max-w-xs">
+                  The document is securely stored in the vault. Refresh the signed link to retry
+                  loading the original image.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleRefreshPreview()}
+                disabled={isRefreshingUrl}
+                className="min-h-[44px] sm:min-h-0"
+              >
+                <RefreshCw
+                  size={14}
+                  className={`mr-1.5 ${isRefreshingUrl ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                Refresh Preview
+              </Button>
             </div>
-          ) : isPdf ? (
+          ) : isPdf && imageUrl ? (
             <div className="w-full h-full flex items-center justify-center p-2 sm:p-4">
               <iframe
                 src={imageUrl}
@@ -456,7 +556,7 @@ function DocumentLightboxModalInner({
                 onLoad={() => setLoadedUrl(imageUrl)}
               />
             </div>
-          ) : (
+          ) : imageUrl ? (
             <div className="flex items-center justify-center w-full h-full p-4">
               <div
                 ref={stageRef}
@@ -476,6 +576,11 @@ function DocumentLightboxModalInner({
                   decoding="async"
                   onLoad={() => setLoadedUrl(imageUrl)}
                   onError={() => {
+                    if (!hasAutoRefreshedRef.current) {
+                      hasAutoRefreshedRef.current = true;
+                      void handleRefreshPreview();
+                      return;
+                    }
                     if (!useThumbFallback && thumbnailUrl && thumbnailUrl !== imageUrl) {
                       setUseThumbFallback(true);
                     } else {
@@ -485,7 +590,7 @@ function DocumentLightboxModalInner({
                 />
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* Status Overlay if already decided */}
           {!isPending && (

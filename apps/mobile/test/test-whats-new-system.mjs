@@ -54,15 +54,33 @@ try {
 
   const manifestContent = fs.readFileSync(manifestPath, 'utf8');
   const serviceContent = fs.readFileSync(servicePath, 'utf8');
-  assert(manifestContent.includes('v1.4.0-native-release'), 'Manifest indexes current release v1.4.0-native-release');
-  assert(manifestContent.includes('v1.3.0-native-launch'), 'Manifest indexes release v1.3.0-native-launch');
-  assert(manifestContent.includes('splash-perf-130'), 'Manifest includes real splash screen performance highlight');
-  assert(manifestContent.includes('operations-anr-130'), 'Manifest includes real operations ANR resolution highlight');
-  assert(manifestContent.includes('user-management-130'), 'Manifest includes real user management pagination highlight');
-  assert(manifestContent.includes('attendance-pagination-130'), 'Manifest includes real attendance navigation highlight');
-  assert(manifestContent.includes('haptics-navigation-130'), 'Manifest includes real tactile haptics highlight');
+  const appJsonContent = JSON.parse(fs.readFileSync(path.join(__dirname, 'app.json'), 'utf8'));
+  const currentVersion = appJsonContent.expo?.version;
+
+  assert(currentVersion === '1.6.0', 'app.json version is 1.6.0');
+  assert(manifestContent.includes("releaseId: 'v1.6.0-native-release'"), 'Manifest indexes latest release v1.6.0-native-release');
+  assert(
+    manifestContent.indexOf("'v1.6.0-native-release'") < manifestContent.indexOf("'v1.5.0-native-release'"),
+    'v1.6.0-native-release is listed first in RELEASE_MANIFEST'
+  );
+  assert(manifestContent.includes('v1.5.0-native-release'), 'Manifest preserves release v1.5.0-native-release');
+  assert(manifestContent.includes('v1.4.0-native-release'), 'Manifest preserves release v1.4.0-native-release');
+  assert(manifestContent.includes('v1.3.0-native-launch'), 'Manifest preserves release v1.3.0-native-launch');
+  assert(manifestContent.includes('dashboard-analytics-160'), 'Manifest includes v1.6.0 dashboard analytics highlight');
+  assert(manifestContent.includes('operations-shift-parity-160'), 'Manifest includes v1.6.0 operations parity highlight');
+  assert(manifestContent.includes('push-coldstart-routing-160'), 'Manifest includes v1.6.0 push routing highlight');
+  assert(manifestContent.includes('securestore-zero-pii-160'), 'Manifest includes v1.6.0 KeyStore/zero-PII highlight');
   assert(manifestContent.includes("type: 'ota'"), 'Manifest supports OTA release types');
   assert(manifestContent.includes("type: 'native'"), 'Manifest supports native app release types');
+
+  // Test 1b: Play Store & Docs Release Notes Files
+  const playNotesPath = path.join(__dirname, 'store-assets', 'release-notes-en-US.txt');
+  const docsNotesPath = path.join(__dirname, 'docs', 'release-notes', 'RELEASE_NOTES_v1.6.0.md');
+  assert(fs.existsSync(playNotesPath), 'store-assets/release-notes-en-US.txt exists');
+  assert(fs.existsSync(docsNotesPath), 'docs/release-notes/RELEASE_NOTES_v1.6.0.md exists');
+  const playNotesText = fs.readFileSync(playNotesPath, 'utf8').trim();
+  assert(playNotesText.includes('1.6.0'), 'Play Store release notes specify v1.6.0');
+  assert(playNotesText.length > 0 && playNotesText.length <= 500, `Play Store release notes within 500 chars (${playNotesText.length}/500)`);
 
   // Test 2: Component Architecture
   const badgeCompPath = path.join(__dirname, 'components', 'whats-new', 'ReleaseBadge.tsx');
@@ -76,6 +94,10 @@ try {
   assert(fs.existsSync(sheetCompPath), 'components/whats-new/WhatsNewSheet.tsx exists');
   assert(fs.existsSync(controllerCompPath), 'components/whats-new/WhatsNewController.tsx exists');
   assert(fs.existsSync(compIndexPath), 'components/whats-new/index.ts barrel exists');
+
+  const controllerContent = fs.readFileSync(controllerCompPath, 'utf8');
+  assert(controllerContent.includes('renderedRelease'), 'WhatsNewController preserves release during Sheet exit animation');
+  assert(controllerContent.includes("router.push('/settings/about/whats-new'"), 'WhatsNewController navigates to canonical /settings/about/whats-new route');
 
   // Test 3: Dedicated Screen & Navigation Registration
   const screenPath = path.join(__dirname, 'app', '(app)', 'settings', 'about', 'whats-new.tsx');
@@ -145,58 +167,83 @@ try {
   const sheetContent = fs.readFileSync(sheetCompPath, 'utf8');
   assert(sheetContent.includes('minHeight: 48'), 'Primary button enforces minimum 48px touch target');
   assert(sheetContent.includes('minHeight: 44'), 'Secondary button enforces minimum 44px touch target');
+  assert(sheetContent.includes('flexShrink: 1'), 'WhatsNewSheet scroll container shrinks cleanly on compact screens');
   assert(sheetContent.includes('accessibilityLabel='), 'Accessible labels configured on buttons');
   assert(sheetContent.includes('<ScrollView'), 'Clean scrolling list in sheet');
 
-  // Test 9: Release Detection Logic Verification (Simulated Pure Logic)
-  // 9a: Production Channel Isolation
+  // Test 9: Release Detection Logic Verification (Mirrors whatsNewService.ts)
   function simulateApplicability(release, env, version, versionCode) {
     if (release.targetEnv && release.targetEnv !== 'all' && release.targetEnv !== env) {
       return false;
     }
-    if (release.type === 'native' && release.version !== version) {
-      return false;
-    }
-    if (release.type === 'native' && release.versionCode !== undefined && release.versionCode !== versionCode) {
-      return false;
+    if (release.type === 'native') {
+      if (release.version !== version) {
+        return false;
+      }
+      const shouldCheckVersionCode = versionCode !== undefined || release.strictVersionCode === true;
+      if (
+        shouldCheckVersionCode &&
+        release.versionCode !== undefined &&
+        versionCode !== undefined &&
+        release.versionCode !== versionCode
+      ) {
+        return false;
+      }
     }
     return true;
   }
 
-  const prodNativeRelease = {
-    releaseId: 'v1.3.0-native-launch',
-    version: '1.3.0',
-    versionCode: 4,
+  const prodNative160 = {
+    releaseId: 'v1.6.0-native-release',
+    version: '1.6.0',
+    versionCode: 30,
+    type: 'native',
+    targetEnv: 'all',
+  };
+
+  const prodNative150 = {
+    releaseId: 'v1.5.0-native-release',
+    version: '1.5.0',
+    versionCode: 6,
     type: 'native',
     targetEnv: 'all',
   };
 
   const previewOtaRelease = {
     releaseId: 'ota-preview-pilot-patch',
-    version: '1.3.0',
+    version: '1.6.0',
     type: 'ota',
     targetEnv: 'preview',
   };
 
   assert(
-    simulateApplicability(prodNativeRelease, 'production', '1.3.0', 4) === true,
-    'Native v1.3.0 release is applicable to production v1.3.0 binary'
+    simulateApplicability(prodNative160, 'production', '1.6.0', 30) === true,
+    'Native v1.6.0 release is applicable to production v1.6.0 (versionCode 30) binary'
   );
 
   assert(
-    simulateApplicability(previewOtaRelease, 'production', '1.3.0', 4) === false,
+    simulateApplicability(prodNative160, 'production', '1.6.0', undefined) === true,
+    'Native v1.6.0 release remains applicable on EAS remote/iOS builds without android.versionCode in app.json'
+  );
+
+  assert(
+    simulateApplicability(prodNative150, 'production', '1.6.0', 30) === false,
+    'Prior v1.5.0 release notes are NOT displayed when running v1.6.0 binary'
+  );
+
+  assert(
+    simulateApplicability(prodNative160, 'production', '1.5.0', 6) === false,
+    'v1.6.0 release notes are NOT displayed if running older v1.5.0 binary'
+  );
+
+  assert(
+    simulateApplicability(previewOtaRelease, 'production', '1.6.0', 30) === false,
     'Preview OTA release is safely BLOCKED in production environment'
   );
 
   assert(
-    simulateApplicability(previewOtaRelease, 'preview', '1.3.0', 4) === true,
+    simulateApplicability(previewOtaRelease, 'preview', '1.6.0', 30) === true,
     'Preview OTA release IS applicable in preview environment'
-  );
-
-  // 9b: Version Upgrade & Transition Detection
-  assert(
-    simulateApplicability(prodNativeRelease, 'production', '1.2.0', 3) === false,
-    'v1.3.0 release notes are NOT displayed if running v1.2.0 binary'
   );
 
   // 9c: Role-Based Filtering

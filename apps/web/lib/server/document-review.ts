@@ -192,7 +192,7 @@ export async function verifyUserDocumentCore(params: {
         if (appReq.type_key === "document_replace") {
           const { data: fullReq } = await adminSupabase
             .from("approval_requests")
-            .select("payload, requested_by")
+            .select("payload, requested_by, subject_id")
             .eq("id", appReq.id)
             .maybeSingle();
 
@@ -204,12 +204,18 @@ export async function verifyUserDocumentCore(params: {
               stagingPath: p.staging_path,
               stagingThumbPath: p.staging_thumb_path,
               decidedBy: params.reviewerId,
-              requestId: appReq.id,
+              requestId: p.request_id || fullReq?.subject_id || appReq.id,
               fileSizeBytes: p.file_size_bytes,
               mimeType: p.mime_type,
               fileName: p.file_name,
             });
           }
+
+          await adminSupabase
+            .from("approval_outbox")
+            .update({ processed_at: new Date().toISOString() })
+            .eq("topic", "file.transfer_staged_document")
+            .eq("request_id", appReq.id);
         }
 
         processPendingApprovalOutboxItems(10).catch(() => { });

@@ -19,6 +19,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Image,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -31,6 +32,7 @@ import { useMobileFormDraft, type MobileSignupDraftValues } from '../../lib/hook
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
 import { ReachInternationalLogo } from '../../components/branding/ReachInternationalLogo';
+import { ReachLongLogo } from '../../components/branding/ReachLongLogo';
 import {
   validateAadhaarNumber,
   validateLicenseNumber,
@@ -47,7 +49,6 @@ import {
 import { isSupervisedRole } from '@reachinternational/permissions';
 import { validateSignupFormData } from '@reachinternational/validation';
 import { mapSignupError } from '../../lib/auth/authErrors';
-import { MobilePickedDocument } from '../../lib/documents';
 import { MobileDocumentUploadCard } from '../../components/documents/MobileDocumentUploadCard';
 import { useMobileSignupDocumentUploads } from '../../lib/hooks/useMobileSignupDocumentUploads';
 import { getAppUrl } from '../../lib/env';
@@ -74,6 +75,8 @@ import {
   X,
 } from '../../components/ui/icon';
 
+const loginPageImage = require('../../assets/loginpageimage.png');
+
 const SIGNUP_ROLES = [
   { value: 'operator', label: 'Operator' },
   { value: 'supervisor', label: 'Supervisor' },
@@ -83,9 +86,27 @@ const SIGNUP_ROLES = [
 
 export default function SignupScreen() {
   const router = useRouter();
-  const { theme, isDark } = useTheme();
+  const { isDark } = useTheme();
   const { toast } = useToast();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: rawWidth, height: rawHeight } = useWindowDimensions();
+  const width =
+    rawWidth ||
+    (Platform.OS === 'web' && typeof window !== 'undefined'
+      ? window.innerWidth
+      : 390);
+  const height =
+    rawHeight ||
+    (Platform.OS === 'web' && typeof window !== 'undefined'
+      ? window.innerHeight
+      : 844);
+  const isDesktop = width >= 1024;
+  const isTablet = width >= 641 && width < 1024;
+  const isWideForm = width >= 641;
+  const isShortScreen = height < 740;
+  const isTinyScreen = width < 360;
+  const showcaseWidth = isDesktop
+    ? Math.min(540, Math.max(380, Math.round(width * 0.4)))
+    : 0;
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const sectionYPositions = useRef<Record<number, number>>({});
   const [draftDismissed, setDraftDismissed] = useState(false);
@@ -864,21 +885,127 @@ export default function SignupScreen() {
   const canvasBackground = isDark ? '#0a0a0a' : '#fafafa';
   const cardBackground = isDark ? '#171717' : '#ffffff';
   const cardBorder = isDark ? '#262626' : '#ebebeb';
-  const iconColor = isDark ? '#737373' : '#9ca3af';
+  const iconColor = isDark ? '#a1a1aa' : '#71717a';
+  const primarySkyBlue = isDark ? '#0ea5e9' : '#0284c7';
+  const showcaseBg = isDark ? '#111111' : '#ffffff';
 
-  const cardMaxWidth = Math.min(520, windowWidth - 24);
+  const cardMaxWidth = isDesktop
+    ? 672
+    : isTablet
+    ? 600
+    : Math.min(520, width - (isTinyScreen ? 20 : 24));
+
+  const signupSteps = [
+    { step: 1, label: 'Account', title: 'Account & Role', done: section1Complete },
+    { step: 2, label: 'Shift', title: 'Work Shift Schedule', done: section2Complete },
+    { step: 3, label: 'Address', title: 'Address Details', done: section3Complete },
+    { step: 4, label: 'Bank', title: 'Banking Details', done: section4Complete },
+    { step: 5, label: 'ID', title: 'Identity Verification', done: section5Complete },
+    { step: 6, label: 'Security', title: 'Security Credentials', done: section6Complete },
+  ];
+  const currentActiveStep = signupSteps.find((s) => !s.done)?.step ?? 6;
+  const activeStepInfo = signupSteps.find((s) => s.step === currentActiveStep);
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: canvasBackground }]}>
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        {
+          backgroundColor: canvasBackground,
+          flexDirection: isDesktop ? 'row' : 'column',
+        },
+      ]}
+    >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
+      {/* Left: Visual & Industrial Fleet Showcase Panel (Desktop >= 1024px) */}
+      {isDesktop && (
+        <View
+          style={[
+            styles.desktopShowcasePanel,
+            {
+              width: showcaseWidth,
+              backgroundColor: showcaseBg,
+              borderRightColor: cardBorder,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.showcaseGlow,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(14, 165, 233, 0.12)'
+                  : 'rgba(2, 132, 199, 0.08)',
+              },
+            ]}
+          />
+
+          <View style={styles.showcaseLogoContainer}>
+            <ReachLongLogo width={220} height={110} />
+          </View>
+
+          <View style={styles.showcaseHeroContent}>
+            <View style={styles.showcaseHeadingBlock}>
+              <Text
+                variant="display"
+                style={[styles.showcaseTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}
+              >
+                Manage your fleet.
+              </Text>
+              <Text
+                variant="display"
+                style={[styles.showcaseSubtitle, { color: primarySkyBlue }]}
+              >
+                Track every hour.
+              </Text>
+            </View>
+
+            <View style={styles.machineStageContainer}>
+              <View
+                style={[
+                  styles.machinePedestalShadow,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(0, 0, 0, 0.85)'
+                      : 'rgba(0, 0, 0, 0.16)',
+                  },
+                ]}
+              />
+              <Image
+                source={loginPageImage}
+                style={[
+                  styles.machineImage,
+                  {
+                    maxHeight: Math.min(260, Math.max(160, height * 0.32)),
+                  },
+                ]}
+                resizeMode="contain"
+                accessible={true}
+                accessibilityLabel="Reach International Aerial Boom Lift Fleet Equipment"
+              />
+            </View>
+          </View>
+
+          <View style={styles.showcaseBottomSpacer} />
+        </View>
+      )}
+
+      <View style={[styles.mainWorkspace, { backgroundColor: canvasBackground }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardContainer}
       >
         <ScrollView
           ref={scrollViewRef}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingHorizontal: isDesktop ? 32 : isTablet ? 24 : isTinyScreen ? 10 : 12,
+              paddingTop: isShortScreen ? 10 : 16,
+              paddingBottom: 24,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Main Elevated Card Container */}
@@ -890,6 +1017,9 @@ export default function SignupScreen() {
                   maxWidth: cardMaxWidth,
                   backgroundColor: cardBackground,
                   borderColor: cardBorder,
+                  paddingHorizontal: isWideForm ? 28 : isTinyScreen ? 14 : 16,
+                  paddingTop: isWideForm ? 26 : 18,
+                  paddingBottom: isWideForm ? 28 : 20,
                 },
               ]}
             >
@@ -903,23 +1033,25 @@ export default function SignupScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Back to sign in"
               >
-                <ArrowLeft size={14} color={isDark ? '#a1a1aa' : '#64748b'} />
-                <Text variant="caption" weight="medium" style={{ color: isDark ? '#a1a1aa' : '#64748b' }}>
+                <ArrowLeft size={14} color={isDark ? '#949494' : '#666666'} />
+                <Text variant="caption" weight="medium" style={{ color: isDark ? '#949494' : '#666666' }}>
                   Back to sign in
                 </Text>
               </Pressable>
 
-              {/* Reach International Brand Wordmark & Official Tagline */}
-              <View style={styles.logoContainer}>
-                <ReachInternationalLogo variant="full" size={26} showIcon={false} />
-              </View>
+              {/* Reach International Brand Wordmark (Mobile & Tablet; Desktop renders in showcase panel) */}
+              {!isDesktop && (
+                <View style={styles.logoContainer}>
+                  <ReachInternationalLogo variant="full" size={26} showIcon={false} />
+                </View>
+              )}
 
               {/* Card Title & Brief Context */}
               <View style={styles.titleWrapper}>
-                <Text variant="heading" style={[styles.title, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+                <Text variant="title" style={[styles.title, { color: isDark ? '#fafafa' : '#171717' }]}>
                   Create an account
                 </Text>
-                <Text variant="caption" style={[styles.subtitle, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+                <Text variant="caption" style={[styles.subtitle, { color: isDark ? '#949494' : '#666666' }]}>
                   Enter your details to request platform access
                 </Text>
               </View>
@@ -968,28 +1100,32 @@ export default function SignupScreen() {
                 style={[
                   styles.progressContainer,
                   {
-                    backgroundColor: isDark ? '#141414' : '#f8fafc',
-                    borderColor: isDark ? '#262626' : '#e2e8f0',
+                    backgroundColor: isDark ? '#121212' : '#fafafa',
+                    borderColor: cardBorder,
                   },
                 ]}
               >
                 <View style={styles.progressHeaderRow}>
-                  <Text variant="caption" weight="semiBold" style={{ color: isDark ? '#f8fafc' : '#0f172a' }}>
-                    Registration Progress
+                  <Text variant="mono" weight="medium" style={{ color: isDark ? '#949494' : '#666666' }}>
+                    SETUP PROGRESS
                   </Text>
-                  <Text variant="caption" weight="medium" style={{ color: completedSectionsCount === 6 ? '#10b981' : '#0284c7' }}>
-                    {completedSectionsCount} of 6 steps ({progressPercent}%)
+                  <Text
+                    variant="mono"
+                    weight="medium"
+                    style={{ color: completedSectionsCount === 6 ? '#10b981' : primarySkyBlue }}
+                  >
+                    {completedSectionsCount}/6 completed ({progressPercent}%)
                   </Text>
                 </View>
 
                 {/* Progress Track */}
-                <View style={[styles.progressTrack, { backgroundColor: isDark ? '#262626' : '#e2e8f0' }]}>
+                <View style={[styles.progressTrack, { backgroundColor: cardBorder }]}>
                   <View
                     style={[
                       styles.progressFill,
                       {
-                        width: `${Math.max(5, progressPercent)}%`,
-                        backgroundColor: completedSectionsCount === 6 ? '#10b981' : '#0284c7',
+                        width: `${Math.max(0, progressPercent)}%`,
+                        backgroundColor: completedSectionsCount === 6 ? '#10b981' : primarySkyBlue,
                       },
                     ]}
                   />
@@ -997,66 +1133,97 @@ export default function SignupScreen() {
 
                 {/* Step Chips */}
                 <View style={styles.stepChipsRow}>
-                  {[
-                    { step: 1, label: 'Account', done: section1Complete },
-                    { step: 2, label: 'Shift', done: section2Complete },
-                    { step: 3, label: 'Address', done: section3Complete },
-                    { step: 4, label: 'Bank', done: section4Complete },
-                    { step: 5, label: 'ID', done: section5Complete },
-                    { step: 6, label: 'Password', done: section6Complete },
-                  ].map((s) => (
-                    <Pressable
-                      key={s.step}
-                      variant="plain"
-                      haptic="select"
-                      onPress={() => scrollToSection(s.step)}
-                      style={styles.stepChip}
-                      hitSlopToMin48={true}
-                      accessibilityLabel={`Step ${s.step}: ${s.label}`}
-                    >
-                      <View
+                  {signupSteps.map((s) => {
+                    const isActiveStep = !s.done && s.step === currentActiveStep;
+                    return (
+                      <Pressable
+                        key={s.step}
+                        variant="plain"
+                        haptic="select"
+                        onPress={() => scrollToSection(s.step)}
                         style={[
-                          styles.stepChipCircle,
+                          styles.stepChipPill,
                           {
                             backgroundColor: s.done
-                              ? '#10b981'
+                              ? isDark
+                                ? 'rgba(16, 185, 129, 0.14)'
+                                : 'rgba(16, 185, 129, 0.10)'
+                              : isActiveStep
+                              ? isDark
+                                ? 'rgba(14, 165, 233, 0.16)'
+                                : 'rgba(2, 132, 199, 0.08)'
                               : isDark
-                              ? '#262626'
-                              : '#ffffff',
+                              ? '#1a1a1a'
+                              : '#f4f4f5',
                             borderColor: s.done
-                              ? '#10b981'
-                              : isDark
-                              ? '#404040'
-                              : '#cbd5e1',
+                              ? isDark
+                                ? 'rgba(52, 211, 153, 0.3)'
+                                : 'rgba(16, 185, 129, 0.3)'
+                              : isActiveStep
+                              ? isDark
+                                ? 'rgba(56, 189, 248, 0.45)'
+                                : 'rgba(2, 132, 199, 0.35)'
+                              : cardBorder,
                           },
                         ]}
+                        hitSlopToMin48={true}
+                        accessibilityLabel={`Step ${s.step}: ${s.title}`}
                       >
                         {s.done ? (
-                          <Check size={11} color="#ffffff" strokeWidth={3} />
+                          <Check size={12} color={isDark ? '#34d399' : '#059669'} strokeWidth={2.5} />
                         ) : (
                           <Text
                             variant="micro"
-                            weight="bold"
-                            style={{ color: isDark ? '#a1a1aa' : '#64748b' }}
+                            weight={isActiveStep ? 'semibold' : 'medium'}
+                            style={{
+                              color: isActiveStep
+                                ? primarySkyBlue
+                                : isDark
+                                ? '#949494'
+                                : '#666666',
+                            }}
                           >
                             {s.step}
                           </Text>
                         )}
-                      </View>
-                      <Text
-                        variant="micro"
-                        weight={s.done ? 'semiBold' : 'normal'}
-                        style={{
-                          color: s.done
-                            ? (isDark ? '#34d399' : '#059669')
-                            : (isDark ? '#737373' : '#8f8f8f'),
-                        }}
-                      >
-                        {s.label}
-                      </Text>
-                    </Pressable>
-                  ))}
+                        {isWideForm && (
+                          <Text
+                            variant="micro"
+                            weight={s.done || isActiveStep ? 'semibold' : 'medium'}
+                            style={{
+                              color: s.done
+                                ? isDark
+                                  ? '#34d399'
+                                  : '#059669'
+                                : isActiveStep
+                                ? primarySkyBlue
+                                : isDark
+                                ? '#949494'
+                                : '#666666',
+                            }}
+                            numberOfLines={1}
+                          >
+                            {s.label}
+                          </Text>
+                        )}
+                      </Pressable>
+                    );
+                  })}
                 </View>
+                {!isWideForm && activeStepInfo && (
+                  <Text
+                    variant="caption"
+                    style={[
+                      styles.activeStepHint,
+                      { color: isDark ? '#a1a1aa' : '#71717a' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {completedSectionsCount === 6
+                      ? 'All 6 sections complete · Ready to submit'
+                      : `Step ${activeStepInfo.step} of 6 · ${activeStepInfo.title}`}
+                  </Text>
+                )}
               </View>
 
               {/* Section 1: Account & Role */}
@@ -1064,143 +1231,174 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={1}
                   title="ACCOUNT & ROLE"
-                  description="Personal Details & Role Category"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section1Complete}
                   style={{ zIndex: 60 }}
                 >
-                  <Input
-                    label="Full Name"
-                    required
-                    placeholder="e.g. Ramesh Kumar"
-                    helperText="Enter your name as printed on Aadhaar card"
-                    value={fullName}
-                    onChangeText={handleFullNameChange}
-                    onBlur={() => {
-                      if (!fullName.trim() || fullName.trim().length < 2) {
-                        setFieldErrors((prev) => ({ ...prev, full_name: 'Full name required (min 2 chars)' }));
-                      }
-                    }}
-                    autoCapitalize="words"
-                    autoComplete="name"
-                    importantForAutofill="yes"
-                    error={fieldErrors.full_name}
-                    leftIcon={<User size={15} color={iconColor} />}
-                  />
-
-                  <Input
-                    label="Email Address"
-                    required
-                    placeholder="ramesh@domain.com"
-                    helperText="Account verification & notifications"
-                    value={email}
-                    onChangeText={handleEmailChange}
-                    onBlur={() => {
-                      const clean = email.trim().toLowerCase();
-                      if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-                        setFieldErrors((prev) => ({ ...prev, email: 'Valid email required' }));
-                      }
-                    }}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    autoComplete="email"
-                    importantForAutofill="yes"
-                    error={fieldErrors.email}
-                    leftIcon={<Mail size={15} color={iconColor} />}
-                  />
-
-                  <Input
-                    label="Mobile Number"
-                    required
-                    placeholder="+91 98765 43210"
-                    helperText="10-digit mobile number for login & OTP"
-                    value={phone}
-                    onChangeText={handlePhoneChange}
-                    onBlur={() => {
-                      const clean = phone.replace(/\D/g, '');
-                      if (!clean || clean.length < 10) {
-                        setFieldErrors((prev) => ({ ...prev, phone: '10-digit mobile required' }));
-                      }
-                    }}
-                    keyboardType="phone-pad"
-                    autoComplete="tel"
-                    importantForAutofill="yes"
-                    error={fieldErrors.phone}
-                    leftIcon={<Phone size={15} color={iconColor} />}
-                  />
-
-                  {/* Role Selector */}
-                  <SearchableSelect
-                    label="Role Requested"
-                    required
-                    options={SIGNUP_ROLES}
-                    value={selectedRole}
-                    onChange={handleRoleChange}
-                    placeholder="Select role..."
-                    leftIcon={<User size={15} color={iconColor} />}
-                    error={fieldErrors.role}
-                    modalTitle="Select Account Role"
-                    presentation="dropdown"
-                    containerStyle={{ zIndex: 20 }}
-                  />
-
-                  {/* Supervisor Selector (required for Operator) */}
-                  {isSupervisedRole(selectedRole) && (
-                    <View style={[styles.supervisorWrapper, { borderTopColor: isDark ? '#262626' : '#ebebeb', zIndex: 10 }]}>
-                      <SearchableSelect
-                        label="Select Supervisor"
+                  <View style={isWideForm ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Full Name"
                         required
-                        options={supervisorOptions}
-                        value={selectedSupervisorId}
-                        onChange={handleSupervisorChange}
-                        placeholder={
-                          loadingSupervisors
-                            ? 'Loading supervisors...'
-                            : supervisorOptions.length === 0
-                              ? supervisorError
-                                ? 'Failed to load supervisors'
-                                : 'No active supervisors found'
-                              : 'Select supervisor...'
-                        }
-                        leftIcon={<ShieldCheck size={15} color={iconColor} />}
-                        error={fieldErrors.supervisor_id}
-                        modalTitle="Select Supervisor"
-                        searchable
-                        searchPlaceholder="Search supervisor..."
-                        presentation="dropdown"
+                        placeholder="Rahul Sharma"
+                        value={fullName}
+                        onChangeText={handleFullNameChange}
+                        onBlur={() => {
+                          if (!fullName.trim() || fullName.trim().length < 2) {
+                            setFieldErrors((prev) => ({ ...prev, full_name: 'Full name required (min 2 chars)' }));
+                          }
+                        }}
+                        autoCapitalize="words"
+                        autoComplete="name"
+                        importantForAutofill="yes"
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.full_name}
+                        leftIcon={<User size={15} color={iconColor} />}
                       />
-                      {Boolean(supervisorError) && (
-                        <Pressable
-                          variant="plain"
-                          haptic="select"
-                          onPress={() => refetchSupervisors()}
-                          style={styles.retrySupervisorBtn}
-                          hitSlopToMin48
-                        >
-                          <RotateCw size={12} color={isDark ? '#38bdf8' : '#0284c7'} />
-                          <Text variant="caption" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
-                            Unable to load supervisors. Tap to retry.
-                          </Text>
-                        </Pressable>
-                      )}
                     </View>
-                  )}
 
-                  {/* Machine Category Selector (mandatory for Operator) */}
-                  {selectedRole === 'operator' && (
-                    <View style={[styles.supervisorWrapper, { borderTopColor: isDark ? '#262626' : '#ebebeb', zIndex: 10 }]}>
-                      <SearchableSelect
-                        label="Machine Category"
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Email Address"
                         required
-                        options={MACHINE_CATEGORY_SELECT_OPTIONS as unknown as { value: string; label: string }[]}
-                        value={selectedMachineCategory}
-                        onChange={handleMachineCategoryChange}
-                        placeholder="Select machine category..."
-                        leftIcon={<Wrench size={15} color={iconColor} />}
-                        error={fieldErrors.machine_category}
-                        modalTitle="Select Machine Category"
-                        presentation="dropdown"
+                        placeholder="rahul@domain.com"
+                        value={email}
+                        onChangeText={handleEmailChange}
+                        onBlur={() => {
+                          const clean = email.trim().toLowerCase();
+                          if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+                            setFieldErrors((prev) => ({ ...prev, email: 'Valid email required' }));
+                          }
+                        }}
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        autoComplete="email"
+                        importantForAutofill="yes"
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.email}
+                        leftIcon={<Mail size={15} color={iconColor} />}
                       />
+                    </View>
+                  </View>
+
+                  <View style={isWideForm ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Mobile Number"
+                        required
+                        placeholder="+91 98765 43210"
+                        value={phone}
+                        onChangeText={handlePhoneChange}
+                        onBlur={() => {
+                          const clean = phone.replace(/\D/g, '');
+                          if (!clean || clean.length < 10) {
+                            setFieldErrors((prev) => ({ ...prev, phone: '10-digit mobile required' }));
+                          }
+                        }}
+                        keyboardType="phone-pad"
+                        autoComplete="tel"
+                        importantForAutofill="yes"
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.phone}
+                        leftIcon={<Phone size={15} color={iconColor} />}
+                      />
+                    </View>
+
+                    {/* Role Selector */}
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <SearchableSelect
+                        label="Role Requested"
+                        required
+                        options={SIGNUP_ROLES}
+                        value={selectedRole}
+                        onChange={handleRoleChange}
+                        placeholder="Select role..."
+                        leftIcon={<User size={15} color={iconColor} />}
+                        error={fieldErrors.role}
+                        modalTitle="Select Account Role"
+                        presentation="dropdown"
+                        surface="elevated"
+                        containerStyle={{ marginBottom: 0, zIndex: 20 }}
+                      />
+                    </View>
+                  </View>
+
+                  {/* Conditional Supervisor & Machine Category Selectors */}
+                  {(isSupervisedRole(selectedRole) || selectedRole === 'operator') && (
+                    <View
+                      style={[
+                        styles.supervisorWrapper,
+                        isWideForm && isSupervisedRole(selectedRole) && selectedRole === 'operator'
+                          ? styles.twoColRow
+                          : styles.stackedFields,
+                        { borderTopColor: cardBorder, zIndex: 10 },
+                      ]}
+                    >
+                      {isSupervisedRole(selectedRole) && (
+                        <View style={isWideForm && selectedRole === 'operator' ? styles.twoColCell : undefined}>
+                          <SearchableSelect
+                            label="Select Supervisor"
+                            required
+                            options={supervisorOptions}
+                            value={selectedSupervisorId}
+                            onChange={handleSupervisorChange}
+                            placeholder={
+                              loadingSupervisors
+                                ? 'Loading supervisors...'
+                                : supervisorOptions.length === 0
+                                  ? supervisorError
+                                    ? 'Failed to load supervisors'
+                                    : 'No active supervisors found'
+                                  : 'Select supervisor...'
+                            }
+                            leftIcon={<ShieldCheck size={15} color={iconColor} />}
+                            error={fieldErrors.supervisor_id}
+                            modalTitle="Select Supervisor"
+                            searchable
+                            searchPlaceholder="Search supervisor..."
+                            presentation="dropdown"
+                            surface="elevated"
+                            containerStyle={styles.noBottomMargin}
+                          />
+                          {Boolean(supervisorError) && (
+                            <Pressable
+                              variant="plain"
+                              haptic="select"
+                              onPress={() => refetchSupervisors()}
+                              style={styles.retrySupervisorBtn}
+                              hitSlopToMin48
+                            >
+                              <RotateCw size={12} color={primarySkyBlue} />
+                              <Text variant="caption" style={{ color: primarySkyBlue }}>
+                                Unable to load supervisors. Tap to retry.
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
+
+                      {selectedRole === 'operator' && (
+                        <View style={isWideForm && isSupervisedRole(selectedRole) ? styles.twoColCell : undefined}>
+                          <SearchableSelect
+                            label="Machine Category"
+                            required
+                            options={MACHINE_CATEGORY_SELECT_OPTIONS as unknown as { value: string; label: string }[]}
+                            value={selectedMachineCategory}
+                            onChange={handleMachineCategoryChange}
+                            placeholder="Select machine category..."
+                            leftIcon={<Wrench size={15} color={iconColor} />}
+                            error={fieldErrors.machine_category}
+                            modalTitle="Select Machine Category"
+                            presentation="dropdown"
+                            surface="elevated"
+                            containerStyle={styles.noBottomMargin}
+                          />
+                        </View>
+                      )}
                     </View>
                   )}
                 </MobileFormSectionCard>
@@ -1211,7 +1409,7 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={2}
                   title="WORK SHIFT SCHEDULE"
-                  description="Specify your operational shift hours"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section2Complete}
                   style={{ zIndex: 50 }}
@@ -1223,26 +1421,36 @@ export default function SignupScreen() {
                         size="sm"
                         shape="pill"
                         label={`${shiftSummary.durationMinutes % 60 === 0
-                          ? `${shiftSummary.durationMinutes / 60} hrs`
-                          : `${Number(shiftSummary.durationHours.toFixed(1))} hrs`}${shiftSummary.isOvernight ? ' • Overnight' : ''}`}
+                          ? `${shiftSummary.durationMinutes / 60}h`
+                          : `${Number(shiftSummary.durationHours.toFixed(1))}h`}${shiftSummary.isOvernight ? ' · Overnight' : ''}`}
                       />
                     ) : null
                   }
                 >
-                  <TimeInput
-                    label="Shift Start Time"
-                    value={shiftStartTime}
-                    onChange={handleShiftStartChange}
-                    required
-                    toggleLayout="side-by-side"
-                  />
-                  <TimeInput
-                    label="Shift End Time"
-                    value={shiftEndTime}
-                    onChange={handleShiftEndChange}
-                    required
-                    toggleLayout="side-by-side"
-                  />
+                  <View style={isWideForm ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <TimeInput
+                        label="Shift Start Time"
+                        value={shiftStartTime}
+                        onChange={handleShiftStartChange}
+                        required
+                        surface="elevated"
+                        toggleLayout="side-by-side"
+                        containerStyle={styles.noBottomMargin}
+                      />
+                    </View>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <TimeInput
+                        label="Shift End Time"
+                        value={shiftEndTime}
+                        onChange={handleShiftEndChange}
+                        required
+                        surface="elevated"
+                        toggleLayout="side-by-side"
+                        containerStyle={styles.noBottomMargin}
+                      />
+                    </View>
+                  </View>
 
                   {Boolean(fieldErrors.shift_time || fieldErrors.shift_end_time) && (
                     <Text variant="caption" style={styles.inlineSectionError}>
@@ -1257,7 +1465,7 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={3}
                   title="ADDRESS DETAILS"
-                  description="Residential / Worksite Base Location"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section3Complete}
                   style={{ zIndex: 40 }}
@@ -1292,6 +1500,7 @@ export default function SignupScreen() {
                       state: fieldErrors.state,
                     }}
                     required={true}
+                    fieldSurface="elevated"
                   />
                 </MobileFormSectionCard>
               </View>
@@ -1301,53 +1510,70 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={4}
                   title="BANKING DETAILS"
-                  description="For monthly salary & payment disbursement"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section4Complete}
                   style={{ zIndex: 30 }}
                 >
-                  <View style={[styles.sectionHintBox, { backgroundColor: isDark ? 'rgba(2, 132, 199, 0.08)' : '#f0f9ff', borderColor: isDark ? 'rgba(2, 132, 199, 0.2)' : '#bae6fd' }]}>
-                    <CreditCard size={14} color={isDark ? '#38bdf8' : '#0284c7'} />
-                    <Text variant="caption" style={{ flex: 1, color: isDark ? '#bae6fd' : '#0369a1' }}>
-                      Your monthly salary will be transferred to this bank account (सैलरी इसी खाते में आएगी)
+                  <View
+                    style={[
+                      styles.sectionHintBox,
+                      {
+                        backgroundColor: isDark ? 'rgba(14, 165, 233, 0.08)' : 'rgba(2, 132, 199, 0.06)',
+                        borderColor: isDark ? 'rgba(14, 165, 233, 0.2)' : 'rgba(2, 132, 199, 0.16)',
+                      },
+                    ]}
+                  >
+                    <Info size={15} color={primarySkyBlue} />
+                    <Text variant="caption" style={{ flex: 1, color: isDark ? '#bae6fd' : '#0c4a6e' }}>
+                      Salary is disbursed to this account. Match details with your passbook or cheque.
                     </Text>
                   </View>
 
-                  <Input
-                    label="Bank Account Number"
-                    required
-                    placeholder="9 to 18-digit Account Number"
-                    helperText="Enter account number as written on your passbook"
-                    value={bankAccountNumber}
-                    onChangeText={handleBankAccountChange}
-                    keyboardType="numeric"
-                    autoComplete="off"
-                    importantForAutofill="no"
-                    maxLength={18}
-                    error={fieldErrors.bank_account_number}
-                    leftIcon={<CreditCard size={15} color={iconColor} />}
-                  />
+                  <View style={isWideForm ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Bank Account Number"
+                        required
+                        placeholder="9 to 18-digit Account Number"
+                        value={bankAccountNumber}
+                        onChangeText={handleBankAccountChange}
+                        keyboardType="numeric"
+                        autoComplete="off"
+                        importantForAutofill="no"
+                        maxLength={18}
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.bank_account_number}
+                        leftIcon={<CreditCard size={15} color={iconColor} />}
+                      />
+                    </View>
 
-                  <Input
-                    label="IFSC Code"
-                    required
-                    placeholder="e.g. SBIN0001234"
-                    helperText="11-character bank code on your passbook or cheque"
-                    value={bankIfscCode}
-                    onChangeText={handleBankIfscChange}
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    importantForAutofill="no"
-                    maxLength={11}
-                    error={fieldErrors.bank_ifsc_code}
-                    leftIcon={<Building2 size={15} color={iconColor} />}
-                  />
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="IFSC Code"
+                        required
+                        placeholder="e.g. SBIN0001234"
+                        value={bankIfscCode}
+                        onChangeText={handleBankIfscChange}
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        importantForAutofill="no"
+                        maxLength={11}
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.bank_ifsc_code}
+                        leftIcon={<Building2 size={15} color={iconColor} />}
+                      />
+                    </View>
+                  </View>
 
                   <MobileDocumentUploadCard
                     title="Bank Account Document"
-                    subtitle="Take photo of passbook first page or cancelled cheque"
+                    subtitle="Upload passbook, cheque, or statement"
                     docTypeCode="bank_document"
                     required
+                    surface="elevated"
                     slot={docSlots.bank_document}
                     onPickSlot={(src) => {
                       clearFieldError('bank_doc');
@@ -1365,74 +1591,90 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={5}
                   title="IDENTITY VERIFICATION"
-                  description="Government ID & Licence Verification"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section5Complete}
                   style={{ zIndex: 20 }}
                 >
-                  <Input
-                    label="Aadhaar Card Number"
-                    required
-                    placeholder="12-digit Aadhaar Number"
-                    helperText="12-digit number printed on your Aadhaar card"
-                    value={aadhaarNumber}
-                    onChangeText={handleAadhaarChange}
-                    keyboardType="numeric"
-                    autoComplete="off"
-                    importantForAutofill="no"
-                    maxLength={14}
-                    error={fieldErrors.aadhaar_number}
-                    leftIcon={<ShieldCheck size={15} color={iconColor} />}
-                  />
+                  <View style={isWideForm && selectedRole === 'operator' ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm && selectedRole === 'operator' ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Aadhaar Card Number"
+                        required
+                        placeholder="12-digit Aadhaar Number"
+                        value={aadhaarNumber}
+                        onChangeText={handleAadhaarChange}
+                        keyboardType="numeric"
+                        autoComplete="off"
+                        importantForAutofill="no"
+                        maxLength={14}
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.aadhaar_number}
+                        leftIcon={<ShieldCheck size={15} color={iconColor} />}
+                      />
+                    </View>
 
-                  {selectedRole === 'operator' && (
-                    <Input
-                      label="Driving Licence Number"
-                      required
-                      placeholder="e.g. MH12 20110012345"
-                      helperText="Required for equipment operators (e.g. MH12 20110012345)"
-                      value={licenseNumber}
-                      onChangeText={handleLicenseChange}
-                      autoCapitalize="characters"
-                      autoComplete="off"
-                      importantForAutofill="no"
-                      maxLength={25}
-                      error={fieldErrors.license_number}
-                      leftIcon={<CreditCard size={15} color={iconColor} />}
-                    />
-                  )}
+                    {selectedRole === 'operator' && (
+                      <View style={isWideForm ? styles.twoColCell : undefined}>
+                        <Input
+                          label="Driving Licence Number"
+                          required
+                          placeholder="e.g. MH12 20110012345"
+                          value={licenseNumber}
+                          onChangeText={handleLicenseChange}
+                          autoCapitalize="characters"
+                          autoComplete="off"
+                          importantForAutofill="no"
+                          maxLength={25}
+                          surface="elevated"
+                          containerStyle={styles.noBottomMargin}
+                          error={fieldErrors.license_number}
+                          leftIcon={<CreditCard size={15} color={iconColor} />}
+                        />
+                      </View>
+                    )}
+                  </View>
 
-                  <MobileDocumentUploadCard
-                    title="Aadhaar Document"
-                    subtitle="Take clear photo of front of your Aadhaar card"
-                    docTypeCode="aadhaar"
-                    required
-                    slot={docSlots.aadhaar}
-                    onPickSlot={(src) => {
-                      clearFieldError('aadhaar_doc');
-                      pickAndUploadDoc('aadhaar', src);
-                    }}
-                    onRetrySlot={() => retryDocUpload('aadhaar')}
-                    onRemoveSlot={() => removeDocFile('aadhaar')}
-                    errorMessage={fieldErrors.aadhaar_doc}
-                  />
+                  <View style={isWideForm && selectedRole === 'operator' ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm && selectedRole === 'operator' ? styles.twoColCell : undefined}>
+                      <MobileDocumentUploadCard
+                        title="Aadhaar Document"
+                        subtitle="Upload Aadhaar card photo"
+                        docTypeCode="aadhaar"
+                        required
+                        surface="elevated"
+                        slot={docSlots.aadhaar}
+                        onPickSlot={(src) => {
+                          clearFieldError('aadhaar_doc');
+                          pickAndUploadDoc('aadhaar', src);
+                        }}
+                        onRetrySlot={() => retryDocUpload('aadhaar')}
+                        onRemoveSlot={() => removeDocFile('aadhaar')}
+                        errorMessage={fieldErrors.aadhaar_doc}
+                      />
+                    </View>
 
-                  {selectedRole === 'operator' && (
-                    <MobileDocumentUploadCard
-                      title="Licence Document"
-                      subtitle="Take photo of your driving licence"
-                      docTypeCode="driving_license"
-                      required
-                      slot={docSlots.driving_license}
-                      onPickSlot={(src) => {
-                        clearFieldError('license_doc');
-                        pickAndUploadDoc('driving_license', src);
-                      }}
-                      onRetrySlot={() => retryDocUpload('driving_license')}
-                      onRemoveSlot={() => removeDocFile('driving_license')}
-                      errorMessage={fieldErrors.license_doc}
-                    />
-                  )}
+                    {selectedRole === 'operator' && (
+                      <View style={isWideForm ? styles.twoColCell : undefined}>
+                        <MobileDocumentUploadCard
+                          title="Licence Document"
+                          subtitle="Upload driving licence photo"
+                          docTypeCode="driving_license"
+                          required
+                          surface="elevated"
+                          slot={docSlots.driving_license}
+                          onPickSlot={(src) => {
+                            clearFieldError('license_doc');
+                            pickAndUploadDoc('driving_license', src);
+                          }}
+                          onRetrySlot={() => retryDocUpload('driving_license')}
+                          onRemoveSlot={() => removeDocFile('driving_license')}
+                          errorMessage={fieldErrors.license_doc}
+                        />
+                      </View>
+                    )}
+                  </View>
                 </MobileFormSectionCard>
               </View>
 
@@ -1441,26 +1683,50 @@ export default function SignupScreen() {
                 <MobileFormSectionCard
                   stepNumber={6}
                   title="SECURITY CREDENTIALS"
-                  description="Create a password to log into your account"
+                  surfaceTone="canvas"
                   isMandatory={true}
                   isCompleted={section6Complete}
                   style={{ zIndex: 10 }}
                 >
-                  <Input
-                    label="Password"
-                    required
-                    placeholder="••••••••••••"
-                    helperText="At least 8 characters with upper, lower, and number (e.g. Reach@123)"
-                    value={password}
-                    onChangeText={handlePasswordChange}
-                    isPassword
-                    autoCapitalize="none"
-                    autoComplete="new-password"
-                    importantForAutofill="yes"
-                    error={fieldErrors.password}
-                    isSuccess={passwordsMatch && !fieldErrors.password}
-                    leftIcon={<Lock size={15} color={passwordsMatch && !fieldErrors.password ? '#10b981' : iconColor} />}
-                  />
+                  <View style={isWideForm ? styles.twoColRow : styles.stackedFields}>
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Password"
+                        required
+                        placeholder="••••••••••••"
+                        value={password}
+                        onChangeText={handlePasswordChange}
+                        isPassword
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        importantForAutofill="yes"
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.password}
+                        isSuccess={passwordsMatch && !fieldErrors.password}
+                        leftIcon={<Lock size={15} color={passwordsMatch && !fieldErrors.password ? '#10b981' : iconColor} />}
+                      />
+                    </View>
+
+                    <View style={isWideForm ? styles.twoColCell : undefined}>
+                      <Input
+                        label="Confirm Password"
+                        required
+                        placeholder="••••••••••••"
+                        value={confirmPassword}
+                        onChangeText={handleConfirmPasswordChange}
+                        isPassword
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        importantForAutofill="yes"
+                        surface="elevated"
+                        containerStyle={styles.noBottomMargin}
+                        error={fieldErrors.confirm_password}
+                        isSuccess={passwordsMatch && !fieldErrors.confirm_password}
+                        leftIcon={<Lock size={15} color={passwordsMatch && !fieldErrors.confirm_password ? '#10b981' : iconColor} />}
+                      />
+                    </View>
+                  </View>
 
                   {/* Password Strength & Pattern Requirements Indicator */}
                   {password.length > 0 && (
@@ -1508,14 +1774,12 @@ export default function SignupScreen() {
                                   : '#ecfdf5'
                                 : isDark
                                   ? '#1a1a1a'
-                                  : '#f4f4f5',
+                                  : '#ffffff',
                               borderColor: passwordMetrics.hasMinLen
                                 ? isDark
                                   ? '#059669'
                                   : '#10b981'
-                                : isDark
-                                  ? '#2e2e2e'
-                                  : '#e5e7eb',
+                                : cardBorder,
                             },
                           ]}
                         >
@@ -1538,8 +1802,8 @@ export default function SignupScreen() {
                                   ? '#34d399'
                                   : '#059669'
                                 : isDark
-                                  ? '#737373'
-                                  : '#8f8f8f',
+                                  ? '#949494'
+                                  : '#666666',
                             }}
                           >
                             8+ chars
@@ -1556,14 +1820,12 @@ export default function SignupScreen() {
                                   : '#ecfdf5'
                                 : isDark
                                   ? '#1a1a1a'
-                                  : '#f4f4f5',
+                                  : '#ffffff',
                               borderColor: passwordMetrics.hasUpperLower
                                 ? isDark
                                   ? '#059669'
                                   : '#10b981'
-                                : isDark
-                                  ? '#2e2e2e'
-                                  : '#e5e7eb',
+                                : cardBorder,
                             },
                           ]}
                         >
@@ -1586,8 +1848,8 @@ export default function SignupScreen() {
                                   ? '#34d399'
                                   : '#059669'
                                 : isDark
-                                  ? '#737373'
-                                  : '#8f8f8f',
+                                  ? '#949494'
+                                  : '#666666',
                             }}
                           >
                             Upper & lower
@@ -1604,14 +1866,12 @@ export default function SignupScreen() {
                                   : '#ecfdf5'
                                 : isDark
                                   ? '#1a1a1a'
-                                  : '#f4f4f5',
+                                  : '#ffffff',
                               borderColor: passwordMetrics.hasNum
                                 ? isDark
                                   ? '#059669'
                                   : '#10b981'
-                                : isDark
-                                  ? '#2e2e2e'
-                                  : '#e5e7eb',
+                                : cardBorder,
                             },
                           ]}
                         >
@@ -1634,8 +1894,8 @@ export default function SignupScreen() {
                                   ? '#34d399'
                                   : '#059669'
                                 : isDark
-                                  ? '#737373'
-                                  : '#8f8f8f',
+                                  ? '#949494'
+                                  : '#666666',
                             }}
                           >
                             1+ number
@@ -1644,22 +1904,6 @@ export default function SignupScreen() {
                       </View>
                     </View>
                   )}
-
-                  <Input
-                    label="Confirm Password"
-                    required
-                    placeholder="••••••••••••"
-                    helperText="Re-type the exact same password"
-                    value={confirmPassword}
-                    onChangeText={handleConfirmPasswordChange}
-                    isPassword
-                    autoCapitalize="none"
-                    autoComplete="new-password"
-                    importantForAutofill="yes"
-                    error={fieldErrors.confirm_password}
-                    isSuccess={passwordsMatch && !fieldErrors.confirm_password}
-                    leftIcon={<Lock size={15} color={passwordsMatch && !fieldErrors.confirm_password ? '#10b981' : iconColor} />}
-                  />
 
                   {/* Confirm Password Real-time Match Indicator */}
                   {passwordsMatch && !fieldErrors.password && !fieldErrors.confirm_password && (
@@ -1686,13 +1930,28 @@ export default function SignupScreen() {
               {/* Terms and Privacy Agreement Checkbox */}
               <View
                 style={[
-                  styles.termsWrapper,
-                  Boolean(fieldErrors.terms) && {
-                    borderColor: isDark ? '#f87171' : '#ee0000',
-                    borderWidth: 1,
-                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.08)' : '#fef2f2',
-                    borderRadius: 10,
-                    padding: 10,
+                  styles.termsCard,
+                  {
+                    borderColor: Boolean(fieldErrors.terms)
+                      ? isDark
+                        ? '#f87171'
+                        : '#ee0000'
+                      : agreedToTerms
+                      ? isDark
+                        ? 'rgba(52, 211, 153, 0.4)'
+                        : 'rgba(16, 185, 129, 0.4)'
+                      : cardBorder,
+                    backgroundColor: Boolean(fieldErrors.terms)
+                      ? isDark
+                        ? 'rgba(239, 68, 68, 0.08)'
+                        : '#fef2f2'
+                      : agreedToTerms
+                      ? isDark
+                        ? 'rgba(16, 185, 129, 0.08)'
+                        : 'rgba(16, 185, 129, 0.05)'
+                      : isDark
+                      ? '#121212'
+                      : '#fafafa',
                   },
                 ]}
               >
@@ -1719,21 +1978,21 @@ export default function SignupScreen() {
                         borderColor: Boolean(fieldErrors.terms)
                           ? '#ef4444'
                           : agreedToTerms
-                          ? '#0284c7'
+                          ? primarySkyBlue
                           : isDark
                           ? '#404040'
-                          : '#d1d5db',
-                        backgroundColor: agreedToTerms ? '#0284c7' : 'transparent',
+                          : '#d4d4d8',
+                        backgroundColor: agreedToTerms ? primarySkyBlue : 'transparent',
                       },
                     ]}
                   >
                     {agreedToTerms && <Check size={12} color="#ffffff" strokeWidth={3} />}
                   </View>
-                  <Text variant="caption" style={{ flex: 1, color: isDark ? '#9ca3af' : '#6b7280' }}>
+                  <Text variant="caption" style={{ flex: 1, color: isDark ? '#949494' : '#666666' }}>
                     I have read and agree to the{' '}
                     <Text
                       variant="caption"
-                      style={{ color: '#0284c7' }}
+                      style={{ color: primarySkyBlue }}
                       onPress={() => router.push('/terms')}
                     >
                       Terms of Service
@@ -1741,7 +2000,7 @@ export default function SignupScreen() {
                     and{' '}
                     <Text
                       variant="caption"
-                      style={{ color: '#0284c7' }}
+                      style={{ color: primarySkyBlue }}
                       onPress={() => router.push('/privacy')}
                     >
                       Privacy Policy
@@ -1797,8 +2056,8 @@ export default function SignupScreen() {
               />
 
               {/* Card Footer: Sign In Link */}
-              <View style={[styles.cardFooter, { borderTopColor: isDark ? '#262626' : '#ebebeb' }]}>
-                <Text variant="body" style={[styles.cardFooterText, { color: isDark ? '#71717a' : '#888888' }]}>
+              <View style={[styles.cardFooter, { borderTopColor: cardBorder }]}>
+                <Text variant="label" style={[styles.cardFooterText, { color: isDark ? '#949494' : '#666666' }]}>
                   Already have an account?
                 </Text>
                 <Pressable
@@ -1811,7 +2070,7 @@ export default function SignupScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Sign in"
                 >
-                  <Text variant="label" style={[styles.signInLinkText, { color: '#0284c7' }]}>
+                  <Text variant="label" style={[styles.signInLinkText, { color: primarySkyBlue }]}>
                     Sign in
                   </Text>
                 </Pressable>
@@ -1833,6 +2092,7 @@ export default function SignupScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -1841,40 +2101,94 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
+  desktopShowcasePanel: {
+    height: '100%',
+    borderRightWidth: 1,
+    paddingHorizontal: 36,
+    paddingVertical: 32,
+    justifyContent: 'space-between',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  showcaseGlow: {
+    position: 'absolute',
+    top: '30%',
+    left: '15%',
+    width: 380,
+    height: 380,
+    borderRadius: 190,
+    opacity: 0.9,
+  },
+  showcaseLogoContainer: {
+    alignItems: 'flex-start',
+    zIndex: 10,
+  },
+  showcaseHeroContent: {
+    marginVertical: 'auto',
+    zIndex: 10,
+    gap: 24,
+  },
+  showcaseHeadingBlock: {
+    gap: 2,
+  },
+  showcaseTitle: {},
+  showcaseSubtitle: {},
+  machineStageContainer: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  machinePedestalShadow: {
+    position: 'absolute',
+    bottom: 6,
+    width: '82%',
+    height: 18,
+    borderRadius: 999,
+    opacity: 0.45,
+  },
+  machineImage: {
+    width: '100%',
+    height: 220,
+    zIndex: 2,
+  },
+  showcaseBottomSpacer: {
+    height: 16,
+  },
+  mainWorkspace: {
+    flex: 1,
+  },
   keyboardContainer: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 20,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   card: {
     width: '100%',
     borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 16,
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.1,
-        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.04,
+        shadowRadius: 12,
       },
       android: {
-        elevation: 3,
+        elevation: 1,
       },
+      web: {
+        boxShadow: '0 4px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04)',
+      } as any,
     }),
   },
   backRow: {
@@ -1882,7 +2196,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    marginBottom: 8,
+    marginBottom: 12,
     minHeight: 36,
   },
   logoContainer: {
@@ -1891,32 +2205,39 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   titleWrapper: {
-    marginBottom: 14,
+    marginBottom: 16,
   },
-  title: {
-  },
+  title: {},
   subtitle: {
-    marginTop: 2,
+    marginTop: 4,
   },
-  durationBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  noBottomMargin: {
+    marginBottom: 0,
+  },
+  stackedFields: {
+    width: '100%',
+    gap: 14,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    width: '100%',
+  },
+  twoColCell: {
+    flex: 1,
+    minWidth: 0,
   },
   supervisorWrapper: {
-    paddingTop: 8,
+    paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(150, 150, 150, 0.15)',
     marginTop: 2,
   },
   retrySupervisorBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 4,
+    marginTop: 6,
     alignSelf: 'flex-start',
   },
   inlineSectionError: {
@@ -1928,18 +2249,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    padding: 10,
-    borderRadius: 10,
+    padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
-    marginTop: 6,
-    marginBottom: 6,
+    marginTop: 4,
+    marginBottom: 8,
   },
   noteText: {
     flex: 1,
   },
-  termsWrapper: {
-    marginTop: 10,
-    marginBottom: 8,
+  termsCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 14,
+    marginTop: 4,
+    marginBottom: 14,
   },
   termsRow: {
     flexDirection: 'row',
@@ -1961,22 +2285,21 @@ const styles = StyleSheet.create({
     marginLeft: 28,
   },
   cardFooter: {
-    marginTop: 14,
-    paddingTop: 12,
+    marginTop: 18,
+    paddingTop: 16,
     borderTopWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
-  cardFooterText: {
-  },
-  signInLinkText: {
-  },
+  cardFooterText: {},
+  signInLinkText: {},
   screenFooter: {
     width: '100%',
-    paddingTop: 12,
-    paddingBottom: 4,
+    paddingTop: 14,
+    paddingBottom: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1985,9 +2308,7 @@ const styles = StyleSheet.create({
   },
   passwordStrengthContainer: {
     width: '100%',
-    marginTop: -4,
-    marginBottom: 8,
-    gap: 6,
+    gap: 8,
   },
   passwordStrengthRow: {
     flexDirection: 'row',
@@ -2003,7 +2324,7 @@ const styles = StyleSheet.create({
   },
   strengthSegment: {
     flex: 1,
-    height: 3,
+    height: 4,
     borderRadius: 2,
   },
   strengthLabel: {
@@ -2020,7 +2341,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
@@ -2031,8 +2352,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   confirmMatchContainer: {
-    marginTop: -4,
-    marginBottom: 4,
+    marginTop: 2,
   },
   confirmMatchRow: {
     flexDirection: 'row',
@@ -2044,7 +2364,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   draftAlertBox: {
-    borderRadius: 8,
+    borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -2070,7 +2390,7 @@ const styles = StyleSheet.create({
   progressContainer: {
     width: '100%',
     marginBottom: 16,
-    padding: 10,
+    padding: 12,
     borderRadius: 12,
     borderWidth: 1,
   },
@@ -2082,51 +2402,51 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     width: '100%',
-    height: 5,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 10,
   },
   progressFill: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 2,
   },
   stepChipsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
+  },
+  stepChipPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
-  },
-  stepChip: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    minHeight: 44,
-    paddingVertical: 2,
-  },
-  stepChipCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    minHeight: 36,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 8,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  activeStepHint: {
+    marginTop: 8,
+    textAlign: 'center',
   },
   sectionHintBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    marginBottom: 8,
   },
   passwordMatchBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-    marginBottom: 4,
+    gap: 6,
+    marginTop: 2,
   },
   termsErrorRow: {
     flexDirection: 'row',

@@ -313,6 +313,15 @@ import {
   LoaderCircleIcon as RawLoaderCircle,
   TrendingDownIcon as RawTrendingDown,
   FolderOpenIcon as RawFolderOpen,
+  BellOffIcon as RawBellOff,
+  BellRingIcon as RawBellRing,
+  MailCheckIcon as RawMailCheck,
+  WalletIcon as RawWallet,
+  TypeIcon as RawType,
+  FileLockIcon as RawFileLock,
+  HeadphonesIcon as RawHeadphones,
+  CompassIcon as RawCompass,
+  GlobeLockIcon as RawGlobeLock,
 } from "@animateicons/react/lucide";
 
 export const TriangleAlertIcon = createAnimatedIconBridge(RawTriangleAlert, "TriangleAlert");
@@ -448,3 +457,31 @@ export const TrendingDown = TrendingDownIcon;
 
 export const FolderOpenIcon = createAnimatedIconBridge(RawFolderOpen, "FolderOpen");
 export const FolderOpen = FolderOpenIcon;
+
+export const BellOffIcon = createAnimatedIconBridge(RawBellOff, "BellOff");
+export const BellOff = BellOffIcon;
+
+export const BellRingIcon = createAnimatedIconBridge(RawBellRing, "BellRing");
+export const BellRing = BellRingIcon;
+
+export const MailCheckIcon = createAnimatedIconBridge(RawMailCheck, "MailCheck");
+export const MailCheck = MailCheckIcon;
+
+export const WalletIcon = createAnimatedIconBridge(RawWallet, "Wallet");
+export const Wallet = WalletIcon;
+
+export const TypeIcon = createAnimatedIconBridge(RawType, "Type");
+export const Type = TypeIcon;
+
+export const FileLockIcon = createAnimatedIconBridge(RawFileLock, "FileLock");
+export const FileLock = FileLockIcon;
+export const FileLock2 = FileLockIcon;
+
+export const HeadphonesIcon = createAnimatedIconBridge(RawHeadphones, "Headphones");
+export const Headphones = HeadphonesIcon;
+
+export const CompassIcon = createAnimatedIconBridge(RawCompass, "Compass");
+export const Compass = CompassIcon;
+
+export const GlobeLockIcon = createAnimatedIconBridge(RawGlobeLock, "GlobeLock");
+export const GlobeLock = GlobeLockIcon;

@@ -441,6 +441,7 @@ export function ProfileEditForm({
               file_size_bytes: docInfo.file_size_bytes,
               file_name: docInfo.file_name,
               status: 'verified',
+              verification_status: 'verified',
               uploaded_by: targetUserId,
               updated_at: new Date().toISOString(),
             },

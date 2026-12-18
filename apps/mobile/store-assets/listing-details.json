@@ -5,7 +5,7 @@
   "category": "BUSINESS",
   "defaultLanguage": "en-US",
   "contactEmail": "info@reachinternational.co.in",
-  "contactPhone": "+91 98765 43210",
+  "contactPhone": "+91 88000 40308",
   "contactWebsite": "https://www.reachinternational.co.in",
   "privacyPolicyUrl": "https://www.reachinternational.co.in/privacy",
   "accountDeletionUrl": "https://www.reachinternational.co.in/delete-account",
@@ -17,6 +17,6 @@
   "appType": "App",
   "price": "Free",
   "package": "com.reachinternational.app",
-  "versionName": "1.4.0",
-  "versionCode": 5
+  "versionName": "1.6.0",
+  "versionCode": 30
 }

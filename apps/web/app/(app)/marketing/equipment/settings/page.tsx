@@ -1,21 +1,15 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/dal";
+import { requireRole } from "@/lib/dal";
 import {
   getEquipmentAdminSummary,
   getEquipmentFilterOptions,
 } from "@/lib/data/equipment-admin";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { EquipmentAdminNavTabs } from "@/components/equipment-admin/EquipmentAdminNavTabs";
 import { EquipmentAdminKpiStrip } from "@/components/equipment-admin/EquipmentAdminKpiStrip";
 import { Building2, Layers, Cpu } from "lucide-react";
 
 export default async function EquipmentSettingsPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-
-  const allowedRoles = ["super_admin", "admin", "manager", "marketing"];
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard");
-  }
+  await requireRole("super_admin", "admin", "manager", "marketing");
 
   const [summary, filterOptions] = await Promise.all([
     getEquipmentAdminSummary(),
@@ -25,21 +19,30 @@ export default async function EquipmentSettingsPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--color-ink)]">
-            Equipment Taxonomy Settings
-          </h1>
-          <p className="text-xs text-[var(--color-mute)] mt-0.5">
-            Configured brand partners, machinery categories, and technical specification definitions.
-          </p>
-        </div>
-
-        <EquipmentAdminNavTabs
-          totalModels={summary.total_models}
-          totalEnquiries={summary.total_enquiries}
-          newEnquiries={summary.new_enquiries}
+      <div className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "Equipment Fleet", href: "/marketing/equipment" },
+            { label: "Taxonomy Settings" },
+          ]}
+          homeHref="/dashboard"
         />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--color-ink)]">
+              Equipment Taxonomy Settings
+            </h1>
+            <p className="text-xs text-[var(--color-mute)] mt-0.5">
+              Configured brand partners, machinery categories, and technical specification definitions.
+            </p>
+          </div>
+
+          <EquipmentAdminNavTabs
+            totalModels={summary.total_models}
+            totalEnquiries={summary.total_enquiries}
+            newEnquiries={summary.new_enquiries}
+          />
+        </div>
       </div>
 
       <EquipmentAdminKpiStrip summary={summary} />

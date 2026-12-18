@@ -1,6 +1,7 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { registerNewUserServer } from "@/lib/server/signup-user";
 import { getClientIp } from "@/lib/security/rate-limiter";
+import { noCacheJson } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,14 +22,14 @@ export async function POST(request: NextRequest) {
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Invalid JSON request payload.", fieldErrors: {} },
         { status: 400 }
       );
     }
 
     if (!body || typeof body !== "object") {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Invalid request body.", fieldErrors: {} },
         { status: 400 }
       );
@@ -42,10 +43,10 @@ export async function POST(request: NextRequest) {
       clientIp,
     });
 
-    return NextResponse.json(result, { status: result.status || (result.success ? 201 : 400) });
+    return noCacheJson(result, { status: result.status || (result.success ? 201 : 400) });
   } catch (err: any) {
     console.error("[POST /api/signup] Unhandled exception:", err);
-    return NextResponse.json(
+    return noCacheJson(
       {
         success: false,
         error: "Internal server error during registration. Please try again later.",

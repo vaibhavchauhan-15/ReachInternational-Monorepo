@@ -14,7 +14,7 @@
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { ShieldAlert, ArrowLeft, Home } from './icon';
@@ -44,7 +44,8 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
   testID = 'permission-denied-view',
 }) => {
   const router = useRouter();
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
 
   const handleReturnHome = () => {
     if (onBack) {
@@ -71,8 +72,8 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
       style={[
         fullScreen ? styles.fullScreenContainer : styles.containedContainer,
         {
-          backgroundColor: fullScreen ? theme.colors.canvas : theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: fullScreen ? colors.canvas : colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -84,8 +85,8 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
         style={[
           styles.contentCard,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -103,12 +104,12 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
         </View>
 
         {/* Title */}
-        <Text variant="heading" style={[styles.title, { color: theme.colors.ink }]}>
+        <Text variant="heading" style={[styles.title, { color: colors.ink }]}>
           {title}
         </Text>
 
         {/* Description */}
-        <Text variant="body" style={[styles.description, { color: theme.colors.mute }]}>
+        <Text variant="body" style={[styles.description, { color: colors.mute }]}>
           {description || defaultDesc}
         </Text>
 
@@ -119,13 +120,13 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
               styles.metaBox,
               {
                 backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
               },
             ]}
           >
             {Boolean(formattedCurrentRole) && (
               <View style={styles.metaRow}>
-                <Text variant="micro" style={[styles.metaLabel, { color: theme.colors.mute }]}>
+                <Text variant="micro" style={[styles.metaLabel, { color: colors.mute }]}>
                   YOUR ROLE:
                 </Text>
                 <View
@@ -133,11 +134,11 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
                     styles.roleBadge,
                     {
                       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#f3f4f6',
-                      borderColor: theme.colors.hairline,
+                      borderColor: colors.hairline,
                     },
                   ]}
                 >
-                  <Text variant="micro" style={{ color: theme.colors.ink }}>
+                  <Text variant="micro" style={{ color: colors.ink }}>
                     {formattedCurrentRole}
                   </Text>
                 </View>
@@ -146,10 +147,10 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
 
             {Boolean(formattedRequiredRoles) && (
               <View style={[styles.metaRow, { marginTop: 6 }]}>
-                <Text variant="micro" style={[styles.metaLabel, { color: theme.colors.mute }]}>
+                <Text variant="micro" style={[styles.metaLabel, { color: colors.mute }]}>
                   AUTHORIZED:
                 </Text>
-                <Text variant="micro" style={[styles.authorizedRoles, { color: theme.colors.ink }]}>
+                <Text variant="micro" style={[styles.authorizedRoles, { color: colors.ink }]}>
                   {formattedRequiredRoles}
                 </Text>
               </View>
@@ -163,12 +164,12 @@ export const PermissionDeniedView: React.FC<PermissionDeniedViewProps> = ({
           hitSlopToMin48
           haptic="select"
           onPress={handleReturnHome}
-          style={[styles.returnBtn, { backgroundColor: theme.colors.ink }]}
+          style={[styles.returnBtn, { backgroundColor: colors.ink }]}
           accessibilityRole="button"
           accessibilityLabel="Return to Dashboard"
         >
-          <Home size={15} color={theme.colors.canvas} style={{ marginRight: 6 }} />
-          <Text variant="label" style={{ color: theme.colors.canvas }}>
+          <Home size={15} color={colors.canvas} style={{ marginRight: 6 }} />
+          <Text variant="label" style={{ color: colors.canvas }}>
             Return to Dashboard
           </Text>
         </Pressable>

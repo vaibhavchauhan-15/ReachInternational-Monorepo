@@ -9,7 +9,7 @@ import {
   USERS_PAGE_SIZE,
 } from "@/lib/data/users";
 import { getApprovalCountsDAL } from "@/lib/dal/approvals";
-import { canViewUsers, canCreateUser } from "@reachinternational/permissions";
+import { canViewUsers, canCreateUser, getRoleHomeRoute } from "@reachinternational/permissions";
 import { UsersPageClient } from "./UsersClient";
 import { UsersSkeleton } from "@/components/ui";
 
@@ -29,7 +29,9 @@ export default async function UsersPage({ searchParams }: PageProps) {
 
 async function UsersPageContent({ searchParams }: PageProps) {
   const currentUser = await getCurrentUser();
-  if (!currentUser) return null;
+  if (!currentUser || currentUser.status !== "active") {
+    redirect("/login");
+  }
 
   const isSupervisor = currentUser.role === "supervisor";
   const isAuthorized =
@@ -43,7 +45,7 @@ async function UsersPageContent({ searchParams }: PageProps) {
   const readOnly = isSupervisor || !canCreateUser(currentUser.role);
 
   if (!isAuthorized) {
-    redirect("/dashboard");
+    redirect(getRoleHomeRoute(currentUser.role));
   }
 
   const params = await searchParams;
@@ -81,4 +83,4 @@ async function UsersPageContent({ searchParams }: PageProps) {
     />
   );
 }
-
+

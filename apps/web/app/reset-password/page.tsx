@@ -9,7 +9,7 @@ import {
   AnimatedAlertCircle,
   AnimatedArrowRight,
 } from "@/components/ui/animated-icons";
-import { ReachInternationalLogo } from "@/components/ui";
+import { Breadcrumb, ReachInternationalLogo } from "@/components/ui";
 import { ResetPasswordCard } from "@/components/auth/ResetPasswordCard";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -139,9 +139,19 @@ function ResetPasswordContent() {
           {/* Decorative top hairline glow */}
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-sky-500/30 to-transparent" />
 
+          {/* Desktop & Tablet Breadcrumb */}
+          <Breadcrumb
+            items={[
+              { label: "Sign In", href: "/login" },
+              { label: "Reset Password" },
+            ]}
+            homeHref="/"
+            className="mb-5 sm:mb-6"
+          />
+
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors mb-5 sm:mb-6 group py-1 min-h-[32px]"
+            className="inline-flex md:hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors mb-5 sm:mb-6 group py-1 min-h-[32px]"
           >
             <AnimatedArrowLeft
               size={14}

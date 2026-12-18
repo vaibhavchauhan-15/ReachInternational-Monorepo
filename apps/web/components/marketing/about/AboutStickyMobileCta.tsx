@@ -33,6 +33,7 @@ export function AboutStickyMobileCta() {
 
   return (
     <div
+      data-sticky-bottom-bar="true"
       className="fixed bottom-0 inset-x-0 z-40 block md:hidden bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border-t border-neutral-200/80 dark:border-neutral-800/80 p-3 shadow-lg transition-transform duration-300"
       style={{
         paddingBottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',

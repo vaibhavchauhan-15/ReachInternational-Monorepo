@@ -65,7 +65,7 @@ export const finalDocumentPath = (
  */
 export const DOCUMENT_ERROR_MESSAGES = {
   INVALID_DOC_TYPE: "Invalid document type selected.",
-  IMAGE_TOO_LARGE: "Document image exceeds maximum size of 1 MB.",
+  IMAGE_TOO_LARGE: "Document image exceeds maximum size of 2.5 MB.",
   DIMENSIONS_TOO_SMALL: "Image resolution is too low. Minimum dimension is 600 px.",
   UNSUPPORTED_MIME: "Only JPEG images are supported for document uploads.",
   UPLOAD_FAILED: "Document upload failed. Please check your connection and try again.",
@@ -117,6 +117,14 @@ export interface ReplacementUploadUrlResponse {
   docType: DocType;
   main: StagingUploadToken;
   thumb: StagingUploadToken;
+  error?: string;
+}
+
+export interface ProfileDocumentUploadUrlResponse {
+  success: boolean;
+  path: string;
+  token: string;
+  signedUrl: string;
   error?: string;
 }
 
@@ -578,6 +586,52 @@ export async function fetchAdminDocumentUrl(
       message?: string;
     };
     throw new Error(errorJson.message || errorJson.error || `HTTP ${response.status} failed to fetch document URL`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Universal API Client: Request a pre-signed upload URL in `user_files` for
+ * profile edit pending attachments or onboarding document uploads.
+ * Calls POST /api/documents/profile-upload-url (server signs via service role so
+ * client-side RLS on `user_files` remains strictly read-only).
+ */
+export async function fetchProfileDocumentUploadUrl(params: {
+  baseUrl?: string;
+  docType: string;
+  fileExt: string;
+  purpose: "profile_edit" | "onboarding";
+  token?: string;
+}): Promise<ProfileDocumentUploadUrlResponse> {
+  const base = params.baseUrl || "";
+  const url = `${base}/api/documents/profile-upload-url`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (params.token) {
+    headers["Authorization"] = `Bearer ${params.token}`;
+  }
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      docType: params.docType,
+      fileExt: params.fileExt,
+      purpose: params.purpose,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorJson = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      message?: string;
+    };
+    throw new Error(
+      errorJson.message || errorJson.error || `HTTP ${response.status} failed to prepare document upload URL`
+    );
   }
 
   return response.json();

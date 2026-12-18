@@ -1,8 +1,8 @@
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/dal";
 import { getJobDetailByIdOrCode } from "@/lib/data/careers";
-import { Button } from "@/components/ui";
+import { Breadcrumb, Button } from "@/components/ui";
 import {
   AnimatedChevronLeft,
   AnimatedEdit,
@@ -22,6 +22,9 @@ interface JobDetailPageProps {
 export default async function JobDetailPage({ params }: JobDetailPageProps) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (!["super_admin", "admin", "hr", "manager"].includes(user.role)) {
+    forbidden();
+  }
 
   const { id } = await params;
   const job = await getJobDetailByIdOrCode(id);
@@ -35,14 +38,22 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-5xl mx-auto">
       {/* Top Breadcrumb & Actions */}
-      <div className="flex items-center justify-between border-b border-[var(--color-hairline)] pb-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/hiring/jobs"
-            className="p-2 rounded-xl text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
-          >
-            <AnimatedChevronLeft size={20} />
-          </Link>
+      <div className="flex flex-col gap-2 border-b border-[var(--color-hairline)] pb-4">
+        <Breadcrumb
+          items={[
+            { label: "Hiring", href: "/hiring/jobs" },
+            { label: job.title },
+          ]}
+          homeHref="/dashboard"
+        />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/hiring/jobs"
+              className="md:hidden p-2 rounded-xl text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
+            >
+              <AnimatedChevronLeft size={20} />
+            </Link>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-bold text-[var(--color-ink)]">{job.title}</h1>
@@ -85,6 +96,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
               </Button>
             </Link>
           )}
+        </div>
         </div>
       </div>
 

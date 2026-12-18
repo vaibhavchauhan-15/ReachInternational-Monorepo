@@ -21,13 +21,13 @@
 
 import React, { useMemo } from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { Pressable } from '../ui/touch/Pressable';
 import { Pencil, Lock } from '../ui/icon';
 import { SyncStatusBadge } from '../offline/SyncStatusBadge';
-import { radiusNumeric } from '@reachinternational/design-tokens';
+import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   formatDate,
   formatExactTimestamp,
@@ -80,7 +80,8 @@ export function areHistoryCardPropsEqual(
 
 export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps> = React.memo(
   function MobileOperatorHistoryCard({ log, onEditLog, isAdmin = false, style, testID }) {
-    const { theme, isDark } = useTheme();
+    const colors = useThemeColors();
+    const isDark = colors === DARK_THEME.colors;
 
     const startM = Number(log.start_meter) || 0;
     const endM = Number(log.end_meter) || startM;
@@ -126,8 +127,8 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
         style={[
           styles.card,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderColor: colors.hairline,
           },
           style,
         ]}
@@ -135,7 +136,7 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
         {/* Row 1: Top Header — Exact timestamp date & time (left) + Sync Status Pill + Operating Hours badge & Edit/Lock Action (right) */}
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={[styles.tabularNums, { color: colors.mute }]}>
               {timestampStr}
             </Text>
             {log.sync_status && log.sync_status !== 'synced' && (
@@ -161,14 +162,14 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
                 accessibilityLabel="Edit machine log within 7 days"
                 accessibilityRole="button"
               >
-                <Pencil size={14} color={theme.colors.mute} />
+                <Pencil size={14} color={colors.mute} />
               </Pressable>
             ) : (
               <View
                 style={styles.headerActionBtn}
                 accessibilityLabel="Locked (archived after 7 days)"
               >
-                <Lock size={13} color={theme.colors.mute} />
+                <Lock size={13} color={colors.mute} />
               </View>
             )}
           </View>
@@ -176,11 +177,11 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
 
         {/* Row 2: Machine Model / ID (Bold) + Serial in parentheses (Muted) */}
         <View style={styles.machineRow}>
-          <Text variant="body" weight="bold" style={{ color: theme.colors.ink }}>
+          <Text variant="body" weight="bold" style={{ color: colors.ink }}>
             {primaryTitle}
           </Text>
           {secondaryIdentifier ? (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               {' '}({secondaryIdentifier})
             </Text>
           ) : null}
@@ -188,19 +189,19 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
 
         {/* Row 3: Client : Client Name (Bold) + City in parentheses (Muted) */}
         <View style={styles.clientRow}>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Client :{' '}
           </Text>
           <Text
             variant="body"
             weight="bold"
-            style={{ color: theme.colors.ink }}
+            style={{ color: colors.ink }}
             numberOfLines={1}
           >
             {clientName}
           </Text>
           {clientCity ? (
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               {' '}({clientCity})
             </Text>
           ) : null}
@@ -208,29 +209,29 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
 
         {/* Row 4: HMR: Start → End (Bold) */}
         <View style={styles.hmrRow}>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             HMR:{' '}
           </Text>
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+          <Text variant="caption" weight="medium" style={[styles.tabularNums, { color: colors.ink }]}>
             {startM.toFixed(1)}
           </Text>
-          <Text variant="caption" style={[styles.arrow, { color: theme.colors.mute }]}>
+          <Text variant="caption" style={[styles.arrow, { color: colors.mute }]}>
             →
           </Text>
-          <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
+          <Text variant="caption" weight="bold" style={[styles.tabularNums, { color: colors.ink }]}>
             {endM.toFixed(1)}
           </Text>
         </View>
 
         {/* Row 5: Shift Date : Shift Date (Bold) + Shift Badge */}
         <View style={styles.shiftDateRow}>
-          <Text variant="caption" style={{ color: theme.colors.mute }}>
+          <Text variant="caption" style={{ color: colors.mute }}>
             Shift Date :{' '}
           </Text>
           <Text
             variant="caption"
             weight="bold"
-            style={[styles.shiftDateText, { color: theme.colors.ink }]}
+            style={[styles.shiftDateText, styles.tabularNums, { color: colors.ink }]}
           >
             {formatDate(log.log_date)}
           </Text>
@@ -246,7 +247,7 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
         </View>
 
         {/* Row 6: Hairline Divider Line */}
-        <View style={[styles.divider, { borderTopColor: theme.colors.hairline }]} />
+        <View style={[styles.divider, { borderTopColor: colors.hairline }]} />
 
         {/* Row 7: Breakdown: 0 (Normal) or Breakdown: [Reason] */}
         {log.is_breakdown ? (
@@ -271,7 +272,7 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
             {breakdownNote ? (
               <Text
                 variant="micro"
-                style={[styles.breakdownNoteText, { color: theme.colors.mute }]}
+                style={[styles.breakdownNoteText, { color: colors.mute }]}
                 numberOfLines={2}
               >
                 Note: {breakdownNote}
@@ -280,10 +281,10 @@ export const MobileOperatorHistoryCard: React.FC<MobileOperatorHistoryCardProps>
           </View>
         ) : (
           <View style={styles.breakdownRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Breakdown:{' '}
             </Text>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               0 (Normal)
             </Text>
           </View>
@@ -298,13 +299,11 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: spacingNumeric.md,
     paddingVertical: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
   },
   headerRow: {
     flexDirection: 'row',

@@ -437,6 +437,7 @@ export function useUsersInfiniteQuery({
         pageSize,
       },
     ],
+    meta: { sensitive: true },
     enabled,
     initialPageParam: 1,
     staleTime: 30 * 1000,

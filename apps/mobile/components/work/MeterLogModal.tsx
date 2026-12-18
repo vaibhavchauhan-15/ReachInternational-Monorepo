@@ -3,14 +3,13 @@ import {
   View,
   StyleSheet,
   ScrollView,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Button, Input, TimeInput, useTheme, SearchableSelect, type SelectOption, ShiftCardSelector, Text, useTypeStyle, Touchable, AppModal, Switch, showToast } from '../ui';
+import { Button, Input, TimeInput, useTheme, SearchableSelect, type SelectOption, ShiftCardSelector, Text, useTypeStyle, Touchable, AppModal, Switch, Badge, MotionCollapsible, showToast } from '../ui';
 import { haptics } from '@/lib/haptics';
 import { supabase } from '../../lib/supabase';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
-import { X, Check, ChevronDown, Clock, AlertTriangle, User, CheckCircle2, Building2, Lock, Truck } from '../ui/icon';
+import { X, Clock, AlertTriangle, User, CheckCircle2, Building2, Lock, Truck } from '../ui/icon';
 import { validateMobileClipboardInput } from '../../lib/security/clipboard';
 import { HmrSchema, CreateHourLogSchema } from '@reachinternational/validation';
 import { isAdminRole } from '@reachinternational/permissions';
@@ -19,12 +18,10 @@ import {
   computeBreakdownDuration,
   findLatestMachineLogTimeline,
   formatTo12Hour,
-  parseProfileShiftTime,
   formatDate,
   addDaysToDateStr,
   getISTDateString,
   resolveDefaultOperatorShift,
-  getShiftSubtitle,
   parseOperationalErrorMessage,
   estimateShiftHoursAndOvertime,
   isShiftCodeEqual,
@@ -1691,12 +1688,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                   style={[
                     styles.dateChip,
                     {
-                      backgroundColor: isSelected ? theme.colors.link : theme.colors.canvas,
-                      borderColor: isSelected ? theme.colors.link : theme.colors.hairline,
+                      backgroundColor: isSelected ? theme.colors.primary : theme.colors.hairlineSoft,
                     },
                   ]}
                 >
-                  <Text variant="label" style={{ color: isSelected ? '#ffffff' : theme.colors.ink }}>
+                  <Text variant="label" style={{ color: isSelected ? theme.colors.onPrimary : theme.colors.ink }}>
                     {item.label}
                   </Text>
                   <Text variant="caption" style={[styles.dateChipSub, { color: isSelected ? 'rgba(255,255,255,0.85)' : theme.colors.mute }]}>
@@ -1796,11 +1792,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         </View>
 
         {/* Calculated Running Hours Box */}
-        <View style={[styles.calcBox, { backgroundColor: theme.colors.hairlineSoft, borderColor: theme.colors.hairline }]}>
+        <View style={[styles.calcBox, { backgroundColor: theme.colors.hairlineSoft }]}>
           <Text variant="label" style={{ color: theme.colors.mute }}>
             {isStandby ? 'Full-Day Standby (0h):' : 'Calculated Running Hours:'}
           </Text>
-          <Text variant="heading" style={{ color: isStandby ? theme.colors.warning : theme.colors.link }}>
+          <Text variant="heading" style={[{ fontVariant: ['tabular-nums'], color: isStandby ? theme.colors.warning : theme.colors.link }]}>
             {runningHours.toFixed(1)} hrs
           </Text>
         </View>
@@ -1813,16 +1809,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                 Shift
               </Text>
               {isVariableShift && (
-                <View style={{
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                  borderRadius: 12,
-                  backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                }}>
-                  <Text variant="mono" weight="semibold" style={{ color: '#0284c7' }}>
-                    Variable Shift
-                  </Text>
-                </View>
+                <Badge variant="info" size="sm" shape="pill" label="Variable Shift" />
               )}
             </View>
           </View>
@@ -1847,10 +1834,10 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                       minHeight: 44,
                       paddingHorizontal: 12,
                       paddingVertical: 10,
-                      borderRadius: 8,
-                      borderWidth: 1,
-                      borderColor: isSelected ? theme.colors.warning : theme.colors.hairline,
-                      backgroundColor: isSelected ? theme.colors.warning + '18' : theme.colors.canvas,
+                      borderRadius: radiusNumeric.sm,
+                      borderWidth: isSelected ? 1 : 0,
+                      borderColor: isSelected ? theme.colors.warning : 'transparent',
+                      backgroundColor: isSelected ? theme.colors.warning + '18' : theme.colors.hairlineSoft,
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1886,11 +1873,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                        borderColor: 'rgba(16, 185, 129, 0.3)',
-                        borderWidth: 1,
-                        borderRadius: 8,
-                        padding: 8,
+                        backgroundColor: 'rgba(16, 185, 129, 0.10)',
+                        borderRadius: radiusNumeric.sm,
+                        padding: 10,
                         marginTop: 8,
                         gap: 6,
                       }}
@@ -1914,11 +1899,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                        borderColor: 'rgba(245, 158, 11, 0.3)',
-                        borderWidth: 1,
-                        borderRadius: 8,
-                        padding: 8,
+                        backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                        borderRadius: radiusNumeric.sm,
+                        padding: 10,
                         marginTop: 8,
                         gap: 6,
                       }}
@@ -1937,15 +1920,13 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               {latestTimeline?.latestLog && (
                 <View style={{
                   padding: 10,
-                  borderRadius: 10,
+                  borderRadius: radiusNumeric.sm,
                   backgroundColor: 'rgba(14, 165, 233, 0.08)',
-                  borderColor: 'rgba(14, 165, 233, 0.25)',
-                  borderWidth: 1,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 6,
                 }}>
-                  <Clock size={14} color="#0284c7" />
+                  <Clock size={14} color={theme.colors.link} />
                   <Text variant="caption" style={{ color: theme.colors.ink, flex: 1 }}>
                     Handover from{' '}
                     <Text variant="mono">
@@ -1978,11 +1959,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               )}
 
               {isVariableShift && (
-                <View style={[styles.calcBox, { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline }]}>
+                <View style={[styles.calcBox, { backgroundColor: theme.colors.hairlineSoft }]}>
                   <Text variant="caption" style={{ color: theme.colors.mute }}>
                     Regular: {shiftEstimate.regularHours.toFixed(1)}h • Daily OT (&gt;8h): {shiftEstimate.overtimeHours.toFixed(1)}h
                   </Text>
-                  <Text variant="mono" style={{ color: theme.colors.link }}>
+                  <Text variant="mono" style={{ color: theme.colors.link, fontVariant: ['tabular-nums'] }}>
                     {shiftEstimate.durationHours.toFixed(1)}h window
                   </Text>
                 </View>
@@ -2064,7 +2045,16 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                 />
               )}
 
-              <View style={[styles.breakdownRow, { backgroundColor: theme.colors.canvas, borderColor: isBreakdown ? theme.colors.error : theme.colors.hairline }]}>
+              <View
+                style={[
+                  styles.breakdownRow,
+                  {
+                    backgroundColor: isBreakdown ? theme.colors.error + '10' : theme.colors.hairlineSoft,
+                    borderWidth: isBreakdown ? 1 : 0,
+                    borderColor: isBreakdown ? theme.colors.error + '35' : 'transparent',
+                  },
+                ]}
+              >
                 <View style={styles.breakdownLeft}>
                   <AlertTriangle size={16} color={isBreakdown ? theme.colors.error : theme.colors.mute} />
                   <View>
@@ -2082,28 +2072,26 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                 />
               </View>
 
-              {isBreakdown && (
+              <MotionCollapsible expanded={isBreakdown} maxHeight={440}>
                 <View style={{
                   gap: 8,
                   marginVertical: 4,
-                  paddingTop: 8,
+                  paddingTop: 10,
                   borderTopWidth: 1,
-                  borderTopColor: theme.colors.error + '30',
+                  borderTopColor: theme.colors.error + '25',
                 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }}>
                     <View style={{
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 5,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 6,
-                      backgroundColor: theme.colors.error + '18',
-                      borderWidth: 1,
-                      borderColor: theme.colors.error + '35',
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: radiusNumeric.sm,
+                      backgroundColor: theme.colors.error + '14',
                     }}>
                       <Clock size={12} color={theme.colors.error} />
-                      <Text variant="mono" style={{ color: theme.colors.error }}>
+                      <Text variant="mono" style={{ color: theme.colors.error, fontVariant: ['tabular-nums'] }}>
                         Duration: {breakdownStats?.isValid ? (breakdownStats.hours > 0 ? `${breakdownStats.durationFormatted} (${breakdownStats.totalMinutes} min)` : breakdownStats.durationFormatted) : '0 min'}
                       </Text>
                     </View>
@@ -2131,9 +2119,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                   {breakdownStats && !breakdownStats.isValid && (
                     <View style={[styles.alertBox, {
                       backgroundColor: theme.colors.warning + '14',
-                      borderColor: theme.colors.warning,
-                      padding: 8,
-                      borderRadius: 8,
+                      borderWidth: 0,
+                      padding: 10,
+                      borderRadius: radiusNumeric.sm,
                     }]}>
                       <Text variant="caption" style={{ color: theme.colors.warning }}>
                         {breakdownStats.errorMessage || 'Invalid breakdown timing.'}
@@ -2157,7 +2145,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                     aria-autocomplete="none"
                   />
                 </View>
-              )}
+              </MotionCollapsible>
             </>
           )}
         </View>
@@ -2187,15 +2175,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 };
 
 const styles = StyleSheet.create({
-  sheetWrapper: {
-    width: '100%',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    borderTopLeftRadius: radiusNumeric.lg,
-    borderTopRightRadius: radiusNumeric.lg,
-    maxHeight: '90%',
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2241,33 +2220,24 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   dateChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    borderWidth: 1,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.md,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 64,
+    minWidth: 68,
   },
   dateChipSub: {
     marginTop: 1,
-  },
-  clientSelectTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
   },
   rowInputs: {
     flexDirection: 'row',
     gap: 10,
   },
   calcBox: {
-    padding: 10,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
+    padding: 12,
+    borderRadius: radiusNumeric.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -2278,8 +2248,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 12,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
+    borderRadius: radiusNumeric.md,
     marginVertical: 4,
   },
   breakdownLeft: {
@@ -2297,38 +2266,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacingNumeric.lg,
     paddingVertical: spacingNumeric.md,
     borderTopWidth: 1,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    borderTopLeftRadius: radiusNumeric.lg,
-    borderTopRightRadius: radiusNumeric.lg,
-    borderTopWidth: 1,
-    maxHeight: '75%',
-    paddingBottom: 24,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacingNumeric.md,
-    borderBottomWidth: 1,
-  },
-  modalListScroll: {
-    paddingHorizontal: spacingNumeric.md,
-  },
-  clientItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    paddingHorizontal: 6,
-  },
-  clientItemLoc: {
-    marginTop: 2,
   },
 });

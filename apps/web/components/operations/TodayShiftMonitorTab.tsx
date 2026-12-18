@@ -1,16 +1,29 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { AlertCircle } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { useToast } from "@/components/ui";
-import { classifyError, getISTDateString } from "@reachinternational/utils";
+import {
+  classifyError,
+  extractMonitorRowSearchFields,
+  getISTDateString,
+  getMonitorRowIdentityKey,
+} from "@reachinternational/utils";
 import { isAdminRole } from "@reachinternational/permissions";
 import { activateMachineAction } from "@/app/actions/operators";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import { useMonitorRevalidation } from "@/lib/operations/use-monitor-revalidation";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import { dedupeShiftMonitorRows } from "@/lib/utils/shift-monitor";
 import { useMonitorUrlWriter } from "@/lib/operations/use-monitor-url-writer";
+import {
+  buildMonitorHref,
+  MONITOR_PAGE_SIZE,
+  type MonitorStatus,
+  type MonitorSort,
+  type MonitorUrlState,
+} from "@/lib/operations/monitor-state";
 import {
   getMonitorRowFlags,
   isSameMonitorRoster,
@@ -21,11 +34,6 @@ import {
   buildMonitorStatusOptions,
   mergeMonitorMachines,
 } from "@/lib/operations/monitor-options";
-import type {
-  MonitorStatus,
-  MonitorSort,
-  MonitorUrlState,
-} from "@/lib/operations/monitor-state";
 import type {
   TodayShiftMonitorPage,
   TodayShiftMonitorRow,
@@ -81,7 +89,7 @@ export function TodayShiftMonitorTab({
 }: TodayShiftMonitorProps) {
   const { toast } = useToast();
   const router = useRouter();
-  const { write, isPending } = useMonitorUrlWriter(state);
+  const pathname = usePathname();
   const viewMode = useActiveViewMode();
   const renderTableView = viewMode !== "mobile";
   const renderCardView = viewMode !== "desktop";
@@ -95,9 +103,32 @@ export function TodayShiftMonitorTab({
     dedupeShiftMonitorRows(page.rows)
   );
   const tuple = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.q}|${state.sort}`;
-  const adoptedRef = useRef({ tuple, page: page.page });
+  const filterScopeKey = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.sort}`;
+  const adoptedRef = useRef({ tuple, scopeKey: filterScopeKey, page: page.page });
+  const lastAdoptedPageRowsRef = useRef(page.rows);
+  const hasUnfilteredServerDataRef = useRef(!state.q);
   const lastOptimisticEditRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
+  const [isRestoringUnfiltered, setIsRestoringUnfiltered] = useState(false);
+  const [unfilteredSnapshot, setUnfilteredSnapshot] = useState<{
+    scopeKey: string;
+    rows: TodayShiftMonitorRow[];
+    hasMore: boolean;
+  } | null>(
+    !state.q
+      ? {
+          scopeKey: filterScopeKey,
+          rows: dedupeShiftMonitorRows(page.rows),
+          hasMore: page.hasMore,
+        }
+      : null
+  );
+  const [restoredPageMeta, setRestoredPageMeta] = useState<{
+    scopeKey: string;
+    totalCount: number;
+    hasMore: boolean;
+  } | null>(null);
+  const restoreAbortRef = useRef<AbortController | null>(null);
   const [entryRow, setEntryRow] = useState<TodayShiftMonitorRow | null>(null);
   const [entryModalMounted, setEntryModalMounted] = useState(false);
   const [assignModalMounted, setAssignModalMounted] = useState(false);
@@ -109,9 +140,19 @@ export function TodayShiftMonitorTab({
 
   // Adopt the RSC payload: same page replaces, the next page appends (Load more), any
   // other jump (deep link / Back) resets to that server window.
+  // Never overwrite optimistic/API-restored rows simply because client-side `replaceState`
+  // mutated `?q=` without delivering a fresh server `page.rows` payload.
   useEffect(() => {
     const previous = adoptedRef.current;
-    adoptedRef.current = { tuple, page: page.page };
+    const pageRowsChanged = lastAdoptedPageRowsRef.current !== page.rows;
+    adoptedRef.current = { tuple, scopeKey: filterScopeKey, page: page.page };
+    lastAdoptedPageRowsRef.current = page.rows;
+    if (!pageRowsChanged && previous.scopeKey === filterScopeKey && page.page === previous.page) {
+      return;
+    }
+    if (pageRowsChanged) {
+      hasUnfilteredServerDataRef.current = !state.q;
+    }
     lastRefreshAtRef.current = Date.now();
     if (tuple !== previous.tuple || page.page !== previous.page + 1) {
       setRows(dedupeShiftMonitorRows(page.rows));
@@ -126,9 +167,168 @@ export function TodayShiftMonitorTab({
       return;
     }
     setRows((prev) => dedupeShiftMonitorRows([...prev, ...page.rows]));
-  }, [tuple, page.page, page.rows]);
+  }, [tuple, filterScopeKey, state.q, page.page, page.rows]);
 
   useMonitorRevalidation(lastOptimisticEditRef, lastRefreshAtRef);
+
+  // Remember the complete unfiltered window when available so 0ms instant search never
+  // needs a redundant server query for small/medium daily rosters and preserves filter options.
+  useEffect(() => {
+    if (!state.q && hasUnfilteredServerDataRef.current) {
+      const nextHasMore = rows.length < page.totalCount;
+      setUnfilteredSnapshot((prev) => {
+        if (
+          prev &&
+          prev.scopeKey === filterScopeKey &&
+          prev.hasMore === nextHasMore &&
+          isSameMonitorRoster(prev.rows, rows)
+        ) {
+          return prev;
+        }
+        return {
+          scopeKey: filterScopeKey,
+          rows,
+          hasMore: nextHasMore,
+        };
+      });
+    }
+  }, [state.q, filterScopeKey, rows, page.totalCount]);
+
+  const baseSnapshot =
+    unfilteredSnapshot?.scopeKey === filterScopeKey ? unfilteredSnapshot : null;
+  const effectivePageTotalCount =
+    restoredPageMeta?.scopeKey === filterScopeKey
+      ? restoredPageMeta.totalCount
+      : page.totalCount;
+  const effectiveHasMore =
+    restoredPageMeta?.scopeKey === filterScopeKey
+      ? restoredPageMeta.hasMore
+      : page.hasMore;
+
+  const isRosterCompleteLocally = Boolean(baseSnapshot && !baseSnapshot.hasMore);
+
+  useEffect(() => {
+    return () => {
+      if (restoreAbortRef.current) restoreAbortRef.current.abort();
+    };
+  }, []);
+
+  const fetchMonitorSearchApi = useCallback(
+    async (query: string, signal: AbortSignal) => {
+      const targetState: MonitorUrlState = { ...state, q: query, page: 1 };
+      const href = buildMonitorHref("/api/operations/monitor", targetState, {
+        q: query,
+        page: 1,
+      });
+      const sep = href.includes("?") ? "&" : "?";
+      const response = await fetch(`${href}${sep}pageSize=${MONITOR_PAGE_SIZE}`, {
+        signal,
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        throw new Error(`Search failed (${response.status})`);
+      }
+      const json = (await response.json()) as { page?: TodayShiftMonitorPage };
+      const nextRows = dedupeShiftMonitorRows(json?.page?.rows ?? []);
+      return {
+        items: nextRows,
+        totalCount: json?.page?.totalCount ?? nextRows.length,
+        hasMore: Boolean(json?.page?.hasMore),
+      };
+    },
+    [state]
+  );
+
+  const handleSearchUrlSync = useCallback(
+    (rawQuery: string) => {
+      if (typeof window === "undefined") return;
+      const trimmed = rawQuery.trim();
+      const nextHref = buildMonitorHref(pathname, { ...state, page: 1 }, { q: trimmed, page: 1 });
+      if (`${window.location.pathname}${window.location.search}` !== nextHref) {
+        window.history.replaceState(null, "", nextHref);
+      }
+
+      // If page originally SSR-loaded under ?q=..., restoring to "" needs the unfiltered window
+      if (!trimmed && !baseSnapshot) {
+        if (restoreAbortRef.current) restoreAbortRef.current.abort();
+        const controller = new AbortController();
+        restoreAbortRef.current = controller;
+        setIsRestoringUnfiltered(true);
+        void fetchMonitorSearchApi("", controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            hasUnfilteredServerDataRef.current = true;
+            setRows(res.items);
+            setUnfilteredSnapshot({
+              scopeKey: filterScopeKey,
+              rows: res.items,
+              hasMore: res.hasMore,
+            });
+            setRestoredPageMeta({
+              scopeKey: filterScopeKey,
+              totalCount: res.totalCount,
+              hasMore: res.hasMore,
+            });
+          })
+          .catch(() => {
+            // Abort / network transient ignored; router refresh remains intact
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsRestoringUnfiltered(false);
+            }
+          });
+      }
+    },
+    [pathname, state, baseSnapshot, fetchMonitorSearchApi, filterScopeKey]
+  );
+
+  const getMonitorRowId = useCallback(
+    (row: TodayShiftMonitorRow) => getMonitorRowIdentityKey(row),
+    []
+  );
+
+  const hybrid = useHybridSearch<TodayShiftMonitorRow>({
+    baseItems: baseSnapshot ? baseSnapshot.rows : rows,
+    cachedPool: rows,
+    extractSearchFields: extractMonitorRowSearchFields,
+    getId: getMonitorRowId,
+    initialQuery: state.q,
+    skipServerWhenComplete: isRosterCompleteLocally,
+    fetchServerSearch: fetchMonitorSearchApi,
+    onDebouncedCommit: handleSearchUrlSync,
+    filterKey: filterScopeKey,
+  });
+
+  useEffect(() => {
+    hybrid.syncExternalQuery(state.q);
+  }, [state.q, hybrid.syncExternalQuery]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      hybrid.syncExternalQuery(params.get("q") || "");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [hybrid.syncExternalQuery]);
+
+  const effectiveWriterState = useMemo<MonitorUrlState>(
+    () => ({ ...state, q: hybrid.searchQuery.trim() }),
+    [state, hybrid.searchQuery]
+  );
+  const { write, isPending } = useMonitorUrlWriter(effectiveWriterState);
+
+  const displayedRows = hybrid.displayItems;
+  const displayedTotalCount = hybrid.isSearchActive
+    ? isRosterCompleteLocally
+      ? displayedRows.length
+      : hybrid.isShowingServerResults && hybrid.serverTotalCount !== null
+        ? hybrid.serverTotalCount
+        : displayedRows.length
+    : effectivePageTotalCount;
 
   const handleDateChange = useCallback(
     (newDate: string) => {
@@ -148,35 +348,31 @@ export function TodayShiftMonitorTab({
     (value: string) => write({ shift: value === "all" ? undefined : value, page: 1 }),
     [write]
   );
-  const handleSearchChange = useCallback(
-    (value: string) => write({ q: value, page: 1 }, { replace: true }),
-    [write]
-  );
   const handleSortChange = useCallback(
     (sort: MonitorSort) => write({ sort, page: 1 }),
     [write]
   );
-  const handleResetFilters = useCallback(
-    () =>
-      write({
-        date: undefined,
-        machine: undefined,
-        client: undefined,
-        shift: undefined,
-        status: "all",
-        q: "",
-        sort: "time_asc",
-        page: 1,
-      }),
-    [write]
-  );
+  const handleResetFilters = useCallback(() => {
+    hybrid.resetSearch();
+    write({
+      date: undefined,
+      machine: undefined,
+      client: undefined,
+      shift: undefined,
+      status: "all",
+      q: "",
+      sort: "time_asc",
+      page: 1,
+    });
+  }, [hybrid, write]);
   const handleLoadMore = useCallback(() => {
     if (!page.hasMore || isPending) return;
     write({ page: page.page + 1 });
   }, [page.hasMore, page.page, isPending, write]);
 
-  const clientOptions = useMemo(() => buildMonitorClientOptions(rows), [rows]);
-  const shiftOptions = useMemo(() => buildMonitorShiftOptions(rows), [rows]);
+  const optionSourceRows = baseSnapshot ? baseSnapshot.rows : rows;
+  const clientOptions = useMemo(() => buildMonitorClientOptions(optionSourceRows), [optionSourceRows]);
+  const shiftOptions = useMemo(() => buildMonitorShiftOptions(optionSourceRows), [optionSourceRows]);
   const statusOptions = useMemo(() => buildMonitorStatusOptions(page.summary), [page.summary]);
   const combinedMachines = useMemo(() => mergeMonitorMachines(machines, rows), [machines, rows]);
 
@@ -334,17 +530,24 @@ export function TodayShiftMonitorTab({
       />
 
       <MonitorToolbar
-        state={state}
+        state={effectiveWriterState}
+        searchQuery={hybrid.searchQuery}
         statusOptions={statusOptions}
         clientOptions={clientOptions}
         shiftOptions={shiftOptions}
         activeFilterCount={activeFilterCount}
-        isPending={isPending}
+        isPending={isPending || hybrid.isSyncing || isRestoringUnfiltered}
+        searchStatusHint={
+          hybrid.isSearchActive && !hybrid.isAwaitingServerFirstHit
+            ? `${displayedTotalCount} match${displayedTotalCount === 1 ? "" : "es"}`
+            : undefined
+        }
         onDateChange={handleDateChange}
         onStatusChange={handleStatusChange}
         onClientChange={handleClientChange}
         onShiftChange={handleShiftChange}
-        onSearchChange={handleSearchChange}
+        onSearchChange={hybrid.setSearchQuery}
+        onSubmitSearch={() => hybrid.flushSearch()}
         onResetFilters={handleResetFilters}
       />
 
@@ -366,10 +569,22 @@ export function TodayShiftMonitorTab({
 
       {page.error && rows.length === 0 ? (
         <MonitorErrorState error={page.error} onRetry={() => router.refresh()} />
-      ) : rows.length === 0 ? (
+      ) : hybrid.isAwaitingServerFirstHit ? (
+        <div
+          aria-live="polite"
+          className="flex items-center justify-center gap-2 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] py-10 px-4 text-xs font-medium text-[var(--color-mute)]"
+        >
+          <Loader2 size={15} className="animate-spin text-[var(--color-ink)]" />
+          <span>Searching all shift assignments for &ldquo;{hybrid.searchQuery.trim()}&rdquo;...</span>
+        </div>
+      ) : displayedRows.length === 0 ? (
         <MonitorEmptyState
           isDateFiltered={isDateFiltered}
           selectedDate={selectedDate}
+          searchQuery={hybrid.searchQuery}
+          hasActiveFilters={activeFilterCount > 0}
+          onClearSearch={hybrid.resetSearch}
+          onResetFilters={handleResetFilters}
           onReturnToToday={() => write({ date: undefined, page: 1 })}
           onAssign={() => handleAssignOperator(undefined)}
         />
@@ -377,8 +592,8 @@ export function TodayShiftMonitorTab({
         <>
           {renderTableView && (
             <MonitorTable
-              rows={rows}
-              searchQuery={state.q}
+              rows={displayedRows}
+              searchQuery={hybrid.searchQuery}
               canEnterLog={canEnterLog}
               isAdmin={isAdmin}
               operators={operators}
@@ -392,8 +607,8 @@ export function TodayShiftMonitorTab({
           )}
           {renderCardView && (
             <MonitorCards
-              rows={rows}
-              searchQuery={state.q}
+              rows={displayedRows}
+              searchQuery={hybrid.searchQuery}
               canEnterLog={canEnterLog}
               isAdmin={isAdmin}
               operators={operators}
@@ -404,9 +619,9 @@ export function TodayShiftMonitorTab({
             />
           )}
           <MonitorFooter
-            shownEnd={rows.length}
-            totalCount={page.totalCount}
-            hasMore={rows.length < page.totalCount}
+            shownEnd={displayedRows.length}
+            totalCount={displayedTotalCount}
+            hasMore={!hybrid.isSearchActive && effectiveHasMore}
             isPending={isPending}
             onLoadMore={handleLoadMore}
           />

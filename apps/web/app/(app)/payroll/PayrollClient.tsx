@@ -36,6 +36,10 @@ import {
   AnimatedCalendar,
 } from "@/components/ui/animated-icons";
 import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  mergeHybridSearchDisplay,
+} from "@reachinternational/utils";
+import {
   PageHeader,
   Button,
   Input,
@@ -162,7 +166,7 @@ export function PayrollClient({
   useEffect(() => {
     const timer = setTimeout(() => {
       updateUrlParam("search", searchQuery.trim(), "");
-    }, 300);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchQuery, updateUrlParam]);
 
@@ -399,17 +403,24 @@ export function PayrollClient({
 
   // Filtered & sorted operators
   const filteredOperators = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    let result = operators.filter((op) => {
-      // Search match
-      const matchesSearch =
-        !q ||
-        op.full_name.toLowerCase().includes(q) ||
-        (op.phone && op.phone.includes(q)) ||
-        (op.city && op.city.toLowerCase().includes(q)) ||
-        (op.state && op.state.toLowerCase().includes(q)) ||
-        (op.bank_ifsc_code && op.bank_ifsc_code.toLowerCase().includes(q)) ||
-        (op.bank_account_number && op.bank_account_number.toLowerCase().includes(q));
+    const searchPool = searchQuery.trim()
+      ? mergeHybridSearchDisplay({
+          localQuery: searchQuery,
+          committedQuery: searchQuery,
+          baseItems: operators,
+          getId: (op) => op.operator_id,
+          extractSearchFields: (op) => [
+            op.full_name,
+            op.phone,
+            op.city,
+            op.state,
+            op.bank_ifsc_code,
+            op.bank_account_number,
+          ],
+        }).displayItems
+      : operators;
+    let result = searchPool.filter((op) => {
+      const matchesSearch = true;
 
       if (!matchesSearch) return false;
 
@@ -605,7 +616,7 @@ export function PayrollClient({
       {/* 1. Page Header */}
       <PageHeader
         title="Operator Salary Statement"
-        breadcrumbs={[{ label: "Payroll", href: "/payroll" }]}
+        breadcrumbs={[{ label: "Payroll" }]}
         actions={
           <div className="flex items-center gap-2">
             <MonthSelect

@@ -25,7 +25,11 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
   assert.ok(storeSrc.includes('export function createSceneThemeStore'), 'store.ts must pause offscreen warm-tab theme updates');
   assert.ok(storeSrc.includes('export function useThemeSelector'), 'store.ts must export fine-grained useThemeSelector hook');
   assert.ok(storeSrc.includes('export function useToggleTheme'), 'store.ts must export zero-rerender useToggleTheme hook');
-  assert.ok(storeSrc.includes("setTimeout(persist, Platform.OS === 'web' ? 0 : 420)"), 'store.ts must defer native AsyncStorage persistence past the 400ms M3 animation');
+  assert.ok(storeSrc.includes('export function useThemeReady'), 'store.ts must export isolated useThemeReady hook');
+  assert.ok(storeSrc.includes('readyListeners'), 'store.ts must decouple readiness listeners from theme polarity listeners');
+  assert.ok(storeSrc.includes("if (Platform.OS === 'web') {\n    try {\n      colorScheme.set(mode);\n    } catch {}\n  }"), 'store.ts must guard NativeWind colorScheme.set strictly to web so native avoids CSS-interop broadcast storms');
+  assert.ok(storeSrc.includes("AppState.addEventListener('change'"), 'store.ts must re-sync Appearance colorScheme when app returns active');
+  assert.ok(storeSrc.includes("setTimeout(persist, Platform.OS === 'web' ? 0 : 320)"), 'store.ts must defer native AsyncStorage persistence past the 280ms circular wave');
   assert.ok(storeSrc.includes('startViewTransition'), 'store.ts must preserve GPU View Transitions API on Expo Web');
   assert.ok(storeSrc.includes('commitThemeChange(mode, true)'), 'Expo Web & reduced-motion commits must set instantMotion = true (never stack two animations)');
   assert.ok(storeSrc.includes('nextIsDark === currentIsDark'), 'Native setThemeMode must short-circuit when switching between system and same resolved polarity');
@@ -39,12 +43,22 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
   assert.ok(!legacyOverlayExists, 'Legacy opaque ThemeTransitionOverlay.tsx must stay removed (replaced by ThemeRevealLayer)');
 
   const motionSrc = readMobileFile('lib/theming/motion.tsx');
-  assert.ok(motionSrc.includes('M3_THEME_DURATION_MS = 400'), 'Material 3 theme transition must use smooth 400ms duration');
+  assert.ok(motionSrc.includes('M3_THEME_DURATION_MS = 280'), 'Material 3 theme transition must match crisp 280ms circular wave duration');
   assert.ok(motionSrc.includes('Easing.bezier(0.05, 0.7, 0.1, 1.0)'), 'Material 3 theme transition must use Google Emphasized easing (0.05, 0.7, 0.1, 1.0)');
   assert.ok(motionSrc.includes('ReduceMotion.System'), 'Material 3 theme motion must respect ReduceMotion.System');
   assert.ok(motionSrc.includes('ThemeMotionProvider'), 'motion.tsx must export ThemeMotionProvider');
   assert.ok(motionSrc.includes('getLastCommitInstant()'), 'motion.tsx must skip per-surface color glides when the reveal already animated the commit');
-  assert.ok(motionSrc.includes('useLayoutEffect('), 'motion.tsx must apply instant motion changes synchronously via useLayoutEffect before reveal unmount');
+  assert.ok(motionSrc.includes('useLayoutEffect('), 'motion.tsx must apply instant motion changes synchronously via useLayoutEffect');
+  assert.ok(motionSrc.includes('M3_SURFACE_DISSOLVE_MIN_OPACITY = 1'), 'motion.tsx must keep root surface opacity at 1 (no full-screen dim/overdraw)');
+
+  const toneSrc = readMobileFile('lib/theming/tone.ts');
+  assert.ok(toneSrc.includes('LIGHT_TONE_COLORS'), 'tone.ts must precompute frozen LIGHT_TONE_COLORS map');
+  assert.ok(toneSrc.includes('DARK_TONE_COLORS'), 'tone.ts must precompute frozen DARK_TONE_COLORS map');
+  assert.ok(toneSrc.includes('alphaCache'), 'tone.ts must cache withAlpha RGBA outputs');
+
+  const textSrc = readMobileFile('components/ui/Text.tsx');
+  assert.ok(textSrc.includes('NATIVE_INK_STYLE'), 'Text.tsx must resolve frozen native ink colors directly without NativeWind CSS vars');
+  assert.ok(textSrc.includes('STATIC_TEXT_VARIANT_MAP'), 'Text.tsx must retain STATIC_TEXT_VARIANT_MAP for web parity');
 
   const reducedMotionSrc = readMobileFile('lib/preferences/useReducedMotion.ts');
   assert.ok(reducedMotionSrc.includes('useReanimatedReducedMotion()'), 'useReducedMotion must call Reanimated hook');
@@ -60,19 +74,21 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
   const revealSrc = readMobileFile('lib/theming/reveal.ts');
   assert.ok(revealSrc.includes('Math.hypot('), 'reveal store must derive the farthest-corner coverage radius');
   assert.ok(revealSrc.includes('THEME_REVEAL_BASE_DIAMETER = 64'), 'reveal must keep a small fixed base circle (GPU scale, no giant bitmap)');
-  assert.ok(revealSrc.includes('THEME_REVEAL_DURATION_MS = 340'), 'reveal must stay sub-400ms (one coordinated animation, faster than the old glide)');
+  assert.ok(revealSrc.includes('THEME_REVEAL_DURATION_MS = 280'), 'reveal must run a snappy 280ms GPU circular wave');
   assert.ok(revealSrc.includes('useSyncExternalStore'), 'reveal store must be a module store, not React state');
   assert.ok(revealSrc.includes('clearThemeReveal(id?: number): boolean'), 'reveal store must expose id-guarded clearing (stale completions)');
 
-  // Reveal layer: single GPU ripple above all chrome
+  // Reveal layer: non-blocking translucent GPU wave above all chrome
   const revealLayerSrc = readMobileFile('components/ui/ThemeRevealLayer.tsx');
   assert.ok(revealLayerSrc.includes('useThemeReveal()'), 'ThemeRevealLayer must subscribe to the reveal store');
-  assert.ok(revealLayerSrc.includes('finishThemeReveal'), 'ThemeRevealLayer must commit the theme once fully covered');
-  assert.ok(revealLayerSrc.includes('scheduleOnRN(finishThemeReveal, revealId)'), 'ThemeRevealLayer must use react-native-worklets scheduleOnRN');
+  assert.ok(revealLayerSrc.includes('clearThemeReveal'), 'ThemeRevealLayer must unmount itself when the wave finishes');
+  assert.ok(revealLayerSrc.includes('scheduleOnRN(clearThemeReveal, revealId)'), 'ThemeRevealLayer must use react-native-worklets scheduleOnRN');
+  assert.ok(!revealLayerSrc.includes('finishThemeReveal'), 'ThemeRevealLayer must not block commits on an opaque overlay');
   assert.ok(!revealLayerSrc.includes('runOnJS'), 'ThemeRevealLayer must not use deprecated runOnJS');
   assert.ok(revealLayerSrc.includes('useLayoutEffect('), 'ThemeRevealLayer must restart animation shared values synchronously via useLayoutEffect');
   assert.ok(revealLayerSrc.includes('maxScaleSV.get()'), 'ThemeRevealLayer worklet must read maxScaleSV SharedValue');
   assert.ok(revealLayerSrc.includes('transform: [{ scale:'), 'ripple must animate transform scale on the UI thread (no layout work)');
+  assert.ok(revealLayerSrc.includes('opacity:'), 'ripple must fade out translucently so screen content stays readable');
   assert.ok(revealLayerSrc.includes('Easing.bezier(0.05, 0.7, 0.1, 1.0)'), 'ripple must use Google Emphasized easing');
   assert.ok(revealLayerSrc.includes('THEME_REVEAL_DURATION_MS'), 'ripple duration must come from the shared reveal store constant');
   assert.ok(revealLayerSrc.includes('ReduceMotion.System'), 'ripple must respect ReduceMotion.System');
@@ -89,23 +105,28 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
     'ThemeRevealLayer must be mounted after web styles so it sits above every sibling layer'
   );
   assert.ok(rootLayoutSrc.includes('interpolateColor'), 'app/_layout.tsx must smoothly interpolate root canvas color on UI thread');
-  assert.ok(rootLayoutSrc.includes('dissolveSV.get()'), 'app/_layout.tsx must smoothly cross-dissolve stack content');
+  assert.ok(!rootLayoutSrc.includes('dissolveSV'), 'app/_layout.tsx must omit redundant full-screen dissolveSV opacity overdraw layer');
+  assert.ok(rootLayoutSrc.includes('useThemeReady()'), 'TypographyGate must subscribe only to isolated useThemeReady()');
 
-  // Store integration: no double animation, no stale commit, origin-driven
+  const appLayoutSrc = readMobileFile('app/(app)/_layout.tsx');
+  assert.ok(!appLayoutSrc.includes('sceneBackgroundColor={'), 'app/(app)/_layout.tsx must not force 60 Screen re-renders on theme toggle via sceneBackgroundColor prop churn');
+  assert.ok(appLayoutSrc.includes('AppLoadingScreen'), 'app/(app)/_layout.tsx must isolate loading color subscription from AppLayout');
+
+  const menuSrcPhase2 = readMobileFile('components/navigation/MobileMenuOverlay.tsx');
+  assert.ok(menuSrcPhase2.includes('createSceneThemeStore'), 'MobileMenuOverlay must pause dormant theme subscriptions while closed');
+
+  // Store integration: immediate single-pass commit paired with non-blocking circular wave
   const storeSrc = readMobileFile('lib/theming/store.ts');
-  assert.ok(storeSrc.includes('startThemeReveal(point, nextIsDark)'), 'setMode must start the reveal at the trigger origin');
-  assert.ok(storeSrc.includes('pendingRevealMode'), 'store must remember the in-flight reveal target');
-  assert.ok(storeSrc.includes('export function finishThemeReveal'), 'store must expose the reveal completion commit');
+  assert.ok(storeSrc.includes('startThemeReveal(point, nextIsDark)'), 'setMode must start the circular wave at the trigger origin');
+  assert.ok(storeSrc.includes('commitThemeChange(mode, false)'), 'setMode must commit immediately alongside the non-blocking wave');
+  assert.ok(!storeSrc.includes('pendingRevealMode'), 'store must not block theme commits behind a pendingRevealMode curtain lock');
+  assert.ok(storeSrc.includes('export function clearThemeReveal') || storeSrc.includes('clearThemeReveal(id)'), 'store clears reveal cleanly');
   assert.ok(
     storeSrc.includes('isReducedMotionActive() || nextIsDark === currentIsDark'),
-    'store must bypass the reveal under OS reduced motion or same resolved polarity'
+    'store must bypass the wave under OS reduced motion or same resolved polarity'
   );
   assert.ok(storeSrc.includes('commitThemeChange(mode, true)'), 'reduced-motion commits must mark the motion as instant');
   assert.ok(storeSrc.includes('export function getLastCommitInstant'), 'store must expose the instant-commit flag to the motion driver');
-  assert.ok(
-    storeSrc.indexOf('commitThemeChange(targetMode, true);') < storeSrc.indexOf('requestAnimationFrame(() => {'),
-    'finishThemeReveal must commit the theme BEFORE unmounting the ripple (no stale-canvas flash frame)'
-  );
 
   for (const relPath of [
     'app/_layout.tsx',
@@ -130,6 +151,7 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
   const providerSrc = readMobileFile('components/ui/ThemeProvider.tsx');
   assert.ok(providerSrc.includes('useThemeSelector'), 'ThemeProvider must re-export useThemeSelector');
   assert.ok(providerSrc.includes('useToggleTheme'), 'ThemeProvider must re-export useToggleTheme');
+  assert.ok(providerSrc.includes('useThemeReady'), 'ThemeProvider must re-export useThemeReady');
 
   const iconSrc = readMobileFile('components/ui/icon/Icon.tsx');
   assert.ok(iconSrc.includes('useThemeSelector('), 'Icon must use conditional useThemeSelector');
@@ -178,6 +200,79 @@ console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\
   const paletteSrc = readMobileFile('components/navigation/MobileCommandPalette.tsx');
   assert.ok(paletteSrc.includes('setMode(nextMode, origin)'), 'MobileCommandPalette toggle-theme calls setMode');
   console.log('  [PASS] 4. All 6 Mobile theme triggers verified');
+}
+
+// 5. Phase 3-4 optimizations: CSS-var gating on native, noop selector subscriptions, branding & dashboard/modal consumers
+{
+  const storeSrc = readMobileFile('lib/theming/store.ts');
+  assert.ok(storeSrc.includes('noopThemeSubscribe'), 'store.ts must detach disabled useThemeSelector hooks via noopThemeSubscribe');
+
+  for (const uiRelPath of [
+    'components/ui/Alert.tsx',
+    'components/ui/Avatar.tsx',
+    'components/ui/Badge.tsx',
+    'components/ui/Button.tsx',
+    'components/ui/Card.tsx',
+    'components/ui/Checkbox.tsx',
+    'components/ui/Tabs.tsx',
+    'components/ui/alert-dialog.tsx',
+    'components/ui/dialog.tsx',
+    'components/ui/popover.tsx',
+    'components/ui/progress.tsx',
+    'components/ui/radio-group.tsx',
+    'components/ui/separator.tsx',
+    'components/ui/tooltip.tsx',
+  ]) {
+    const uiSrc = readMobileFile(uiRelPath);
+    assert.ok(uiSrc.includes("Platform.OS === 'web'"), `${uiRelPath} must gate NativeWind CSS-var classes strictly to Web`);
+    assert.ok(!uiSrc.includes('useTheme()'), `${uiRelPath} must use fine-grained theme selectors instead of full useTheme()`);
+  }
+
+  const longLogoSrc = readMobileFile('components/branding/ReachLongLogo.tsx');
+  assert.ok(
+    longLogoSrc.includes("useThemeSelector((t) => t.colors === DARK_THEME.colors, themeVariant === 'auto')"),
+    'ReachLongLogo must gate subscription to auto variant only'
+  );
+  const markLogoSrc = readMobileFile('components/branding/ReachInternationalLogo.tsx');
+  assert.ok(
+    markLogoSrc.includes("useThemeSelector((t) => t.colors === DARK_THEME.colors, variant === 'auto')") &&
+      markLogoSrc.includes("useThemeSelector((t) => t.colors === DARK_THEME.colors, effectiveTheme === 'auto')"),
+    'ReachInternationalLogo must gate subscriptions to auto variant only'
+  );
+
+  for (const [modalPath, condToken] of [
+    ['components/navigation/MobileCommandPalette.tsx', 'isOpen'],
+    ['components/permissions/NotificationPermissionModal.tsx', 'visible'],
+    ['components/whats-new/WhatsNewSheet.tsx', 'visible'],
+    ['components/offline/OfflineCollisionModal.tsx', 'visible'],
+    ['components/offline/OfflineBanner.tsx', 'isBannerVisible'],
+  ]) {
+    const modalSrc = readMobileFile(modalPath);
+    assert.ok(modalSrc.includes('useThemeSelector('), `${modalPath} must use conditional useThemeSelector`);
+    assert.ok(modalSrc.includes(condToken), `${modalPath} must gate theme subscription on ${condToken}`);
+    assert.ok(!modalSrc.includes('useTheme()'), `${modalPath} must not subscribe unconditionally via useTheme()`);
+  }
+
+  for (const fineRelPath of [
+    'components/dashboard/charts/AnalyticsCard.tsx',
+    'components/dashboard/shared/KPICard.tsx',
+    'components/dashboard/shared/PrimaryAction.tsx',
+    'components/dashboard/charts/CompositionDonutChart.tsx',
+    'components/dashboard/charts/CoverageRadialGauge.tsx',
+    'components/dashboard/charts/DailyTrendAreaChart.tsx',
+    'components/dashboard/charts/DistributionHistogramChart.tsx',
+    'components/dashboard/charts/HorizontalRankBarChart.tsx',
+    'components/notifications/MobileSwipeToDelete.tsx',
+    'components/approvals/MobileApprovalCard.tsx',
+  ]) {
+    const src = readMobileFile(fineRelPath);
+    assert.ok(
+      src.includes('useThemeColors(') || src.includes('useThemeColor('),
+      `${fineRelPath} must subscribe via fine-grained useThemeColors()/useThemeColor()`
+    );
+    assert.ok(!src.includes('useTheme()'), `${fineRelPath} must not subscribe to full useTheme() snapshot`);
+  }
+  console.log('  [PASS] 5. Native CSS-var isolation, noop selectors, branding, modals & dashboard/list consumers');
 }
 
 console.log('\nALL MOBILE MATERIAL 3 THEME TRANSITION & OPTIMIZATION CHECKS PASSED!');

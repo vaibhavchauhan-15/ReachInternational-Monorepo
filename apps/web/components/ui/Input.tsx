@@ -6,14 +6,15 @@ import { AnimatedEye, AnimatedEyeOff } from "./animated-icons";
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: React.ReactNode;
   labelRight?: React.ReactNode;
-  error?: string;
+  error?: string | boolean;
   hint?: string;
   icon?: ReactNode;
   isSuccess?: boolean;
+  surface?: "canvas" | "elevated";
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, labelRight, error, hint, icon, isSuccess, type, className = "", id, required, ...props }, ref) => {
+  ({ label, labelRight, error, hint, icon, isSuccess, surface = "canvas", type, className = "", id, required, ...props }, ref) => {
     const inputId = id || props.name;
     const [showPassword, setShowPassword] = useState(false);
     const isPasswordType = type === "password";
@@ -51,7 +52,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             type={currentType}
-            className={`w-full h-[42px] sm:h-[44px] min-h-[42px] sm:min-h-[44px] text-[13.5px] sm:text-[14px] font-medium rounded-lg border bg-[var(--color-canvas)] text-[var(--color-ink)] placeholder-[#969CA3]/70 dark:placeholder-[#969CA3]/60 [html:not(.dark)_&]:placeholder-[#626970]/70 placeholder:text-[12px] sm:placeholder:text-[13px] placeholder:font-normal transition-all focus:outline-none ${
+            className={`w-full h-[42px] sm:h-[44px] min-h-[42px] sm:min-h-[44px] text-[13.5px] sm:text-[14px] font-medium rounded-lg border ${
+              surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]"
+            } text-[var(--color-ink)] placeholder-[#969CA3]/70 dark:placeholder-[#969CA3]/60 [html:not(.dark)_&]:placeholder-[#626970]/70 placeholder:text-[12px] sm:placeholder:text-[13px] placeholder:font-normal transition-all focus:outline-none ${
               icon ? "pl-9.5 sm:pl-10" : "px-3.5"
             } ${
               isPasswordType ? "pr-10 sm:pr-11" : "pr-3.5"
@@ -76,7 +79,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             </button>
           )}
         </div>
-        {error && (
+        {typeof error === "string" && error.trim().length > 0 && (
           <p className="text-xs font-medium text-rose-500 dark:text-rose-400 mt-0.5 flex items-center gap-1 form-error-enter">
             {error}
           </p>

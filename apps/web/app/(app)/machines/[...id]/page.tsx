@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
 import type { User } from "@/lib/types/database";
 import {
@@ -10,7 +10,7 @@ import {
   getActiveOperatorsForUser,
 } from "@/lib/data/machines";
 import { getClientOptions } from "@/lib/queries/clients";
-import { EmptyState, MachineDetailSkeleton } from "@/components/ui";
+import { MachineDetailSkeleton } from "@/components/ui";
 import { isOperatorMachineView } from "@reachinternational/permissions";
 import {
   MACHINE_CAPABILITIES,
@@ -55,32 +55,16 @@ export async function generateMetadata({ params }: MachineDetailPageProps): Prom
   }
 }
 
-async function MachineDetailContent({ id, user }: { id: string; user: User }) {
-  const { auth } = await requireMachinesPageAccess();
+async function MachineDetailContent({
+  machine,
+  user,
+  auth,
+}: {
+  machine: NonNullable<Awaited<ReturnType<typeof getMachineById>>>;
+  user: User;
+  auth: Awaited<ReturnType<typeof requireMachinesPageAccess>>["auth"];
+}) {
   const isOperatorView = isOperatorMachineView(user.role);
-
-  // Role-based column projection: operators never receive GSTIN/PAN/billing fields.
-  const machine = await getMachineById(id, {
-    includeClientCompliance: !isOperatorView,
-  });
-
-  if (!machine) {
-    return (
-      <div className="py-12 max-w-xl mx-auto">
-        <EmptyState
-          title="Machine not found"
-          description="The machine you're looking for doesn't exist, has been archived, or you don't have permission to view it."
-        />
-      </div>
-    );
-  }
-
-  // Record-level scope: operator must be actively assigned, supervisor must supervise
-  // this machine (client allocation or direct). Manager tier passes without a query.
-  const inScope = await canAccessMachineRecord(user, machine.id);
-  if (!inScope) {
-    redirect("/machines");
-  }
 
   const canViewRates = auth.can(MACHINE_CAPABILITIES.RENTAL_RATES_VIEW);
   const canAssignOperator = auth.can(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
@@ -119,7 +103,7 @@ async function MachineDetailContent({ id, user }: { id: string; user: User }) {
 
 export default async function MachineDetailPage({ params }: MachineDetailPageProps) {
   // Route guard: HR/sales/marketing are redirected to their home route.
-  const { user } = await requireMachinesPageAccess();
+  const { user, auth } = await requireMachinesPageAccess();
 
   const resolvedParams = await params;
   const segments = Array.isArray(resolvedParams.id)
@@ -136,14 +120,32 @@ export default async function MachineDetailPage({ params }: MachineDetailPagePro
   // If accessed by UUID, automatically redirect to human-readable machine_id (e.g. /machines/M/C-0001)
   if (isValidUuid(decodedId)) {
     const machine = await getMachineById(decodedId);
-    if (machine?.machine_id) {
+    if (!machine) {
+      notFound();
+    }
+    if (machine.machine_id) {
       redirect(`/machines/${machine.machine_id}`);
     }
   }
 
+  // Resolve record existence and scope before streaming Suspense shell so HTTP 404/307 status headers apply cleanly.
+  const isOperatorView = isOperatorMachineView(user.role);
+  const machine = await getMachineById(decodedId, {
+    includeClientCompliance: !isOperatorView,
+  });
+
+  if (!machine) {
+    notFound();
+  }
+
+  const inScope = await canAccessMachineRecord(user, machine.id);
+  if (!inScope) {
+    redirect("/machines");
+  }
+
   return (
     <Suspense fallback={<MachineDetailSkeleton />}>
-      <MachineDetailContent id={decodedId} user={user} />
+      <MachineDetailContent machine={machine} user={user} auth={auth} />
     </Suspense>
   );
 }

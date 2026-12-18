@@ -4,6 +4,7 @@ import {
   authenticateApprovalsRequest,
   NO_CACHE_HEADERS,
 } from "@/lib/server/approvals-auth";
+import { safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result.data, { headers: NO_CACHE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return safeApiErrorResponse("POST /api/approvals/approve-all", err, "Failed to approve requests.");
   }
 }

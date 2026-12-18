@@ -36,6 +36,13 @@ const THEME_INIT_SCRIPT = `
     }
 
     document.cookie = sbKey + '=' + isCollapsed + '; path=/; max-age=31536000; SameSite=Lax';
+
+    var fsKey = 'reachinternational-font-scale';
+    var fsStored = localStorage.getItem(fsKey);
+    var fsPreset = (fsStored === 'small' || fsStored === 'large' || fsStored === 'medium') ? fsStored : 'medium';
+    var fsScale = fsPreset === 'small' ? '0.92' : (fsPreset === 'large' ? '1.2' : '1');
+    root.setAttribute('data-font-scale', fsPreset);
+    root.style.setProperty('--font-scale', fsScale);
   } catch (e) {}
 })();
 `;

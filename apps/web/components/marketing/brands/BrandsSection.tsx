@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
 import { InfiniteSlider } from '@/components/ui/infinite-slider';
+import { Reveal } from '@/components/motion/Reveal';
 import { cn } from '@/lib/utils';
 
 export interface OemBrand {
@@ -121,87 +122,95 @@ export function BrandsSection() {
   return (
     <section
       id="brands-section"
-      className="w-full py-12 md:py-16 overflow-hidden relative"
+      className="w-full py-14 md:py-20 overflow-hidden relative"
       style={{
         backgroundColor: 'var(--surface-sunken)',
         borderBottom: '1px solid var(--border-subtle)',
       }}
     >
       {/* Section Header */}
-      <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8 mb-8 md:mb-10 text-center">
+      <Reveal className="max-w-wide mx-auto px-4 md:px-6 lg:px-8 mb-8 md:mb-12 text-center">
+        <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2.5">
+          03 / Authorized OEM Partners
+        </p>
         <h2
-          className="text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight"
+          className="text-3xl md:text-4xl lg:text-[2.75rem] font-semibold tracking-[-0.03em]"
           style={{ color: 'var(--text-primary)' }}
         >
           World-Class Brands We Supply &amp; Support
         </h2>
         <p
-          className="text-base md:text-lg mt-3 max-w-2xl mx-auto"
+          className="text-base md:text-lg mt-3 max-w-2xl mx-auto leading-relaxed"
           style={{ color: 'var(--text-secondary)' }}
         >
           Certified aerial access platforms and material handling machinery from global manufacturing leaders, available for immediate deployment across India.
         </p>
-      </div>
+      </Reveal>
 
       {/* Vertical Dual-Column Infinite Slider Showcase */}
       <div className="relative mx-auto max-w-4xl px-4">
-        <div className="relative flex justify-center items-center gap-3 sm:gap-5 md:gap-7 lg:gap-8 h-[380px] sm:h-[440px] md:h-[500px] lg:h-[520px] overflow-hidden rounded-3xl p-2 sm:p-4">
-          {/* Top Subtle Fade Gradient Mask */}
-          <div
-            className="pointer-events-none absolute top-0 left-0 right-0 h-8 sm:h-10 md:h-12 z-20"
-            style={{
-              background:
-                'linear-gradient(to bottom, var(--surface-sunken) 0%, transparent 100%)',
-            }}
-            aria-hidden="true"
-          />
+        <Reveal variant="scale" delay={100}>
+          <div className="relative flex justify-center items-center gap-3 sm:gap-5 md:gap-7 lg:gap-8 h-[380px] sm:h-[440px] md:h-[500px] lg:h-[520px] overflow-hidden rounded-3xl p-2 sm:p-4">
+            {/* Top Subtle Fade Gradient Mask */}
+            <div
+              className="pointer-events-none absolute top-0 left-0 right-0 h-8 sm:h-10 md:h-12 z-20"
+              style={{
+                background:
+                  'linear-gradient(to bottom, var(--surface-sunken) 0%, transparent 100%)',
+              }}
+              aria-hidden="true"
+            />
 
-          {/* Bottom Subtle Fade Gradient Mask */}
-          <div
-            className="pointer-events-none absolute bottom-0 left-0 right-0 h-8 sm:h-10 md:h-12 z-20"
-            style={{
-              background:
-                'linear-gradient(to top, var(--surface-sunken) 0%, transparent 100%)',
-            }}
-            aria-hidden="true"
-          />
+            {/* Bottom Subtle Fade Gradient Mask */}
+            <div
+              className="pointer-events-none absolute bottom-0 left-0 right-0 h-8 sm:h-10 md:h-12 z-20"
+              style={{
+                background:
+                  'linear-gradient(to top, var(--surface-sunken) 0%, transparent 100%)',
+              }}
+              aria-hidden="true"
+            />
 
-          {/* Column 1: Vertical Scrolling (Normal Direction) */}
-          <InfiniteSlider
-            direction="vertical"
-            gap={16}
-            duration={26}
-            durationOnHover={65}
-            className="h-full py-1"
-          >
-            {column1Brands.map((brand, idx) => (
-              <OemPartnerLogoCard
-                key={`col1-${brand.name}-${idx}`}
-                brand={brand}
-              />
-            ))}
-          </InfiniteSlider>
+            {/* Column 1: Vertical Scrolling (Normal Direction) */}
+            <InfiniteSlider
+              direction="vertical"
+              gap={16}
+              duration={26}
+              durationOnHover={65}
+              className="h-full py-1"
+            >
+              {column1Brands.map((brand, idx) => (
+                <OemPartnerLogoCard
+                  key={`col1-${brand.name}-${idx}`}
+                  brand={brand}
+                />
+              ))}
+            </InfiniteSlider>
 
-          {/* Column 2: Vertical Scrolling (Opposite Position & Reverse Direction) */}
-          <InfiniteSlider
-            direction="vertical"
-            reverse
-            gap={16}
-            duration={26}
-            durationOnHover={65}
-            className="h-full py-1"
-          >
-            {column2Brands.map((brand, idx) => (
-              <OemPartnerLogoCard
-                key={`col2-${brand.name}-${idx}`}
-                brand={brand}
-              />
-            ))}
-          </InfiniteSlider>
-        </div>
+            {/* Column 2: Vertical Scrolling (Opposite Position & Reverse Direction) */}
+            <InfiniteSlider
+              direction="vertical"
+              reverse
+              gap={16}
+              duration={26}
+              durationOnHover={65}
+              className="h-full py-1"
+            >
+              {column2Brands.map((brand, idx) => (
+                <OemPartnerLogoCard
+                  key={`col2-${brand.name}-${idx}`}
+                  brand={brand}
+                />
+              ))}
+            </InfiniteSlider>
+          </div>
+        </Reveal>
 
         {/* Bottom Trust Indicators & Quick Fleet Link */}
-        <div className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-[var(--text-secondary)]">
+        <Reveal
+          delay={160}
+          className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-[var(--text-secondary)]"
+        >
           <span className="inline-flex items-center gap-1.5 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
             100% Certified OEM Machinery
@@ -223,7 +232,7 @@ export function BrandsSection() {
             <span>Explore Certified Fleet</span>
             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
           </Link>
-        </div>
+        </Reveal>
       </div>
     </section>
   );

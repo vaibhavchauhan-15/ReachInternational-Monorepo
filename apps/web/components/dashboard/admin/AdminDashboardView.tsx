@@ -11,7 +11,7 @@ import {
 } from "../shared";
 import {
   ChartCard,
-  ShiftOutcomesBarChart,
+  DailyTrendAreaChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -37,13 +37,14 @@ export async function AdminDashboardView({
   const alerts = data?.alerts ?? [];
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topClients = analytics?.topClients ?? [];
-  const roleDistribution = analytics?.roleDistribution ?? [];
-  const approvalsBreakdown = analytics?.approvalsBreakdown ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topClients = monthSlice?.topClients ?? analytics?.topClients ?? [];
+  const roleDistribution = monthSlice?.roleDistribution ?? analytics?.roleDistribution ?? [];
+  const approvalsBreakdown = monthSlice?.approvalsBreakdown ?? analytics?.approvalsBreakdown ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
   const fleetByTf = pickTimeframeField(byTf, "fleetStatus");
@@ -125,7 +126,7 @@ export async function AdminDashboardView({
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 lg:gap-4">
-          {/* 1. Stacked Bar Chart: Daily Shift Volume & Breakdowns */}
+          {/* 1. Dual-Line Chart: Daily Shift Volume & Breakdowns */}
           <ChartCard
             title="Daily Entries & Breakdown Incidents"
             total={monthSummary?.logs ?? todayLogs}
@@ -140,7 +141,7 @@ export async function AdminDashboardView({
             ]}
             className="md:col-span-2 lg:col-span-7"
           >
-            <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
+            <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
           </ChartCard>
 
           {/* 2. Donut Chart: Fleet Health & Deployment */}

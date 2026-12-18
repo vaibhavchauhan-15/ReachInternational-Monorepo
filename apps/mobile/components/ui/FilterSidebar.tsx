@@ -22,9 +22,10 @@ import { haptics } from '../../lib/haptics';
 import { Badge } from './Badge';
 import { SearchInput } from './SearchInput';
 import { Text } from './Text';
-import { useTheme } from './ThemeProvider';
+import { DARK_THEME, LIGHT_THEME, useThemeColors, useThemeSelector } from './ThemeProvider';
 import { Check, Icon, RotateCcw, X } from './icon';
 import { Drawer } from './overlay/Drawer';
+import { MotionCollapsible } from './MotionCollapsible';
 import { Pressable } from './touch/Pressable';
 
 // ============================================================================
@@ -231,7 +232,8 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
   disabled = false,
   testID,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeColors();
+  const isDark = colors === DARK_THEME.colors;
   const value = valueProp !== undefined ? valueProp : (selectedId ?? '');
   const onChange = onChangeProp || onSelect;
 
@@ -292,9 +294,9 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
             option={opt}
             isSelected={opt.id === value}
             isDark={isDark}
-            inkColor={theme.colors.ink}
-            canvasColor={theme.colors.canvas}
-            hairlineColor={theme.colors.hairline}
+            inkColor={colors.ink}
+            canvasColor={colors.canvas}
+            hairlineColor={colors.hairline}
             onPressOption={handleSelectOption}
           />
         ))}
@@ -311,8 +313,8 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
             option={opt}
             isSelected={opt.id === value}
             isDark={isDark}
-            inkColor={theme.colors.ink}
-            muteColor={theme.colors.mute}
+            inkColor={colors.ink}
+            muteColor={colors.mute}
             onPressOption={handleSelectOption}
           />
         ))}
@@ -320,20 +322,25 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
     );
   }
 
-  // Accordion inline mode (zero nested modal; expands inline inside the drawer ScrollView)
+  // Accordion inline mode (zero nested modal; expands smoothly inline inside the drawer ScrollView)
   const showInlineSearch = searchable || options.length > 7;
-  const activeBorderColor = expanded || isCustomSelection ? '#0284c7' : theme.colors.hairline;
+  const activeBorderColor =
+    expanded || isCustomSelection
+      ? isDark
+        ? 'rgba(56, 189, 248, 0.42)'
+        : 'rgba(2, 132, 199, 0.35)'
+      : colors.hairline;
   const activeBgColor =
     expanded || isCustomSelection
       ? isDark
         ? 'rgba(14, 165, 233, 0.14)'
         : 'rgba(2, 132, 199, 0.08)'
-      : theme.colors.canvas;
+      : colors.canvas;
   const activeTextColor = isCustomSelection
     ? isDark
       ? '#38bdf8'
       : '#0369a1'
-    : theme.colors.ink;
+    : colors.ink;
 
   return (
     <View style={[styles.accordionWrap, disabled && styles.groupDisabled]} pointerEvents={disabled ? 'none' : 'auto'} testID={testID}>
@@ -369,31 +376,31 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
         </View>
         <View style={styles.accordionTriggerRight}>
           {options.length > 1 ? (
-            <Text variant="micro" style={{ color: theme.colors.mute }}>
+            <Text variant="micro" style={{ color: colors.mute }}>
               {options.length}
             </Text>
           ) : null}
           <Icon
             name="chevron-down"
             size={14}
-            color={expanded || isCustomSelection ? '#0284c7' : theme.colors.mute}
+            color={expanded || isCustomSelection ? '#0284c7' : colors.mute}
             state={expanded ? 'open' : 'closed'}
           />
         </View>
       </Pressable>
 
-      {expanded ? (
+      <MotionCollapsible expanded={expanded} maxHeight={280}>
         <View
           style={[
             styles.accordionPanel,
             {
-              backgroundColor: theme.colors.canvas,
-              borderColor: theme.colors.hairline,
+              backgroundColor: colors.canvas,
+              borderColor: colors.hairline,
             },
           ]}
         >
           {showInlineSearch ? (
-            <View style={[styles.accordionSearchBox, { borderBottomColor: theme.colors.hairline }]}>
+            <View style={[styles.accordionSearchBox, { borderBottomColor: colors.hairline }]}>
               <SearchInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -413,7 +420,7 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
           >
             {filteredOptions.length === 0 ? (
               <View style={styles.emptySearchRow}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                <Text variant="caption" style={{ color: colors.mute }}>
                   No matching options
                 </Text>
               </View>
@@ -424,15 +431,15 @@ export const FilterOptionGroup: React.FC<FilterOptionGroupProps> = React.memo(({
                   option={opt}
                   isSelected={opt.id === value}
                   isDark={isDark}
-                  inkColor={theme.colors.ink}
-                  muteColor={theme.colors.mute}
+                  inkColor={colors.ink}
+                  muteColor={colors.mute}
                   onPressOption={handleSelectOption}
                 />
               ))
             )}
           </ScrollView>
         </View>
-      ) : null}
+      </MotionCollapsible>
     </View>
   );
 });
@@ -484,21 +491,21 @@ export const FilterCategoryCard: React.FC<FilterCategoryCardProps> = React.memo(
   showIndex = false,
   last = false,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const effectiveSubtitle = subtitle || description;
 
   return (
     <View
       style={[
         styles.categorySection,
-        { borderBottomColor: last ? 'transparent' : theme.colors.hairlineSoft },
+        { borderBottomColor: last ? 'transparent' : colors.hairlineSoft },
         last && styles.categorySectionLast,
         style,
       ]}
       testID={testID}
     >
       <View style={styles.categoryTitleRow}>
-        <Text variant="label" weight="semibold" style={[styles.categoryTitleText, { color: theme.colors.ink }]} numberOfLines={1}>
+        <Text variant="label" weight="semibold" style={[styles.categoryTitleText, { color: colors.ink }]} numberOfLines={1}>
           {showIndex && index !== undefined ? `${index}. ` : ''}{title}
         </Text>
         {isFiltered ? (
@@ -506,7 +513,7 @@ export const FilterCategoryCard: React.FC<FilterCategoryCardProps> = React.memo(
         ) : null}
       </View>
       {effectiveSubtitle ? (
-        <Text variant="caption" style={[styles.categorySubtitle, { color: theme.colors.mute }]}>
+        <Text variant="caption" style={[styles.categorySubtitle, { color: colors.mute }]}>
           {effectiveSubtitle}
         </Text>
       ) : null}
@@ -577,9 +584,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
   children,
   testID = 'filter-sidebar',
 }) => {
-  const { theme, isDark } = useTheme();
-  // Normalize historical prop aliases once so both `visible` and `isOpen` mount reliably.
   const isDrawerOpen = visible !== undefined ? visible : Boolean(isOpen);
+  const colors = useThemeSelector((t) => t.colors, isDrawerOpen) ?? LIGHT_THEME.colors;
+  const isDark = colors === DARK_THEME.colors;
   const activeFilterCount = activeFilterCountProp !== undefined ? activeFilterCountProp : badgeCount ?? 0;
   const onResetAll = onResetAllProp ?? onReset;
   const applyText = applyTextProp ?? applyLabel ?? 'Apply Filters';
@@ -646,16 +653,16 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
         style={[
           styles.sheet,
           {
-            backgroundColor: theme.colors.canvasElevated,
-            borderLeftColor: theme.colors.hairline,
+            backgroundColor: colors.canvasElevated,
+            borderLeftColor: colors.hairline,
           },
         ]}
       >
         {/* ── Sticky Header ── */}
-        <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={[styles.header, { borderBottomColor: colors.hairline }]}>
           <View style={styles.headerTextWrap}>
             <View style={styles.titleRow}>
-              <Text variant="title" weight="bold" style={{ color: theme.colors.ink }} numberOfLines={1}>
+              <Text variant="title" weight="bold" style={{ color: colors.ink }} numberOfLines={1}>
                 {title}
               </Text>
               {activeFilterCount > 0 ? (
@@ -663,7 +670,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
               ) : null}
             </View>
             {subtitle ? (
-              <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={2}>
+              <Text variant="caption" style={{ color: colors.mute }} numberOfLines={2}>
                 {subtitle}
               </Text>
             ) : null}
@@ -676,9 +683,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
             onPress={handleClose}
             accessibilityLabel="Close filter sidebar"
             accessibilityRole="button"
-            style={[styles.closeBtn, { borderColor: theme.colors.hairline }]}
+            style={[styles.closeBtn, { borderColor: colors.hairline }]}
           >
-            <X size={16} color={theme.colors.mute} />
+            <X size={16} color={colors.mute} />
           </Pressable>
         </View>
 
@@ -699,8 +706,8 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
           style={[
             styles.footer,
             {
-              borderTopColor: theme.colors.hairline,
-              backgroundColor: theme.colors.canvasElevated,
+              borderTopColor: colors.hairline,
+              backgroundColor: colors.canvasElevated,
             },
           ]}
         >
@@ -715,17 +722,17 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = React.memo(({
             style={[
               styles.resetBtn,
               {
-                borderColor: theme.colors.hairline,
+                borderColor: colors.hairline,
                 opacity: activeFilterCount === 0 ? 0.45 : 1,
               },
             ]}
           >
-            <RotateCcw size={13} color={activeFilterCount === 0 ? theme.colors.mute : theme.colors.primary} />
+            <RotateCcw size={13} color={activeFilterCount === 0 ? colors.mute : colors.primary} />
             <Text
               variant="caption"
               weight="semibold"
               style={{
-                color: activeFilterCount === 0 ? theme.colors.mute : theme.colors.primary,
+                color: activeFilterCount === 0 ? colors.mute : colors.primary,
                 marginLeft: 5,
               }}
             >

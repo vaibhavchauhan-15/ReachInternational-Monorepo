@@ -1142,11 +1142,11 @@ export async function deleteOperatorHourLogAction(payload: {
     return { success: false, error: rpcRes.error || "Failed to delete running hour log." };
   }
 
-  revalidateTag(CACHE_TAGS.operations, "max");
-  revalidateTag(CACHE_TAGS.machines, "max");
-  revalidateTag(CACHE_TAGS.dashboard, "max");
-  revalidateTag(TAGS.todayShiftMonitor, "max");
-  revalidateTag(TAGS.attendance, "max");
+  revalidateTag(CACHE_TAGS.operations, { expire: 0 });
+  revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+  revalidateTag(TAGS.attendance, { expire: 0 });
   if (rpcRes?.machine_id) {
     revalidateTag(TAGS.machineDetail(rpcRes.machine_id), "max");
   }
@@ -1196,8 +1196,8 @@ export async function assignOperatorToMachineAction(payload: {
   });
 
   if (!rpcError && rpcResult && (rpcResult as { success?: boolean }).success) {
-    revalidateTag(CACHE_TAGS.machines, "max");
-    revalidateTag(CACHE_TAGS.dashboard, "max");
+    revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
     return { success: true, data: rpcResult };
   }
 
@@ -1237,9 +1237,10 @@ export async function assignOperatorToMachineAction(payload: {
     metadata: { operatorId: payload.operatorId },
   });
 
-  revalidateTag(CACHE_TAGS.machines, "max");
-  revalidateTag(CACHE_TAGS.operations, "max");
-  revalidateTag(CACHE_TAGS.machineDetail(payload.machineId), "max");
+  revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+  revalidateTag(CACHE_TAGS.operations, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(CACHE_TAGS.machineDetail(payload.machineId), { expire: 0 });
 
   return { success: true };
 }
@@ -1267,7 +1268,8 @@ export async function requestOperatorAssignmentChangeAction(payload: {
     metadata: { reason: payload.reason, currentOperatorId: payload.currentOperatorId },
   });
 
-  revalidateTag(CACHE_TAGS.machines, "max");
+  revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
   return { success: true };
 }
 
@@ -1365,8 +1367,10 @@ export async function hireOperatorAction(payload: {
     metadata: { operatorName: cleanName, phone: cleanPhone, salary: monthlySalary },
   });
 
-  revalidateTag(CACHE_TAGS.users, "max");
-  revalidateTag(CACHE_TAGS.operations, "max");
+  revalidateTag(CACHE_TAGS.users, { expire: 0 });
+  revalidateTag(CACHE_TAGS.operations, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
 
   return { success: true, data: { id: authData.user.id, email } };
 }
@@ -1433,7 +1437,8 @@ export async function recordMachineSiteMovementAction(payload: {
     },
   });
 
-  revalidateTag(CACHE_TAGS.machines, "max");
+  revalidateTag(CACHE_TAGS.machines, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
   return { success: true, data: { machineId: payload.machineId } };
 }
 
@@ -1807,10 +1812,12 @@ export async function activateMachineAction(machineId: string): Promise<{
       return { success: false, error: sanitizeUserErrorMessage((rpcRes as any).error, "Failed to activate machine.") };
     }
 
-    revalidateTag(TAGS.todayShiftMonitor, "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
 
     return { success: true, data: rpcRes };
   } catch (err) {
@@ -1913,8 +1920,8 @@ export async function reviewMachineLogAction(
       },
     });
 
-    revalidateTag(TAGS.todayShiftMonitor, "max");
-    revalidateTag(CACHE_TAGS.operations, "max");
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(CACHE_TAGS.operations, { expire: 0 });
     revalidatePath("/operations");
 
     return { success: true, data };

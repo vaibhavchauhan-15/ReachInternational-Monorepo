@@ -1056,6 +1056,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       queryClient.invalidateQueries({ queryKey: ['machines'] });
       queryClient.invalidateQueries({ queryKey: ['machineDetail', activeMachine.id] });
       queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     } catch (err: any) {
       triggerHaptic('error');
       const msg = err?.message || 'Could not activate machine.';
@@ -1383,6 +1384,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       queryClient.invalidateQueries({ queryKey: ['eligibleClientOperators'] });
       queryClient.invalidateQueries({ queryKey: ['userDetail'] });
       queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 
       triggerHaptic('success');
       showToast(

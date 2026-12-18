@@ -124,4 +124,22 @@ console.log("Running Web Circular Theme Switching & Optimization Tests...\n");
   console.log("  [PASS] 5. ThemeScript React 19 inline script hygiene");
 }
 
+// 6. PreferencesSettingsClient reuses ThemeToggle segmented switch (no static button grid)
+{
+  const prefsSrc = readWebFile("components/settings/PreferencesSettingsClient.tsx");
+  assert.ok(
+    prefsSrc.includes("<ThemeToggle") && prefsSrc.includes('variant="segmented"'),
+    "PreferencesSettingsClient must reuse ThemeToggle with variant='segmented'"
+  );
+  assert.ok(
+    prefsSrc.includes('itemTestIdPrefix="preference-theme"'),
+    "PreferencesSettingsClient must preserve preference-theme-* test IDs via itemTestIdPrefix"
+  );
+  assert.ok(
+    !prefsSrc.includes('role="radiogroup"') && !prefsSrc.includes("grid-cols-1 xs:grid-cols-3"),
+    "PreferencesSettingsClient must not contain legacy static button grid markup"
+  );
+  console.log("  [PASS] 6. PreferencesSettingsClient reuses animated segmented ThemeToggle switch");
+}
+
 console.log("\nALL WEB THEME SWITCHING & OPTIMIZATION CHECKS PASSED!");

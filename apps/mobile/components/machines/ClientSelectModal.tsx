@@ -14,7 +14,12 @@ import { Pressable } from '../ui/touch/Pressable';
 import { SearchInput } from '../ui/SearchInput';
 import { haptics } from '../../lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { filterItemsBySearch } from '@reachinternational/utils';
 import { Check, X, Search, Building2, MapPin, User, Phone } from '../ui/icon';
+
+function extractSelectableClientFields(c: SelectableClient) {
+  return [c.company_name, c.code, c.contact_person, c.phone, c.city, c.district, c.state];
+}
 
 export interface SelectableClient {
   id: string;
@@ -57,17 +62,8 @@ export const ClientSelectModal: React.FC<ClientSelectModalProps> = ({
   }, [visible]);
 
   const filteredClients = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return clients;
-    return clients.filter((c) => {
-      return (
-        c.company_name?.toLowerCase().includes(q) ||
-        c.code?.toLowerCase().includes(q) ||
-        c.contact_person?.toLowerCase().includes(q) ||
-        c.city?.toLowerCase().includes(q) ||
-        c.state?.toLowerCase().includes(q)
-      );
-    });
+    if (!search.trim()) return clients;
+    return filterItemsBySearch(clients, search, extractSelectableClientFields);
   }, [clients, search]);
 
   const handleChoose = (client: SelectableClient | null) => {

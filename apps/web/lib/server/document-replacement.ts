@@ -291,11 +291,12 @@ export async function submitDocumentReplacement(
   const docLabel = docType.replace(/_/g, " ").toUpperCase();
   const summaryText = `Document replacement request for ${docType.replace(/_/g, " ")}`;
 
-  // Check if an approval request already exists for this subject or this user & docType
+  // Check if a PENDING approval request already exists for this changeRequestId or user & docType
   const { data: existingApproval } = await adminSupabase
     .from("approval_requests")
     .select("id, version, status")
     .eq("type_key", "document_replace")
+    .eq("status", "pending")
     .or(`subject_id.eq.${changeRequestId},and(requested_by.eq.${userId},payload->>document_type_code.eq.${docType})`)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -309,6 +310,7 @@ export async function submitDocumentReplacement(
       .from("approval_requests")
       .update({
         status: "pending",
+        parent_id: null,
         subject_id: changeRequestId,
         subject_label: `${docLabel} replacement`,
         summary: summaryText,
@@ -326,16 +328,9 @@ export async function submitDocumentReplacement(
       console.error("[Replacement] Error updating approval_request:", appUpdateErr);
     }
   } else {
-    // If user already has a pending top-level document_replace request, link as child so it consolidates into one card
-    const { data: existingParent } = await adminSupabase
-      .from("approval_requests")
-      .select("id")
-      .eq("type_key", "document_replace")
-      .eq("requested_by", userId)
-      .eq("status", "pending")
-      .is("parent_id", null)
-      .maybeSingle();
-
+    // Keep each document_replace request top-level (parent_id: null) so multiple
+    // uploaded document types for the same user remain visible & individually reviewable
+    // while Web and Mobile UI consolidate them visually per applicant.
     const { data: newApproval, error: appInsertErr } = await adminSupabase
       .from("approval_requests")
       .insert({
@@ -347,7 +342,7 @@ export async function submitDocumentReplacement(
         status: "pending",
         summary: summaryText,
         payload: payloadData,
-        parent_id: existingParent?.id || null,
+        parent_id: null,
       })
       .select("id")
       .single();
@@ -373,10 +368,13 @@ export async function submitDocumentReplacement(
 
   // 7. Revalidate cache tags so admin instantly sees the approval card in queue
   try {
-    revalidateTag(TAGS.approvals, "max");
-    revalidateTag(TAGS.approvalsList, "max");
-    revalidateTag(TAGS.approvalsCounts, "max");
-    revalidateTag(TAGS.users, "max");
+    revalidateTag(TAGS.approvals, { expire: 0 });
+    revalidateTag(TAGS.approvalsList, { expire: 0 });
+    revalidateTag(TAGS.approvalsCounts, { expire: 0 });
+    revalidateTag(TAGS.users, { expire: 0 });
+    revalidateTag(TAGS.documents, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
   } catch {}
 
   // 8. Log audit trail
@@ -624,10 +622,13 @@ export async function transferAndApplyDocumentReplacement(
 
   // 7. Revalidate cache tags so all user profile views and approval queues immediately reflect the change
   try {
-    revalidateTag(TAGS.users, "max");
-    revalidateTag(TAGS.approvals, "max");
-    revalidateTag(TAGS.approvalsList, "max");
-    revalidateTag(TAGS.approvalsCounts, "max");
+    revalidateTag(TAGS.users, { expire: 0 });
+    revalidateTag(TAGS.documents, { expire: 0 });
+    revalidateTag(TAGS.approvals, { expire: 0 });
+    revalidateTag(TAGS.approvalsList, { expire: 0 });
+    revalidateTag(TAGS.approvalsCounts, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
   } catch {}
 
   return { success: true, finalPath: activeFinalPath };
@@ -714,8 +715,9 @@ export async function acknowledgeRejectedDocumentReplacement(
 
   // 4. Revalidate cache
   try {
-    revalidateTag(TAGS.users, "max");
-    revalidateTag(TAGS.approvals, "max");
+    revalidateTag(TAGS.users, { expire: 0 });
+    revalidateTag(TAGS.documents, { expire: 0 });
+    revalidateTag(TAGS.approvals, { expire: 0 });
   } catch {}
 
   return { success: true, filesRemoved: filesToRemove };

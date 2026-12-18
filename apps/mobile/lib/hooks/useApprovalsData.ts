@@ -187,13 +187,129 @@ async function ensureActiveSession(): Promise<{ actorId: string | null; token: s
       const { data } = await supabase.storage.from(bucket).createSignedUrls(unique, 3600);
       (data || []).forEach((entry, index) => {
         if (!entry?.signedUrl) return;
-        const path = entry.path || unique[index];
+        const path = normalizeStoragePath(entry.path || unique[index]);
         if (path) signed.set(path, entry.signedUrl);
       });
     } catch {
       // Thumbnails are best-effort; the card still opens the detail sheet.
     }
     return signed;
+  }
+
+  /**
+   * Resolves a fresh short-lived signed preview URL (+ thumbnail & MIME type)
+   * on-demand via the unified Web API endpoint or direct Supabase Storage fallback.
+   */
+  export async function fetchApprovalDocumentPreviewUrl(params: {
+    docId: string;
+    userId?: string;
+    docType?: string;
+    isReplacement?: boolean;
+  }): Promise<{
+    signedUrl: string | null;
+    thumbSignedUrl: string | null;
+    mimeType: string | null;
+  } | null> {
+    const { token } = await ensureActiveSession();
+    const appUrl = getAppUrl();
+
+    if (token && appUrl) {
+      try {
+        const qs = new URLSearchParams();
+        if (params.userId) qs.set("userId", params.userId);
+        if (params.docType) qs.set("docType", params.docType);
+        if (params.isReplacement) qs.set("isReplacement", "1");
+        const res = await fetch(
+          `${appUrl}/api/approvals/documents/${encodeURIComponent(params.docId)}/view?${qs.toString()}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+            },
+          }
+        );
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          if (json?.signedUrl || json?.thumbSignedUrl) {
+            return {
+              signedUrl: json.signedUrl || null,
+              thumbSignedUrl: json.thumbSignedUrl || null,
+              mimeType: json.mimeType || null,
+            };
+          }
+        }
+      } catch {
+        // Fall through to direct Supabase resolution below
+      }
+    }
+
+    try {
+      const signPair = async (
+        bucket: "doc_staging" | "user_files",
+        path?: string | null,
+        thumb?: string | null
+      ) => {
+        const cleanMain = normalizeStoragePath(path);
+        const cleanThumb = normalizeStoragePath(thumb);
+        const toSign = [cleanMain, cleanThumb].filter(Boolean);
+        if (toSign.length === 0) return { signedUrl: null, thumbSignedUrl: null };
+        const signedMap = await signStoragePaths(bucket, toSign);
+        return {
+          signedUrl: signedMap.get(cleanMain) || signedMap.get(cleanThumb) || null,
+          thumbSignedUrl: signedMap.get(cleanThumb) || signedMap.get(cleanMain) || null,
+        };
+      };
+
+      const { data: appReq } = await supabase
+        .from("approval_requests")
+        .select("type_key, payload")
+        .eq("id", params.docId)
+        .maybeSingle();
+
+      if (appReq?.payload) {
+        const p = appReq.payload as Record<string, any>;
+        if (appReq.type_key === "document_replace" || p.staging_path) {
+          const urls = await signPair("doc_staging", p.staging_path, p.staging_thumb_path);
+          return { ...urls, mimeType: p.mime_type || "image/jpeg" };
+        }
+        if (p.storage_path) {
+          const urls = await signPair("user_files", p.storage_path, p.thumb_path);
+          return { ...urls, mimeType: p.mime_type || "image/jpeg" };
+        }
+      }
+
+      const { data: changeReq } = await supabase
+        .from("document_change_requests")
+        .select("staging_path, staging_thumb_path")
+        .eq("id", params.docId)
+        .maybeSingle();
+
+      if (changeReq?.staging_path) {
+        const urls = await signPair(
+          "doc_staging",
+          changeReq.staging_path,
+          changeReq.staging_thumb_path
+        );
+        return { ...urls, mimeType: "image/jpeg" };
+      }
+
+      if (!params.isReplacement) {
+        const { data: userDoc } = await supabase
+          .from("user_documents")
+          .select("storage_path, thumb_path, mime_type")
+          .eq("id", params.docId)
+          .maybeSingle();
+
+        if (userDoc?.storage_path) {
+          const urls = await signPair("user_files", userDoc.storage_path, userDoc.thumb_path);
+          return { ...urls, mimeType: userDoc.mime_type || "image/jpeg" };
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+
+    return null;
   }
 
   /**
@@ -218,6 +334,11 @@ async function ensureActiveSession(): Promise<{ actorId: string | null; token: s
       if (payload.thumb_path) userFilePaths.push(payload.thumb_path);
       if (payload.staging_path) stagingPaths.push(payload.staging_path);
       if (payload.staging_thumb_path) stagingPaths.push(payload.staging_thumb_path);
+
+      for (const cr of (row as any).child_replacements || []) {
+        if (cr?.staging_path) stagingPaths.push(cr.staging_path);
+        if (cr?.staging_thumb_path) stagingPaths.push(cr.staging_thumb_path);
+      }
     }
 
     const [files, staging] = await Promise.all([
@@ -237,26 +358,52 @@ async function ensureActiveSession(): Promise<{ actorId: string | null; token: s
             thumb_signed_url:
               files.get(thumbPath) || files.get(storagePath) || null,
             signed_url: files.get(storagePath) || files.get(thumbPath) || null,
+            is_replacement: false,
           };
         });
 
         // Document replacement: surface the staged replacement file (doc_staging bucket).
-        if (row.type_key === "document_replace" && payload.staging_path) {
+        if (row.type_key === "document_replace" && payload.document_type_code) {
           const stagingPath = normalizeStoragePath(payload.staging_path);
           const stagingThumb = normalizeStoragePath(payload.staging_thumb_path);
           documents.unshift({
             id: row.id,
             document_type_code: payload.document_type_code || "document",
             label: `${formatDocumentLabel(payload.document_type_code)} (Replacement)`,
-            thumb_path: payload.staging_thumb_path || null,
-            storage_path: payload.staging_path,
+            thumb_path: stagingThumb || null,
+            storage_path: stagingPath || undefined,
             thumb_signed_url:
               staging.get(stagingThumb) || staging.get(stagingPath) || null,
             signed_url: staging.get(stagingPath) || staging.get(stagingThumb) || null,
-            verification_status: "pending",
+            verification_status: row.status || "pending",
             file_size_bytes: payload.file_size_bytes,
             mime_type: payload.mime_type || "image/jpeg",
+            is_replacement: true,
           });
+        }
+
+        const childReplacements = (row as any).child_replacements;
+        if (Array.isArray(childReplacements) && childReplacements.length > 0) {
+          const existingIds = new Set(documents.map((d) => d.id));
+          for (const cr of childReplacements) {
+            if (!cr?.id || !cr?.document_type_code || existingIds.has(cr.id)) continue;
+            const cPath = normalizeStoragePath(cr.staging_path);
+            const cThumb = normalizeStoragePath(cr.staging_thumb_path);
+            documents.push({
+              id: cr.id,
+              document_type_code: cr.document_type_code,
+              label: `${formatDocumentLabel(cr.document_type_code)} (Replacement)`,
+              thumb_path: cThumb || null,
+              storage_path: cPath || undefined,
+              thumb_signed_url: staging.get(cThumb) || staging.get(cPath) || null,
+              signed_url: staging.get(cPath) || staging.get(cThumb) || null,
+              verification_status: "pending",
+              file_size_bytes: cr.file_size_bytes ? Number(cr.file_size_bytes) : undefined,
+              mime_type: cr.mime_type || "image/jpeg",
+              is_replacement: true,
+            });
+            existingIds.add(cr.id);
+          }
         }
 
         // Document verification without an aggregated document list: fall back to the payload paths.
@@ -271,14 +418,15 @@ async function ensureActiveSession(): Promise<{ actorId: string | null; token: s
             id: payload.document_id || row.id,
             document_type_code: payload.document_type_code,
             label: formatDocumentLabel(payload.document_type_code),
-            thumb_path: payload.thumb_path || null,
-            storage_path: payload.storage_path || null,
+            thumb_path: thumbPath || null,
+            storage_path: storagePath || undefined,
             thumb_signed_url:
               files.get(thumbPath) || files.get(storagePath) || null,
             signed_url: files.get(storagePath) || files.get(thumbPath) || null,
             verification_status: row.status,
             file_size_bytes: payload.file_size_bytes,
             mime_type: payload.mime_type || "image/jpeg",
+            is_replacement: false,
           });
         }
 
@@ -315,7 +463,9 @@ async function ensureActiveSession(): Promise<{ actorId: string | null; token: s
 
             // Update summary and subject_label
             if (item.type_key === "document_replace") {
-              const count = existingDocs.filter((d) => d.label?.includes("(Replacement)")).length;
+              const count = existingDocs.filter(
+                (d) => d.is_replacement || d.label?.includes("(Replacement)")
+              ).length;
               existing.summary = `Document replacement request (${count} documents pending)`;
               existing.subject_label = `${existing.requester_name || "Applicant"} (${count} Replacements)`;
             } else {
@@ -476,6 +626,10 @@ function invalidateApprovalListsAndCounts(
         options?: { gentle?: boolean }
       ) {
         queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEYS.counts() });
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        queryClient.invalidateQueries({ queryKey: ['user_detail'] });
+        queryClient.invalidateQueries({ queryKey: ['mobile-my-documents'] });
         if (options?.gentle) {
           queryClient.invalidateQueries({
             queryKey: APPROVALS_QUERY_KEYS.lists(),
@@ -483,6 +637,116 @@ function invalidateApprovalListsAndCounts(
           });
         } else {
           queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEYS.lists() });
+        }
+      }
+
+      /**
+       * Syncs a single-document verify/reject decision across all cached queue pages
+       * (removing exhausted pending cards and updating consolidated replacement counters).
+       */
+      function applySingleDocDecisionToQueueCaches(
+        queryClient: QueryClient,
+        documentId: string,
+        decisionStatus: "verified" | "rejected"
+      ) {
+        let removedSample: ApprovalRequestListItem | undefined;
+        let removedFromPending = false;
+
+        const queries = queryClient.getQueriesData<ApprovalsQueueData>({
+          queryKey: APPROVALS_QUERY_KEYS.lists(),
+        });
+
+        for (const [queryKey, data] of queries) {
+          if (!data) continue;
+          const filterMeta = (Array.isArray(queryKey) ? queryKey[2] : undefined) as
+            | { status?: ApprovalStatus | "all" }
+            | undefined;
+          const isPendingList = !filterMeta || filterMeta.status === "pending";
+
+          const nextPages = data.pages.map((page) => {
+            const nextItems: ApprovalRequestListItem[] = [];
+            for (const item of page.items) {
+              const hasDoc = Boolean(
+                item.documents?.some((d) => d.id === documentId) ||
+                  item.bound_request_ids?.includes(documentId)
+              );
+              if (!hasDoc) {
+                nextItems.push(item);
+                continue;
+              }
+
+              if (item.type_key === "document_replace" && isPendingList) {
+                const nextDocs = (item.documents || []).filter(
+                  (d) =>
+                    !(
+                      d.id === documentId &&
+                      (d.is_replacement || d.label?.includes("(Replacement)"))
+                    )
+                );
+                const remainingReps = nextDocs.filter(
+                  (d) =>
+                    (d.is_replacement || d.label?.includes("(Replacement)")) &&
+                    d.verification_status === "pending"
+                );
+                if (remainingReps.length === 0) {
+                  removedSample = item;
+                  removedFromPending = true;
+                  continue;
+                }
+                const nextBound = (item.bound_request_ids || [item.id]).filter(
+                  (bid) => bid !== documentId
+                );
+                const nextPrimaryId =
+                  item.id === documentId
+                    ? remainingReps[0]?.id || nextBound[0] || item.id
+                    : item.id;
+                const repCount = remainingReps.length;
+                nextItems.push({
+                  ...item,
+                  id: nextPrimaryId,
+                  documents: nextDocs,
+                  bound_request_ids: nextBound.length > 0 ? nextBound : [nextPrimaryId],
+                  summary:
+                    repCount > 1
+                      ? `Document replacement request (${repCount} documents pending)`
+                      : `Document replacement request (${remainingReps[0].label})`,
+                  subject_label:
+                    repCount > 1
+                      ? `${item.requester_name || "Applicant"} (${repCount} Replacements)`
+                      : item.subject_label,
+                });
+                continue;
+              }
+
+              const nextDocs = (item.documents || []).map((d) =>
+                d.id === documentId ? { ...d, verification_status: decisionStatus } : d
+              );
+
+              if (
+                item.type_key === "document_verify" &&
+                isPendingList &&
+                nextDocs.length > 0 &&
+                nextDocs.every((d) => d.verification_status !== "pending")
+              ) {
+                removedSample = item;
+                removedFromPending = true;
+                continue;
+              }
+
+              nextItems.push({ ...item, documents: nextDocs });
+            }
+
+            return { ...page, items: nextItems };
+          });
+
+          queryClient.setQueryData<ApprovalsQueueData>(queryKey, {
+            ...data,
+            pages: nextPages,
+          });
+        }
+
+        if (removedFromPending) {
+          decrementApprovalCounts(queryClient, removedSample);
         }
       }
 
@@ -505,6 +769,7 @@ export interface UseApprovalsListOptions {
 
       return useInfiniteQuery<ApprovalsQueuePage, Error, ApprovalsQueueData, ReturnType<typeof APPROVALS_QUERY_KEYS.list>, ApprovalsCursor | null>({
         queryKey: APPROVALS_QUERY_KEYS.list(status, typeKey),
+        meta: { sensitive: true },
         queryFn: ({ pageParam }) =>
           fetchApprovalsQueuePage({ status, typeKey, cursor: pageParam ?? null }),
         initialPageParam: null,
@@ -563,6 +828,7 @@ export interface UseApprovalsListOptions {
     export function useApprovalDetailQuery(requestId: string | null) {
       return useQuery({
         queryKey: APPROVALS_QUERY_KEYS.detail(requestId || ""),
+        meta: { sensitive: true },
         queryFn: async (): Promise<ApprovalRequest | null> => {
           if (!requestId) return null;
           const res = await getApproval(supabase, requestId);
@@ -643,19 +909,29 @@ export interface UseApprovalsListOptions {
             }
           }
 
-          // 2. Direct RPC fallback — the authoritative Supabase approval_decide contract
-          const res = await decideApproval(supabase, {
-            request_id: requestId,
-            decision,
-            note,
-            expected_version: expectedVersion,
-            actor_id: actorId,
-          });
+          // 2. Direct RPC fallback — iterate any consolidated bound_request_ids atomically
+          const targets =
+            boundRequestIds && boundRequestIds.length > 0
+              ? Array.from(new Set(boundRequestIds))
+              : [requestId];
 
-          if (res.error) {
-            throw new Error(res.error);
+          let primaryResult: any = null;
+          for (const targetId of targets) {
+            const res = await decideApproval(supabase, {
+              request_id: targetId,
+              decision,
+              note,
+              expected_version: targetId === requestId ? expectedVersion : undefined,
+              actor_id: actorId,
+            });
+            if (res.error) {
+              throw new Error(res.error);
+            }
+            if (targetId === requestId) {
+              primaryResult = res.data;
+            }
           }
-          return res.data;
+          return primaryResult;
         },
         onMutate: async ({ requestId }) => {
           // Cancel in-flight queue reads so they cannot resurrect the decided row.
@@ -862,14 +1138,23 @@ export interface UseApprovalsListOptions {
             }
           }
 
-          // 2. Direct atomic RPC fallback — atomic database verification
+          // 2. Direct atomic RPC fallback — verify document or document_replace approval request
           const { data, error } = await supabase.rpc("verify_user_document_atomic", {
             p_document_id: documentId,
             p_reviewer_id: actorId,
           });
 
           if (error) {
-            // Table update fallback
+            const approvalFallback = await decideApproval(supabase, {
+              request_id: documentId,
+              decision: "approve",
+              actor_id: actorId,
+            });
+            if (!approvalFallback.error) {
+              return approvalFallback.data;
+            }
+
+            // Table update fallback for legacy user_documents
             const { data: updData, error: updErr } = await supabase
               .from("user_documents")
               .update({
@@ -880,6 +1165,9 @@ export interface UseApprovalsListOptions {
               .eq("id", documentId)
               .select();
             if (updErr) throw new Error(mapApprovalDecisionError(updErr));
+            if (!updData || updData.length === 0) {
+              throw new Error(mapApprovalDecisionError(error));
+            }
             return updData;
           }
           return data;
@@ -889,20 +1177,13 @@ export interface UseApprovalsListOptions {
           const previousLists = queryClient.getQueriesData({
             queryKey: APPROVALS_QUERY_KEYS.lists(),
           });
-
-          transformApprovalsQueueCaches(queryClient, (items) =>
-            items.map((item) => {
-              if (!item.documents) return item;
-              const documents = item.documents.map((doc) =>
-                doc.id === documentId
-                  ? { ...doc, verification_status: "verified" as const }
-                  : doc
-              );
-              return { ...item, documents };
-            })
+          const previousCounts = queryClient.getQueryData<ApprovalCounts>(
+            APPROVALS_QUERY_KEYS.counts()
           );
 
-          return { previousLists };
+          applySingleDocDecisionToQueueCaches(queryClient, documentId, "verified");
+
+          return { previousLists, previousCounts };
         },
         onSuccess: () => {
           haptics.confirm();
@@ -913,6 +1194,9 @@ export interface UseApprovalsListOptions {
             for (const [key, data] of context.previousLists) {
               queryClient.setQueryData(key, data);
             }
+          }
+          if (context?.previousCounts) {
+            queryClient.setQueryData(APPROVALS_QUERY_KEYS.counts(), context.previousCounts);
           }
         },
         onSettled: () => {
@@ -980,7 +1264,7 @@ export interface UseApprovalsListOptions {
           }
         }
 
-        // 2. Direct atomic RPC fallback — atomic database rejection
+        // 2. Direct atomic RPC fallback — reject document or document_replace approval request
         const { data, error } = await supabase.rpc("reject_user_document_atomic", {
           p_document_id: documentId,
           p_reviewer_id: actorId,
@@ -988,7 +1272,17 @@ export interface UseApprovalsListOptions {
         });
 
           if (error) {
-            // Table update fallback
+            const approvalFallback = await decideApproval(supabase, {
+              request_id: documentId,
+              decision: "reject",
+              note: rejectionReason.trim(),
+              actor_id: actorId,
+            });
+            if (!approvalFallback.error) {
+              return approvalFallback.data;
+            }
+
+            // Table update fallback for legacy user_documents
             const { data: updData, error: updErr } = await supabase
               .from("user_documents")
               .update({
@@ -999,6 +1293,9 @@ export interface UseApprovalsListOptions {
               .eq("id", documentId)
               .select();
             if (updErr) throw new Error(mapApprovalDecisionError(updErr));
+            if (!updData || updData.length === 0) {
+              throw new Error(mapApprovalDecisionError(error));
+            }
             return updData;
           }
           return data;
@@ -1008,20 +1305,13 @@ export interface UseApprovalsListOptions {
           const previousLists = queryClient.getQueriesData({
             queryKey: APPROVALS_QUERY_KEYS.lists(),
           });
-
-          transformApprovalsQueueCaches(queryClient, (items) =>
-            items.map((item) => {
-              if (!item.documents) return item;
-              const documents = item.documents.map((doc) =>
-                doc.id === documentId
-                  ? { ...doc, verification_status: "rejected" as const }
-                  : doc
-              );
-              return { ...item, documents };
-            })
+          const previousCounts = queryClient.getQueryData<ApprovalCounts>(
+            APPROVALS_QUERY_KEYS.counts()
           );
 
-          return { previousLists };
+          applySingleDocDecisionToQueueCaches(queryClient, documentId, "rejected");
+
+          return { previousLists, previousCounts };
         },
         onSuccess: () => {
           haptics.reject();
@@ -1032,6 +1322,9 @@ export interface UseApprovalsListOptions {
             for (const [key, data] of context.previousLists) {
               queryClient.setQueryData(key, data);
             }
+          }
+          if (context?.previousCounts) {
+            queryClient.setQueryData(APPROVALS_QUERY_KEYS.counts(), context.previousCounts);
           }
         },
         onSettled: () => {
@@ -1085,6 +1378,7 @@ export interface UseApprovalsListOptions {
           if (debounceRef.current) clearTimeout(debounceRef.current);
           debounceRef.current = setTimeout(() => {
             queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEYS.counts() });
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             // Mark queue pages stale without refetching them (no reorder under the thumb).
             queryClient.invalidateQueries({
               queryKey: APPROVALS_QUERY_KEYS.lists(),

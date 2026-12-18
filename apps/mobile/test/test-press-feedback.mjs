@@ -86,13 +86,14 @@ console.log('  ✓ Circular ripple helpers removed; unified UI-thread opacity & 
 // ─── 3. Micro-Scale & Layout Safety Invariants ───
 console.log('\n--- 3. Geometric Integrity & Zero-Layout-Shift Invariants ---');
 
-// Cards, KPI grids, list rows, and icons MUST have scale: 1.0 to prevent text blurriness,
-// layout shifts, and Android elevation clipping.
+// Cards use crisp 0.985 micro-scale + subtle surface overlay (matching Web .card-hover-system);
+// Small icons, dense list rows, and bottom nav tabs preserve 1.0 scale to prevent blur/jitter.
 const cardSectionMatch = feedbackSource.match(/card:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(cardSectionMatch, 'Card section found in feedback.ts');
 assert.ok(
-  cardSectionMatch[0].includes('scale: 1.0'),
-  'Card variant MUST enforce scale: 1.0 (zero layout shift)'
+  cardSectionMatch[0].includes('scale: 0.985') &&
+    cardSectionMatch[0].includes('surfaceOverlayOpacity'),
+  'Card variant MUST provide tactile 0.985 micro-scale and pressed surface tint overlay'
 );
 
 const iconSectionMatch = feedbackSource.match(/icon:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
@@ -105,8 +106,9 @@ assert.ok(
 const rowSectionMatch = feedbackSource.match(/listRow:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
 assert.ok(rowSectionMatch, 'ListRow section found in feedback.ts');
 assert.ok(
-  rowSectionMatch[0].includes('scale: 1.0'),
-  'ListRow/DropdownOption variant MUST enforce scale: 1.0 (dense alignment preserved)'
+  rowSectionMatch[0].includes('scale: 1.0') &&
+    rowSectionMatch[0].includes('surfaceOverlayOpacity'),
+  'ListRow/DropdownOption variant MUST enforce scale: 1.0 with subtle pressed surface fill'
 );
 
 const navSectionMatch = feedbackSource.match(/navTab:\s*Object\.freeze\(\{[\s\S]*?\}\)/);
@@ -115,7 +117,7 @@ assert.ok(
   navSectionMatch[0].includes('scale: 1.0'),
   'NavTab variant MUST enforce scale: 1.0 (zero bottom bar vibration)'
 );
-console.log('  ✓ Cards, KPI tiles, list rows, and navigation tabs strictly preserve 1.0 scale');
+console.log('  ✓ Tactile card micro-scale (0.985 + tint overlay) while icons, list rows, and nav tabs stay 1.0');
 
 // ─── 4. Canonical Pressable Primitives ───
 console.log('\n--- 4. Canonical Pressable Architecture ---');

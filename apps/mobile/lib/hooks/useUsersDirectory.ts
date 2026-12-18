@@ -12,8 +12,11 @@
  * mirroring apps/web/lib/data/users/user-list.ts.
  */
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useInfiniteQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+
+const EMPTY_USER_ROWS: never[] = [];
+const EMPTY_USER_SUPERVISORS: never[] = [];
 import { supabase } from '../supabase';
 import type { UserRecord } from '../../components/users/UserDetailModal';
 
@@ -62,6 +65,7 @@ export interface UserDirectoryPage {
   pageSize: number;
   summary: UserDirectorySummary | null;
   supervisors: UserDirectorySupervisor[];
+  searchQuery?: string;
 }
 
 export const DEFAULT_USER_DIRECTORY_FILTERS: UserDirectoryFilters = {
@@ -103,7 +107,7 @@ function normalizeArgs(filters: UserDirectoryFilters, page: number, pageSize: nu
   };
 }
 
-function toPage(raw: any, fallbackPage: number, pageSize: number): UserDirectoryPage {
+function toPage(raw: any, fallbackPage: number, pageSize: number, searchQuery = ''): UserDirectoryPage {
   return {
     rows: Array.isArray(raw?.rows) ? (raw.rows as UserDirectoryRow[]) : [],
     total: Number(raw?.total ?? 0),
@@ -111,6 +115,7 @@ function toPage(raw: any, fallbackPage: number, pageSize: number): UserDirectory
     pageSize: Number(raw?.page_size ?? pageSize),
     summary: (raw?.summary as UserDirectorySummary | undefined) ?? null,
     supervisors: Array.isArray(raw?.supervisors) ? (raw.supervisors as UserDirectorySupervisor[]) : [],
+    searchQuery,
   };
 }
 
@@ -159,7 +164,7 @@ export function useUsersDirectory({
         .abortSignal(signal);
       if (error) throw error;
 
-      const parsed = toPage(data, page, pageSize);
+      const parsed = toPage(data, page, pageSize, filters.search.trim());
       if (includeMeta && (parsed.summary || parsed.supervisors.length > 0)) {
         queryClient.setQueryData(metaKey, {
           summary: parsed.summary,
@@ -177,25 +182,30 @@ export function useUsersDirectory({
       lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
   });
 
-  const rows: UserDirectoryRow[] = query.data?.pages.flatMap((page) => page.rows) ?? [];
-  const firstPage = query.data?.pages[0];
+  const pages = query.data?.pages;
+  const rows = useMemo<UserDirectoryRow[]>(
+    () => (pages ? pages.flatMap((page) => page.rows) : EMPTY_USER_ROWS),
+    [pages]
+  );
+  const firstPage = pages?.[0];
 
   return {
     ...query,
     rows,
     total: firstPage?.total ?? 0,
     summary: firstPage?.summary ?? null,
-    supervisors: firstPage?.supervisors ?? [],
+    supervisors: firstPage?.supervisors ?? EMPTY_USER_SUPERVISORS,
+    resolvedSearchQuery: firstPage?.searchQuery ?? '',
   };
 }
 
 /** ONE invalidation channel for every user mutation (no per-mutation fan-out). */
 export function useInvalidateUsersDirectory() {
   const queryClient = useQueryClient();
-  return useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ['users'] }),
-    [queryClient]
-  );
+  return useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    return queryClient.invalidateQueries({ queryKey: ['users'] });
+  }, [queryClient]);
 }
 
 /**

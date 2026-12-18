@@ -8,8 +8,8 @@ import {
   ArrowRight,
   FileText,
   ShieldCheck,
-  ChevronRight,
 } from "lucide-react";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 
 export const metadata: Metadata = {
   title: "Quote Request Received | Reach International",
@@ -39,19 +39,15 @@ export default async function ThankYouPage({ searchParams }: ThankYouPageProps) 
     <div className="min-h-screen bg-neutral-50/60 pb-20 dark:bg-neutral-950">
       <div className="mx-auto max-w-3xl px-4 pt-12 sm:px-6 sm:pt-16 lg:px-8">
         {/* Breadcrumb */}
-        <nav className="mb-6 flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
-          <Link href="/" className="hover:text-neutral-900 dark:hover:text-white transition-colors">
-            Home
-          </Link>
-          <ChevronRight className="h-3.5 w-3.5" />
-          <Link href="/request-a-quote" className="hover:text-neutral-900 dark:hover:text-white transition-colors">
-            Request a Quote
-          </Link>
-          <ChevronRight className="h-3.5 w-3.5" />
-          <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-            Confirmation
-          </span>
-        </nav>
+        <Breadcrumb
+          items={[
+            { label: "Equipment", href: "/equipment" },
+            { label: "Request a Quote", href: "/request-a-quote" },
+            { label: "Confirmation" },
+          ]}
+          homeHref="/"
+          className="mb-6"
+        />
 
         {/* Confirmation Card */}
         <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs sm:p-10 dark:border-neutral-800 dark:bg-neutral-900/60">

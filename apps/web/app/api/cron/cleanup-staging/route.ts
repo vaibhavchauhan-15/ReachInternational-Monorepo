@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { noCacheJson, safeApiErrorResponse } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
     const cronSecret = process.env.CRON_SECRET;
 
     if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return noCacheJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const admin = createSupabaseAdminClient();
@@ -32,12 +33,15 @@ export async function POST(req: NextRequest) {
       .list("", { limit: 1000 });
 
     if (listError) {
-      console.error("[cron:cleanup-staging] Error listing doc_staging:", listError);
-      return NextResponse.json({ error: listError.message }, { status: 500 });
+      return safeApiErrorResponse(
+        "cron:cleanup-staging:list",
+        listError,
+        "Failed to list doc_staging objects."
+      );
     }
 
     if (!topItems || topItems.length === 0) {
-      return NextResponse.json({
+      return noCacheJson({
         success: true,
         removedCount: 0,
         message: "No staging files found",
@@ -97,7 +101,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       removedCount,
       filesEvaluated: topItems.length,
@@ -105,9 +109,7 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal error";
-    console.error("[cron:cleanup-staging] Unhandled exception:", err);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeApiErrorResponse("cron:cleanup-staging", err, "Internal error");
   }
 }
 

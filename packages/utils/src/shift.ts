@@ -1398,7 +1398,7 @@ export const DEFAULT_STANDBY_REASON: StandbyReasonId = 'weather_heavy_rain';
  * Prioritizes 'entered' (with log) over 'pending' (assigned) over 'unassigned'.
  * When both are pending, prioritizes assigned operator records over unassigned placeholders.
  */
-export function dedupeShiftMonitorRows<T extends {
+export interface MonitorRowIdentityInput {
   machine_id: string;
   shift_code?: string | null;
   client_shift_type?: string | null;
@@ -1406,28 +1406,39 @@ export function dedupeShiftMonitorRows<T extends {
   log_id?: string | null;
   operator_id?: string | null;
   is_standby?: boolean | null;
-}>(rows: T[]): T[] {
+}
+
+/**
+ * Canonical position-independent identity key for Today Shift Monitor rows.
+ * Shared verbatim by `dedupeShiftMonitorRows`, hybrid search deduplication,
+ * and React / FlatList keys across Web and Native Mobile so unlogged (`log_id: null`)
+ * rows never duplicate when list ordering or pagination shifts.
+ */
+export function getMonitorRowIdentityKey(r: MonitorRowIdentityInput): string {
+  const isVariable = r.client_shift_type === 'variable' || !r.shift_code;
+  if (r.is_standby && r.log_id) {
+    return `${r.machine_id}-standby-${r.log_id}`;
+  }
+  if (isVariable) {
+    if (r.log_id) return `${r.machine_id}-var-log-${r.log_id}`;
+    if (r.operator_id) return `${r.machine_id}-var-op-${r.operator_id}`;
+    return `${r.machine_id}-var-unassigned`;
+  }
+  const rawCode = (r.shift_code || 'S1').trim();
+  const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
+  return `${r.machine_id}-${shiftNorm}`;
+}
+
+/**
+ * Deduplicate today's shift monitor rows across Web and Mobile.
+ * Prioritizes entered logs over pending/unassigned rows for the same machine-shift slot.
+ */
+export function dedupeShiftMonitorRows<T extends MonitorRowIdentityInput>(rows: T[]): T[] {
   if (!Array.isArray(rows) || rows.length <= 1) return rows || [];
   const map = new Map<string, T>();
 
   for (const r of rows) {
-    const isVariable = r.client_shift_type === 'variable' || !r.shift_code;
-    let key: string;
-    if (r.is_standby && r.log_id) {
-      key = `${r.machine_id}-standby-${r.log_id}`;
-    } else if (isVariable) {
-      if (r.log_id) {
-        key = `${r.machine_id}-var-log-${r.log_id}`;
-      } else if (r.operator_id) {
-        key = `${r.machine_id}-var-op-${r.operator_id}`;
-      } else {
-        key = `${r.machine_id}-var-unassigned`;
-      }
-    } else {
-      const rawCode = (r.shift_code || 'S1').trim();
-      const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
-      key = `${r.machine_id}-${shiftNorm}`;
-    }
+    const key = getMonitorRowIdentityKey(r);
     const existing = map.get(key);
 
     if (!existing) {

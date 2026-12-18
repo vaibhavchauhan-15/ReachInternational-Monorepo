@@ -1,25 +1,28 @@
 /**
  * ReachInternational Mobile — Canonical Switch Component
- * High-performance, butter-smooth enable/disable toggle switch with
- * fluid spring physics, hardware haptics, and Geist design tokens.
+ * Smooth iOS HIG / Geist enable-disable toggle switch with Reanimated 4
+ * spring physics, interpolateColor track fill, subtle thumb press elongation,
+ * zero border clutter, and calibrated tactile haptics.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
-  View,
   StyleSheet,
   Platform,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import Animated, {
-  useSharedValue,
+  ReduceMotion,
+  cancelAnimation,
+  interpolateColor,
   useAnimatedStyle,
+  useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useTheme } from './ThemeProvider';
+import { useIsDark } from './ThemeProvider';
 import { haptics } from '../../lib/haptics';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 
@@ -42,6 +45,12 @@ export interface SwitchProps {
 const SPRING_CONFIG = {
   damping: 24,
   stiffness: 420,
+  mass: 0.65,
+};
+
+const PRESS_SPRING = {
+  damping: 22,
+  stiffness: 480,
   mass: 0.6,
 };
 
@@ -63,68 +72,96 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
   },
   ref
 ) {
-  const { isDark } = useTheme();
+  const isDark = useIsDark();
   const prefersReducedMotion = useReducedMotion();
 
-  const isChecked = Boolean(checked ?? value ?? false);
-  const [localChecked, setLocalChecked] = React.useState(isChecked);
-
-  React.useEffect(() => {
-    setLocalChecked(isChecked);
-  }, [isChecked]);
+  const isControlled = checked !== undefined || value !== undefined;
+  const [uncontrolledChecked, setUncontrolledChecked] = useState(Boolean(checked ?? value ?? false));
+  const isChecked = isControlled ? Boolean(checked ?? value) : uncontrolledChecked;
 
   const isSmall = size === 'sm';
-  const trackWidth = isSmall ? 40 : 50;
-  const trackHeight = isSmall ? 22 : 28;
+  const trackWidth = isSmall ? 40 : 48;
+  const trackHeight = isSmall ? 24 : 28;
   const trackRadius = trackHeight / 2;
-  const thumbSize = isSmall ? 18 : 24;
+  const thumbSize = isSmall ? 20 : 24;
   const thumbRadius = thumbSize / 2;
   const padding = 2;
   const travelDistance = trackWidth - thumbSize - padding * 2;
+  const thumbExpandPx = isSmall ? 3 : 4;
 
-  // Authoritative Reach sky blue tokens (#0284c7 light / #0ea5e9 dark)
-  const defaultActiveTrack = isDark ? '#0ea5e9' : '#0284c7';
-  const defaultInactiveTrack = isDark ? '#27272a' : '#e4e4e7';
-  const defaultInactiveBorder = isDark ? '#3f3f46' : '#d4d4d8';
-
-  const activeTrackColor = trackColor?.true || defaultActiveTrack;
-  const inactiveTrackColor = trackColor?.false || defaultInactiveTrack;
+  // Canonical Reach Sky Blue active track with calm Apple/Geist inactive track
+  const activeTrackColor = trackColor?.true || (isDark ? '#0ea5e9' : '#0284c7');
+  const inactiveTrackColor = trackColor?.false || (isDark ? '#27272a' : '#e4e4e7');
   const resolvedThumbColor = thumbColor || '#ffffff';
 
   const progress = useSharedValue(isChecked ? 1 : 0);
+  const pressProgress = useSharedValue(0);
 
   useEffect(() => {
     const target = isChecked ? 1 : 0;
+    cancelAnimation(progress);
     if (prefersReducedMotion) {
-      progress.value = withTiming(target, { duration: 80 });
+      progress.set(withTiming(target, { duration: 80, reduceMotion: ReduceMotion.System }));
     } else {
-      progress.value = withSpring(target, SPRING_CONFIG);
+      progress.set(withSpring(target, { ...SPRING_CONFIG, reduceMotion: ReduceMotion.System }));
     }
   }, [isChecked, prefersReducedMotion, progress]);
 
-  const thumbAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * travelDistance }],
-  }));
+  const trackAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      backgroundColor: interpolateColor(
+        progress.get(),
+        [0, 1],
+        [inactiveTrackColor, activeTrackColor]
+      ),
+    };
+  });
 
-  const activeTrackAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-  }));
+  const thumbAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    const p = progress.get();
+    const press = pressProgress.get();
+    const stretch = prefersReducedMotion ? 0 : press * thumbExpandPx;
+    // Anchor right edge when checked so thumb stretches inward cleanly on press
+    const shiftX = p * travelDistance - p * stretch;
+    return {
+      width: thumbSize + stretch,
+      transform: [{ translateX: shiftX }],
+    };
+  });
 
-  const borderAnimatedStyle = useAnimatedStyle(() => ({
-    borderColor: progress.value > 0.4 ? activeTrackColor : defaultInactiveBorder,
-  }));
+  const handlePressIn = () => {
+    if (disabled || prefersReducedMotion) return;
+    pressProgress.set(
+      withSpring(1, { ...PRESS_SPRING, reduceMotion: ReduceMotion.System })
+    );
+  };
+
+  const handlePressOut = () => {
+    if (prefersReducedMotion) {
+      pressProgress.set(0);
+      return;
+    }
+    pressProgress.set(
+      withSpring(0, { ...PRESS_SPRING, reduceMotion: ReduceMotion.System })
+    );
+  };
 
   const handlePress = () => {
     if (disabled) return;
-    const nextVal = !localChecked;
-    setLocalChecked(nextVal);
+    const nextVal = !isChecked;
 
-    // 0ms instant UI-thread spring glide without waiting for parent state cycle
+    if (!isControlled) {
+      setUncontrolledChecked(nextVal);
+    }
+
     const target = nextVal ? 1 : 0;
+    cancelAnimation(progress);
     if (prefersReducedMotion) {
-      progress.value = withTiming(target, { duration: 80 });
+      progress.set(withTiming(target, { duration: 80, reduceMotion: ReduceMotion.System }));
     } else {
-      progress.value = withSpring(target, SPRING_CONFIG);
+      progress.set(withSpring(target, { ...SPRING_CONFIG, reduceMotion: ReduceMotion.System }));
     }
 
     if (haptic) {
@@ -140,10 +177,12 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
       role="switch"
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked: localChecked, disabled }}
-      aria-checked={localChecked}
+      accessibilityState={{ checked: isChecked, disabled }}
+      aria-checked={isChecked}
       android_ripple={undefined}
       disabled={disabled}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       onPress={handlePress}
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       style={[
@@ -151,7 +190,7 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
         {
           width: trackWidth,
           height: trackHeight,
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled ? 0.42 : 1,
         },
         Platform.OS === 'web' &&
           ({
@@ -159,6 +198,7 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
             outlineStyle: 'none',
             WebkitTapHighlightColor: 'transparent',
             userSelect: 'none',
+            touchAction: 'manipulation',
           } as any),
         style,
       ]}
@@ -173,23 +213,11 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
             borderRadius: trackRadius,
             backgroundColor: inactiveTrackColor,
           },
-          borderAnimatedStyle,
+          trackAnimatedStyle,
         ]}
       >
-        {/* Active Blue Layer */}
         <Animated.View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              backgroundColor: activeTrackColor,
-              borderRadius: trackRadius,
-            },
-            activeTrackAnimatedStyle,
-          ]}
-        />
-
-        {/* White Circular Thumb Knob */}
-        <Animated.View
+          pointerEvents="none"
           style={[
             styles.thumb,
             {
@@ -197,8 +225,8 @@ export const Switch = React.forwardRef<any, SwitchProps>(function Switch(
               height: thumbSize,
               borderRadius: thumbRadius,
               backgroundColor: resolvedThumbColor,
-              top: padding - 1,
-              left: padding - 1,
+              top: padding,
+              left: padding,
             },
             thumbAnimatedStyle,
           ]}
@@ -216,23 +244,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   track: {
-    borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'center',
   },
   thumb: {
     position: 'absolute',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 2.5,
-    elevation: 3,
-    ...(Platform.OS === 'web'
-      ? ({
-          boxShadow: '0 2px 4px rgba(0, 0, 0, 0.18)',
-        } as any)
-      : {}),
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1.5 },
+        shadowOpacity: 0.16,
+        shadowRadius: 2,
+      },
+      android: {
+        elevation: 2,
+      },
+      web: {
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.18)',
+      } as any,
+      default: {},
+    }),
   },
 });
 

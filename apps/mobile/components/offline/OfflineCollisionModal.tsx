@@ -11,7 +11,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { Button, Input, TimeInput, useTheme, Text, AppModal, Touchable, showToast, ConfirmDialog } from '../ui';
+import { Button, Input, TimeInput, Text, AppModal, Touchable, showToast, ConfirmDialog, useThemeSelector, LIGHT_THEME, DARK_THEME } from '../ui';
 import { haptics } from '../../lib/haptics';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import { X, AlertTriangle, Clock, RefreshCw, Trash2, ShieldAlert } from '../ui/icon';
@@ -32,7 +32,8 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
   queuedMutation,
   onResubmitSuccess,
 }) => {
-  const { theme, isDark } = useTheme();
+  const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
+  const isDark = useThemeSelector((t) => t.colors === DARK_THEME.colors, visible) ?? false;
 
   const payload = (queuedMutation?.payload || {}) as Record<string, any>;
   const conflict = queuedMutation?.server_conflict;
@@ -43,6 +44,8 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
   const [endMeter, setEndMeter] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
 
   useEffect(() => {
     if (queuedMutation) {
@@ -130,9 +133,6 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
     }
   };
 
-  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  const [isDiscarding, setIsDiscarding] = useState(false);
-
   const handleDiscard = () => {
     haptics.warning();
     setShowDiscardConfirm(true);
@@ -166,29 +166,29 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
       persistent={isSubmitting}
       testID="offline-collision-modal"
     >
-      <View style={[styles.sheetContainer, { backgroundColor: theme.colors.canvas, borderTopColor: theme.colors.hairline }]}>
+      <View style={[styles.sheetContainer, { backgroundColor: colors.canvas, borderTopColor: colors.hairline }]}>
           {/* Top Notch Drag Indicator */}
           <View style={styles.notchWrap}>
-            <View style={[styles.notch, { backgroundColor: theme.colors.hairline }]} />
+            <View style={[styles.notch, { backgroundColor: colors.hairline }]} />
           </View>
 
           {/* Sheet Header */}
-          <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
+          <View style={[styles.headerRow, { borderBottomColor: colors.hairline }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
               <View style={[styles.iconCircle, { backgroundColor: alertBg, borderColor: alertBorder }]}>
                 <AlertTriangle size={18} color={alertText} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text variant="heading" style={{ color: theme.colors.ink }}>
+                <Text variant="heading" style={{ color: colors.ink }}>
                   Shift Overlap Detected
                 </Text>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                <Text variant="caption" style={{ color: colors.mute }}>
                   Resolve schedule conflict and resubmit
                 </Text>
               </View>
             </View>
-            <Touchable preset="icon" onPress={onClose} style={[styles.closeBtn, { backgroundColor: theme.colors.canvasElevated }]}>
-              <X size={18} color={theme.colors.mute} />
+            <Touchable preset="icon" onPress={onClose} style={[styles.closeBtn, { backgroundColor: colors.canvasElevated }]}>
+              <X size={18} color={colors.mute} />
             </Touchable>
           </View>
 
@@ -225,8 +225,8 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
 
             {/* Shift Timing Adjustment Section */}
             <View style={styles.sectionHeader}>
-              <Clock size={14} color={theme.colors.mute} />
-              <Text variant="label" style={{ color: theme.colors.ink }}>
+              <Clock size={14} color={colors.mute} />
+              <Text variant="label" style={{ color: colors.ink }}>
                 Adjust Shift Timings
               </Text>
             </View>
@@ -250,7 +250,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
 
             {/* Meter Readings Adjustment Section */}
             <View style={[styles.sectionHeader, { marginTop: spacingNumeric.md }]}>
-              <Text variant="label" style={{ color: theme.colors.ink }}>
+              <Text variant="label" style={{ color: colors.ink }}>
                 Hour Meter Readings
               </Text>
             </View>

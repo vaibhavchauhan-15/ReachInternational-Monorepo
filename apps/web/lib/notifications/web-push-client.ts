@@ -7,6 +7,7 @@
  */
 
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { getAppVersion } from '@/lib/env/client';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -162,7 +163,7 @@ export async function subscribeToWebPush(): Promise<boolean> {
       p_token: subscription.endpoint,
       p_platform: 'web',
       p_provider: 'webpush',
-      p_app_version: process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
+      p_app_version: getAppVersion(),
       p_installation_id: getWebInstallationId(),
       p_vapid_version: getVapidVersion(publicKey),
       p_web_keys: {

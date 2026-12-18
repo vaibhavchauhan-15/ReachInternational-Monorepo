@@ -19,6 +19,7 @@ export const TAGS = {
   equipmentBrands: "equipment:brands",
   equipmentList: "equipment:list",
   equipmentEnquiries: "equipment:enquiries",
+  serviceBookings: "service:bookings",
 
   machines: "machines",
   machinesList: "machines:list",

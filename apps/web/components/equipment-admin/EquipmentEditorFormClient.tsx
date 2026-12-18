@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import type {
   EquipmentModelWithRelations,
   EquipmentBrand,
@@ -224,14 +225,22 @@ export function EquipmentEditorFormClient({
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       {/* Top Header & Save Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-hairline)]">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/marketing/equipment"
-            className="p-2 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors"
-          >
-            <ArrowLeft size={16} />
-          </Link>
+      <div className="flex flex-col gap-2 pb-4 border-b border-[var(--color-hairline)]">
+        <Breadcrumb
+          items={[
+            { label: "Equipment Fleet", href: "/marketing/equipment" },
+            { label: initialModel ? initialModel.model_name : "Create New Equipment" },
+          ]}
+          homeHref="/dashboard"
+        />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/marketing/equipment"
+              className="md:hidden p-2 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors"
+            >
+              <ArrowLeft size={16} />
+            </Link>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight text-[var(--color-ink)]">
@@ -287,6 +296,7 @@ export function EquipmentEditorFormClient({
             <CheckCircle size={14} />
             <span>{status === "published" ? "Update Published" : "Publish Now"}</span>
           </button>
+        </div>
         </div>
       </div>
 

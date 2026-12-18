@@ -23,12 +23,12 @@ import {
   type ViewStyle,
   View,
 } from 'react-native';
-import { Text, TextClassContext } from '@/components/ui/Text';
+import { Text, TextClassContext, TextColorContext } from '@/components/ui/Text';
 import { cn } from '@/lib/utils';
 import { Pressable, type PressableProps } from './touch/Pressable';
 import type { TouchVariant } from './touch/feedback';
 import type { HapticKind } from '../../lib/haptics';
-import { useTheme, type RNThemeType } from './ThemeProvider';
+import { getFrozenTheme, useIsDark, type RNThemeType } from './ThemeProvider';
 import { radiusNumeric } from '@reachinternational/design-tokens';
 
 const buttonVariants = cva(
@@ -289,6 +289,7 @@ function resolveButtonColors(
 }
 
 const buttonColorsCache = new Map<string, ResolvedButtonColors>();
+const buttonBoxStyleCache = new Map<string, ViewStyle>();
 
 function getCachedButtonColors(
   variant: string,
@@ -302,6 +303,28 @@ function getCachedButtonColors(
   if (!cached) {
     cached = Object.freeze(resolveButtonColors(variant, theme, isDark, isDisabled, isLoading));
     buttonColorsCache.set(key, cached);
+  }
+  return cached;
+}
+
+function getCachedButtonBoxStyle(
+  variant: string,
+  colors: ResolvedButtonColors,
+  isDark: boolean,
+  isDisabled: boolean,
+  isLoading: boolean,
+  borderRadius: number
+): ViewStyle {
+  const key = `${variant}:${isDark}:${isDisabled}:${isLoading}:${borderRadius}`;
+  let cached = buttonBoxStyleCache.get(key);
+  if (!cached) {
+    cached = Object.freeze({
+      backgroundColor: colors.background,
+      borderRadius,
+      borderWidth: colors.borderWidth,
+      ...(colors.borderWidth > 0 ? { borderColor: colors.border } : {}),
+    });
+    buttonBoxStyleCache.set(key, cached);
   }
   return cached;
 }
@@ -343,7 +366,9 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
     },
     ref
   ) {
-    const { theme, isDark } = useTheme();
+    // Fine-grained useIsDark subscription instead of full useTheme snapshot
+    const isDark = useIsDark();
+    const theme = getFrozenTheme(isDark);
     const effectiveVariant = variant ?? 'default';
     const effectiveSize = size ?? 'default';
     const effectiveShape = shape ?? 'rounded';
@@ -371,12 +396,14 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
     const sizeStyle = BUTTON_SIZE_STYLES[effectiveSize as string] ?? BUTTON_SIZE_STYLES.default;
     const colors = getCachedButtonColors(effectiveVariant, theme, isDark, isDisabled, isLoading);
 
-    const dynamicStyle: ViewStyle = {
-      backgroundColor: colors.background,
-      borderRadius,
-      borderWidth: colors.borderWidth,
-      ...(colors.borderWidth > 0 ? { borderColor: colors.border } : {}),
-    };
+    const dynamicStyle = getCachedButtonBoxStyle(
+      effectiveVariant,
+      colors,
+      isDark,
+      isDisabled,
+      isLoading,
+      borderRadius
+    );
 
     const textVariantProps =
       effectiveSize === 'sm'
@@ -386,12 +413,14 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
         : { variant: 'label' as const, weight: 'semibold' as const };
 
     return (
-      <TextClassContext.Provider
-        value={cn(
-          buttonTextVariants({ variant: effectiveVariant, size: effectiveSize }),
-          textClassName
-        )}
-      >
+      <TextColorContext.Provider value={colors.text}>
+        <TextClassContext.Provider
+          value={
+            Platform.OS === 'web'
+              ? cn(buttonTextVariants({ variant: effectiveVariant, size: effectiveSize }), textClassName)
+              : textClassName
+          }
+        >
         <Pressable
           ref={ref}
           variant={touchVariant}
@@ -400,12 +429,16 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
           loading={isLoading}
           accessibilityRole="button"
           accessibilityState={{ disabled: isDisabled, busy: isLoading }}
-          className={cn(
-            buttonVariants({ variant: effectiveVariant, size: effectiveSize, shape: effectiveShape }),
-            fullWidth && 'w-full',
-            isDisabled && 'opacity-50',
-            className
-          )}
+          className={
+            Platform.OS === 'web'
+              ? cn(
+                  buttonVariants({ variant: effectiveVariant, size: effectiveSize, shape: effectiveShape }),
+                  fullWidth && 'w-full',
+                  isDisabled && 'opacity-50',
+                  className
+                )
+              : className
+          }
           style={
             typeof style === 'function'
               ? (state) => [
@@ -468,6 +501,7 @@ const Button = React.forwardRef<React.ElementRef<typeof Pressable>, ButtonProps>
           )}
         </Pressable>
       </TextClassContext.Provider>
+      </TextColorContext.Provider>
     );
   }
 );

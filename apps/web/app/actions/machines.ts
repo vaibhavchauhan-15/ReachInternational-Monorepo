@@ -243,11 +243,13 @@ export async function createMachine(state: MachineFormState, formData: FormData)
       },
     });
 
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.machinesMeta, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machinesMeta, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
 
     return { success: true };
   } catch (err: unknown) {
@@ -355,11 +357,13 @@ export async function updateMachine(id: string, state: MachineFormState, formDat
         },
       });
 
-      revalidateTag(TAGS.machineDetail(id), "max");
-      revalidateTag(TAGS.machinesList, "max");
-      revalidateTag(TAGS.machinesKpis, "max");
-      revalidateTag(TAGS.dashboardKpis, "max");
-      revalidateTag(TAGS.machines, "max");
+      revalidateTag(TAGS.machineDetail(id), { expire: 0 });
+      revalidateTag(TAGS.machinesList, { expire: 0 });
+      revalidateTag(TAGS.machinesKpis, { expire: 0 });
+      revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+      revalidateTag(TAGS.machines, { expire: 0 });
+      revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+      revalidateTag(TAGS.operations, { expire: 0 });
 
       return { success: true };
     }
@@ -465,11 +469,13 @@ export async function updateMachine(id: string, state: MachineFormState, formDat
       },
     });
 
-    revalidateTag(TAGS.machineDetail(id), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.machineDetail(id), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
 
     return { success: true };
   } catch (err: unknown) {
@@ -625,11 +631,13 @@ export async function updateMachineOperationalStatus(
       },
     });
 
-    revalidateTag(TAGS.machineDetail(machineId), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
 
     return { success: true };
   } catch (err: unknown) {
@@ -715,11 +723,13 @@ export async function reassignMachineSupervisor(
       },
     });
 
-    revalidateTag(TAGS.machineDetail(machineId), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machinesKpis, "max");
-    revalidateTag(TAGS.dashboardKpis, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
 
     return { success: true };
   } catch (err: unknown) {
@@ -939,6 +949,8 @@ export async function updateMachineInfoAction(
     revalidateTag(TAGS.machinesKpis, { expire: 0 });
     revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
     revalidatePath(`/machines/${machineId}`);
     revalidatePath(`/machines/${machineId}`, "page");
     revalidatePath("/machines");
@@ -1027,9 +1039,13 @@ export async function updateMachineSupervisorsAction(
       },
     });
 
-    revalidateTag(TAGS.machineDetail(machineId), "max");
-    revalidateTag(TAGS.machinesList, "max");
-    revalidateTag(TAGS.machines, "max");
+    revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.dashboard, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
 
     // Fetch fresh supervisor records directly from database for instant component update
     let freshSupervisors: Array<{
@@ -2225,6 +2241,8 @@ export async function updateMachineClientAssignmentAction(
     revalidateTag(TAGS.machinesKpis, { expire: 0 });
     revalidateTag(TAGS.dashboardKpis, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
     revalidatePath(`/machines/${machineId}`);
     revalidatePath(`/machines/${machineId}`, "page");
     revalidatePath("/machines");

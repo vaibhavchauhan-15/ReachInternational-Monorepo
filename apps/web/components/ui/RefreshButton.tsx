@@ -70,6 +70,7 @@ export function RefreshButton({
   const buttonContent = (
     <Button
       variant={variant}
+      haptic={false}
       onClick={handleRefresh}
       disabled={isPending}
       className={`relative inline-flex items-center gap-1.5 transition-all ${className}`}

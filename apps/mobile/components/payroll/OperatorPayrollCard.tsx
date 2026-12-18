@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { HighlightText } from '../ui/HighlightText';
 import { Badge } from '../ui/Badge';
@@ -45,7 +45,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
   style,
   testID = 'operator-payroll-card',
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
 
   return (
     <View
@@ -53,8 +53,8 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
       style={[
         styles.operatorCard,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
@@ -74,12 +74,12 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
               style={[
                 styles.slBadge,
                 {
-                  borderColor: theme.colors.hairline,
-                  backgroundColor: theme.colors.canvas,
+                  borderColor: colors.hairline,
+                  backgroundColor: colors.canvas,
                 },
               ]}
             >
-              <Text variant="mono" weight="bold" style={{ color: theme.colors.mute }}>
+              <Text variant="mono" weight="bold" style={{ color: colors.mute }}>
                 #{operator.sl_no || index + 1}
               </Text>
             </View>
@@ -88,7 +88,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
               query={searchQuery}
               variant="subheading"
               weight="bold"
-              style={[styles.operatorName, { color: theme.colors.ink }]}
+              style={[styles.operatorName, { color: colors.ink }]}
               numberOfLines={1}
             />
           </View>
@@ -96,7 +96,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
             text={`${operator.phone || 'No phone'} • ${operator.city || operator.state || 'No location'}`}
             query={searchQuery}
             variant="caption"
-            style={{ color: theme.colors.mute }}
+            style={{ color: colors.mute }}
           />
         </Pressable>
 
@@ -107,7 +107,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           <Text
             variant="micro"
             weight="medium"
-            style={{ color: theme.colors.mute, textTransform: 'uppercase' }}
+            style={{ color: colors.mute, textTransform: 'uppercase' }}
           >
             Net Pay
           </Text>
@@ -115,8 +115,8 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
       </View>
 
       {/* Payout Status Row (Web Parity) */}
-      <View style={[styles.statusRow, { borderTopColor: theme.colors.hairline }]}>
-        <Text variant="caption" style={{ color: theme.colors.mute }}>
+      <View style={[styles.statusRow, { borderTopColor: colors.hairline }]}>
+        <Text variant="caption" style={{ color: colors.mute }}>
           Disbursement Status:
         </Text>
         {operator.status === 'paid' ? (
@@ -139,8 +139,8 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
         style={[
           styles.breakdownRow,
           {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
+            backgroundColor: colors.canvas,
+            borderColor: colors.hairline,
           },
         ]}
       >
@@ -148,7 +148,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           <Text
             variant="micro"
             weight="medium"
-            style={{ color: theme.colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
+            style={{ color: colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
           >
             Attended Days
           </Text>
@@ -161,11 +161,11 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           <Text
             variant="micro"
             weight="medium"
-            style={{ color: theme.colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
+            style={{ color: colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
           >
             Gross Pay
           </Text>
-          <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+          <Text variant="caption" weight="semibold" style={{ color: colors.ink }}>
             ₹{(operator.gross_pay || operator.total_pay || 0).toLocaleString('en-IN')}
           </Text>
         </View>
@@ -174,7 +174,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           <Text
             variant="micro"
             weight="medium"
-            style={{ color: theme.colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
+            style={{ color: colors.mute, textTransform: 'uppercase', marginBottom: 2 }}
           >
             Unpaid Bal
           </Text>
@@ -182,7 +182,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
             variant="caption"
             weight="semibold"
             style={{
-              color: (operator.balance_pay || 0) > 0 ? '#d97706' : theme.colors.mute,
+              color: (operator.balance_pay || 0) > 0 ? '#d97706' : colors.mute,
             }}
           >
             ₹{(operator.balance_pay || 0).toLocaleString('en-IN')}
@@ -192,25 +192,25 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
 
       {/* Expandable Accordion Breakdown */}
       {isExpanded && (
-        <View style={[styles.detailsDrawer, { borderTopColor: theme.colors.hairline }]}>
+        <View style={[styles.detailsDrawer, { borderTopColor: colors.hairline }]}>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Basic Monthly Salary:
             </Text>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
               ₹{(operator.basic_salary || 0).toLocaleString('en-IN')}
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Attended Pay:
             </Text>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
               ₹{(operator.attended_amount || 0).toLocaleString('en-IN')}
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Overtime (OT):
             </Text>
             <Text variant="caption" weight="medium" style={{ color: '#d97706' }}>
@@ -218,15 +218,15 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               PL Adjusted:
             </Text>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
               {operator.pl_adjusted || 0}d (₹{(operator.pl_amount || 0).toLocaleString('en-IN')})
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Deductions (Loan/Adv):
             </Text>
             <Text variant="caption" weight="medium" style={{ color: '#dc2626' }}>
@@ -239,16 +239,16 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Agency Splits:
             </Text>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.ink }}>
               Reach ₹{operator.paid_reach || 0} • S&S ₹{operator.paid_ss || 0} • Quess ₹
               {operator.paid_quess || 0}
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Leave Balance:
             </Text>
             <Text variant="caption" weight="medium" style={{ color: '#4f46e5' }}>
@@ -256,10 +256,10 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text variant="caption" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" style={{ color: colors.mute }}>
               Bank Account:
             </Text>
-            <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+            <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
               {operator.bank_account_number || 'XXXXXXXX1234'} (
               {operator.bank_ifsc_code || 'BANK0001234'})
             </Text>
@@ -273,21 +273,21 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           variant="buttonSecondary"
           hitSlopToMin48
           onPress={() => onToggleExpand(operator.operator_id)}
-          style={[styles.actionBtn, { borderColor: theme.colors.hairline }]}
+          style={[styles.actionBtn, { borderColor: colors.hairline }]}
           accessibilityRole="button"
           accessibilityLabel={isExpanded ? 'Hide salary breakdown' : 'Show salary breakdown'}
         >
           {isExpanded ? (
             <>
-              <ChevronUp size={13} color={theme.colors.mute} />
-              <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+              <ChevronUp size={13} color={colors.mute} />
+              <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
                 Less
               </Text>
             </>
           ) : (
             <>
-              <ChevronDown size={13} color={theme.colors.mute} />
-              <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+              <ChevronDown size={13} color={colors.mute} />
+              <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
                 Details
               </Text>
             </>
@@ -298,7 +298,7 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           variant="buttonSecondary"
           hitSlopToMin48
           onPress={() => onViewSlip(operator)}
-          style={[styles.actionBtn, { borderColor: theme.colors.hairline }]}
+          style={[styles.actionBtn, { borderColor: colors.hairline }]}
           accessibilityRole="button"
           accessibilityLabel="View salary slip"
         >
@@ -314,13 +314,13 @@ export const OperatorPayrollCard: React.FC<OperatorPayrollCardProps> = ({
           onPress={() => onEditStatement(operator)}
           style={[
             styles.actionBtn,
-            { backgroundColor: theme.colors.ink, borderColor: theme.colors.ink },
+            { backgroundColor: colors.ink, borderColor: colors.ink },
           ]}
           accessibilityRole="button"
           accessibilityLabel="Edit salary statement"
         >
-          <Edit2 size={13} color={theme.colors.canvas} />
-          <Text variant="caption" weight="semibold" style={{ color: theme.colors.canvas }}>
+          <Edit2 size={13} color={colors.canvas} />
+          <Text variant="caption" weight="semibold" style={{ color: colors.canvas }}>
             Edit
           </Text>
         </Pressable>

@@ -8,9 +8,11 @@ import {
   NotificationListQuerySchema,
   NotificationMarkReadSchema,
   NotificationMarkAllReadSchema,
+  NotificationPreferencesSchema,
   type NotificationListQueryInput,
   type NotificationMarkReadInput,
   type NotificationMarkAllReadInput,
+  type NotificationPreferencesInput,
 } from "@reachinternational/validation";
 import type { NotificationListResult, NotificationItem } from "@reachinternational/types";
 import { sanitizeUserErrorMessage } from "@reachinternational/utils";
@@ -245,6 +247,60 @@ export async function deleteNotificationAction(
     return { success: true, data: { deleted_count: count } };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to delete notification";
+    return { success: false, error: sanitizeUserErrorMessage(message) };
+  }
+}
+
+/**
+ * Persist notification preference toggles for the signed-in user.
+ * Security alerts remain critical & un-suppressible at the SQL enqueue layer.
+ */
+export async function updateNotificationPreferencesAction(
+  input: NotificationPreferencesInput
+): Promise<NotificationActionResult<NotificationPreferencesInput>> {
+  try {
+    const session = await verifySession();
+    if (!session?.isAuth || !session.userId) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const parsed = NotificationPreferencesSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message || "Invalid notification preferences payload",
+      };
+    }
+
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.from("user_notification_preferences").upsert(
+      {
+        user_id: session.userId,
+        push_enabled: parsed.data.pushEnabled,
+        shift_reminders: parsed.data.shiftReminders,
+        breakdown_alerts: parsed.data.breakdownAlerts,
+        assignment_alerts: parsed.data.assignmentAlerts,
+        admin_alerts: parsed.data.adminAlerts,
+        payroll_alerts: parsed.data.payrollAlerts,
+        quiet_hours_enabled: parsed.data.quietHoursEnabled,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+
+    if (error) {
+      return { success: false, error: sanitizeUserErrorMessage(error.message) };
+    }
+
+    try {
+      revalidateTag(TAGS.settings, "max");
+    } catch {
+      // ignore revalidation error outside request context
+    }
+
+    return { success: true, data: parsed.data };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to update notification preferences";
     return { success: false, error: sanitizeUserErrorMessage(message) };
   }
 }

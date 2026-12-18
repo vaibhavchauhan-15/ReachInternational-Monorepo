@@ -9,7 +9,7 @@
 import React, { memo } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { interpolate, interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
-import { useTheme, useThemeMotion } from '../ui/ThemeProvider';
+import { useThemeColor, useThemeMotion } from '../ui/ThemeProvider';
 import { LIGHT_THEME, DARK_THEME } from '../../lib/theming/palettes';
 import { useIsScrollChromeVisible } from '../../lib/navigation/scrollChromeStore';
 import type { CollapsibleScrollChrome } from './ScrollChromeContext';
@@ -24,7 +24,7 @@ export interface CollapsibleTopChromeProps {
 
 export const CollapsibleTopChrome: React.FC<CollapsibleTopChromeProps> = memo(
   function CollapsibleTopChrome({ chrome, children }) {
-    const { theme } = useTheme();
+    const canvasColor = useThemeColor('canvas');
     const themeMotion = useThemeMotion();
     const isChromeVisible = useIsScrollChromeVisible();
 
@@ -61,7 +61,7 @@ export const CollapsibleTopChrome: React.FC<CollapsibleTopChromeProps> = memo(
               styles.statusBarShield,
               {
                 height: safeTopInset,
-                backgroundColor: theme.colors.canvas,
+                backgroundColor: canvasColor,
               },
               animatedShieldStyle,
             ]}

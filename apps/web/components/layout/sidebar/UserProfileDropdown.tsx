@@ -1,9 +1,11 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, memo } from "react";
 import { createPortal } from "react-dom";
 import { ChevronsUpDown } from "lucide-react";
-import type { User } from "@/lib/types/database";
+import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 import { SidebarTooltip } from "@/components/ui";
 import { useSidebar } from "@/components/ui/Sidebar";
 import { cn } from "@/lib/utils";
@@ -11,7 +13,7 @@ import { UserProfileCard, ROLE_CONFIG } from "@/components/profile/UserProfileCa
 import { SIDEBAR_WIDTH_COLLAPSED } from "@/components/ui/Sidebar";
 
 interface UserProfileDropdownProps {
-  user: User;
+  user: ClientShellUser;
   collapsed: boolean;
 }
 
@@ -197,12 +199,15 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
         <button
           ref={triggerRef}
           type="button"
-          onClick={() => setOpen((prev) => !prev)}
+          onClick={() => {
+            haptics.tap();
+            setOpen((prev) => !prev);
+          }}
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label={collapsed ? `${user.full_name} (${roleMeta.label}) — User profile menu` : undefined}
           className={cn(
-            "group/profile w-full h-10 flex items-center rounded-sm cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+            "group/profile w-full min-h-10 py-1 flex items-center rounded-sm cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
             open
               ? "bg-[var(--color-hairline-soft-surface)]"
               : "hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)]/60"
@@ -226,10 +231,10 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
                 : "opacity-100 translate-x-0 duration-[260ms] delay-[80ms]"
             )}
           >
-            <span className="block text-[13px] font-medium text-[var(--color-ink)] truncate leading-4">
+            <span className="block text-[13px] font-medium text-[var(--color-ink)] truncate leading-snug">
               {user.full_name}
             </span>
-            <span className="block text-[11px] text-[var(--color-mute)] truncate leading-3.5 mt-0.5 capitalize">
+            <span className="block text-[11px] text-[var(--color-mute)] truncate leading-snug mt-0.5 capitalize">
               {roleMeta.label}
             </span>
             <span className="sr-only"> — User profile menu</span>

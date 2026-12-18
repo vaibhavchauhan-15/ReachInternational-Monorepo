@@ -11,6 +11,9 @@ import {
   EMPTY_TODAY_SHIFT_SUMMARY,
   resolveNextMonitorStatus,
   toTodayShiftSummary,
+  isRosterRowBreakdown,
+  isRosterRowMaintenance,
+  getEffectiveOperationsStatus,
   normalizeRosterSearchQuery,
   matchesSearch,
   normalizeRoster,
@@ -612,6 +615,145 @@ test('summarizeRoster handles a breakdown-only roster', () => {
 
 test('summarizeRoster tolerates null input', () => {
   assert.equal(summarizeRoster(null).total, 0);
+});
+
+test('summarizeRoster and filterRoster exclude unlogged breakdown/maintenance rows from pending and unassigned (screenshot regression)', () => {
+  const screenshotRoster: RosterTestRow[] = [
+    makeRow({
+      machine_id: 'm-bd',
+      machine_code: 'M/C-0001',
+      operator_id: 'op-vaibhav',
+      operator_name: 'VAIBHAV CHAuhannn',
+      log_id: null,
+      status: 'pending',
+      machine_status: 'rented',
+      machine_health_status: 'breakdown',
+    }),
+    makeRow({
+      machine_id: 'm-u1',
+      machine_code: 'M/C-0002',
+      operator_id: null,
+      operator_name: null,
+      log_id: null,
+      status: 'unassigned',
+      machine_status: 'rented',
+      machine_health_status: 'active',
+    }),
+    makeRow({
+      machine_id: 'm-u2',
+      machine_code: 'M/C-0003',
+      operator_id: null,
+      operator_name: null,
+      log_id: null,
+      status: 'unassigned',
+      machine_status: 'rented',
+      machine_health_status: 'active',
+    }),
+    makeRow({
+      machine_id: 'm-u3',
+      machine_code: 'M/C-0004',
+      operator_id: null,
+      operator_name: null,
+      log_id: null,
+      status: 'unassigned',
+      machine_status: 'rented',
+      machine_health_status: 'active',
+    }),
+    makeRow({
+      machine_id: 'm-p1',
+      machine_code: 'M/C-0005',
+      operator_id: 'op-ramesh',
+      operator_name: 'Ramesh Kumar',
+      log_id: null,
+      status: 'pending',
+      machine_status: 'rented',
+      machine_health_status: 'active',
+    }),
+    makeRow({
+      machine_id: 'm-p2',
+      machine_code: 'M/C-0006',
+      operator_id: 'op-amit',
+      operator_name: 'Amit Verma',
+      log_id: null,
+      status: 'pending',
+      machine_status: 'rented',
+      machine_health_status: 'active',
+    }),
+    makeRow({
+      machine_id: 'm-mnt-assigned',
+      machine_code: 'M/C-0007',
+      operator_id: 'op-mnt',
+      operator_name: 'Maint Op',
+      log_id: null,
+      status: 'pending',
+      machine_status: 'under_maintenance',
+      machine_health_status: 'under_maintenance',
+    }),
+    makeRow({
+      machine_id: 'm-mnt-unassigned',
+      machine_code: 'M/C-0008',
+      operator_id: null,
+      operator_name: null,
+      log_id: null,
+      status: 'unassigned',
+      machine_status: 'rented',
+      machine_health_status: 'under_maintenance',
+    }),
+    makeRow({
+      machine_id: 'm-bd-unassigned',
+      machine_code: 'M/C-0009',
+      operator_id: null,
+      operator_name: null,
+      log_id: null,
+      status: 'unassigned',
+      machine_status: 'rented',
+      machine_health_status: 'breakdown',
+    }),
+  ];
+
+  const summary = summarizeRoster(screenshotRoster);
+  assert.equal(summary.total, 9);
+  assert.equal(summary.entered, 0);
+  assert.equal(summary.pending, 2);
+  assert.equal(summary.unassigned, 3);
+  assert.equal(summary.breakdown, 2);
+  assert.equal(summary.maintenance, 2);
+
+  assert.deepEqual(filterRoster(screenshotRoster, { status: 'pending' }).map((r) => r.machine_id), [
+    'm-p1',
+    'm-p2',
+  ]);
+  assert.deepEqual(filterRoster(screenshotRoster, { status: 'unassigned' }).map((r) => r.machine_id), [
+    'm-u1',
+    'm-u2',
+    'm-u3',
+  ]);
+  assert.deepEqual(filterRoster(screenshotRoster, { status: 'breakdown' }).map((r) => r.machine_id), [
+    'm-bd',
+    'm-bd-unassigned',
+  ]);
+  assert.deepEqual(filterRoster(screenshotRoster, { status: 'maintenance' }).map((r) => r.machine_id), [
+    'm-mnt-assigned',
+    'm-mnt-unassigned',
+  ]);
+
+  assert.equal(getEffectiveOperationsStatus(screenshotRoster[0]!), 'breakdown');
+  assert.equal(getEffectiveOperationsStatus(screenshotRoster[4]!), 'pending');
+  assert.equal(getEffectiveOperationsStatus(screenshotRoster[1]!), 'unassigned');
+  assert.equal(getEffectiveOperationsStatus(screenshotRoster[6]!), 'maintenance');
+  assert.equal(isRosterRowBreakdown(screenshotRoster[0]!), true);
+  assert.equal(isRosterRowMaintenance(screenshotRoster[6]!), true);
+  // Breakdown takes precedence over under_maintenance if both are somehow set
+  const bothRow = makeRow({
+    machine_id: 'm-both',
+    log_id: null,
+    status: 'pending',
+    machine_health_status: 'breakdown',
+    machine_status: 'under_maintenance',
+  });
+  assert.equal(isRosterRowBreakdown(bothRow), true);
+  assert.equal(isRosterRowMaintenance(bothRow), false);
+  assert.equal(getEffectiveOperationsStatus(bothRow), 'breakdown');
 });
 
 // ─── Grouping ───────────────────────────────────────────────────────────────

@@ -1,13 +1,20 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/dal";
 import { CACHE_TAGS } from "@/lib/cache";
-import type { HRPayrollSummary, HRPayrollOperator } from "@/lib/types/database";
+import { getHRPayrollSummaryData } from "@/lib/data/payroll";
+import type { HRPayrollSummary } from "@/lib/types/database";
 
 const ALLOWED_ROLES = ["super_admin", "admin", "hr"] as const;
+
+function revalidatePayrollAndDashboardTags() {
+  revalidatePath("/payroll");
+  revalidateTag(CACHE_TAGS.users, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+  revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
+}
 
 /**
  * Fetches the HR payroll summary for a given month.
@@ -18,44 +25,7 @@ const ALLOWED_ROLES = ["super_admin", "admin", "hr"] as const;
  */
 export async function getHRPayrollData(payrollMonth?: string): Promise<HRPayrollSummary> {
   await requireRole(...ALLOWED_ROLES);
-  const supabase = await createSupabaseServerClient();
-
-  // Standardize target date string to first of month (YYYY-MM-01)
-  let targetDate: string;
-  if (payrollMonth && /^\d{4}-\d{2}/.test(payrollMonth)) {
-    const parts = payrollMonth.split("-");
-    targetDate = `${parts[0]}-${parts[1].padStart(2, "0")}-01`;
-  } else {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    targetDate = `${year}-${month}-01`;
-  }
-
-  const { data, error } = await supabase.rpc("get_hr_payroll_summary", {
-    p_payroll_month: targetDate,
-  });
-
-  if (error) {
-    console.error("[getHRPayrollData] Error calling get_hr_payroll_summary:", error);
-    throw new Error(error.message || "Failed to load payroll data");
-  }
-
-  // Defensively extract operators array whether the RPC returns a JSON array directly or a wrapper object
-  const rawOperators: HRPayrollOperator[] = Array.isArray(data)
-    ? (data as unknown as HRPayrollOperator[])
-    : (data && Array.isArray((data as any).operators) ? (data as any).operators : []);
-
-  const monthStr = (data && !Array.isArray(data) && (data as any).payrollMonth) || targetDate.slice(0, 7);
-  const regPeriod = (data && !Array.isArray(data) && (data as any).regularPeriod) || "";
-  const otPeriod = (data && !Array.isArray(data) && (data as any).otPeriod) || "";
-
-  return {
-    payrollMonth: monthStr,
-    regularPeriod: regPeriod,
-    otPeriod: otPeriod,
-    operators: rawOperators,
-  };
+  return getHRPayrollSummaryData(payrollMonth);
 }
 
 /**
@@ -87,9 +57,7 @@ export async function updateOperatorRates(
     return { success: false, error: error.message };
   }
 
-  revalidatePath("/payroll");
-  revalidatePath("/hr");
-  revalidateTag(CACHE_TAGS.users, "max");
+  revalidatePayrollAndDashboardTags();
   return { success: true };
 }
 
@@ -123,9 +91,7 @@ export async function bulkUpdateOperatorRates(
 
   const count = (data as { count?: number })?.count ?? updates.length;
 
-  revalidatePath("/payroll");
-  revalidatePath("/hr");
-  revalidateTag(CACHE_TAGS.users, "max");
+  revalidatePayrollAndDashboardTags();
   return { success: true, count };
 }
 
@@ -182,9 +148,7 @@ export async function updateOperatorSalaryStatementAction(
     console.warn('[updateOperatorSalaryStatementAction] Failed to enqueue payroll notification:', notifErr);
   }
 
-  revalidatePath("/payroll");
-  revalidatePath("/hr");
-  revalidateTag(CACHE_TAGS.users, "max");
+  revalidatePayrollAndDashboardTags();
   return { success: true, data };
 }
 

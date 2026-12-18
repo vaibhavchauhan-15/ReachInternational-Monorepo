@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, {
   useState,
   useEffect,
@@ -56,6 +58,8 @@ export interface CustomTimePickerProps {
   hourAriaLabel?: string;
   /** Custom minute input aria-label. */
   minuteAriaLabel?: string;
+  /** Background surface token for the input shell. */
+  surface?: "canvas" | "elevated";
 }
 
 export type TimeInputProps = CustomTimePickerProps;
@@ -193,6 +197,7 @@ export function CustomTimePicker({
   minutePlaceholder,
   hourAriaLabel,
   minuteAriaLabel,
+  surface = "canvas",
 }: CustomTimePickerProps) {
   const shouldReduceMotion = useReducedMotion();
   const effectiveMinH = minHours ?? (showPeriod ? 1 : 0);
@@ -495,6 +500,9 @@ export function CustomTimePicker({
   const timePickerId = React.useId();
 
   const handlePeriodChange = (newPeriod: "AM" | "PM") => {
+    if (period !== newPeriod) {
+      haptics.select();
+    }
     setTouched(true);
     setPeriod(newPeriod);
     emitFormattedTime(hour, minute, newPeriod);
@@ -587,6 +595,9 @@ export function CustomTimePicker({
   const applyDialPointer = useCallback(
     (clientX: number, clientY: number, isRelease: boolean) => {
       const idx = getDialAngleIndex(clientX, clientY);
+      if (isRelease) {
+        haptics.select();
+      }
       if (dialMode === "hour") {
         commitFormattedTime(DIAL_HOURS_PADDED[idx], dialValues.minute, dialValues.period);
         if (isRelease) setDialMode("minute");
@@ -643,6 +654,7 @@ export function CustomTimePicker({
   }, [currentDialIndex]);
 
   const handleSetNowIST = useCallback(() => {
+    haptics.select();
     const now = new Date();
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: "Asia/Kolkata",
@@ -697,12 +709,13 @@ export function CustomTimePicker({
           ref={containerRef}
           onClick={handleContainerClick}
           className={cn(
-            "group relative flex items-center justify-between min-h-[42px] sm:min-h-[44px] h-[42px] sm:h-[44px] px-2.5 sm:px-3 rounded-xl border bg-[var(--color-canvas)] text-[var(--color-ink)] transition-all shadow-2xs cursor-text",
+            "group relative flex items-center justify-between min-h-[42px] sm:min-h-[44px] h-[42px] sm:h-[44px] px-2.5 sm:px-3 rounded-lg border text-[var(--color-ink)] transition-all shadow-2xs cursor-text",
+            surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]",
             !showPeriod ? "w-full" : toggleLayout === "stacked" ? "w-full" : "flex-1 min-w-0",
             "focus-within:ring-2 focus-within:ring-sky-500/20 focus-within:border-sky-500 dark:focus-within:ring-sky-400/20 dark:focus-within:border-sky-400",
             validation.hasError || Boolean(externalError)
               ? "border-rose-500 focus-within:ring-rose-500/20 focus-within:border-rose-500 dark:border-rose-500"
-              : "border-[var(--color-hairline)] hover:border-neutral-300 dark:hover:border-neutral-700",
+              : "border-[var(--color-hairline)] dark:border-[#292C2F] [html:not(.dark)_&]:border-[#E1E5E9] hover:border-neutral-300 dark:hover:border-neutral-700",
             disabled && "opacity-50 pointer-events-none bg-neutral-100 dark:bg-neutral-900 cursor-not-allowed"
           )}
         >
@@ -758,6 +771,7 @@ export function CustomTimePicker({
               onClick={(e) => {
                 e.stopPropagation();
                 if (!disabled) {
+                  haptics.tap();
                   if (!isClockOpen) setDialMode("hour");
                   setIsClockOpen((prev) => !prev);
                 }
@@ -782,10 +796,10 @@ export function CustomTimePicker({
             role="radiogroup"
             aria-label="Select AM or PM period"
             className={cn(
-              "relative p-0.5 border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 shadow-inner select-none transition-colors shrink-0",
+              "relative p-0.5 border border-[var(--color-hairline)] bg-[var(--color-hairline-soft)] dark:bg-neutral-900 select-none transition-colors shrink-0",
               toggleLayout === "stacked"
-                ? "grid grid-cols-2 gap-1 w-full h-8.5 sm:h-9.5 rounded-xl"
-                : "inline-flex items-center gap-0.5 h-[42px] sm:h-[44px] rounded-xl",
+                ? "grid grid-cols-2 gap-1 w-full h-8.5 sm:h-9.5 rounded-lg"
+                : "inline-flex items-center gap-0.5 h-[42px] sm:h-[44px] rounded-lg",
               disabled && "opacity-50 pointer-events-none cursor-not-allowed"
             )}
           >
@@ -906,7 +920,10 @@ export function CustomTimePicker({
                         <button
                           key={pOpt}
                           type="button"
-                          onClick={() => commitFormattedTime(dialValues.hour, dialValues.minute, pOpt)}
+                          onClick={() => {
+                            haptics.select();
+                            commitFormattedTime(dialValues.hour, dialValues.minute, pOpt);
+                          }}
                           className={cn(
                             "flex-1 flex items-center justify-center text-[11px] font-bold transition-colors cursor-pointer",
                             i === 1 && "border-t border-[var(--color-hairline)]",
@@ -1012,14 +1029,20 @@ export function CustomTimePicker({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setIsClockOpen(false)}
+                        onClick={() => {
+                          haptics.tap();
+                          setIsClockOpen(false);
+                        }}
                         className="px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer min-h-[36px]"
                       >
                         Close
                       </button>
                       <button
                         type="button"
-                        onClick={() => setIsClockOpen(false)}
+                        onClick={() => {
+                          haptics.tap();
+                          setIsClockOpen(false);
+                        }}
                         className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors cursor-pointer min-h-[36px]"
                       >
                         Done

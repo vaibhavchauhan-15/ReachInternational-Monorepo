@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Button } from "@/components/ui";
+import { Breadcrumb, Button, type BreadcrumbItem } from "@/components/ui";
 import { Download, UserPlus, FileSpreadsheet } from "lucide-react";
 
 export interface OperationsHeaderProps {
@@ -9,6 +9,7 @@ export interface OperationsHeaderProps {
   onAssignOperator?: () => void;
   onImportLogsheet?: () => void;
   title?: string;
+  breadcrumbs?: BreadcrumbItem[];
 }
 
 export const OperationsHeader = React.memo(function OperationsHeader({
@@ -16,16 +17,22 @@ export const OperationsHeader = React.memo(function OperationsHeader({
   onAssignOperator,
   onImportLogsheet,
   title = "Fleet Operations",
+  breadcrumbs = [],
 }: OperationsHeaderProps) {
   return (
-    <div className="hidden md:flex items-center justify-between gap-3">
-      <div>
-        <h1 className="text-xl font-extrabold text-[var(--color-ink)]">
-          {title}
-        </h1>
-      </div>
+    <div className="hidden md:flex flex-col gap-2">
+      {breadcrumbs.length > 0 && (
+        <Breadcrumb items={breadcrumbs} homeHref="/dashboard" />
+      )}
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-[var(--color-ink)]">
+            {title}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
         {onImportLogsheet && (
           <Button
             variant="ghost"
@@ -64,6 +71,7 @@ export const OperationsHeader = React.memo(function OperationsHeader({
             Export Report
           </Button>
         )}
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 # Reach Ops — Native Mobile Automated Test Suite
 
-Comprehensive automated test and verification suite for the ReachInternational Native Mobile Application (`apps/mobile`), built with React Native 0.86, Expo SDK 57, TanStack Query, and Vercel Geist design tokens.
+Comprehensive automated test and verification suite for the ReachInternational Native Mobile Application (`apps/mobile`), built with React Native 0.88, Expo SDK 58, TanStack Query, and Vercel Geist design tokens.
 
 ---
 

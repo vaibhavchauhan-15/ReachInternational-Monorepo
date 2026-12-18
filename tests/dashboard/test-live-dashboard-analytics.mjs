@@ -100,14 +100,14 @@ check("apps/web: all 6 chart primitives exist and use Geist CSS variables", () =
   assert.ok(themeSrc.includes("useSyncExternalStore"), "Web chart mount hook must use useSyncExternalStore");
 });
 
-check("apps/web: all 6 role views render live visual charts in responsive 12-col bento grids", () => {
+check("apps/web: all 6 role views render live visual line-graph charts in responsive 12-col bento grids", () => {
   const views = [
     ["super-admin/SuperAdminDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart"]],
-    ["admin/AdminDashboardView.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["manager/ManagerDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "ShiftOutcomesBarChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["supervisor/SupervisorDashboardView.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart", "CoverageRadialGauge"]],
+    ["admin/AdminDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["manager/ManagerDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["supervisor/SupervisorDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart", "CoverageRadialGauge"]],
     ["hr/HRDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["operator/OperatorDashboardView.tsx", ["DailyTrendAreaChart", "ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "CoverageRadialGauge"]],
+    ["operator/OperatorDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "CoverageRadialGauge"]],
   ];
   for (const [rel, expectedCharts] of views) {
     const src = fs.readFileSync(path.join(repoRoot, "apps/web/components/dashboard", rel), "utf8");
@@ -151,11 +151,11 @@ check("apps/mobile: all chart primitives exist, use react-native-svg, zero hex l
 check("apps/mobile: all role cards (6 canonical + Sales + Marketing) render visual charts", () => {
   const cards = [
     ["super-admin/SuperAdminDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart"]],
-    ["admin/AdminDashboardCard.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["manager/ManagerDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "ShiftOutcomesBarChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["supervisor/SupervisorDashboardCard.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart", "CoverageRadialGauge"]],
+    ["admin/AdminDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["manager/ManagerDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["supervisor/SupervisorDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart", "CoverageRadialGauge"]],
     ["hr/HRDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["operator/OperatorDashboardCard.tsx", ["DailyTrendAreaChart", "ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "CoverageRadialGauge"]],
+    ["operator/OperatorDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "CoverageRadialGauge"]],
     ["SalesMarketingDashboardCard.tsx", ["CompositionDonutChart", "HorizontalRankBarChart"]],
   ];
   for (const [rel, expectedCharts] of cards) {
@@ -177,64 +177,89 @@ if (supabaseUrl && serviceKey) {
   const { createClient } = req("@supabase/supabase-js");
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
-  await checkAsync("Dev DB: get_super_admin_dashboard returns live analytics (month[30], byTimeframe[1d/week/month/year], fleetStatus, shiftDurationHistogram[5], topClients, roleDistribution, auditTrend[30], auditCategories)", async () => {
+  await checkAsync("Dev DB: get_super_admin_dashboard returns trimmed UI-only live analytics across 4 timeframes", async () => {
     const { data, error } = await admin.rpc("get_super_admin_dashboard");
     assert.ifError(error);
-    assert.ok(data?.analytics, "Missing analytics");
-    assert.equal(data.analytics.dailyTrend.length, 30);
-    assert.equal(data.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(data.analytics.auditTrend.length, 30);
-    assert.equal(data.analytics.byTimeframe["1d"].dailyTrend.length, 8);
-    assert.equal(data.analytics.byTimeframe.week.dailyTrend.length, 7);
-    assert.equal(data.analytics.byTimeframe.month.dailyTrend.length, 30);
-    assert.equal(data.analytics.byTimeframe.year.dailyTrend.length, 12);
-    assert.ok(Array.isArray(data.analytics.fleetStatus));
-    assert.ok(Array.isArray(data.analytics.topClients));
-    assert.ok(Array.isArray(data.analytics.roleDistribution));
-    assert.ok(Array.isArray(data.analytics.auditCategories));
-    assert.ok(Array.isArray(data.analytics.approvalsBreakdown));
-    assert.ok(Array.isArray(data.analytics.auditSeverity));
-    assert.equal(typeof data.analytics.byTimeframe.month.summary.approvalRatePct, "number");
+    assert.ok(data?.analytics?.byTimeframe, "Missing analytics.byTimeframe");
+    assert.equal(data.analytics.dailyTrend, undefined, "Expected duplicate top-level dailyTrend to be removed");
+    assert.equal(data.analytics.shiftDurationHistogram, undefined, "Expected unused shiftDurationHistogram to be omitted for super_admin");
+    const bt = data.analytics.byTimeframe;
+    assert.equal(bt["1d"].dailyTrend.length, 8);
+    assert.equal(bt.week.dailyTrend.length, 7);
+    assert.equal(bt.month.dailyTrend.length, 30);
+    assert.equal(bt.year.dailyTrend.length, 12);
+    assert.equal(bt.month.auditTrend.length, 30);
+    assert.equal(bt.month.shiftDurationHistogram, undefined);
+    assert.equal(bt.month.auditSeverity, undefined);
+    assert.ok(Array.isArray(bt.month.fleetStatus));
+    assert.ok(Array.isArray(bt.month.topClients));
+    assert.ok(Array.isArray(bt.month.roleDistribution));
+    assert.ok(Array.isArray(bt.month.auditCategories));
+    assert.ok(Array.isArray(bt.month.approvalsBreakdown));
+    assert.equal(typeof data.inactiveUsers, "number");
+    assert.equal(bt.month.summary.totalClients, undefined, "Expected static totalClients omitted from timeframe summary");
+    assert.equal(bt.month.summary.inactiveUsers, undefined, "Expected static inactiveUsers omitted from timeframe summary");
+    assert.equal(typeof bt.month.summary.approvalRatePct, "number");
+    assert.equal(typeof bt.month.summary.criticalAuditEvents, "number");
   });
 
-  await checkAsync("Dev DB: get_admin_dashboard returns live analytics, approvalsBreakdown & all 4 timeframes", async () => {
+  await checkAsync("Dev DB: get_admin_dashboard returns trimmed UI-only live analytics across 4 timeframes", async () => {
     const { data, error } = await admin.rpc("get_admin_dashboard");
     assert.ifError(error);
-    assert.equal(data.analytics.dailyTrend.length, 30);
-    assert.equal(data.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(data.analytics.byTimeframe["1d"].dailyTrend.length, 8);
-    assert.equal(data.analytics.byTimeframe.week.dailyTrend.length, 7);
-    assert.equal(data.analytics.byTimeframe.month.dailyTrend.length, 30);
-    assert.equal(data.analytics.byTimeframe.year.dailyTrend.length, 12);
-    assert.ok(data.analytics.fleetStatus.length >= 1);
-    assert.ok(Array.isArray(data.analytics.approvalsBreakdown));
-    assert.equal(typeof data.analytics.byTimeframe.month.summary.approvalsTotal, "number");
+    const bt = data?.analytics?.byTimeframe;
+    assert.ok(bt, "Missing analytics.byTimeframe");
+    assert.equal(data.analytics.dailyTrend, undefined, "Expected duplicate top-level dailyTrend to be removed");
+    assert.equal(data.operationalKpis?.overlappingLogs, undefined, "Expected dummy overlappingLogs to be removed");
+    assert.equal(data.operationalKpis?.incompleteEntries, undefined, "Expected dummy incompleteEntries to be removed");
+    assert.equal(bt["1d"].dailyTrend.length, 8);
+    assert.equal(bt.week.dailyTrend.length, 7);
+    assert.equal(bt.month.dailyTrend.length, 30);
+    assert.equal(bt.year.dailyTrend.length, 12);
+    assert.equal(bt.month.shiftDurationHistogram.length, 5);
+    assert.ok(bt.month.fleetStatus.length >= 1);
+    assert.ok(Array.isArray(bt.month.approvalsBreakdown));
+    assert.equal(typeof bt.month.summary.approvalsTotal, "number");
   });
 
-  await checkAsync("Dev DB: get_manager_dashboard returns live analytics including meterAgeHistogram, highWearMachines & all 4 timeframes", async () => {
+  await checkAsync("Dev DB: get_manager_dashboard returns trimmed UI-only live analytics across 4 timeframes", async () => {
     const { data, error } = await admin.rpc("get_manager_dashboard");
     assert.ifError(error);
-    assert.equal(data.analytics.dailyTrend.length, 30);
-    assert.equal(data.analytics.meterAgeHistogram.length, 5);
-    assert.equal(data.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(data.analytics.byTimeframe.year.dailyTrend.length, 12);
-    assert.equal(typeof data.analytics.byTimeframe.month.summary.highWearMachines, "number");
-    assert.equal(typeof data.analytics.byTimeframe.month.summary.overtimeHours, "number");
+    const bt = data?.analytics?.byTimeframe;
+    assert.ok(bt, "Missing analytics.byTimeframe");
+    assert.equal(data.analytics.dailyTrend, undefined, "Expected duplicate top-level dailyTrend to be removed");
+    assert.equal(typeof data.totalClients, "number");
+    assert.equal(data.machineUtilization?.active, undefined, "Expected unused machineUtilization.active to be omitted");
+    assert.equal(bt.month.summary.totalClients, undefined, "Expected static totalClients omitted from manager timeframe summary");
+    assert.equal(bt.month.dailyTrend.length, 30);
+    assert.equal(bt.month.meterAgeHistogram.length, 5);
+    assert.equal(bt.month.shiftDurationHistogram.length, 5);
+    assert.equal(bt.year.dailyTrend.length, 12);
+    assert.equal(typeof bt.month.summary.highWearMachines, "number");
+    assert.equal(typeof bt.month.summary.overtimeHours, "number");
   });
 
-  await checkAsync("Dev DB: get_hr_dashboard returns live analytics including documentVerification, payrollStatus, hiringPipeline & all 4 timeframes", async () => {
+  await checkAsync("Dev DB: get_hr_dashboard returns trimmed UI-only live analytics across 4 timeframes", async () => {
     const { data, error } = await admin.rpc("get_hr_dashboard");
     assert.ifError(error);
-    assert.equal(data.analytics.dailyAttendanceTrend.length, 30);
-    assert.equal(data.analytics.profileRequestsBreakdown.length, 3);
-    assert.equal(data.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(data.analytics.byTimeframe["1d"].dailyAttendanceTrend.length, 8);
-    assert.ok(Array.isArray(data.analytics.documentVerification));
-    assert.ok(Array.isArray(data.analytics.payrollStatus));
-    assert.ok(Array.isArray(data.analytics.hiringPipeline));
+    const bt = data?.analytics?.byTimeframe;
+    assert.ok(bt, "Missing analytics.byTimeframe");
+    assert.equal(data.analytics.dailyAttendanceTrend, undefined, "Expected duplicate top-level dailyAttendanceTrend to be removed");
+    assert.equal(data.pendingProfileChanges, undefined, "Expected unused pendingProfileChanges to be omitted");
+    assert.equal(bt["1d"].dailyAttendanceTrend.length, 8);
+    assert.equal(bt.month.dailyAttendanceTrend.length, 30);
+    assert.equal(bt.month.profileRequestsBreakdown, undefined, "Expected unused profileRequestsBreakdown to be omitted");
+    assert.equal(bt.month.shiftDurationHistogram.length, 5);
+    assert.equal(typeof data.inactiveUsers, "number");
+    assert.equal(typeof data.profileCompletePct, "number");
+    assert.equal(bt.month.summary.inactiveUsers, undefined, "Expected static inactiveUsers omitted from HR timeframe summary");
+    assert.equal(bt.month.summary.profileCompletePct, undefined, "Expected static profileCompletePct omitted from HR timeframe summary");
+    assert.equal(bt.month.summary.openRoles, undefined, "Expected static openRoles omitted from HR timeframe summary");
+    assert.ok(Array.isArray(bt.month.documentVerification));
+    assert.ok(Array.isArray(bt.month.payrollStatus));
+    assert.ok(Array.isArray(bt.month.hiringPipeline));
   });
 
-  await checkAsync("Dev DB: get_supervisor_dashboard & get_operator_dashboard return scoped live analytics across all 4 timeframes", async () => {
+  await checkAsync("Dev DB: get_supervisor_dashboard & get_operator_dashboard return scoped trimmed UI-only live analytics", async () => {
     const { data: supUser } = await admin
       .from("users")
       .select("id")
@@ -247,13 +272,20 @@ if (supabaseUrl && serviceKey) {
       p_supervisor_id: supUser.id,
     });
     assert.ifError(supErr);
-    assert.equal(supData.analytics.dailyTrend.length, 30);
-    assert.equal(supData.analytics.shiftCompliance.length, 2);
-    assert.equal(supData.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(supData.analytics.byTimeframe.week.dailyTrend.length, 7);
-    assert.ok(Array.isArray(supData.analytics.fleetStatus));
-    assert.ok(Array.isArray(supData.analytics.topOperators));
-    assert.equal(typeof supData.analytics.byTimeframe.month.summary.agedPending, "number");
+    const supBt = supData?.analytics?.byTimeframe;
+    assert.ok(supBt, "Missing supervisor analytics.byTimeframe");
+    assert.equal(supData.analytics.dailyTrend, undefined);
+    assert.equal(supData.analytics.shiftCompliance, undefined);
+    assert.equal(supBt.month.dailyTrend.length, 30);
+    assert.equal(supBt.month.shiftCompliance, undefined);
+    assert.equal(supBt.month.shiftDurationHistogram.length, 5);
+    assert.equal(supBt.week.dailyTrend.length, 7);
+    assert.ok(Array.isArray(supBt.month.fleetStatus));
+    assert.ok(Array.isArray(supBt.month.topOperators));
+    assert.equal(typeof supData.agedPending, "number");
+    assert.equal(supBt.month.summary.agedPending, undefined, "Expected static agedPending omitted from supervisor timeframe summary");
+    assert.equal(supBt.month.summary.totalOperators, undefined, "Expected static totalOperators omitted from supervisor timeframe summary");
+    assert.equal(typeof supBt.month.summary.agedPending === "undefined" && typeof supData.agedPending === "number", true);
 
     const { data: opUser } = await admin
       .from("users")
@@ -265,14 +297,27 @@ if (supabaseUrl && serviceKey) {
     assert.ok(opUser?.id, "Expected active seeded operator");
     const { data: opData, error: opErr } = await admin.rpc("get_operator_dashboard", {
       p_operator_id: opUser.id,
-      p_include_alerts: true,
+      p_include_alerts: false,
     });
     assert.ifError(opErr);
-    assert.equal(opData.analytics.dailyTrend.length, 30);
-    assert.equal(opData.analytics.shiftDurationHistogram.length, 5);
-    assert.equal(opData.analytics.byTimeframe.year.dailyTrend.length, 12);
-    assert.ok(opData.analytics.todayCoverage);
-    assert.ok(Array.isArray(opData.analytics.shiftMix));
+    const opBt = opData?.analytics?.byTimeframe;
+    assert.ok(opBt, "Missing operator analytics.byTimeframe");
+    assert.deepEqual(opData.alerts, [], "Expected p_include_alerts=false to skip alerts");
+    assert.equal(opData.analytics.dailyTrend, undefined);
+    assert.equal(opData.analytics.shiftDurationHistogram, undefined);
+    assert.equal(opData.analytics.todayCoverage, undefined);
+    assert.equal(opBt.month.dailyTrend.length, 30);
+    assert.equal(opBt.month.shiftDurationHistogram.length, 5);
+    assert.equal(opBt.year.dailyTrend.length, 12);
+    assert.ok(opBt["1d"].coverage);
+    assert.ok(Array.isArray(opBt.month.shiftMix));
+    assert.equal(typeof opData.hasMachine, "boolean");
+    assert.equal(typeof opData.hasClient, "boolean");
+    assert.equal(opData.shift, undefined, "Expected unused shift object to be omitted");
+    assert.equal(opData.operator, undefined, "Expected unused operator object to be omitted");
+    assert.equal(opData.machine, undefined, "Expected unused machine object to be omitted");
+    assert.equal(opData.client, undefined, "Expected unused client object to be omitted");
+    assert.equal(opBt.month.summary.pending7d, undefined, "Expected fixed pending7d omitted from operator timeframe summary");
     assert.equal(typeof opData.analytics.pending7d, "number");
   });
 } else {

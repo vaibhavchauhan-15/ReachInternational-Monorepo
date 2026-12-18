@@ -10,13 +10,13 @@
 
 import React from 'react';
 import { Stack, Redirect } from 'expo-router';
-import { useTheme } from '../../components/ui/ThemeProvider';
+import { useThemeColor } from '../../components/ui/ThemeProvider';
 import { useAuth } from '../../lib/auth/useAuth';
 import { getMobileRoleHomeRoute } from '@reachinternational/permissions';
 import { useNavigationMotion } from '../../lib/motion';
 
 export default function AuthLayout() {
-  const { theme } = useTheme();
+  const canvasColor = useThemeColor('canvas');
   const { session, isLoading, isProfileComplete, role } = useAuth();
   const motion = useNavigationMotion();
 
@@ -32,7 +32,7 @@ export default function AuthLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: theme.colors.canvas },
+        contentStyle: { backgroundColor: canvasColor },
         ...motion.stackDefault,
       }}
     >

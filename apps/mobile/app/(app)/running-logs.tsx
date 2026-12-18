@@ -15,7 +15,7 @@ import {
   EmptyState,
   ErrorState,
   PermissionDeniedView,
-  Button,
+  SegmentedToggle,
   Text,
   FilterToolbar,
   FilterSidebar,
@@ -57,7 +57,26 @@ import {
   MACHINE_CAPABILITIES,
   hasMachineCapability,
 } from '@reachinternational/permissions';
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
+import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 import { haptics } from '../../lib/haptics';
+
+function extractRunningLogSearchFields(log: HourLogRecord) {
+  return [
+    log.machine_code,
+    log.machine?.model,
+    log.machine?.serial_number,
+    log.operator?.full_name,
+    (log.operator as any)?.phone,
+    log.client?.company_name,
+    log.location,
+    log.shift,
+    (log as any).shift_code,
+    log.remarks,
+    (log as any).breakdown_reason,
+    log.log_date,
+  ];
+}
 
 export type { HourLogRecord } from '../../lib/hooks/useOperationsData';
 
@@ -111,27 +130,6 @@ export default function RunningLogsScreen() {
   );
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  if (role && isOperator) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
-        <CollapsibleTopChrome chrome={chrome}>
-          <MobileHeader
-            title="Daily Running Logs"
-            showBack={true}
-            backRoute="/dashboard"
-          />
-        </CollapsibleTopChrome>
-        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
-          <PermissionDeniedView
-            featureName="Daily Running Logs"
-            currentRole={role}
-            requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
-          />
-        </View>
-      </View>
-    );
-  }
-
   // View Mode: 'machine' | 'client' | 'operator'
   const [logsViewMode, setLogsViewMode] = useState<LogsViewMode>('client');
 
@@ -168,7 +166,7 @@ export default function RunningLogsScreen() {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(search);
-    }, 300);
+    }, DEFAULT_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(handler);
   }, [search]);
 
@@ -228,6 +226,8 @@ export default function RunningLogsScreen() {
   const {
     data: rawLogsData,
     isLoading: isLogsLoading,
+    isFetching: isLogsFetching,
+    isPlaceholderData: isLogsPlaceholderData,
     isError: isLogsError,
     error: logsError,
     refetch: refetchLogs,
@@ -277,8 +277,8 @@ export default function RunningLogsScreen() {
     return activeOperators.find((o) => o.id === selectedOperatorId) || activeOperators[0] || null;
   }, [activeOperators, selectedOperatorId]);
 
-  // Filter logs for the active view mode
-  const filteredLogs = useMemo(() => {
+  // Scope-filter logs (view mode, entity, site, month, custom date range) without search delay
+  const scopedLogs = useMemo(() => {
     return logs.filter((log) => {
       // Client view matching
       if (logsViewMode === 'client') {
@@ -320,21 +320,6 @@ export default function RunningLogsScreen() {
         }
       }
 
-      // Free text search matching
-      if (debouncedSearch.trim()) {
-        const q = debouncedSearch.toLowerCase().trim();
-        const matchesMachine =
-          (log.machine_code || '').toLowerCase().includes(q) ||
-          (log.machine?.model || '').toLowerCase().includes(q) ||
-          (log.machine?.serial_number || '').toLowerCase().includes(q);
-        const matchesOperator = (log.operator?.full_name || '').toLowerCase().includes(q);
-        const matchesClient = (log.client?.company_name || '').toLowerCase().includes(q);
-        const matchesRemarks = (log.remarks || '').toLowerCase().includes(q);
-        if (!matchesMachine && !matchesOperator && !matchesClient && !matchesRemarks) {
-          return false;
-        }
-      }
-
       return true;
     });
   }, [
@@ -348,8 +333,25 @@ export default function RunningLogsScreen() {
     selectedMonth,
     customStartDate,
     customEndDate,
-    debouncedSearch,
   ]);
+
+  const logsFilterScopeKey = `${logsViewMode}:${selectedClientId}:${selectedSiteLocation}:${selectedClientMachineId}:${selectedMachineId}:${selectedOperatorId}:${selectedMonth}:${customStartDate}:${customEndDate}`;
+
+  const hybridLogsSearch = useHybridSearch<HourLogRecord>({
+    searchQuery: search,
+    committedQuery: debouncedSearch,
+    baseItems: scopedLogs,
+    filterKey: logsFilterScopeKey,
+    serverItems: debouncedSearch.trim() ? scopedLogs : null,
+    isPlaceholderData: isLogsPlaceholderData,
+    isFetching: isLogsLoading || isLogsFetching,
+    extractSearchFields: extractRunningLogSearchFields,
+    getId: (l) => l.id,
+  });
+
+  const filteredLogs = hybridLogsSearch.displayItems;
+  const showLogsSkeleton =
+    (isLogsLoading && filteredLogs.length === 0) || hybridLogsSearch.isAwaitingServerFirstHit;
 
   // Conflict Logs
   const pendingConflicts = useMemo(() => {
@@ -604,6 +606,7 @@ export default function RunningLogsScreen() {
     }
     if (selectedMonth !== getCurrentMonthValue()) count += 1;
     if (sortBy !== 'date_desc') count += 1;
+    if (search.trim() !== '') count += 1;
     return count;
   }, [
     logsViewMode,
@@ -617,6 +620,7 @@ export default function RunningLogsScreen() {
     activeOperators,
     selectedMonth,
     sortBy,
+    search,
   ]);
 
   const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
@@ -670,6 +674,27 @@ export default function RunningLogsScreen() {
     sortBy,
   ]);
 
+  if (role && isOperator) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+        <CollapsibleTopChrome chrome={chrome}>
+          <MobileHeader
+            title="Daily Running Logs"
+            showBack={true}
+            backRoute="/dashboard"
+          />
+        </CollapsibleTopChrome>
+        <View style={[styles.container, { paddingTop: chrome.topInset }]}>
+          <PermissionDeniedView
+            featureName="Daily Running Logs"
+            currentRole={role}
+            requiredRoles={['super_admin', 'admin', 'manager', 'supervisor']}
+          />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
 
@@ -685,54 +710,24 @@ export default function RunningLogsScreen() {
           actions={headerActions}
         />
 
-        {/* 2. Top Navbar: Static View Mode Buttons (Clients | Machine | Operator) */}
+        {/* 2. Top Navbar: Sliding Pill Segmented Toggle (Machine | Clients | Operator) */}
         <View style={[styles.segmentedToggleWrapper, { backgroundColor: theme.colors.canvas }]}>
-          <View style={[styles.tabButtonGroup, isWide && styles.segmentedToggleInnerWide]}>
-            <Button
-              variant={logsViewMode === 'client' ? 'primary' : 'outline'}
-              size="md"
-              shape="rounded"
-              style={styles.tabOptionBtn}
-              onPress={() => {
+          <View style={[styles.segmentedToggleInner, isWide && styles.segmentedToggleInnerWide]}>
+            <SegmentedToggle<LogsViewMode>
+              value={logsViewMode}
+              onChange={(mode) => {
                 chrome.reset();
-                setLogsViewMode('client');
+                setLogsViewMode(mode);
               }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: logsViewMode === 'client' }}
-              haptic="select"
-            >
-              Clients
-            </Button>
-            <Button
-              variant={logsViewMode === 'machine' ? 'primary' : 'outline'}
+              options={[
+                { id: 'machine', label: 'Machine' },
+                { id: 'client', label: 'Clients' },
+                { id: 'operator', label: 'Operator' },
+              ]}
               size="md"
-              shape="rounded"
-              style={styles.tabOptionBtn}
-              onPress={() => {
-                chrome.reset();
-                setLogsViewMode('machine');
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: logsViewMode === 'machine' }}
-              haptic="select"
-            >
-              Machine
-            </Button>
-            <Button
-              variant={logsViewMode === 'operator' ? 'primary' : 'outline'}
-              size="md"
-              shape="rounded"
-              style={styles.tabOptionBtn}
-              onPress={() => {
-                chrome.reset();
-                setLogsViewMode('operator');
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: logsViewMode === 'operator' }}
-              haptic="select"
-            >
-              Operator
-            </Button>
+              tone="ink"
+              fullWidth
+            />
           </View>
         </View>
       </CollapsibleTopChrome>
@@ -763,6 +758,7 @@ export default function RunningLogsScreen() {
           activeFilterCount={activeFilterCount}
           activeFilters={activeFilterChips}
           onResetFilters={handleResetFilters}
+          isLoading={hybridLogsSearch.isSyncing}
           showFilterToggle
           isFilterOpen={filterPanelOpen}
           onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
@@ -952,15 +948,15 @@ export default function RunningLogsScreen() {
         )}
 
         {/* View Mode Content Feeds */}
-        {isLogsLoading && logs.length === 0 ? (
+        {showLogsSkeleton ? (
           <OperationLogListSkeleton count={4} />
-        ) : (isLogsError || isMasterError) && logs.length === 0 ? (
+        ) : (isLogsError || isMasterError) && filteredLogs.length === 0 ? (
           <ErrorState
             error={logsError || masterError}
             onRetry={onRefresh}
             actionLabel="Retry Loading Logs"
           />
-        ) : logs.length === 0 ? (
+        ) : logs.length === 0 && !search.trim() ? (
           <EmptyState
             title="No Running Logs Found"
             description="No running hour logs have been recorded in the platform."
@@ -985,14 +981,13 @@ export default function RunningLogsScreen() {
                     style={[
                       styles.quietEmptyCard,
                       {
-                        backgroundColor: theme.colors.canvasElevated,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: theme.colors.hairlineSoft,
                       },
                     ]}
                   >
                     <Text variant="body" weight="medium" style={{ color: theme.colors.mute, textAlign: 'center' }}>
-                      {debouncedSearch.trim()
-                        ? `No daily running hour logs matched "${debouncedSearch.trim()}".`
+                      {search.trim()
+                        ? `No daily running hour logs matched "${search.trim()}".`
                         : 'No daily running hour logs found matching active filters.'}
                     </Text>
                   </View>
@@ -1013,7 +1008,7 @@ export default function RunningLogsScreen() {
                           key={log.id}
                           log={log}
                           logsViewMode="client"
-                          searchTerm={debouncedSearch}
+                          searchTerm={search}
                           onOpenConflictModal={handleOpenConflictModal}
                           isLast={idx === group.logs.length - 1}
                         />
@@ -1046,14 +1041,13 @@ export default function RunningLogsScreen() {
                     style={[
                       styles.quietEmptyCard,
                       {
-                        backgroundColor: theme.colors.canvasElevated,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: theme.colors.hairlineSoft,
                       },
                     ]}
                   >
                     <Text variant="body" weight="medium" style={{ color: theme.colors.mute, textAlign: 'center' }}>
-                      {debouncedSearch.trim()
-                        ? `No daily running hour logs matched "${debouncedSearch.trim()}".`
+                      {search.trim()
+                        ? `No daily running hour logs matched "${search.trim()}".`
                         : 'No daily running hour logs found matching active filters.'}
                     </Text>
                   </View>
@@ -1063,7 +1057,7 @@ export default function RunningLogsScreen() {
                       key={log.id}
                       log={log}
                       logsViewMode="machine"
-                      searchTerm={debouncedSearch}
+                      searchTerm={search}
                       onOpenConflictModal={handleOpenConflictModal}
                       isLast={idx === sortedLogs.length - 1}
                     />
@@ -1089,14 +1083,13 @@ export default function RunningLogsScreen() {
                     style={[
                       styles.quietEmptyCard,
                       {
-                        backgroundColor: theme.colors.canvasElevated,
-                        borderColor: theme.colors.hairline,
+                        backgroundColor: theme.colors.hairlineSoft,
                       },
                     ]}
                   >
                     <Text variant="body" weight="medium" style={{ color: theme.colors.mute, textAlign: 'center' }}>
-                      {debouncedSearch.trim()
-                        ? `No daily running hour logs matched "${debouncedSearch.trim()}".`
+                      {search.trim()
+                        ? `No daily running hour logs matched "${search.trim()}".`
                         : 'No daily running hour logs found matching active filters.'}
                     </Text>
                   </View>
@@ -1106,7 +1099,7 @@ export default function RunningLogsScreen() {
                       key={log.id}
                       log={log}
                       logsViewMode="operator"
-                      searchTerm={debouncedSearch}
+                      searchTerm={search}
                       onOpenConflictModal={handleOpenConflictModal}
                       isLast={idx === sortedLogs.length - 1}
                     />
@@ -1227,16 +1220,6 @@ const styles = StyleSheet.create({
   segmentedToggleInnerWide: {
     maxWidth: 420,
   },
-  tabButtonGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    width: '100%',
-  },
-  tabOptionBtn: {
-    flex: 1,
-    minHeight: 44,
-  },
   resultsCountRow: {
     paddingHorizontal: 2,
     marginBottom: spacingNumeric.sm,
@@ -1264,7 +1247,6 @@ const styles = StyleSheet.create({
   quietEmptyCard: {
     padding: spacingNumeric.lg,
     borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: spacingNumeric.sm,

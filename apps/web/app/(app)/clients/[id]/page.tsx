@@ -1,6 +1,6 @@
+import { Suspense } from "react";
 import { Metadata } from "next";
-import Link from "next/link";
-import { redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import {
   resolveClientId,
@@ -19,12 +19,22 @@ import {
   checkSupervisorClientAccess,
 } from "@/lib/data/clients";
 import { INDIAN_STATES } from "@reachinternational/utils";
-import { EmptyState } from "@/components/ui";
 import { ClientDetailClient } from "@/components/clients/ClientDetailClient";
+import ClientDetailLoading from "./loading";
 
 export async function generateMetadata(props: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
+  const currentUser = await getCurrentUser();
+  if (
+    !currentUser ||
+    !["super_admin", "admin", "manager", "supervisor", "sales"].includes(currentUser.role)
+  ) {
+    return {
+      title: "Client Profile | ReachInternational CRM",
+    };
+  }
+
   const { id: rawId } = await props.params;
   const clientId = await resolveClientId(decodeURIComponent(rawId));
   if (!clientId) {
@@ -32,10 +42,25 @@ export async function generateMetadata(props: {
       title: "Client Not Found | ReachInternational CRM",
     };
   }
+
+  if (currentUser.role === "supervisor") {
+    const hasAccess = await checkSupervisorClientAccess(clientId, currentUser.id);
+    if (!hasAccess) {
+      return {
+        title: "Access Denied | ReachInternational CRM",
+      };
+    }
+  }
+
   const detail = await getClientDetail(clientId);
-  const companyName = detail.client?.company_name || detail.client?.code || "Client";
+  if (!detail.client) {
+    return {
+      title: "Client Not Found | ReachInternational CRM",
+    };
+  }
+  const companyName = detail.client.company_name || detail.client.code || "Client";
   return {
-    title: `${companyName} (${detail.client?.code || ""}) | Client Profile | ReachInternational CRM`,
+    title: `${companyName} (${detail.client.code || ""}) | Client Profile | ReachInternational CRM`,
     description: `Detailed operational overview, deployed fleet machinery, operator assignments, and shift running logs for ${companyName}.`,
   };
 }
@@ -47,56 +72,53 @@ export default async function ClientDetailPage(props: {
   if (!user) {
     redirect("/login");
   }
-  await requireRole("super_admin", "admin", "manager", "supervisor");
+  await requireRole("super_admin", "admin", "manager", "supervisor", "sales");
 
   const { id: rawId } = await props.params;
   const clientId = await resolveClientId(decodeURIComponent(rawId));
 
   if (!clientId) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Client Account Not Found"
-          description="The requested client identifier doesn't exist, has been removed, or you don't have permission to view it."
-          action={
-            <Link
-              href="/clients"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to Client Directory
-            </Link>
-          }
-        />
-      </div>
-    );
+    notFound();
   }
 
   // Enforce supervisor client-level assignment authorization
   if (user.role === "supervisor") {
     const hasAccess = await checkSupervisorClientAccess(clientId, user.id);
     if (!hasAccess) {
-      return (
-        <div className="py-16 max-w-xl mx-auto px-4">
-          <EmptyState
-            title="Access Restricted"
-            description="You are not assigned as a supervisor for this client. Contact an administrator to request access."
-            action={
-              <Link
-                href="/clients"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-on-primary)] text-xs font-semibold hover:opacity-90 transition-opacity"
-              >
-                Back to Client Directory
-              </Link>
-            }
-          />
-        </div>
-      );
+      forbidden();
     }
   }
 
-  // High-performance concurrent queries: all light section lookups in parallel
+  // Verify base client existence before streaming so HTTP 404/403 status codes remain exact
+  const detailRes = await getClientDetail(clientId, { includeMachines: false });
+  if (!detailRes.client) {
+    notFound();
+  }
+
+  return (
+    <Suspense fallback={<ClientDetailLoading />}>
+      <ClientDetailContent
+        clientId={clientId}
+        client={detailRes.client}
+        userRole={user.role}
+        userId={user.id}
+      />
+    </Suspense>
+  );
+}
+
+async function ClientDetailContent({
+  clientId,
+  client,
+  userRole,
+  userId,
+}: {
+  clientId: string;
+  client: NonNullable<Awaited<ReturnType<typeof getClientDetail>>["client"]>;
+  userRole: string;
+  userId: string;
+}) {
   const [
-    detailRes,
     locationData,
     summaryData,
     machines,
@@ -109,7 +131,6 @@ export default async function ClientDetailPage(props: {
     supervisors,
     clientOperators,
   ] = await Promise.all([
-    getClientDetail(clientId, { includeMachines: false }),
     getClientDetailLocation(clientId),
     getClientSummary(clientId),
     getClientMachines(clientId),
@@ -123,28 +144,9 @@ export default async function ClientDetailPage(props: {
     getClientOperators(clientId),
   ]);
 
-  if (!detailRes.client) {
-    return (
-      <div className="py-16 max-w-xl mx-auto px-4">
-        <EmptyState
-          title="Client Account Not Found"
-          description="The requested client identifier doesn't exist, has been removed, or you don't have permission to view it."
-          action={
-            <Link
-              href="/clients"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold hover:opacity-90 transition-opacity"
-            >
-              Back to Client Directory
-            </Link>
-          }
-        />
-      </div>
-    );
-  }
-
   return (
     <ClientDetailClient
-      client={detailRes.client}
+      client={client}
       locationData={locationData}
       summaryData={summaryData}
       initialMachines={machines}
@@ -157,8 +159,8 @@ export default async function ClientDetailPage(props: {
       initialSupervisors={supervisors}
       initialOperators={clientOperators}
       states={[...INDIAN_STATES]}
-      currentUserRole={user.role}
-      currentUserId={user.id}
+      currentUserRole={userRole}
+      currentUserId={userId}
     />
   );
 }

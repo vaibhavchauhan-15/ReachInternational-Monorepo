@@ -1,4 +1,4 @@
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import type {
   HiringSummary,
   JobDepartment,
@@ -9,7 +9,7 @@ import type {
   ApplicationStatus,
 } from '@reachinternational/types';
 import { JobPostingInputSchema, type JobPostingInput } from '@reachinternational/validation';
-import { slugify } from '@reachinternational/utils';
+import { buildSmartSearchTokenClauses, sanitizeSearchInput, slugify } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 const PAGE_SIZE = 20;
@@ -137,7 +137,7 @@ export const APPLICATION_TRANSITIONS: Readonly<Record<ApplicationStatus, readonl
 };
 
 function sanitizeSearch(input: string): string {
-  return (input || '').trim().replace(/[,()"\\]/g, '');
+  return sanitizeSearchInput(input);
 }
 
 export function useHiringSummary(enabled: boolean) {
@@ -200,6 +200,7 @@ export interface JobPageResult {
   items: JobPostingListItem[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export type JobSortOption = 'newest' | 'title_asc' | 'openings_desc' | 'closing_asc';
@@ -224,6 +225,7 @@ export function useHiringJobsInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -248,9 +250,12 @@ export function useHiringJobsInfinite({
         }
       }
       if (cleanSearch) {
-        query = query.or(
-          `title.ilike.%${cleanSearch}%,job_code.ilike.%${cleanSearch}%,city.ilike.%${cleanSearch}%`
-        );
+        const clauses = buildSmartSearchTokenClauses(cleanSearch, ['title', 'job_code', 'city'], {
+          prefixColumns: ['title', 'job_code'],
+        });
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       if (sortBy === 'title_asc') {
@@ -279,6 +284,7 @@ export function useHiringJobsInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });
@@ -316,6 +322,7 @@ export interface ApplicationPageResult {
   items: JobApplication[];
   total: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 export type ApplicationSortOption = 'newest' | 'oldest' | 'rating_desc';
@@ -342,6 +349,7 @@ export function useHiringApplicationsInfinite({
     enabled,
     initialPageParam: 1,
     staleTime: 15_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,
@@ -369,9 +377,14 @@ export function useHiringApplicationsInfinite({
         }
       }
       if (cleanSearch) {
-        query = query.or(
-          `full_name.ilike.%${cleanSearch}%,email.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%,application_code.ilike.%${cleanSearch}%,current_city.ilike.%${cleanSearch}%`
+        const clauses = buildSmartSearchTokenClauses(
+          cleanSearch,
+          ['full_name', 'email', 'phone', 'application_code', 'current_city'],
+          { prefixColumns: ['full_name', 'application_code'] }
         );
+        for (const clause of clauses) {
+          query = query.or(clause);
+        }
       }
 
       if (sortBy === 'oldest') {
@@ -400,6 +413,7 @@ export function useHiringApplicationsInfinite({
         items,
         total,
         hasMore: from + items.length < total,
+        searchQuery: cleanSearch,
       };
     },
   });
@@ -502,6 +516,7 @@ export function useSaveJobMutation() {
     },
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['hiring'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       if (vars.existingId) {
         queryClient.invalidateQueries({ queryKey: ['hiring', 'job', vars.existingId] });
       }
@@ -555,6 +570,7 @@ export function useJobStatusMutation() {
     },
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['hiring'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['hiring', 'job', vars.id] });
     },
   });
@@ -580,6 +596,7 @@ export function useDeleteJobMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hiring'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -635,13 +652,14 @@ export function useUpdateApplicationMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hiring'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
 
 export async function getApplicationResumeSignedUrl(resumePath: string): Promise<string> {
   const { data, error } = await supabase.storage
-    .from('resumes')
+    .from('career_resumes')
     .createSignedUrl(resumePath, 120);
   if (error || !data?.signedUrl) {
     throw new Error(error?.message || 'Unable to generate resume link');

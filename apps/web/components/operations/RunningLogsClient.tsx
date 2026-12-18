@@ -98,6 +98,7 @@ export function RunningLogsClient(props: RunningLogsClientProps) {
     <div className="w-full flex flex-col gap-4 sm:gap-6">
       <OperationsHeader
         title="Daily Running Logs"
+        breadcrumbs={[{ label: "Running Logs" }]}
         onOpenPrintModal={handleOpenPrintModal}
         onImportLogsheet={canImport ? handleImportLogsheet : undefined}
       />

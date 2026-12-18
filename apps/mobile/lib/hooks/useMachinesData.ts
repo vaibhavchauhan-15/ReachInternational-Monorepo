@@ -23,7 +23,7 @@ import {
 } from '@reachinternational/permissions';
 import { supabase } from '../supabase';
 import { notifyMachineDeleted } from '../notifications';
-import { isAbortError } from '@reachinternational/utils';
+import { buildSmartSearchTokenClauses, isAbortError } from '@reachinternational/utils';
 
 // Bounded module-level cache for hydrated user entities (supervisors/operators) across chunk boundaries
 const MAX_KNOWN_USERS = 500;
@@ -266,6 +266,7 @@ export interface MachinePageChunk {
   totalCount: number;
   page: number;
   hasMore: boolean;
+  searchQuery?: string;
 }
 
 /**
@@ -379,11 +380,15 @@ export function useMachinesInfiniteQuery({
           }
         }
 
-        // Full-fleet search across trigram-indexed columns (machine_id, model, serial_number)
+        // Full-fleet search across trigram-indexed columns with 1-char prefix fast path and multi-token AND
         if (trimmedSearch) {
-          const s = trimmedSearch.replace(/[,()"\\]/g, '').trim();
-          if (s) {
-            query = query.or(`machine_id.ilike.%${s}%,model.ilike.%${s}%,serial_number.ilike.%${s}%`);
+          const clauses = buildSmartSearchTokenClauses(
+            trimmedSearch,
+            ['machine_id', 'machine_name', 'model', 'serial_number', 'manufacturer', 'city', 'state'],
+            { prefixColumns: ['machine_id', 'model', 'serial_number'] }
+          );
+          for (const clause of clauses) {
+            query = query.or(clause);
           }
         }
 
@@ -442,7 +447,7 @@ export function useMachinesInfiniteQuery({
 
         if (error) {
           if (isAbortError(error, signal)) {
-            return { machines: [], totalCount: 0, page, hasMore: false };
+            return { machines: [], totalCount: 0, page, hasMore: false, searchQuery: trimmedSearch };
           }
           throw new Error(error.message || 'Failed to fetch fleet machines');
         }
@@ -524,10 +529,11 @@ export function useMachinesInfiniteQuery({
           totalCount,
           page,
           hasMore,
+          searchQuery: trimmedSearch,
         };
       } catch (err: any) {
         if (isAbortError(err, signal)) {
-          return { machines: [], totalCount: 0, page, hasMore: false };
+          return { machines: [], totalCount: 0, page, hasMore: false, searchQuery: trimmedSearch };
         }
         throw err;
       }
@@ -699,6 +705,9 @@ export function useMachinesData({
     const tasks: Array<Promise<unknown>> = [
       queryClient.invalidateQueries({ queryKey: ['machines', 'infinite'] }),
       queryClient.invalidateQueries({ queryKey: ['machines', 'operator'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] }),
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] }),
     ];
     if (canViewFleet) {
       tasks.push(queryClient.invalidateQueries({ queryKey: ['machines', 'kpis'] }));
@@ -708,6 +717,9 @@ export function useMachinesData({
 
   /** Refreshes KPIs only (list rows are patched optimistically). */
   const invalidateMachineKPIs = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+    queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
     if (!canViewFleet) return Promise.resolve();
     return queryClient.invalidateQueries({ queryKey: ['machines', 'kpis'] });
   }, [canViewFleet, queryClient]);
@@ -781,6 +793,8 @@ export function useMachinesData({
     isKPIsLoading: canViewFleet ? kpisQuery.isLoading : false,
     isLoading,
     isFetching,
+    isPlaceholderData: operatorView ? operatorQuery.isPlaceholderData : infiniteQuery.isPlaceholderData,
+    resolvedSearchQuery: operatorView ? '' : (infiniteQuery.data?.pages?.[0]?.searchQuery ?? ''),
     isFetchingNextPage: operatorView ? false : infiniteQuery.isFetchingNextPage,
     hasNextPage: operatorView ? false : Boolean(infiniteQuery.hasNextPage),
     fetchNextPage: operatorView ? noop : infiniteQuery.fetchNextPage,

@@ -4,7 +4,6 @@ import { useState, useMemo, useTransition, useEffect, useRef, lazy, Suspense } f
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  AnimatedChevronLeft,
   AnimatedEdit,
   AnimatedTrash,
   AnimatedLoader,
@@ -29,6 +28,7 @@ import {
 import { motion } from "framer-motion";
 import {
   Badge,
+  Breadcrumb,
   Button,
   Card,
   FadeIn,
@@ -416,17 +416,13 @@ export function MachineClientView({
     <div className="flex flex-col gap-4 sm:gap-5 pb-20 md:pb-8 max-w-7xl mx-auto px-2 sm:px-4 md:px-6 w-full">
 
       {/* ═══════════ BREADCRUMB ═══════════ */}
-      <FadeIn className="hidden sm:flex items-center justify-between">
-        <Link
-          href="/machines"
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] transition-colors group py-1"
-        >
-          <motion.div whileTap={{ scale: 0.85 }} className="flex items-center">
-            <AnimatedChevronLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
-            <span>Back to Machines</span>
-          </motion.div>
-        </Link>
-      </FadeIn>
+      <Breadcrumb
+        items={[
+          { label: "Machines", href: "/machines" },
+          { label: machineTitle },
+        ]}
+        homeHref="/dashboard"
+      />
 
       {/* ═══════════ STATIC HEADER & NAVIGATION ZONE ═══════════ */}
       <div className="relative w-full flex flex-col gap-2.5 sm:gap-3">

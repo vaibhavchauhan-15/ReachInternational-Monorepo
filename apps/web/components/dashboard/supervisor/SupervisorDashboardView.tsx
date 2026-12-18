@@ -11,7 +11,7 @@ import {
 } from "../shared";
 import {
   ChartCard,
-  ShiftOutcomesBarChart,
+  DailyTrendAreaChart,
   CompositionDonutChart,
   DistributionHistogramChart,
   HorizontalRankBarChart,
@@ -32,17 +32,19 @@ export async function SupervisorDashboardView({
   const pending = data?.todayLogs?.pending ?? 0;
   const assignedMachines = data?.assignedMachines ?? 0;
   const assignedOperators = data?.assignedOperators ?? 0;
+  const agedPending = data?.agedPending ?? 0;
   const breakdowns = data?.breakdowns ?? 0;
   const overtimeEntries = data?.overtimeEntries ?? 0;
   const alerts = data?.alerts ?? [];
   const analytics = data?.analytics;
 
-  const dailyTrend = analytics?.dailyTrend ?? [];
-  const shiftHistogram = analytics?.shiftDurationHistogram ?? [];
-  const topMachines = analytics?.topMachines ?? [];
-  const fleetStatus = analytics?.fleetStatus ?? [];
-  const topOperators = analytics?.topOperators ?? [];
   const byTf = analytics?.byTimeframe;
+  const monthSlice = byTf?.month;
+  const dailyTrend = monthSlice?.dailyTrend ?? analytics?.dailyTrend ?? [];
+  const shiftHistogram = monthSlice?.shiftDurationHistogram ?? analytics?.shiftDurationHistogram ?? [];
+  const topMachines = monthSlice?.topMachines ?? analytics?.topMachines ?? [];
+  const fleetStatus = monthSlice?.fleetStatus ?? analytics?.fleetStatus ?? [];
+  const topOperators = monthSlice?.topOperators ?? analytics?.topOperators ?? [];
 
   const dailyTrendByTf = pickTimeframeField(byTf, "dailyTrend");
   const shiftHistByTf = pickTimeframeField(byTf, "shiftDurationHistogram");
@@ -79,17 +81,17 @@ export async function SupervisorDashboardView({
 
   const complianceGaugeByTf = mapTimeframeEntries(byTf, (s, _tf, meta) => ({
     completed: s.summary.submitted,
-    total: s.summary.totalOperators,
+    total: s.summary.totalOperators ?? assignedOperators,
     label:
       s.summary.pending > 0
         ? `${s.summary.pending} Operator(s) Inactive (${meta.shortLabel})`
         : `100% Active (${meta.shortLabel})`,
-    sublabel: `Monitoring ${assignedMachines} machine(s) and ${s.summary.totalOperators} field operator(s).`,
+    sublabel: `Monitoring ${assignedMachines} machine(s) and ${s.summary.totalOperators ?? assignedOperators} field operator(s).`,
     tone: s.summary.pending > 0 ? ("warning" as const) : ("success" as const),
   }));
 
   const complianceKpiByTf = mapTimeframeEntries(byTf, (s) => ({
-    value: `${s.summary.submitted}/${s.summary.totalOperators}`,
+    value: `${s.summary.submitted}/${s.summary.totalOperators ?? assignedOperators}`,
     unit: "Ops",
     badges: [
       {
@@ -104,8 +106,8 @@ export async function SupervisorDashboardView({
       },
       {
         label: "Aged ≥3d",
-        value: s.summary.agedPending ?? 0,
-        tone: (s.summary.agedPending ?? 0) > 0 ? ("error" as const) : ("success" as const),
+        value: s.summary.agedPending ?? agedPending,
+        tone: (s.summary.agedPending ?? agedPending) > 0 ? ("error" as const) : ("success" as const),
       },
     ],
   }));
@@ -154,7 +156,7 @@ export async function SupervisorDashboardView({
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 lg:gap-4">
-          {/* 1. Stacked Bar Chart: Team Entries & Breakdown Incidents */}
+          {/* 1. Dual-Line Chart: Team Entries & Breakdown Incidents */}
           <ChartCard
             title="Team Entries & Breakdown Incidents"
             total={monthSummary?.logs ?? 0}
@@ -182,7 +184,7 @@ export async function SupervisorDashboardView({
             ]}
             className="md:col-span-2 lg:col-span-7"
           >
-            <ShiftOutcomesBarChart data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
+            <DailyTrendAreaChart mode="outcomes" data={dailyTrend} byTimeframe={dailyTrendByTf} height={176} />
           </ChartCard>
 
           {/* 2. Coverage Ring: Team Log Compliance */}
@@ -203,8 +205,8 @@ export async function SupervisorDashboardView({
               },
               {
                 label: "Aged ≥3d",
-                value: daySummary?.agedPending ?? 0,
-                tone: (daySummary?.agedPending ?? 0) > 0 ? "error" : "success",
+                value: daySummary?.agedPending ?? agedPending,
+                tone: (daySummary?.agedPending ?? agedPending) > 0 ? "error" : "success",
               },
             ]}
             className="md:col-span-2 lg:col-span-5"

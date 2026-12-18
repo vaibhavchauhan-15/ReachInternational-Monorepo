@@ -502,16 +502,31 @@ function getSearchableFields(row: OperationsRosterRow): Array<string | null | un
 }
 
 /**
- * Diacritic-insensitive substring match against the canonical search field list.
- * An empty/normalized-empty query matches every row.
+ * Diacritic-insensitive multi-token substring match against the canonical search field list.
+ * Every space-separated token must match across the row's searchable fields (AND-across-tokens),
+ * including normalized digit-only matching for phone numbers. An empty query matches every row.
  */
 export function matchesSearch(row: OperationsRosterRow, normalizedQuery?: string | null): boolean {
   const query = normalizeRosterSearchQuery(normalizedQuery);
   if (!query) return true;
-  return getSearchableFields(row).some((value) => {
-    const text = cleanText(value);
-    if (!text) return false;
-    return foldText(text).includes(query);
+  const tokens = query.split(' ').filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  const foldedFields = getSearchableFields(row)
+    .map((v) => cleanText(v))
+    .filter((v): v is string => Boolean(v))
+    .flatMap((text) => {
+      const folded = foldText(text);
+      const digits = text.replace(/\D/g, '');
+      return digits.length >= 2 && digits !== folded ? [folded, digits] : [folded];
+    });
+
+  if (foldedFields.length === 0) return false;
+  return tokens.every((tok) => {
+    const tokDigits = tok.replace(/\D/g, '');
+    return foldedFields.some(
+      (field) => field.includes(tok) || (tokDigits.length >= 2 && field.includes(tokDigits))
+    );
   });
 }
 
@@ -609,13 +624,48 @@ function normalizeShiftFilter(shift?: string | null): string | null {
   return cleaned.replace(/^shift\s*/i, '').toUpperCase() || null;
 }
 
+/**
+ * Returns true when the row's machine is currently in breakdown (`health_status === 'breakdown'`).
+ */
+export function isRosterRowBreakdown(row: OperationsRosterRow): boolean {
+  return getHealthStatus(row) === 'breakdown';
+}
+
+/**
+ * Returns true when the row's machine is under maintenance (`under_maintenance` on
+ * `machine_health_status` or `machine_status`) and not already superseded by breakdown.
+ */
+export function isRosterRowMaintenance(row: OperationsRosterRow): boolean {
+  if (isRosterRowBreakdown(row)) return false;
+  return (
+    getHealthStatus(row) === 'under_maintenance' ||
+    getMachineStatus(row) === 'under_maintenance'
+  );
+}
+
+/**
+ * Resolves the single authoritative display & filter status for a roster row,
+ * matching StatusBadge precedence across Web, Native Mobile, and Postgres RPCs:
+ * `entered` > `breakdown` > `maintenance` > `unassigned` > `pending`.
+ */
+export function getEffectiveOperationsStatus(row: OperationsRosterRow): OperationsStatus {
+  const entryStatus = getEntryStatus(row);
+  if (entryStatus === 'entered') return 'entered';
+  if (isRosterRowBreakdown(row)) return 'breakdown';
+  if (isRosterRowMaintenance(row)) return 'maintenance';
+  if (entryStatus === 'unassigned') return 'unassigned';
+  return 'pending';
+}
+
 function matchesStatusFilter(row: OperationsRosterRow, status: OperationsStatus | null): boolean {
   if (!status) return true;
-  if (status === 'breakdown') return getHealthStatus(row) === 'breakdown';
-  if (status === 'maintenance') {
-    return getHealthStatus(row) === 'under_maintenance' || getMachineStatus(row) === 'under_maintenance';
-  }
-  return getEntryStatus(row) === status;
+  const isBreakdown = isRosterRowBreakdown(row);
+  const isMaintenance = isRosterRowMaintenance(row);
+  if (status === 'breakdown') return isBreakdown;
+  if (status === 'maintenance') return isMaintenance;
+  const entryStatus = getEntryStatus(row);
+  if (status === 'entered') return entryStatus === 'entered';
+  return entryStatus === status && !isBreakdown && !isMaintenance;
 }
 
 function matchesClientFilter(row: OperationsRosterRow, clientId: string | null): boolean {
@@ -793,9 +843,9 @@ export function sortRoster<T extends OperationsRosterRow>(
 /**
  * Counts roster rows by the canonical status vocabulary.
  *
- * `entered` / `pending` / `unassigned` are exclusive row statuses;
- * `breakdown` / `maintenance` are machine-health overlays and may overlap them
- * (exactly like the Web and Native KPI strips).
+ * `entered` counts rows with a submitted log; `breakdown` / `maintenance` are
+ * machine-health states that take precedence over unlogged `pending` / `unassigned`
+ * slots (matching StatusBadge, Postgres RPCs, and Web/Native KPI strips).
  */
 export function summarizeRoster<T extends OperationsRosterRow>(
   rows: readonly T[] | null | undefined
@@ -814,11 +864,17 @@ export function summarizeRoster<T extends OperationsRosterRow>(
   if (Array.isArray(rows)) {
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue;
-      byStatus[getEntryStatus(row)] += 1;
-      if (getHealthStatus(row) === 'breakdown') byStatus.breakdown += 1;
-      if (getHealthStatus(row) === 'under_maintenance' || getMachineStatus(row) === 'under_maintenance') {
-        byStatus.maintenance += 1;
+      const entryStatus = getEntryStatus(row);
+      const isBreakdown = isRosterRowBreakdown(row);
+      const isMaintenance = isRosterRowMaintenance(row);
+
+      if (entryStatus === 'entered') {
+        byStatus.entered += 1;
+      } else if (!isBreakdown && !isMaintenance) {
+        byStatus[entryStatus] += 1;
       }
+      if (isBreakdown) byStatus.breakdown += 1;
+      if (isMaintenance) byStatus.maintenance += 1;
       const machineId = cleanText(row.machine_id);
       if (machineId) machines.add(machineId);
       const operatorId = cleanText(row.operator_id);

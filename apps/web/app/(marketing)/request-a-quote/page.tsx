@@ -8,10 +8,9 @@ import {
   Truck,
   Headphones,
   CheckCircle2,
-  ChevronRight,
   HelpCircle,
 } from "lucide-react";
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 
 export const revalidate = 3600; // 1 hour ISR
 
@@ -41,20 +40,7 @@ export const metadata: Metadata = {
   },
 };
 
-interface RequestQuotePageProps {
-  searchParams: Promise<{
-    equipment?: string;
-    category?: string;
-    type?: "rental" | "purchase";
-  }>;
-}
-
-export default async function RequestQuotePage({ searchParams }: RequestQuotePageProps) {
-  const resolvedParams = await searchParams;
-  const initialEquipmentId = resolvedParams.equipment;
-  const initialCategoryId = resolvedParams.category;
-  const initialType = resolvedParams.type === "purchase" ? "purchase" : "rental";
-
+export default async function RequestQuotePage() {
   const [slimEquipment, categories] = await Promise.all([
     getSlimEquipmentList(),
     getEquipmentCategories(),
@@ -84,6 +70,12 @@ export default async function RequestQuotePage({ searchParams }: RequestQuotePag
         {
           "@type": "ListItem",
           position: 2,
+          name: "Equipment",
+          item: "https://www.reachinternational.co.in/equipment",
+        },
+        {
+          "@type": "ListItem",
+          position: 3,
           name: "Request a Quote",
           item: "https://www.reachinternational.co.in/request-a-quote",
         },
@@ -102,19 +94,14 @@ export default async function RequestQuotePage({ searchParams }: RequestQuotePag
       <section className="border-b border-neutral-200/80 bg-white py-12 dark:border-neutral-800 dark:bg-neutral-900/60">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
           {/* Breadcrumb */}
-          <nav className="mb-4 flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
-            <Link href="/" className="hover:text-neutral-900 dark:hover:text-white transition-colors">
-              Home
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <Link href="/equipment" className="hover:text-neutral-900 dark:hover:text-white transition-colors">
-              Equipment
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-              Request a Quote
-            </span>
-          </nav>
+          <Breadcrumb
+            items={[
+              { label: "Equipment", href: "/equipment" },
+              { label: "Request a Quote" },
+            ]}
+            homeHref="/"
+            className="mb-4"
+          />
 
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div>
@@ -190,9 +177,6 @@ export default async function RequestQuotePage({ searchParams }: RequestQuotePag
         <RfqForm
           equipmentList={slimEquipment}
           categories={categoryOptions}
-          initialEquipmentId={initialEquipmentId}
-          initialCategoryId={initialCategoryId}
-          initialType={initialType}
         />
 
         {/* FAQs */}

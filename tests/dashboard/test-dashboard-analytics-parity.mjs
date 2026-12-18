@@ -135,7 +135,6 @@ check("apps/web: all 6 chart primitives exist, use Geist CSS vars, and guard SSR
     "apps/web/components/dashboard/charts/TimeframeDropdown.tsx",
     "apps/web/components/dashboard/charts/ChartCard.tsx",
     "apps/web/components/dashboard/charts/DailyTrendAreaChart.tsx",
-    "apps/web/components/dashboard/charts/ShiftOutcomesBarChart.tsx",
     "apps/web/components/dashboard/charts/DistributionHistogramChart.tsx",
     "apps/web/components/dashboard/charts/CompositionDonutChart.tsx",
     "apps/web/components/dashboard/charts/HorizontalRankBarChart.tsx",
@@ -146,23 +145,29 @@ check("apps/web: all 6 chart primitives exist, use Geist CSS vars, and guard SSR
     assert(!/['"]#[0-9a-fA-F]{3,8}['"]/.test(src), `${rel} must not hardcode hex colors`);
     assert(src.includes("var(--color-"), `${rel} must use Geist CSS color variables`);
   }
+  const shimSrc = read("apps/web/components/dashboard/charts/ShiftOutcomesBarChart.tsx");
+  assert(
+    shimSrc.includes("DailyTrendAreaChart") && shimSrc.includes('mode="outcomes"'),
+    "ShiftOutcomesBarChart.tsx must delegate directly to DailyTrendAreaChart mode=\"outcomes\""
+  );
   const themeSrc = read("apps/web/components/dashboard/charts/chart-theme.tsx");
   assert(themeSrc.includes("useSyncExternalStore"), "useChartMounted must use hydration-safe useSyncExternalStore");
 });
 
 // 4. Web Role Views Analytics Coverage
-check("apps/web: all 6 canonical role dashboard views render role-specific ChartCard analytics", () => {
+check("apps/web: all 6 canonical role dashboard views render line-graph DailyTrendAreaChart & role-specific ChartCard analytics", () => {
   const expectations = [
     ["apps/web/components/dashboard/super-admin/SuperAdminDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart"]],
-    ["apps/web/components/dashboard/admin/AdminDashboardView.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["apps/web/components/dashboard/manager/ManagerDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "ShiftOutcomesBarChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
-    ["apps/web/components/dashboard/supervisor/SupervisorDashboardView.tsx", ["CoverageRadialGauge", "CompositionDonutChart", "ShiftOutcomesBarChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["apps/web/components/dashboard/admin/AdminDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["apps/web/components/dashboard/manager/ManagerDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
+    ["apps/web/components/dashboard/supervisor/SupervisorDashboardView.tsx", ["CoverageRadialGauge", "CompositionDonutChart", "DailyTrendAreaChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
     ["apps/web/components/dashboard/hr/HRDashboardView.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
-    ["apps/web/components/dashboard/operator/OperatorDashboardView.tsx", ["CoverageRadialGauge", "DailyTrendAreaChart", "ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart"]],
+    ["apps/web/components/dashboard/operator/OperatorDashboardView.tsx", ["CoverageRadialGauge", "DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart"]],
   ];
   for (const [rel, comps] of expectations) {
     const src = read(rel);
     assert(src.includes("ChartCard"), `${rel} must use ChartCard`);
+    assert(!src.includes("ShiftOutcomesBarChart"), `${rel} must render DailyTrendAreaChart line graph instead of bar graph`);
     for (const c of comps) {
       assert(src.includes(c), `${rel} must render ${c}`);
     }
@@ -201,15 +206,16 @@ check("apps/mobile: all chart primitives use theme.colors tokens and zero raw ty
 check("apps/mobile: all 8 role dashboard cards render visual analytics matching Web", () => {
   const expectations = [
     ["apps/mobile/components/dashboard/super-admin/SuperAdminDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart"]],
-    ["apps/mobile/components/dashboard/admin/AdminDashboardCard.tsx", ["ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
-    ["apps/mobile/components/dashboard/manager/ManagerDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "ShiftOutcomesBarChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
-    ["apps/mobile/components/dashboard/supervisor/SupervisorDashboardCard.tsx", ["CoverageRadialGauge", "CompositionDonutChart", "ShiftOutcomesBarChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["apps/mobile/components/dashboard/admin/AdminDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
+    ["apps/mobile/components/dashboard/manager/ManagerDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
+    ["apps/mobile/components/dashboard/supervisor/SupervisorDashboardCard.tsx", ["CoverageRadialGauge", "CompositionDonutChart", "DailyTrendAreaChart", "DistributionHistogramChart", "HorizontalRankBarChart"]],
     ["apps/mobile/components/dashboard/hr/HRDashboardCard.tsx", ["DailyTrendAreaChart", "CompositionDonutChart", "HorizontalRankBarChart", "DistributionHistogramChart"]],
-    ["apps/mobile/components/dashboard/operator/OperatorDashboardCard.tsx", ["CoverageRadialGauge", "DailyTrendAreaChart", "ShiftOutcomesBarChart", "CompositionDonutChart", "DistributionHistogramChart"]],
+    ["apps/mobile/components/dashboard/operator/OperatorDashboardCard.tsx", ["CoverageRadialGauge", "DailyTrendAreaChart", "CompositionDonutChart", "DistributionHistogramChart"]],
     ["apps/mobile/components/dashboard/SalesMarketingDashboardCard.tsx", ["CompositionDonutChart", "HorizontalRankBarChart"]],
   ];
   for (const [rel, comps] of expectations) {
     const src = read(rel);
+    assert(!src.includes("ShiftOutcomesBarChart"), `${rel} must render DailyTrendAreaChart line graph instead of bar graph`);
     for (const c of comps) {
       assert(src.includes(c), `${rel} must render ${c}`);
     }
@@ -285,7 +291,7 @@ check("Web & Mobile: clean chart copy, matching KPI unit size, and 0 -> actual a
   assert(!webHist.includes("Bars ="), "Web DistributionHistogramChart must not render Bars = Share % formula");
 
   const webOutcomes = read("apps/web/components/dashboard/charts/ShiftOutcomesBarChart.tsx");
-  assert(!/All\s*\{.*\}\s*.*shown/.test(webOutcomes), "Web ShiftOutcomesBarChart must not render 'All N days shown'");
+  assert(webOutcomes.includes("DailyTrendAreaChart") && webOutcomes.includes('mode="outcomes"'), "Web ShiftOutcomesBarChart compatibility wrapper must delegate to DailyTrendAreaChart mode=\"outcomes\"");
 
   const webAdmin = read("apps/web/components/dashboard/admin/AdminDashboardView.tsx");
   const mobileAdmin = read("apps/mobile/components/dashboard/admin/AdminDashboardCard.tsx");
@@ -324,7 +330,7 @@ check("Web & Mobile: clean chart copy, matching KPI unit size, and 0 -> actual a
   const mobileGauge = read("apps/mobile/components/dashboard/charts/CoverageRadialGauge.tsx");
   assert(mobileGauge.includes("useSharedValue(circumference)"), "Mobile CoverageRadialGauge must start offset at circumference");
   const mobileOutcomes = read("apps/mobile/components/dashboard/charts/ShiftOutcomesBarChart.tsx");
-  assert(mobileOutcomes.includes("useSharedValue(0)"), "Mobile ShiftOutcomesBarChart must start growProgress at 0");
+  assert(mobileOutcomes.includes("DailyTrendAreaChart") && mobileOutcomes.includes("mode=\"outcomes\""), "Mobile ShiftOutcomesBarChart compatibility wrapper must delegate to DailyTrendAreaChart mode='outcomes'");
   const mobileHist = read("apps/mobile/components/dashboard/charts/DistributionHistogramChart.tsx");
   assert(mobileHist.includes("useSharedValue(0)"), "Mobile DistributionHistogramChart must start growProgress at 0");
   const mobileDonut = read("apps/mobile/components/dashboard/charts/CompositionDonutChart.tsx");
@@ -333,44 +339,72 @@ check("Web & Mobile: clean chart copy, matching KPI unit size, and 0 -> actual a
   assert(mobileTrend.includes("useSharedValue(0)"), "Mobile DailyTrendAreaChart must start revealProgress at 0");
 });
 
-// 10. Proper Hover/Pressed Bar Highlighting & Square Breakdowns Swatch Parity
-check("Web & Mobile: behind-bar hover/press highlight layers & square Breakdowns swatch parity", () => {
+// 10. Unified Dual-Line Outcomes, High-Contrast Chips & Accented Selected Donut Sectors Parity
+check("Web & Mobile: unified dual-line outcomes chart, high-contrast chips, and accented selected donut sectors", () => {
   const webOutcomes = read("apps/web/components/dashboard/charts/ShiftOutcomesBarChart.tsx");
-  assert(!webOutcomes.includes("rotate-45"), "Web ShiftOutcomesBarChart must not render a rotated diamond Breakdowns swatch");
-  assert(!webOutcomes.includes('marker: "diamond"'), "Web ShiftOutcomesBarChart tooltip must use square marker for Breakdowns");
-  assert(webOutcomes.includes('marker: "square"'), "Web ShiftOutcomesBarChart tooltip must use square marker");
+  assert(webOutcomes.includes('mode="outcomes"'), "Web ShiftOutcomesBarChart must render DailyTrendAreaChart outcomes line graph");
+
+  const webHist = read("apps/web/components/dashboard/charts/DistributionHistogramChart.tsx");
+  assert(webHist.includes("data-chart-col-backdrop"), "DistributionHistogramChart must render z-0 behind-chart column backdrop");
+  assert(webHist.includes("relative z-10 w-full h-full"), "DistributionHistogramChart must layer chart SVG at z-10 above backdrop");
+  assert(webHist.includes("absolute z-20 flex items-stretch"), "DistributionHistogramChart must layer transparent hit buttons at z-20");
   assert(
-    (webOutcomes.match(/w-2\.5 h-2\.5 rounded-\[2px\]/g) ?? []).length >= 2,
-    "Web ShiftOutcomesBarChart must render identical w-2.5 h-2.5 rounded-[2px] square swatches for Normal and Breakdowns"
+    webHist.includes("const xAxisHeight = Math.ceil(30 * Math.max(fontScale, 1))") &&
+      webHist.includes("bottom: xAxisHeight") &&
+      webHist.includes("height={xAxisHeight}"),
+    "DistributionHistogramChart XAxis height must match plotInset bottom (30px scaled)"
+  );
+  assert(
+    webHist.includes("const yAxisWidth = Math.ceil(36 * Math.max(fontScale, 1))") &&
+      webHist.includes("left: 4 + yAxisWidth") &&
+      webHist.includes("width={yAxisWidth}"),
+    "DistributionHistogramChart YAxis width must match plotInset left (4 + 36px scaled)"
+  );
+  assert(webHist.includes("useInteractiveChartTooltip(timeframe)"), "DistributionHistogramChart must scope tooltip state to timeframe");
+  assert(
+    !/<button[\s\S]*?bg-\[var\(--color-hairline-soft\)\]/.test(webHist),
+    "DistributionHistogramChart foreground overlay must stay bg-transparent"
   );
 
-  for (const [label, rel] of [
-    ["ShiftOutcomesBarChart", "apps/web/components/dashboard/charts/ShiftOutcomesBarChart.tsx"],
-    ["DistributionHistogramChart", "apps/web/components/dashboard/charts/DistributionHistogramChart.tsx"],
-    ["DailyTrendAreaChart", "apps/web/components/dashboard/charts/DailyTrendAreaChart.tsx"],
-  ]) {
-    const src = read(rel);
-    assert(src.includes("data-chart-col-backdrop"), `${label} must render z-0 behind-chart column backdrop`);
-    assert(src.includes("relative z-10 w-full h-full"), `${label} must layer chart SVG at z-10 above backdrop`);
-    assert(src.includes("absolute z-20 flex items-stretch"), `${label} must layer transparent hit buttons at z-20`);
-    assert(src.includes("height={30}"), `${label} XAxis must pin height={30} to match plotInset bottom=30`);
-    assert(src.includes("useInteractiveChartTooltip(timeframe)"), `${label} must scope tooltip state to timeframe`);
-    assert(
-      !/<button[\s\S]*?bg-\[var\(--color-hairline-soft\)\]/.test(src),
-      `${label} foreground <button> overlay must stay bg-transparent (never paint hairline-soft over bars)`
-    );
-  }
+  // DailyTrendAreaChart must behave as a dual-line graph across all modes (hours, attendance, audit, outcomes)
+  const webTrend = read("apps/web/components/dashboard/charts/DailyTrendAreaChart.tsx");
+  assert(!webTrend.includes("data-chart-col-backdrop"), "Web DailyTrendAreaChart must NOT render bar-column backdrop boxes");
+  assert(webTrend.includes('"outcomes"'), "Web DailyTrendAreaChart must support outcomes mode");
+  assert(webTrend.includes("usePlotArea") && webTrend.includes("useXAxisScale") && webTrend.includes("useYAxisScale"), "Web DailyTrendAreaChart must align crosshair & dots using Recharts plot/axis scales");
+  assert(webTrend.includes('data-testid="trend-crosshair"'), "Web DailyTrendAreaChart must render vertical crosshair line");
+  assert(webTrend.includes('data-testid="trend-active-dot-primary"'), "Web DailyTrendAreaChart must render active dot on primary line");
+  assert(webTrend.includes('data-testid="trend-active-dot-secondary"'), "Web DailyTrendAreaChart must render active dot on secondary line");
+  assert(webTrend.includes("useInteractiveChartTooltip(timeframe)"), "Web DailyTrendAreaChart must scope tooltip state to timeframe");
+  assert(webTrend.includes("boundsRect={activeBoundsRect}"), "Web DailyTrendAreaChart must anchor tooltip beside the active point inside chart bounds");
 
-  const mobileOutcomes = read("apps/mobile/components/dashboard/charts/ShiftOutcomesBarChart.tsx");
-  assert(/width:\s*10,\s*\n\s*height:\s*10,\s*\n\s*borderRadius:\s*2/.test(mobileOutcomes), "Mobile ShiftOutcomesBarChart dot must be 10x10 rounded-[2px] square");
-  assert(mobileOutcomes.includes("theme.colors.hairlineSoft") && mobileOutcomes.includes("<Rect"), "Mobile ShiftOutcomesBarChart must render behind-bar highlight Rect");
-  assert(mobileOutcomes.includes("prev === i ? null : i"), "Mobile ShiftOutcomesBarChart must toggle tap selection");
-  assert(mobileOutcomes.includes("0.28"), "Mobile ShiftOutcomesBarChart must dim unselected bars to 0.28 opacity");
+  // Web & Mobile Donut selected category must use semantic halo + expanded sector instead of plain ink outline
+  const webDonut = read("apps/web/components/dashboard/charts/CompositionDonutChart.tsx");
+  assert(webDonut.includes("<Sector") && webDonut.includes('data-pie-sector-state="selected"'), "Web CompositionDonutChart must render expanded Sector + semantic accent halo for selected slice");
+  assert(!webDonut.includes('stroke={isSelected ? "var(--color-ink)"'), "Web CompositionDonutChart must not fall back to plain black/white ink outline");
+
+  const mobileDonut = read("apps/mobile/components/dashboard/charts/CompositionDonutChart.tsx");
+  assert(mobileDonut.includes("handleRingPress"), "Mobile CompositionDonutChart must support direct slice tap selection");
+  assert(mobileDonut.includes("colors.canvasElevated"), "Mobile CompositionDonutChart must render crisp surface separator + semantic accent halo on selected slice");
+
+  // Web globals.css & ChartCard chips must ensure borders and Light/Dark visibility
+  const globalsCss = read("apps/web/app/globals.css");
+  assert(/@layer base\s*\{[\s\S]*?\*\s*\{\s*border-color:\s*var\(--color-hairline\);/.test(globalsCss), "globals.css must wrap base * border-color inside @layer base so Tailwind chip borders apply");
+  const webCard = read("apps/web/components/dashboard/charts/ChartCard.tsx");
+  assert(webCard.includes("CHART_TONE_DOT_CLASS"), "Web ChartCard chips must render semantic indicator dots");
+  assert(!webCard.includes("text-[var(--color-body)] font-normal"), "Web ChartCard chip labels must not use low-contrast muted body text");
 
   const mobileHist = read("apps/mobile/components/dashboard/charts/DistributionHistogramChart.tsx");
-  assert(mobileHist.includes("theme.colors.hairlineSoft") && mobileHist.includes("<Rect"), "Mobile DistributionHistogramChart must render behind-bar highlight Rect");
+  assert((mobileHist.includes("theme.colors.hairlineSoft") || mobileHist.includes("colors.hairlineSoft")) && mobileHist.includes("<Rect"), "Mobile DistributionHistogramChart must render behind-bar highlight Rect");
   assert(mobileHist.includes("prev === i ? null : i"), "Mobile DistributionHistogramChart must toggle tap selection");
   assert(mobileHist.includes("0.28"), "Mobile DistributionHistogramChart must dim unselected bars to 0.28 opacity");
+
+  const mobileTrend = read("apps/mobile/components/dashboard/charts/DailyTrendAreaChart.tsx");
+  assert((!mobileTrend.includes("theme.colors.hairlineSoft") && !mobileTrend.includes("colors.hairlineSoft")) || !/<Rect[^>]*hairlineSoft/.test(mobileTrend), "Mobile DailyTrendAreaChart must NOT render a bar-style Rect column backdrop");
+  assert(mobileTrend.includes("'outcomes'"), "Mobile DailyTrendAreaChart must support outcomes mode");
+  assert(mobileTrend.includes("ptPrimaryY") && mobileTrend.includes("ptSecondaryY"), "Mobile DailyTrendAreaChart must compute active dots for BOTH primary and secondary lines");
+  assert(mobileTrend.includes('testID="trend-line-tooltip"'), "Mobile DailyTrendAreaChart must render a floating tooltip card anchored on the line");
+  assert(mobileTrend.includes("GestureDetector") && mobileTrend.includes("scheduleOnRN"), "Mobile DailyTrendAreaChart must support conflict-free pan scrubbing & tap via GestureDetector + scheduleOnRN");
+  assert(mobileTrend.includes("onPointerMove") && mobileTrend.includes("onPointerLeave"), "Mobile DailyTrendAreaChart must support desktop/web pointer hover");
 });
 
 // 11. Operator Dashboard Single Assigned-Shifts Card & Zero AlertWidget Parity

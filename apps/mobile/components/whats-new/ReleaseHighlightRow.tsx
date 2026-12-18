@@ -11,10 +11,16 @@ import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import type { ReleaseHighlight, HighlightCategory } from '../../lib/whats-new/types';
 import {
+  Activity,
+  Bell,
+  Briefcase,
   Zap,
   Gauge,
   Users,
   Calendar,
+  FileText,
+  Layers,
+  Palette,
   Sparkles,
   Truck,
   ShieldCheck,
@@ -22,6 +28,7 @@ import {
   Cpu,
   Clock,
   CheckCircle2,
+  Wrench,
 } from '../ui/icon';
 
 export interface ReleaseHighlightRowProps {
@@ -33,6 +40,22 @@ export interface ReleaseHighlightRowProps {
 function renderHighlightIcon(name: string, color: string) {
   const iconProps = { size: 20, color };
   switch (name) {
+    case 'activity':
+      return <Activity {...iconProps} />;
+    case 'bell':
+      return <Bell {...iconProps} />;
+    case 'briefcase':
+      return <Briefcase {...iconProps} />;
+    case 'file-text':
+      return <FileText {...iconProps} />;
+    case 'layers':
+      return <Layers {...iconProps} />;
+    case 'palette':
+      return <Palette {...iconProps} />;
+    case 'check-circle2':
+      return <CheckCircle2 {...iconProps} />;
+    case 'wrench':
+      return <Wrench {...iconProps} />;
     case 'zap':
       return <Zap {...iconProps} />;
     case 'gauge':

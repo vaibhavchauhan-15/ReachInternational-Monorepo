@@ -158,12 +158,12 @@ check("RSC page: URL is parsed once server-side and the roster is streamed insid
   assert.match(pageContent, /const searchParams = await props\.searchParams/);
   assert.match(pageContent, /const state = parseMonitorUrlState\(searchParams\)/);
   assert.match(pageContent, /<Suspense key=\{suspenseKey\} fallback=\{<MonitorSkeleton \/>\}>/);
-  assert.match(pageContent, /const suspenseKey = monitorStateKey\(\{ \.\.\.state, page: 1 \}\)/);
+  assert.match(pageContent, /const suspenseKey = state\.date \?\? "today"/);
   // No eager operator fan-out on the roster-critical path.
   assert.doesNotMatch(pageContent, /getActiveOperatorsForUser/);
 });
 
-check("Single fetch per (date, filters, page): only the RSC MonitorSection reads the paginated RPC", () => {
+check("Single fetch per (date, filters, page): RSC loads initial/filtered pages while hybrid search uses abortable /api/operations/monitor", () => {
   const sectionContent = fs.readFileSync(
     path.join(webRoot, "components/operations/monitor/MonitorSection.tsx"),
     "utf8"
@@ -178,9 +178,10 @@ check("Single fetch per (date, filters, page): only the RSC MonitorSection reads
     "utf8"
   );
   assert.doesNotMatch(tabContent, /getTodayShiftMonitorPage|get_today_shift_log_monitor|bypassCache/);
-  assert.doesNotMatch(tabContent, /window\.history\.(replace|push)State/);
+  assert.match(tabContent, /useHybridSearch/);
+  assert.match(tabContent, /\/api\/operations\/monitor/);
   assert.doesNotMatch(tabContent, /router\.(push|replace)\(/);
-  assert.match(tabContent, /useMonitorUrlWriter\(state\)/);
+  assert.match(tabContent, /useMonitorUrlWriter\(/);
   assert.match(tabContent, /write\(\{ page: page\.page \+ 1 \}\)/);
 
   const dalContent = fs.readFileSync(
@@ -217,6 +218,29 @@ check("Skeleton geometry matches the loaded layout (CLS 0) and the footer announ
   assert.match(footer, /Showing /);
   assert.match(footer, /of /);
   assert.match(footer, /Loading more/);
+});
+
+check("KPI status exclusivity & Web parity: monitor helpers, card, export modal, Excel export & empty state consume shared @reachinternational/utils rules", () => {
+  const formatSrc = fs.readFileSync(path.join(webRoot, "lib/operations/monitor-format.ts"), "utf8");
+  assert.match(formatSrc, /getEffectiveOperationsStatus/);
+  assert.match(formatSrc, /isRosterRowBreakdown/);
+  assert.match(formatSrc, /isRosterRowMaintenance/);
+
+  const cardSrc = fs.readFileSync(path.join(webRoot, "components/operations/TodayShiftMonitorCard.tsx"), "utf8");
+  assert.match(cardSrc, /getMonitorRowFlags/);
+  assert.match(cardSrc, /isEntered && isBreakdown/);
+
+  const exportModalSrc = fs.readFileSync(path.join(webRoot, "components/operations/TodayShiftExportModal.tsx"), "utf8");
+  assert.match(exportModalSrc, /summarizeRoster\(rows\)/);
+  assert.match(exportModalSrc, /getEffectiveOperationsStatus\(r\)/);
+
+  const exportExcelSrc = fs.readFileSync(path.join(webRoot, "lib/utils/today-shift-export.ts"), "utf8");
+  assert.match(exportExcelSrc, /summarizeRoster\(rows\)/);
+  assert.match(exportExcelSrc, /getEffectiveOperationsStatus\(r\)/);
+
+  const emptyStateSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorEmptyState.tsx"), "utf8");
+  assert.match(emptyStateSrc, /No Matching Shifts/);
+  assert.match(emptyStateSrc, /No Shifts for Active Filters/);
 });
 
 console.log("================================================================");

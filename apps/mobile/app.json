@@ -2,7 +2,7 @@
   "expo": {
     "name": "Reach Ops",
     "slug": "reachinternational-monorepo",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "reachinternational",
@@ -12,7 +12,16 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.reachinternational.app"
+      "bundleIdentifier": "com.reachinternational.app",
+      "associatedDomains": [
+        "applinks:www.reachinternational.co.in",
+        "applinks:reachinternational.co.in"
+      ],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Reach Ops uses your camera to capture legible KYC documents (Aadhaar, Driving Licence, Bank Passbook) and equipment condition photos.",
+        "NSPhotoLibraryUsageDescription": "Reach Ops accesses your photo library so you can select and upload required KYC verification documents and equipment records."
+      }
     },
     "android": {
       "package": "com.reachinternational.app",
@@ -63,17 +72,27 @@
     },
     "updates": {
       "url": "https://u.expo.dev/40432ac1-55a2-4bfa-985e-a51562398743",
-      "enabled": false,
-      "checkAutomatically": "NEVER"
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     },
-    "runtimeVersion": "1.5.0",
+    "runtimeVersion": "1.6.0",
     "plugins": [
       "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Reach Ops to access your photos to upload KYC documents and equipment records.",
+          "cameraPermission": "Allow Reach Ops to access your camera to photograph KYC documents and machinery inspections."
+        }
+      ],
+      "expo-secure-store",
       [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#0284c7"
+          "color": "#0284c7",
+          "defaultChannel": "general_updates"
         }
       ],
       [

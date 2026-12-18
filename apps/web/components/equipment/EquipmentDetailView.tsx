@@ -55,8 +55,8 @@ export function EquipmentDetailView({
       {/* Sticky Bottom Enquiry Action Bar */}
       <StickyEnquiryAction modelName={equipment.model_name} />
 
-      {/* Top Breadcrumb Header */}
-      <div className="border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-[#0d0d0d]">
+      {/* Top Breadcrumb Header (Hidden on mobile < md, shown on tablet & desktop) */}
+      <div className="hidden md:block border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-[#0d0d0d]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
           <Breadcrumb items={breadcrumbItems} showHome homeHref="/" />
         </div>

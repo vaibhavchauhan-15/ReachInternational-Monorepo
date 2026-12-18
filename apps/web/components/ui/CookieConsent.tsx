@@ -23,6 +23,7 @@ export function CookieConsent() {
     localStorage.setItem(CONSENT_KEY, CONSENT_VALUE);
     updateConsent(true);
     trackEvent("cookie_consent_accepted");
+    window.dispatchEvent(new Event("reachinternational-cookie-consent-change"));
     setShow(false);
   };
 
@@ -30,13 +31,17 @@ export function CookieConsent() {
     localStorage.setItem(CONSENT_KEY, "rejected");
     updateConsent(false);
     trackEvent("cookie_consent_rejected");
+    window.dispatchEvent(new Event("reachinternational-cookie-consent-change"));
     setShow(false);
   };
 
   if (!show) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[420px] z-[90] pointer-events-auto animate-in fade-in-0 slide-in-from-bottom-4 duration-300">
+    <div
+      data-cookie-consent-banner="true"
+      className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[420px] z-[90] pointer-events-auto animate-in fade-in-0 slide-in-from-bottom-4 duration-300"
+    >
       <div className="card-elevated border border-border bg-card/95 backdrop-blur-md shadow-2xl rounded-xl overflow-hidden">
         <div className="p-5">
           <div className="flex items-start gap-3.5">

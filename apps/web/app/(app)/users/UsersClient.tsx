@@ -26,8 +26,8 @@ import {
   editUser,
   getPaginatedUsersAction,
   exportUsersFilteredAction,
-  searchUsersServerAction,
 } from "@/app/actions/users";
+import { DEFAULT_SEARCH_DEBOUNCE_MS, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
 import { getSupervisorsAction } from "@/app/actions/auth";
 
 import type { UserListAggregates, FilterOption } from "./users-helpers";
@@ -53,6 +53,20 @@ export {
   SORT_OPTIONS,
 } from "./users-helpers";
 export type { UserListAggregates, FilterOption } from "./users-helpers";
+
+function extractUserSearchFields(u: User) {
+  return [
+    u.full_name,
+    u.email,
+    u.phone,
+    u.employee_id,
+    u.city,
+    u.district,
+    u.state,
+    u.role,
+    u.status,
+  ];
+}
 
 // Dynamic Imports for Modals
 const UserCreateModal = dynamic(
@@ -104,8 +118,12 @@ export function UsersPageClient({
   // Never downloads 100,000 rows to client RAM. Ultra-lean ~15KB network responses.
   const initialUrlSearch = searchParams?.get("search") || "";
   const [localSearchTerm, setLocalSearchTerm] = useState(initialUrlSearch);
+  const [committedSearchTerm, setCommittedSearchTerm] = useState(initialUrlSearch);
   const [searchResults, setSearchResults] = useState<User[] | null>(() => {
     return initialUrlSearch ? users : null;
+  });
+  const [searchResultsQuery, setSearchResultsQuery] = useState<string | null>(() => {
+    return initialUrlSearch.trim() ? initialUrlSearch.trim() : null;
   });
   const [searchTotalCount, setSearchTotalCount] = useState<number>(() => {
     return initialUrlSearch ? totalCount : 0;
@@ -117,9 +135,23 @@ export function UsersPageClient({
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const searchSeqRef = useRef(0);
+  const lastSyncedUrlSearchRef = useRef(initialUrlSearch);
+  const [seenUsersPool, setSeenUsersPool] = useState<User[]>(users);
 
-  const isSearchActive = localSearchTerm.trim().length > 0;
-  const filteredUsers = isSearchActive ? (searchResults ?? []) : usersList;
+  useEffect(() => {
+    const incoming = [...usersList, ...(searchResults ?? [])];
+    if (incoming.length === 0) return;
+    setSeenUsersPool((prev) => {
+      const map = new Map<string, User>();
+      for (const item of incoming) map.set(item.id, item);
+      for (const item of prev) {
+        if (map.size >= 1000) break;
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+      return Array.from(map.values());
+    });
+  }, [usersList, searchResults]);
 
   const [loading, setLoading] = useState<{
     type: "approve" | "reject" | "create" | "reset" | "toggle" | "role" | "supervisor" | "delete" | "edit";
@@ -227,10 +259,13 @@ export function UsersPageClient({
   // Synchronize local search state when URL search param changes via browser back/forward navigation
   useEffect(() => {
     const urlSearch = searchParams?.get("search") || "";
-    if (urlSearch !== localSearchTerm) {
+    if (normalizeSearchQuery(urlSearch) !== normalizeSearchQuery(lastSyncedUrlSearchRef.current)) {
+      lastSyncedUrlSearchRef.current = urlSearch;
       setLocalSearchTerm(urlSearch);
+      setCommittedSearchTerm(urlSearch);
       if (!urlSearch) {
         setSearchResults(null);
+        setSearchResultsQuery(null);
         setSearchTotalCount(0);
         setSearchTotalPages(0);
         setSearchPage(1);
@@ -238,21 +273,61 @@ export function UsersPageClient({
     }
   }, [searchParams]);
 
-  // Synchronize search results with fresh server props when search term is active in URL
+  // Synchronize search results ONLY when genuine SSR navigation provides search results
+  // (never overwrite fresh /api/search/users results on our own replaceState URL update).
+  const initialUsersPropRef = useRef(users);
   useEffect(() => {
-    const activeSearch = searchParams?.get("search") || "";
-    if (activeSearch) {
-      setSearchResults(users);
-      setSearchTotalCount(totalCount);
-      setSearchTotalPages(totalPages);
-      setSearchPage(currentPage);
+    const activeSearch = (searchParams?.get("search") || "").trim();
+    if (!activeSearch) return;
+    if (users === initialUsersPropRef.current) return;
+    initialUsersPropRef.current = users;
+    if (normalizeSearchQuery(activeSearch) === normalizeSearchQuery(lastSyncedUrlSearchRef.current)) {
+      return;
     }
+    setSearchResults(users);
+    setSearchResultsQuery(activeSearch);
+    setCommittedSearchTerm(activeSearch);
+    setSearchTotalCount(totalCount);
+    setSearchTotalPages(totalPages);
+    setSearchPage(currentPage);
   }, [users, searchParams, totalCount, totalPages, currentPage]);
 
   // Mobile Infinite Scroll State for Cards View
   const [mobileUsersList, setMobileUsersList] = useState<User[]>(users);
   const [mobilePage, setMobilePage] = useState(currentPage);
   const [mobileHasMore, setMobileHasMore] = useState(currentPage < totalPages);
+
+  const hybridSearch = useMemo(
+    () =>
+      mergeHybridSearchDisplay({
+        localQuery: localSearchTerm,
+        committedQuery: committedSearchTerm,
+        baseItems: usersList,
+        cachedPool: [...mobileUsersList, ...seenUsersPool],
+        serverItems: searchResults,
+        serverQuery: searchResultsQuery,
+        extractSearchFields: extractUserSearchFields,
+        getId: (u) => u.id,
+      }),
+    [localSearchTerm, committedSearchTerm, usersList, mobileUsersList, seenUsersPool, searchResults, searchResultsQuery]
+  );
+
+  const isSearchActive = hybridSearch.isSearchActive;
+  const filteredUsers = hybridSearch.displayItems;
+  const hasServerSyncForCurrent =
+    isSearchActive &&
+    searchResults !== null &&
+    normalizeSearchQuery(searchResultsQuery) === normalizeSearchQuery(localSearchTerm);
+  const isTypingPendingSync =
+    isSearchActive && normalizeSearchQuery(localSearchTerm) !== normalizeSearchQuery(committedSearchTerm);
+  const isAwaitingFirstSearchHit =
+    isSearchActive && filteredUsers.length === 0 && (isPending || isSearchLoading || isTypingPendingSync);
+  const tableIsQueryLoading = isPending || isAwaitingFirstSearchHit;
+  const activeDisplayedTotal = hasServerSyncForCurrent
+    ? searchTotalCount
+    : isSearchActive
+    ? filteredUsers.length
+    : totalCount;
   const [isLoadingMoreMobile, setIsLoadingMoreMobile] = useState(false);
   const [loadMoreMobileError, setLoadMoreMobileError] = useState<string | null>(null);
   const mobileSentinelRef = useRef<HTMLDivElement>(null);
@@ -279,26 +354,45 @@ export function UsersPageClient({
   }, [usersList, users]);
 
   const handleLoadMoreMobile = useCallback(async () => {
-    const hasMoreToLoad = isSearchActive ? searchPage < searchTotalPages : mobileHasMore;
+    const hasMoreToLoad = hasServerSyncForCurrent
+      ? searchPage < searchTotalPages
+      : isSearchActive
+      ? false
+      : mobileHasMore;
     if (isFetchingMobileRef.current || !hasMoreToLoad || isLoadingMoreMobile) return;
     isFetchingMobileRef.current = true;
     setIsLoadingMoreMobile(true);
     setLoadMoreMobileError(null);
 
     try {
-      if (isSearchActive) {
+      if (hasServerSyncForCurrent) {
         const nextPage = searchPage + 1;
-        const res = await searchUsersServerAction(localSearchTerm.trim(), {
-          role: roleFilter !== "all" ? roleFilter : undefined,
-          status: statusFilter !== "all" ? statusFilter : undefined,
-          state: stateFilter !== "all" ? stateFilter : undefined,
-          supervisor: supervisorFilter !== "all" ? supervisorFilter : undefined,
-          kyc: kycFilter !== "all" ? kycFilter : undefined,
-          dateRange: dateRangeFilter !== "all" ? dateRangeFilter : undefined,
-          sort: sortBy !== "newest" ? sortBy : undefined,
-          page: nextPage,
-          pageSize: 50,
+        const apiParams = new URLSearchParams({
+          search: localSearchTerm.trim(),
+          page: String(nextPage),
+          pageSize: "50",
         });
+        if (roleFilter !== "all") apiParams.set("role", roleFilter);
+        if (statusFilter !== "all") apiParams.set("status", statusFilter);
+        if (stateFilter !== "all") apiParams.set("state", stateFilter);
+        if (supervisorFilter !== "all") apiParams.set("supervisor", supervisorFilter);
+        if (kycFilter !== "all") apiParams.set("kyc", kycFilter);
+        if (dateRangeFilter !== "all") apiParams.set("dateRange", dateRangeFilter);
+        if (sortBy !== "newest") apiParams.set("sort", sortBy);
+
+        const response = await fetch(`/api/search/users?${apiParams.toString()}`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error(`Failed to load more users (${response.status})`);
+        }
+        const res = (await response.json()) as {
+          users?: User[];
+          total?: number;
+          totalPages?: number;
+        };
 
         setSearchResults((prev) => {
           const existingIds = new Set((prev || []).map((u) => u.id));
@@ -306,8 +400,8 @@ export function UsersPageClient({
           return [...(prev || []), ...newItems];
         });
         setSearchPage(nextPage);
-        setSearchTotalPages(res.totalPages);
-        setSearchTotalCount(res.total);
+        setSearchTotalPages(res.totalPages ?? 0);
+        setSearchTotalCount(res.total ?? 0);
       } else {
         const nextPage = mobilePage + 1;
         const result = await getPaginatedUsersAction({
@@ -397,79 +491,115 @@ export function UsersPageClient({
     });
   }, [localSearchTerm, searchParams, router]);
 
-  // ── Pure High-Scale Server-Side Search Engine (Engineered for 100,000+ Users)
-  // • Queries PostgreSQL via GIN Trigram indexes on (name, phone, email, etc.)
-  // • Debounced 180ms with AbortController to cancel stale in-flight requests.
-  // • Synchronizes ?search= query parameter into the active URL via window.history.replaceState.
+  // Hybrid Server-Side Search Sync:
+  // - 0ms in-memory filtering via mergeHybridSearchDisplay over loaded/cached users
+  // - Debounced (250ms) abortable GET /api/search/users for full-directory results
+  // - Synchronizes ?search= into active URL after typing pause
   const executeServerSearch = useCallback(
     (query: string, page: number = 1) => {
       const trimmed = query.trim();
 
-      // Persist active search query & page to browser address bar without page jump
-      if (typeof window !== "undefined") {
-        const currentParams = new URLSearchParams(window.location.search);
-        if (trimmed) {
-          currentParams.set("search", trimmed);
-        } else {
-          currentParams.delete("search");
-        }
-        if (page > 1) {
-          currentParams.set("page", String(page));
-        } else {
-          currentParams.delete("page");
-        }
-        const newQuery = currentParams.toString();
-        window.history.replaceState(null, "", newQuery ? `/users?${newQuery}` : "/users");
-      }
-
       if (!trimmed) {
         if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
         if (searchAbortRef.current) searchAbortRef.current.abort();
+        searchSeqRef.current++;
+        setCommittedSearchTerm("");
         setSearchResults(null);
+        setSearchResultsQuery(null);
         setSearchTotalCount(0);
         setSearchTotalPages(0);
         setSearchPage(1);
         setIsSearchLoading(false);
+
+        if (typeof window !== "undefined") {
+          const currentParams = new URLSearchParams(window.location.search);
+          currentParams.delete("search");
+          currentParams.delete("page");
+          const newQuery = currentParams.toString();
+          lastSyncedUrlSearchRef.current = "";
+          window.history.replaceState(null, "", newQuery ? `/users?${newQuery}` : "/users");
+        }
         return;
       }
 
-      // Abort any preceding in-flight server query to eliminate race conditions
       if (searchAbortRef.current) {
         searchAbortRef.current.abort();
       }
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+
       const controller = new AbortController();
       searchAbortRef.current = controller;
-      setIsSearchLoading(true);
+      const seqId = ++searchSeqRef.current;
 
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = setTimeout(async () => {
+        if (controller.signal.aborted || seqId !== searchSeqRef.current) return;
+        setIsSearchLoading(true);
+
         try {
-          const res = await searchUsersServerAction(trimmed, {
-            role: roleFilter !== "all" ? roleFilter : undefined,
-            status: statusFilter !== "all" ? statusFilter : undefined,
-            state: stateFilter !== "all" ? stateFilter : undefined,
-            supervisor: supervisorFilter !== "all" ? supervisorFilter : undefined,
-            kyc: kycFilter !== "all" ? kycFilter : undefined,
-            dateRange: dateRangeFilter !== "all" ? dateRangeFilter : undefined,
-            sort: sortBy !== "newest" ? sortBy : undefined,
-            page,
-            pageSize: 50,
+          const apiParams = new URLSearchParams({
+            search: trimmed,
+            page: String(page),
+            pageSize: "50",
+          });
+          if (roleFilter !== "all") apiParams.set("role", roleFilter);
+          if (statusFilter !== "all") apiParams.set("status", statusFilter);
+          if (stateFilter !== "all") apiParams.set("state", stateFilter);
+          if (supervisorFilter !== "all") apiParams.set("supervisor", supervisorFilter);
+          if (kycFilter !== "all") apiParams.set("kyc", kycFilter);
+          if (dateRangeFilter !== "all") apiParams.set("dateRange", dateRangeFilter);
+          if (sortBy !== "newest") apiParams.set("sort", sortBy);
+
+          const response = await fetch(`/api/search/users?${apiParams.toString()}`, {
+            method: "GET",
+            signal: controller.signal,
+            headers: { Accept: "application/json" },
+            cache: "no-store",
           });
 
-          if (!controller.signal.aborted) {
-            setSearchResults(res.users);
-            setSearchTotalCount(res.total);
-            setSearchTotalPages(res.totalPages);
-            setSearchPage(page);
-            setIsSearchLoading(false);
+          if (!response.ok) {
+            throw new Error(`User search failed (${response.status})`);
           }
-        } catch (err: any) {
-          if (!controller.signal.aborted) {
+
+          const res = (await response.json()) as {
+            users?: User[];
+            total?: number;
+            totalPages?: number;
+          };
+
+          if (!controller.signal.aborted && seqId === searchSeqRef.current) {
+            setSearchResults(res.users ?? []);
+            setSearchResultsQuery(trimmed);
+            setSearchTotalCount(res.total ?? 0);
+            setSearchTotalPages(res.totalPages ?? 0);
+            setSearchPage(page);
+            setCommittedSearchTerm(trimmed);
+            setIsSearchLoading(false);
+
+            if (typeof window !== "undefined") {
+              const currentParams = new URLSearchParams(window.location.search);
+              currentParams.set("search", trimmed);
+              if (page > 1) {
+                currentParams.set("page", String(page));
+              } else {
+                currentParams.delete("page");
+              }
+              const newQuery = currentParams.toString();
+              lastSyncedUrlSearchRef.current = trimmed;
+              window.history.replaceState(null, "", newQuery ? `/users?${newQuery}` : "/users");
+            }
+          }
+        } catch (err: unknown) {
+          const isAbort =
+            controller.signal.aborted ||
+            (err instanceof Error && err.name === "AbortError");
+          if (!isAbort && seqId === searchSeqRef.current) {
             console.error("[Search] Server query error:", err);
             setIsSearchLoading(false);
           }
         }
-      }, 180);
+      }, DEFAULT_SEARCH_DEBOUNCE_MS);
     },
     [roleFilter, statusFilter, stateFilter, supervisorFilter, kycFilter, dateRangeFilter, sortBy]
   );
@@ -507,8 +637,15 @@ export function UsersPageClient({
     [isSearchActive, localSearchTerm, executeServerSearch, searchParams, router]
   );
 
-  // If active filters change while searching, refresh the search results with new filters
+  const prevUsersFilterKeyRef = useRef(currentFilterKey);
+  // If active filters change while searching, reset pool & refresh the search results
   useEffect(() => {
+    if (prevUsersFilterKeyRef.current !== currentFilterKey) {
+      prevUsersFilterKeyRef.current = currentFilterKey;
+      setSeenUsersPool(usersList);
+      setSearchResults(null);
+      setSearchResultsQuery(null);
+    }
     if (localSearchTerm.trim()) {
       executeServerSearch(localSearchTerm, 1);
     }
@@ -1026,9 +1163,13 @@ export function UsersPageClient({
 
   const resetFilters = useCallback(() => {
     setLocalSearchTerm("");
+    setCommittedSearchTerm("");
+    lastSyncedUrlSearchRef.current = "";
+    searchSeqRef.current++;
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (searchAbortRef.current) searchAbortRef.current.abort();
     setSearchResults(null);
+    setSearchResultsQuery(null);
     setSearchTotalCount(0);
     setSearchTotalPages(0);
     setSearchPage(1);
@@ -1106,6 +1247,13 @@ export function UsersPageClient({
         onSearchChange={handleSearchChange}
         onSubmitSearch={handleSearchSubmit}
         isQueryLoading={isQueryLoading}
+        searchStatusHint={
+          isSearchActive
+            ? isSearchLoading
+              ? "Syncing..."
+              : `${activeDisplayedTotal} ${activeDisplayedTotal === 1 ? "match" : "matches"}`
+            : undefined
+        }
         activeFilterCount={activeFilterCount}
         onResetFilters={resetFilters}
         viewMode={viewMode}
@@ -1138,7 +1286,7 @@ export function UsersPageClient({
         isSuperAdmin={isSuperAdmin}
         readOnly={readOnly}
         loading={loading}
-        isQueryLoading={isQueryLoading}
+        isQueryLoading={tableIsQueryLoading}
         selectedUserIds={selectedUserIds}
         allFilteredSelected={allFilteredSelected}
         someFilteredSelected={someFilteredSelected}
@@ -1168,12 +1316,12 @@ export function UsersPageClient({
         searchTerm={localSearchTerm}
         activeFilterCount={activeFilterCount}
         onResetFilters={resetFilters}
-        currentPage={isSearchActive ? searchPage : currentPage}
-        totalPages={isSearchActive ? searchTotalPages : totalPages}
-        totalCount={isSearchActive ? searchTotalCount : totalCount}
-        pageSize={isSearchActive ? 50 : PAGE_SIZE}
+        currentPage={hasServerSyncForCurrent ? searchPage : isSearchActive ? 1 : currentPage}
+        totalPages={hasServerSyncForCurrent ? searchTotalPages : isSearchActive ? 1 : totalPages}
+        totalCount={activeDisplayedTotal}
+        pageSize={hasServerSyncForCurrent ? 50 : PAGE_SIZE}
         onPageChange={handlePageChange}
-        mobileHasMore={isSearchActive ? searchPage < searchTotalPages : mobileHasMore}
+        mobileHasMore={hasServerSyncForCurrent ? searchPage < searchTotalPages : isSearchActive ? false : mobileHasMore}
         isLoadingMoreMobile={isLoadingMoreMobile}
         loadMoreMobileError={loadMoreMobileError}
         onMobileRetry={handleMobileRetry}

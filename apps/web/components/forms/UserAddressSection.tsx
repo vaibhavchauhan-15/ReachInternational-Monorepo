@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { Input, SearchableSelect, type SelectOption } from "@/components/ui";
 import { AnimatedMapPin } from "@/components/ui/animated-icons";
-import { INDIAN_STATES, getStateById, getStateByName } from "@reachinternational/utils";
+import { INDIAN_STATES, getStateByName } from "@reachinternational/utils";
 
 const stateSelectOptions: SelectOption[] = INDIAN_STATES.map((s) => ({
   value: String(s.id),
@@ -27,6 +27,7 @@ export interface UserAddressSectionProps {
   disabled?: boolean;
   className?: string;
   idPrefix?: string;
+  fieldSurface?: "canvas" | "elevated";
 }
 
 /**
@@ -46,6 +47,7 @@ export function UserAddressSection({
   disabled = false,
   className = "",
   idPrefix = "addr",
+  fieldSurface = "canvas",
 }: UserAddressSectionProps) {
   // Resolve active state option value
   const activeStateId = useMemo(() => {
@@ -68,10 +70,11 @@ export function UserAddressSection({
           type="text"
           value={street}
           onChange={(e) => onChange("street", e.target.value)}
-          placeholder="e.g. Plot No. 42, MIDC Industrial Area, Chakan"
+          placeholder="e.g. Plot No. 42, MIDC, Chakan"
           required={required}
           disabled={disabled}
           error={errors.street}
+          surface={fieldSurface}
           icon={<AnimatedMapPin size={15} />}
         />
         {/* Hidden address mirror for backward-compatible server actions & DB triggers */}
@@ -93,6 +96,7 @@ export function UserAddressSection({
           disabled={disabled}
           autoComplete="address-level2"
           error={errors.city}
+          surface={fieldSurface}
           icon={<AnimatedMapPin size={15} />}
         />
 
@@ -109,6 +113,7 @@ export function UserAddressSection({
           disabled={disabled}
           autoComplete="address-level2"
           error={errors.district}
+          surface={fieldSurface}
           icon={<AnimatedMapPin size={15} />}
         />
 
@@ -131,6 +136,8 @@ export function UserAddressSection({
             clearable={!required}
             disabled={disabled}
             error={errors.state}
+            surface={fieldSurface}
+            ariaLabel="State"
             icon={<AnimatedMapPin size={15} />}
             className="w-full text-xs sm:text-[13px]"
           />

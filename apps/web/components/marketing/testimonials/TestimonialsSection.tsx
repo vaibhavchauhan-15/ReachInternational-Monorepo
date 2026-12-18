@@ -3,6 +3,7 @@
 import React from 'react'
 import { motion } from 'motion/react'
 import { TestimonialsColumn, type Testimonial } from '@/components/marketing/ui/testimonials-columns-1'
+import { Reveal } from '@/components/motion/Reveal'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 
@@ -100,7 +101,7 @@ export const TestimonialsSection = () => {
   return (
     <section
       id="testimonials"
-      className="w-full py-12 md:py-16 relative overflow-hidden"
+      className="w-full py-14 md:py-20 relative overflow-hidden"
       style={{
         backgroundColor: 'var(--surface-base)',
         borderBottom: '1px solid var(--border-subtle)',
@@ -112,11 +113,14 @@ export const TestimonialsSection = () => {
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          viewport={{ once: true }}
-          className="flex flex-col items-center justify-center max-w-3xl mx-auto text-center mb-8 md:mb-10"
+          viewport={{ once: true, amount: 0.2 }}
+          className="flex flex-col items-center justify-center max-w-3xl mx-auto text-center mb-8 md:mb-12"
         >
+          <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2.5">
+            06 / Client Outcomes
+          </p>
           <h2
-            className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight"
+            className="text-2xl sm:text-3xl md:text-4xl lg:text-[2.75rem] font-semibold tracking-[-0.03em]"
             style={{ color: 'var(--text-primary)' }}
           >
             Trusted on India&apos;s Flagship Projects
@@ -131,55 +135,53 @@ export const TestimonialsSection = () => {
         </motion.div>
 
         {/* Scrolling Columns Container with smooth gradient vertical mask */}
-        <div
-          className="relative flex justify-center gap-5 md:gap-6 max-h-[500px] overflow-hidden select-none"
-          style={{
-            WebkitMaskImage:
-              'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
-            maskImage:
-              'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
-          }}
-        >
-          {/* Column 1 — always visible */}
-          <TestimonialsColumn
-            testimonials={firstColumn}
-            duration={22}
-            className="w-full sm:max-w-[340px]"
-          />
+        <Reveal variant="scale" delay={80}>
+          <div
+            className="relative flex justify-center gap-5 md:gap-6 max-h-[500px] overflow-hidden select-none"
+            style={{
+              WebkitMaskImage:
+                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
+              maskImage:
+                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
+            }}
+          >
+            {/* Column 1 — always visible */}
+            <TestimonialsColumn
+              testimonials={firstColumn}
+              duration={22}
+              className="w-full sm:max-w-[340px]"
+            />
 
-          {/* Column 2 — visible on tablet & desktop */}
-          <TestimonialsColumn
-            testimonials={secondColumn}
-            duration={27}
-            className="hidden md:block w-full sm:max-w-[340px]"
-          />
+            {/* Column 2 — visible on tablet & desktop */}
+            <TestimonialsColumn
+              testimonials={secondColumn}
+              duration={27}
+              className="hidden md:block w-full sm:max-w-[340px]"
+            />
 
-          {/* Column 3 — visible on desktop */}
-          <TestimonialsColumn
-            testimonials={thirdColumn}
-            duration={24}
-            className="hidden lg:block w-full sm:max-w-[340px]"
-          />
-        </div>
+            {/* Column 3 — visible on desktop */}
+            <TestimonialsColumn
+              testimonials={thirdColumn}
+              duration={24}
+              className="hidden lg:block w-full sm:max-w-[340px]"
+            />
+          </div>
+        </Reveal>
 
         {/* Bottom CTA Bar */}
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           whileInView={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          viewport={{ once: true }}
+          transition={{ duration: 0.5, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+          viewport={{ once: true, amount: 0.2 }}
           className="mt-8 md:mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 text-center"
         >
           <span className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
             Need certified equipment for your project with full compliance?
           </span>
           <Link
-            href="/request-a-quote/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold shadow-xs transition-all duration-200 hover:brightness-105 active:scale-95"
-            style={{
-              backgroundColor: 'var(--action-primary-bg)',
-              color: 'var(--action-primary-fg)',
-            }}
+            href="/request-a-quote"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-full text-sm font-semibold bg-sky-700 hover:bg-sky-800 text-white shadow-xs transition-all duration-200 active:scale-95"
           >
             <span>Request a Project Quote</span>
             <ArrowRight className="w-4 h-4" />

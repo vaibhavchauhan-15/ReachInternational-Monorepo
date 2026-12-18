@@ -35,8 +35,8 @@ assert(badgeContent.includes('TextClassContext.Provider'), 'Integrates with Text
 assert(badgeContent.includes('asChild'), 'Supports asChild prop with Slot primitive');
 console.log('  ✓ API exports, forwardRef, TextClassContext, and asChild supported');
 
-// 2. 100% Solid, Fully Opaque Backgrounds (No semi-transparent washes)
-console.log('\n2. Checking Solid & Opaque Surface Fills:');
+// 2. 100% Solid & Clean Tonal Surfaces (Zero noisy contrast outlines or /10 opacity washes)
+console.log('\n2. Checking Clean Tonal Surface Fills & Outline Removal:');
 // Ensure no /10 or /20 or /30 opacity slashes exist in badgeVariants
 const variantsMatch = badgeContent.match(/variants:\s*\{\s*variant:\s*\{([^}]+)\}/s);
 assert(variantsMatch, 'badgeVariants contains variant map');
@@ -46,17 +46,17 @@ assert(!variantDefinitions.includes('/10'), 'Zero /10 semi-transparent washes in
 assert(!variantDefinitions.includes('/20'), 'Zero /20 semi-transparent borders in badgeVariants');
 assert(!variantDefinitions.includes('/30'), 'Zero /30 semi-transparent tokens in badgeVariants');
 
-// Check each variant specifically
-assert(variantDefinitions.includes("default: 'border-primary bg-primary'"), 'default variant has solid primary bg');
-assert(variantDefinitions.includes("secondary: 'border-border bg-secondary'"), 'secondary variant has solid secondary bg');
-assert(variantDefinitions.includes("destructive: 'border-destructive bg-destructive'"), 'destructive variant has solid destructive bg');
-assert(variantDefinitions.includes("error: 'border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950'"), 'error variant has solid opaque rose bg and border');
-assert(variantDefinitions.includes("info: 'border-sky-200 bg-sky-50 dark:border-sky-900 dark:bg-sky-950'"), 'info variant has solid opaque sky bg and border');
-assert(variantDefinitions.includes("outline: 'border-border bg-card'"), 'outline variant has solid opaque bg-card (never transparent)');
-assert(variantDefinitions.includes("success: 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950'"), 'success variant has solid opaque emerald bg and border');
-assert(variantDefinitions.includes("warning: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950'"), 'warning variant has solid opaque amber bg and border');
-assert(variantDefinitions.includes("neutral: 'border-border bg-muted'"), 'neutral variant has solid opaque muted bg');
-console.log('  ✓ All 9 variants use 100% solid, fully opaque fills (zero opacity washes)');
+// Check each variant uses clean borderless tonal surface (except explicit outline)
+assert(variantDefinitions.includes("default: 'border-transparent bg-primary'"), 'default variant uses border-transparent solid primary bg');
+assert(variantDefinitions.includes("secondary: 'border-transparent bg-secondary'"), 'secondary variant uses border-transparent secondary bg');
+assert(variantDefinitions.includes("destructive: 'border-transparent bg-destructive'"), 'destructive variant uses border-transparent destructive bg');
+assert(variantDefinitions.includes("error: 'border-transparent bg-rose-50 dark:bg-rose-950'"), 'error variant uses borderless opaque tonal rose bg');
+assert(variantDefinitions.includes("info: 'border-transparent bg-sky-50 dark:bg-sky-950'"), 'info variant uses borderless opaque tonal sky bg');
+assert(variantDefinitions.includes("outline: 'border-border bg-card'"), 'outline variant retains hairline border on bg-card');
+assert(variantDefinitions.includes("success: 'border-transparent bg-emerald-50 dark:bg-emerald-950'"), 'success variant uses borderless opaque tonal emerald bg');
+assert(variantDefinitions.includes("warning: 'border-transparent bg-amber-50 dark:bg-amber-950'"), 'warning variant uses borderless opaque tonal amber bg');
+assert(variantDefinitions.includes("neutral: 'border-transparent bg-muted'"), 'neutral variant uses borderless opaque muted bg');
+console.log('  ✓ All 9 variants use crisp borderless tonal fills (hairline kept only for outline)');
 
 // 3. Theme-Consistent High-Contrast Typography
 console.log('\n3. Checking High-Contrast Typography & Theme Tokens:');
@@ -124,7 +124,7 @@ console.log('\n7. Checking Label Precedence & Text Node Safeguards:');
 assert(badgeContent.includes('const displayText = customLabel || label'), 'Prioritizes customLabel over label');
 assert(badgeContent.includes('renderBadgeChildren'), 'Defines renderBadgeChildren helper');
 assert(badgeContent.includes("typeof children === 'string' || typeof children === 'number'"), 'Safeguards against raw string/number children');
-assert(badgeContent.includes('renderBadgeChildren(children)'), 'Renders children through renderBadgeChildren to prevent unparented text crashes');
+assert(badgeContent.includes('renderBadgeChildren(children,'), 'Renders children through renderBadgeChildren to prevent unparented text crashes');
 console.log('  ✓ Label precedence and React Native text node safeguards are verified');
 
 // 8. Centralized Theme Color Resolver (resolveBadgeColors)

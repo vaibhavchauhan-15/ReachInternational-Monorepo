@@ -4,12 +4,15 @@ import React, { ElementType, HTMLAttributes, ReactNode } from 'react';
 import { useReveal } from './useReveal';
 import { cn } from '@/lib/utils';
 
+export type RevealVariant = 'up' | 'scale' | 'left' | 'right';
+
 interface RevealProps extends HTMLAttributes<HTMLElement> {
   children: ReactNode;
   as?: ElementType;
   className?: string;
   delay?: number; // Delay in milliseconds
   y?: number; // Initial vertical translation in pixels
+  variant?: RevealVariant; // Scroll-reveal motion direction/scale preset
 }
 
 /**
@@ -22,6 +25,7 @@ export function Reveal({
   className,
   delay = 0,
   y,
+  variant = 'up',
   style,
   ...rest
 }: RevealProps) {
@@ -37,6 +41,7 @@ export function Reveal({
     <Component
       ref={ref}
       className={cn('reveal', className)}
+      data-reveal={variant !== 'up' ? variant : undefined}
       style={customStyle}
       {...rest}
     >

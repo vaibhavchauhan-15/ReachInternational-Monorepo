@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -94,6 +96,7 @@ export function FilterDropdown({
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -279,6 +282,7 @@ export function FilterDropdown({
                         role="option"
                         aria-selected={isSelected}
                         onClick={() => {
+                          haptics.select();
                           onChange(optKey);
                           setIsOpen(false);
                         }}

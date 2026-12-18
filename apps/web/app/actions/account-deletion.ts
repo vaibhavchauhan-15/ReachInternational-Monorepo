@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUserOrNull } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache/tags";
+import { getPendingAccountDeletionForUser } from "@/lib/data/account-deletion";
 import { submitToApprovalEngineSafely } from "@/lib/server/approval-engine-bridge";
 import type {
   AccountDeletionRequest,
@@ -211,7 +211,8 @@ export async function submitAccountDeletionRequestAction(payload: {
     }
 
     try {
-      revalidateTag(TAGS.users, "max");
+      revalidateTag(TAGS.users, { expire: 0 });
+      revalidateTag(TAGS.dashboard, { expire: 0 });
       revalidatePath("/users");
       revalidatePath("/delete-account");
       revalidatePath("/account-deletion-guide");
@@ -468,7 +469,8 @@ export async function approveAccountDeletionRequestAction(
     }
 
     try {
-      revalidateTag(TAGS.users, "max");
+      revalidateTag(TAGS.users, { expire: 0 });
+      revalidateTag(TAGS.dashboard, { expire: 0 });
       revalidatePath("/users");
     } catch {}
 
@@ -560,7 +562,8 @@ export async function rejectAccountDeletionRequestAction(
     } catch {}
 
     try {
-      revalidateTag(TAGS.users, "max");
+      revalidateTag(TAGS.users, { expire: 0 });
+      revalidateTag(TAGS.dashboard, { expire: 0 });
       revalidatePath("/users");
     } catch {}
 
@@ -605,47 +608,7 @@ export async function getMyPendingAccountDeletionRequestAction(): Promise<Accoun
   try {
     const currentUser = await getCurrentUserOrNull();
     if (!currentUser?.id) return null;
-
-    const adminClient = createSupabaseAdminClient();
-
-    // Direct table check (explicit column projection)
-    const { data: directReq } = await adminClient
-      .from("account_deletion_requests")
-      .select("id, user_id, email, full_name, phone, role, reason, source, status, admin_notes, reviewed_by, reviewed_at, created_at, updated_at")
-      .eq("user_id", currentUser.id)
-      .eq("status", "pending")
-      .maybeSingle();
-
-    if (directReq) {
-      return directReq as AccountDeletionRequest;
-    }
-
-    // Fallback check (explicit column projection)
-    const { data: fallbackReq } = await adminClient
-      .from("profile_change_requests")
-      .select("id, user_id, requested_data, status, created_at, updated_at")
-      .eq("user_id", currentUser.id)
-      .eq("status", "pending")
-      .contains("requested_data", { type: "account_deletion" })
-      .maybeSingle();
-
-    if (fallbackReq && (fallbackReq.requested_data as any)?.type === "account_deletion") {
-      const rd = fallbackReq.requested_data as any;
-      return {
-        id: fallbackReq.id,
-        user_id: fallbackReq.user_id,
-        email: rd.email || currentUser.email,
-        full_name: rd.full_name || currentUser.full_name,
-        role: currentUser.role,
-        reason: rd.reason,
-        source: rd.source || "web",
-        status: "pending",
-        created_at: fallbackReq.created_at,
-        updated_at: fallbackReq.updated_at,
-      };
-    }
-
-    return null;
+    return await getPendingAccountDeletionForUser(currentUser);
   } catch {
     return null;
   }
@@ -685,7 +648,8 @@ export async function cancelMyAccountDeletionRequestAction(
       .eq("user_id", currentUser.id);
 
     try {
-      revalidateTag(TAGS.users, "max");
+      revalidateTag(TAGS.users, { expire: 0 });
+      revalidateTag(TAGS.dashboard, { expire: 0 });
       revalidatePath("/users");
       revalidatePath("/delete-account");
       revalidatePath("/account-deletion-guide");

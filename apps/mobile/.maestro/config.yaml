@@ -4,3 +4,4 @@ flows:
   - "02-navigation-and-theme.yaml"
   - "03-operations-and-sheets.yaml"
   - "04-offline-and-sync.yaml"
+  - "05-forms-keyboard-and-modals.yaml"

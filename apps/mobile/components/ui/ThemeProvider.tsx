@@ -33,9 +33,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 };
 
 export {
+  LIGHT_THEME,
+  DARK_THEME,
+  getFrozenTheme,
   useTheme,
   useIsDark,
   useThemeMode,
+  useThemeReady,
   useThemeColors,
   useThemeColor,
   useThemeSelector,

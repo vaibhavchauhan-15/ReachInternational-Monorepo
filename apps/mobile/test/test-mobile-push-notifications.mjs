@@ -203,7 +203,7 @@ try {
     p_token: testToken,
     p_platform: 'android',
     p_provider: 'expo',
-    p_app_version: '1.4.0',
+    p_app_version: '1.6.0',
     p_label: 'Galaxy A54',
   });
   assert(unauthErr && unauthErr.message.includes('unauthenticated'), 'register_push_device must reject unauthenticated calls');
@@ -218,7 +218,7 @@ try {
       provider: 'expo',
       token: testToken,
       device_label: 'Samsung Galaxy A54 - Operator',
-      app_version: '1.4.0',
+      app_version: '1.6.0',
       is_active: true,
     })
     .select('id, user_id, token, is_active')
@@ -238,7 +238,7 @@ try {
         provider: 'expo',
         token: testToken,
         device_label: 'Samsung Galaxy A54 - Supervisor',
-        app_version: '1.4.0',
+        app_version: '1.6.0',
         is_active: true,
       },
       { onConflict: 'token' }
@@ -269,5 +269,47 @@ try {
   // Clean up test token
   await admin.from('push_devices').delete().eq('token', testToken);
 }
+
+// 8. Native Android FCM, Icons, Gitignore & Token-Rotation Wiring Verification
+console.log('8. Verifying Android FCM wiring, manifest notification icons, and token refresh...');
+assert.strictEqual(pushPlugin[1].defaultChannel, 'general_updates', 'expo-notifications must configure defaultChannel general_updates');
+
+const gitignoreContent = fs.readFileSync(path.resolve(mobileDir, '.gitignore'), 'utf-8');
+assert(gitignoreContent.includes('google-services.json'), 'apps/mobile/.gitignore must exclude google-services.json');
+assert(gitignoreContent.includes('android/app/google-services.json'), 'apps/mobile/.gitignore must exclude android/app/google-services.json');
+
+const rootGradle = fs.readFileSync(path.resolve(mobileDir, 'android/build.gradle'), 'utf-8');
+assert(rootGradle.includes('com.google.gms:google-services'), 'android/build.gradle must declare google-services classpath');
+
+const appGradle = fs.readFileSync(path.resolve(mobileDir, 'android/app/build.gradle'), 'utf-8');
+assert(appGradle.includes('GOOGLE_SERVICES_JSON'), 'android/app/build.gradle must read GOOGLE_SERVICES_JSON');
+assert(appGradle.includes('com.google.gms.google-services'), 'android/app/build.gradle must apply com.google.gms.google-services when file is present');
+assert(!appGradle.includes('!appGoogleServices.exists()'), 'android/app/build.gradle must always sync fresh google-services.json');
+
+const manifestXml = fs.readFileSync(path.resolve(mobileDir, 'android/app/src/main/AndroidManifest.xml'), 'utf-8');
+assert(manifestXml.includes('android.permission.POST_NOTIFICATIONS'), 'AndroidManifest.xml must declare POST_NOTIFICATIONS');
+assert(manifestXml.includes('com.google.firebase.messaging.default_notification_icon'), 'AndroidManifest.xml must declare FCM notification icon');
+assert(manifestXml.includes('expo.modules.notifications.default_notification_icon'), 'AndroidManifest.xml must declare Expo notification icon');
+assert(manifestXml.includes('com.google.firebase.messaging.default_notification_color'), 'AndroidManifest.xml must declare FCM notification color');
+assert(manifestXml.includes('com.google.firebase.messaging.default_notification_channel_id'), 'AndroidManifest.xml must declare default FCM channel');
+
+const colorsXml = fs.readFileSync(path.resolve(mobileDir, 'android/app/src/main/res/values/colors.xml'), 'utf-8');
+assert(colorsXml.includes('name="notification_icon_color">#0284c7<'), 'colors.xml must define notification_icon_color #0284c7');
+
+for (const dpi of ['drawable-mdpi', 'drawable-hdpi', 'drawable-xhdpi', 'drawable-xxhdpi', 'drawable-xxxhdpi']) {
+  assert(
+    fs.existsSync(path.resolve(mobileDir, 'android/app/src/main/res', dpi, 'notification_icon.png')),
+    `Missing ${dpi}/notification_icon.png drawable`
+  );
+}
+
+assert(registerPushContent.includes('setupPushTokenRefreshListener'), 'registerPush.ts must export setupPushTokenRefreshListener');
+assert(registerPushContent.includes('addPushTokenListener'), 'registerPush.ts must subscribe to native token rotation via addPushTokenListener');
+assert(registerPushContent.includes('getLastNotificationResponseAsync'), 'registerPush.ts must handle cold-start notification launches');
+assert(layoutContent.includes('setupPushTokenRefreshListener'), 'app/_layout.tsx must register setupPushTokenRefreshListener');
+
+const badgeContent = fs.readFileSync(path.resolve(mobileDir, 'lib/notifications/badge.ts'), 'utf-8');
+assert(badgeContent.includes('export async function clearAppBadge'), 'badge.ts must export clearAppBadge for sign-out cleanup');
+console.log('  ✓ Android FCM Gradle plugin, notification icons, channel metadata, gitignore, and token rotation verified');
 
 console.log('\n--- ALL NATIVE MOBILE PUSH NOTIFICATION TESTS PASSED (100%) ---');

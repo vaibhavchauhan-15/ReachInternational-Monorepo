@@ -11,7 +11,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { useTheme } from './ThemeProvider';
+import { useIsDark } from './ThemeProvider';
 import { useScrollThumb } from './useScrollThumb';
 import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
@@ -95,7 +95,7 @@ export const ScrollArea = forwardRef<React.ElementRef<typeof ScrollView>, Scroll
     },
     ref,
   ) {
-    const { isDark } = useTheme();
+    const isDark = useIsDark();
     const isHorizontal = orientation === 'horizontal' || Boolean(horizontal);
     const isBoth = orientation === 'both';
 
@@ -174,7 +174,7 @@ export const ScrollAreaFlatList = forwardRef(function ScrollAreaFlatList<T>(
   }: ScrollAreaFlatListProps<T>,
   ref: React.Ref<FlatList<T>>,
 ) {
-  const { isDark } = useTheme();
+  const isDark = useIsDark();
   const isHorizontal = orientation === 'horizontal' || Boolean(horizontal);
   const isBoth = orientation === 'both';
 

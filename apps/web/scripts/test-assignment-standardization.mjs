@@ -42,7 +42,7 @@ check("assignments/index.ts: exports all reusable assignment components and type
 // 2. AssignmentSearch Component
 check("AssignmentSearch: debounced search input, result counts, clear button and Geist styling", () => {
   const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignmentSearch.tsx"), "utf8");
-  assert.match(content, /debounceMs\s*=\s*250/);
+  assert.match(content, /debounceMs\s*=\s*(?:250|DEFAULT_SEARCH_DEBOUNCE_MS)/);
   assert.match(content, /onChange/);
   assert.match(content, /handleClear/);
   assert.match(content, /h-10|min-h-\[40px\]|min-h-\[44px\]/);

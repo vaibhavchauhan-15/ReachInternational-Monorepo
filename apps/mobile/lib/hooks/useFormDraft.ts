@@ -11,11 +11,13 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { mobileSecureStorage } from '../supabase';
 import type { MobilePickedDocument } from '../documents';
 
 export const SIGNUP_DRAFT_KEY = 'signup_draft_v1';
+export const SIGNUP_DRAFT_SECURE_KEY = 'reach_signup_draft_secure_v1';
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour lifetime
 const DEBOUNCE_MS = 300; // 300ms optimal debounce for mobile typing
 
@@ -110,26 +112,21 @@ export function useMobileFormDraft(
     if (!hasMeaningfulMobileDraft(data)) return;
 
     try {
-      // Exclude passwords/credentials for security
-      const payload = {
-        savedAt: Date.now(),
+      const savedAt = Date.now();
+      // Partition sensitive PII/banking fields into hardware SecureStore on native; never persist in plaintext AsyncStorage.
+      const nonSensitivePayload = {
+        savedAt,
         data: {
           fullName: data.fullName,
-          email: data.email,
-          phone: data.phone,
           selectedRole: data.selectedRole,
           selectedSupervisorId: data.selectedSupervisorId,
+          selectedMachineCategory: data.selectedMachineCategory,
           shiftStartTime: data.shiftStartTime,
           shiftEndTime: data.shiftEndTime,
-          street: data.street,
           city: data.city,
           district: data.district,
           stateVal: data.stateVal,
           stateId: data.stateId,
-          bankAccountNumber: data.bankAccountNumber,
-          bankIfscCode: data.bankIfscCode,
-          aadhaarNumber: data.aadhaarNumber,
-          licenseNumber: data.licenseNumber,
           agreedToTerms: data.agreedToTerms,
           bankDoc: data.bankDoc
             ? {
@@ -157,7 +154,27 @@ export function useMobileFormDraft(
             : null,
         },
       };
-      await AsyncStorage.setItem(storageKey, JSON.stringify(payload));
+
+      await AsyncStorage.setItem(storageKey, JSON.stringify(nonSensitivePayload));
+
+      if (Platform.OS !== 'web') {
+        const sensitivePayload = {
+          savedAt,
+          data: {
+            email: data.email,
+            phone: data.phone,
+            street: data.street,
+            bankAccountNumber: data.bankAccountNumber,
+            bankIfscCode: data.bankIfscCode,
+            aadhaarNumber: data.aadhaarNumber,
+            licenseNumber: data.licenseNumber,
+          },
+        };
+        await mobileSecureStorage.setItem(
+          `${SIGNUP_DRAFT_SECURE_KEY}_${storageKey}`,
+          JSON.stringify(sensitivePayload)
+        );
+      }
     } catch (err) {
       console.warn('[useMobileFormDraft] Failed to write draft:', err);
     }
@@ -168,21 +185,88 @@ export function useMobileFormDraft(
     let cancelled = false;
 
     async function loadDraft() {
+      const secureKey = `${SIGNUP_DRAFT_SECURE_KEY}_${storageKey}`;
       try {
-        const raw = await AsyncStorage.getItem(storageKey);
-        if (!raw || cancelled) return;
+        const [raw, rawSecure] = await Promise.all([
+          AsyncStorage.getItem(storageKey),
+          Platform.OS !== 'web' ? mobileSecureStorage.getItem(secureKey) : Promise.resolve(null),
+        ]);
+        if ((!raw && !rawSecure) || cancelled) return;
 
-        const parsed = JSON.parse(raw);
-        if (typeof parsed?.savedAt !== 'number' || Date.now() - parsed.savedAt > DRAFT_TTL_MS) {
-          await AsyncStorage.removeItem(storageKey);
+        const parsed = raw ? JSON.parse(raw) : null;
+        const parsedSecure = rawSecure ? JSON.parse(rawSecure) : null;
+
+        const primarySavedAt =
+          typeof parsed?.savedAt === 'number'
+            ? parsed.savedAt
+            : typeof parsedSecure?.savedAt === 'number'
+            ? parsedSecure.savedAt
+            : null;
+
+        if (primarySavedAt === null || Date.now() - primarySavedAt > DRAFT_TTL_MS) {
+          await Promise.allSettled([
+            AsyncStorage.removeItem(storageKey),
+            Platform.OS !== 'web' ? mobileSecureStorage.removeItem(secureKey) : Promise.resolve(),
+          ]);
           return;
         }
 
-        const draftData = parsed.data as Partial<MobileSignupDraftValues>;
+        const baseData = (parsed?.data || {}) as Partial<MobileSignupDraftValues>;
+        const secureData = (parsedSecure?.data || {}) as Partial<MobileSignupDraftValues>;
+        const draftData: Partial<MobileSignupDraftValues> = {
+          ...baseData,
+          ...secureData,
+        };
+
+        // Scrub legacy plaintext PII from AsyncStorage drafts created by earlier app builds
+        const hadLegacyPlaintextPii =
+          'bankAccountNumber' in baseData ||
+          'bankIfscCode' in baseData ||
+          'aadhaarNumber' in baseData ||
+          'licenseNumber' in baseData ||
+          'email' in baseData ||
+          'phone' in baseData ||
+          'street' in baseData;
+        if (hadLegacyPlaintextPii && parsed?.data) {
+          const {
+            email: _e,
+            phone: _p,
+            street: _s,
+            bankAccountNumber: _ba,
+            bankIfscCode: _bi,
+            aadhaarNumber: _aa,
+            licenseNumber: _li,
+            ...cleanBase
+          } = parsed.data;
+          AsyncStorage.setItem(
+            storageKey,
+            JSON.stringify({ savedAt: primarySavedAt, data: cleanBase })
+          ).catch(() => {});
+          if (Platform.OS !== 'web' && !parsedSecure) {
+            mobileSecureStorage
+              .setItem(
+                secureKey,
+                JSON.stringify({
+                  savedAt: primarySavedAt,
+                  data: {
+                    email: draftData.email,
+                    phone: draftData.phone,
+                    street: draftData.street,
+                    bankAccountNumber: draftData.bankAccountNumber,
+                    bankIfscCode: draftData.bankIfscCode,
+                    aadhaarNumber: draftData.aadhaarNumber,
+                    licenseNumber: draftData.licenseNumber,
+                  },
+                })
+              )
+              .catch(() => {});
+          }
+        }
+
         if (hasMeaningfulMobileDraft(draftData) && !cancelled) {
           latestRef.current = { ...latestRef.current, ...draftData };
           restore(draftData);
-          setRestoredAt(parsed.savedAt);
+          setRestoredAt(primarySavedAt);
         }
       } catch (err) {
         console.warn('[useMobileFormDraft] Failed to load draft:', err);
@@ -263,7 +347,12 @@ export function useMobileFormDraft(
     hasRestoredRef.current = false;
     setRestoredAt(null);
     try {
-      await AsyncStorage.removeItem(storageKey);
+      await Promise.allSettled([
+        AsyncStorage.removeItem(storageKey),
+        Platform.OS !== 'web'
+          ? mobileSecureStorage.removeItem(`${SIGNUP_DRAFT_SECURE_KEY}_${storageKey}`)
+          : Promise.resolve(),
+      ]);
     } catch { }
   }, [storageKey]);
 

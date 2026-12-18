@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import {
   getEquipmentCategories,
-  getEquipmentBrands,
   getFeaturedEquipment,
 } from "@/lib/queries/equipment";
 import {
@@ -12,8 +10,8 @@ import {
   EquipmentCard,
   EquipmentEnquiryForm,
 } from "@/components/equipment";
-import { primaryIndustries } from "@/lib/data/industries";
 import { buildBreadcrumbJsonLd, buildEquipmentItemListJsonLd } from "@/lib/seo/jsonld";
+import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { ArrowRight } from "lucide-react";
 
 export const revalidate = 3600; // 1 hour tag-invalidated ISR
@@ -45,14 +43,13 @@ export const metadata: Metadata = {
 };
 
 export default async function EquipmentLandingPage() {
-  const [categories, brands, featured] = await Promise.all([
+  const [categories, featured] = await Promise.all([
     getEquipmentCategories(),
-    getEquipmentBrands(),
     getFeaturedEquipment(6),
   ]);
 
   const breadcrumbsJsonLd = buildBreadcrumbJsonLd([
-    { label: "Equipment Catalogue", href: "/equipment" },
+    { label: "Equipment", href: "/equipment" },
   ]);
 
   const featuredItemListJsonLd = buildEquipmentItemListJsonLd(
@@ -77,6 +74,13 @@ export default async function EquipmentLandingPage() {
       />
 
       <div className="bg-[#fafafa] dark:bg-[#0a0a0a] min-h-screen">
+        {/* Top Banner / Breadcrumbs Bar (Hidden on mobile < md, shown on tablet & desktop) */}
+        <div className="hidden md:block border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-[#0d0d0d]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <Breadcrumb items={[{ label: "Equipment" }]} showHome homeHref="/" />
+          </div>
+        </div>
+
         {/* ==================================================================== */}
         {/* Section 1: Hero Stage                                                */}
         {/* ==================================================================== */}
@@ -182,117 +186,7 @@ export default async function EquipmentLandingPage() {
         </section>
 
         {/* ==================================================================== */}
-        {/* Section 4: Authorized OEM Brands                                     */}
-        {/* ==================================================================== */}
-        <section aria-labelledby="brands-heading" className="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <span className="text-xs font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
-              Authorized Partnerships
-            </span>
-            <h2
-              id="brands-heading"
-              className="text-2xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white"
-            >
-              World-Class Machinery Manufacturers
-            </h2>
-            <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-2">
-              Every machine in our catalogue is sourced from certified global OEMs with genuine parts and safety compliance.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-            {brands.map((b) => (
-              <div
-                key={b.id}
-                className="p-5 rounded-2xl bg-white dark:bg-[#141414] border border-neutral-200/90 dark:border-neutral-800/90 shadow-2xs flex flex-col items-center justify-center text-center gap-2 group hover:border-[#0284c7]/40 transition-colors"
-              >
-                <div className="relative h-10 w-24">
-                  <Image
-                    src={b.logo_url || "/images/brands/jcb.svg"}
-                    alt={`${b.name} logo`}
-                    fill
-                    className="object-contain dark:hidden"
-                  />
-                  <Image
-                    src={b.dark_logo_url || b.logo_url || "/images/brands/jcb_dark.svg"}
-                    alt={`${b.name} logo`}
-                    fill
-                    className="object-contain hidden dark:block"
-                  />
-                </div>
-                <span className="text-xs font-bold text-neutral-900 dark:text-white">
-                  {b.name}
-                </span>
-                <span className="text-[10px] font-mono text-neutral-600 dark:text-neutral-400">
-                  {b.models_count} {b.models_count === 1 ? "Model" : "Models"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* ==================================================================== */}
-        {/* Section 8: Industry Applications                                     */}
-        {/* ==================================================================== */}
-        <section
-          aria-labelledby="applications-heading"
-          className="py-16 sm:py-20 bg-white dark:bg-[#0f0f0f] border-t border-neutral-200/80 dark:border-neutral-800/80"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-12">
-              <span className="text-xs font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
-                Verified Deployments
-              </span>
-              <h2
-                id="applications-heading"
-                className="text-2xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white"
-              >
-                Engineered for Critical Industries
-              </h2>
-              <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 mt-2">
-                Certified heavy access platforms and material handling equipment deployed across high-rise infrastructure, automated logistics, and continuous plant turnarounds across India.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {primaryIndustries.map((ind) => (
-                <div
-                  key={ind.id}
-                  className="group relative rounded-2xl bg-neutral-50 dark:bg-[#141414] border border-neutral-200/80 dark:border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors shadow-2xs"
-                >
-                  <div>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#0369a1] dark:text-[#38bdf8] font-semibold block mb-1">
-                      {ind.eyebrow}
-                    </span>
-                    <h3 className="text-lg font-bold text-neutral-950 dark:text-white mb-2 group-hover:text-[#0284c7] transition-colors">
-                      {ind.label}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed mb-4">
-                      {ind.desc}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5 mb-4">
-                      {ind.equipment.map((eq) => (
-                        <span
-                          key={eq}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border border-neutral-200/60 dark:border-neutral-700"
-                        >
-                          {eq}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="pt-3 border-t border-neutral-200/60 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-500">
-                    <span className="font-mono text-[11px] text-[#0369a1] dark:text-[#38bdf8]">{ind.stats}</span>
-                    <span className="font-semibold text-neutral-800 dark:text-neutral-200">{ind.brands.join(", ")}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ==================================================================== */}
-        {/* Section 9: Equipment Assistance CTA                                  */}
+        {/* Section 4: Equipment Assistance CTA                                  */}
         {/* ==================================================================== */}
         <section
           id="quote-assistance"

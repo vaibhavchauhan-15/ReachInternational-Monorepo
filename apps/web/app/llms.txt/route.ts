@@ -21,7 +21,13 @@ Reach International is India's premier provider of certified heavy access platfo
 
 - Website: ${baseUrl}
 - Equipment Directory: ${baseUrl}/equipment
+- After-Sales Service & Engineer Booking: ${baseUrl}/services
 - Rental & Purchase Enquiries: ${baseUrl}/equipment#quote-assistance
+
+### After-Sales Machine Service & Warranty Policy
+- Full on-site service and maintenance for all machines sold by Reach International.
+- Under Warranty: Service engineer visit and labor are 100% FREE (spare parts & consumables cost excluded).
+- Book Service Engineer Online: ${baseUrl}/services#book-service
 
 ---
 
@@ -92,6 +98,7 @@ Official contact points for heavy machinery deployment, rental hire, and new/pre
 ### Contact & Assistance
 - Contact Page: ${baseUrl}/contact
 - Quotation Request: ${baseUrl}/equipment#quote-assistance
+- Official Android App (Reach Ops): ${baseUrl}/download-app (Google Play: https://play.google.com/store/apps/details?id=com.reachinternational.app)
 - Response SLA: Under 2 hours across India
 `;
 

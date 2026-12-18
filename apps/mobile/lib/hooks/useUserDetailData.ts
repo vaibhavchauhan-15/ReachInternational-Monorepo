@@ -218,6 +218,7 @@ export const USER_DETAIL_COLUMNS = `
 export function useUserDetailOverview(userId?: string) {
   return useQuery({
     queryKey: ['user_detail', userId, 'overview'],
+    meta: { sensitive: true },
     enabled: Boolean(userId),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
@@ -530,6 +531,7 @@ export function useUserDetailMachinesInfinite(userId?: string, userRole?: string
 export function useUserDetailOperatorsInfinite(supervisorId?: string, enabled = false, pageSize = 20) {
   return useInfiniteQuery<UserOperatorsPageChunk>({
     queryKey: ['user_detail', supervisorId, 'operators_infinite', pageSize],
+    meta: { sensitive: true },
     enabled: Boolean(supervisorId) && enabled,
     initialPageParam: 1,
     staleTime: 30_000,
@@ -1020,6 +1022,7 @@ export function useUserDetailDocumentsInfinite(
 ) {
   return useInfiniteQuery<UserDocumentsPageChunk>({
     queryKey: ['user_detail', userId, 'documents_infinite', pageSize],
+    meta: { sensitive: true },
     enabled: Boolean(userId) && enabled,
     initialPageParam: 1,
     staleTime: 30_000,
@@ -1236,6 +1239,7 @@ export function useUserDetailAuditLogsInfinite(
 ) {
   return useInfiniteQuery<UserAuditLogsPageChunk>({
     queryKey: ['user_detail', userId, 'audit_infinite', pageSize],
+    meta: { sensitive: true },
     enabled: Boolean(userId) && enabled,
     initialPageParam: 1,
     staleTime: 30_000,

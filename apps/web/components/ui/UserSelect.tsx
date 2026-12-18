@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -8,7 +10,7 @@ import {
   AnimatedX,
 } from "./animated-icons";
 import { Search, ChevronDown, Clock } from "lucide-react";
-import { formatEmployeeId } from "@reachinternational/utils";
+import { filterItemsBySearch, formatEmployeeId } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
 
 export interface UserSelectItem {
@@ -76,6 +78,19 @@ function getRoleBadgeStyle(role?: string | null): string {
   }
 }
 
+function extractUserOptionFields(u: UserSelectItem) {
+  return [
+    u.full_name || u.name,
+    u.role,
+    formatRoleLabel(u.role),
+    u.email,
+    u.employee_id,
+    u.phone,
+    u.city,
+    u.subtitle,
+  ];
+}
+
 export function UserSelect({
   users = [],
   value = "",
@@ -134,24 +149,15 @@ export function UserSelect({
     return eligibleUsers.find((u) => u.id === value) || users.find((u) => u.id === value) || null;
   }, [eligibleUsers, users, value, isAllSelected]);
 
-  // Search filter matching full name, role, email, phone, city
+  // Search filter matching full name, role, emp ID, email, phone, city (multi-token + digit normalized)
   const filteredUsers = useMemo(() => {
     if (!searchQuery.trim()) return eligibleUsers;
-    const q = searchQuery.toLowerCase().trim();
-    return eligibleUsers.filter((u) => {
-      const nameMatch = (u.full_name || u.name)?.toLowerCase().includes(q);
-      const roleMatch = u.role?.toLowerCase().includes(q) || formatRoleLabel(u.role).toLowerCase().includes(q);
-      const emailMatch = u.email?.toLowerCase().includes(q);
-      const empIdMatch = u.employee_id?.toLowerCase().includes(q);
-      const phoneMatch = u.phone?.toLowerCase().includes(q);
-      const cityMatch = u.city?.toLowerCase().includes(q);
-      const subtitleMatch = u.subtitle?.toLowerCase().includes(q);
-      return nameMatch || roleMatch || empIdMatch || emailMatch || phoneMatch || cityMatch || subtitleMatch;
-    });
+    return filterItemsBySearch(eligibleUsers, searchQuery, extractUserOptionFields);
   }, [eligibleUsers, searchQuery]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
+    haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
       updatePosition();
@@ -166,6 +172,7 @@ export function UserSelect({
   };
 
   const handleSelect = (userId: string) => {
+    haptics.select();
     if (userId === "all") {
       onChange("all", null);
     } else {
@@ -178,6 +185,7 @@ export function UserSelect({
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
+    haptics.tap();
     onChange(allowAll ? "all" : "", null);
     setSearchQuery("");
   };

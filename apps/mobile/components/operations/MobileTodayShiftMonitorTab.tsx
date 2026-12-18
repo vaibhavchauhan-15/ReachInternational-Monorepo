@@ -21,17 +21,13 @@ import {
   StyleSheet,
   FlatList,
   Platform,
-  Modal,
   RefreshControl,
-  ScrollView,
   Linking,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useTheme,
-  KPICard,
-  KPIGrid,
   Skeleton,
   CustomDatePicker,
   FilterToolbar,
@@ -42,11 +38,11 @@ import {
   type FilterOption,
   Text,
   ConfirmDialog,
+  Sheet,
   showToast,
   EmptyState,
   ErrorState,
   SlowNetworkBanner,
-  Badge,
 } from '../ui';
 import {
   TodayShiftMonitorKPIStrip,
@@ -62,14 +58,8 @@ import { ShiftRosterListSkeleton } from './OperationsSkeleton';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import { supabase } from '../../lib/supabase';
 import {
-  Clock,
-  CheckCircle2,
   AlertCircle,
-  UserX,
-  X,
-  SlidersHorizontal,
   RotateCcw,
-  Icon,
   Calendar,
   Edit2,
   User,
@@ -85,7 +75,10 @@ import {
   addDaysToDateStr,
   dedupeShiftMonitorRows,
   filterRoster,
+  getEffectiveOperationsStatus,
+  getMonitorRowIdentityKey,
   summarizeRoster,
+  TODAY_SHIFT_KPI_LABELS,
   toTodayShiftSummary,
   parseTimeToMinutes,
   buildCallUrl,
@@ -97,7 +90,6 @@ import {
 import { useAuth } from '../../lib/auth/useAuth';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
-import { PRESS } from '../../lib/motion/tokens';
 import type { CollapsibleScrollChrome } from '../navigation/ScrollChromeContext';
 
 export interface MobileTodayShiftMonitorTabProps {
@@ -116,11 +108,11 @@ export interface MobileTodayShiftMonitorTabProps {
 
 const STATUS_FILTER_OPTIONS: FilterOption[] = [
   { id: 'all', label: 'All Status' },
-  { id: 'pending', label: 'Pending', dotColor: '#f59e0b' },
-  { id: 'entered', label: 'Entered', dotColor: '#10b981' },
-  { id: 'unassigned', label: 'Unassigned', dotColor: '#94a3b8' },
-  { id: 'breakdown', label: 'Breakdown', dotColor: '#ef4444' },
-  { id: 'maintenance', label: 'Maintenance', dotColor: '#f59e0b' },
+  { id: 'pending', label: TODAY_SHIFT_KPI_LABELS.pending, dotColor: '#f5a623' },
+  { id: 'entered', label: TODAY_SHIFT_KPI_LABELS.entered, dotColor: '#10b981' },
+  { id: 'unassigned', label: TODAY_SHIFT_KPI_LABELS.unassigned, dotColor: '#ee0000' },
+  { id: 'breakdown', label: TODAY_SHIFT_KPI_LABELS.breakdown, dotColor: '#ee0000' },
+  { id: 'maintenance', label: TODAY_SHIFT_KPI_LABELS.maintenance, dotColor: '#3b82f6' },
 ];
 
 const SORT_FILTER_OPTIONS: FilterOption[] = [
@@ -167,21 +159,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     }
   }, [initialDate]);
 
-  // Search & Filter State
+  // Search & Filter State (0ms instant in-memory search over already-loaded roster)
   const [statusFilter, setStatusFilter] = useState<TodayShiftKPIStatus>('all');
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [shiftFilter, setShiftFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('time_asc');
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
-
-  // 280ms Search Input Debounce (Phase 8 requirement)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery);
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
 
   const searchInputRef = useRef<any>(null);
   const [menuRow, setMenuRow] = useState<TodayShiftMonitorRow | null>(null);
@@ -358,73 +341,23 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const statusOptions = useMemo<FilterOption[]>(
     () => [
       { id: 'all', label: `All Status (${summary.total})` },
-      { id: 'pending', label: `Pending (${summary.pending})`, dotColor: '#f59e0b' },
-      { id: 'entered', label: `Entered (${summary.entered})`, dotColor: '#10b981' },
-      { id: 'unassigned', label: `Unassigned (${summary.unassigned})`, dotColor: '#ef4444' },
-      ...(summary.breakdown > 0
-        ? [{ id: 'breakdown', label: `Breakdown (${summary.breakdown})`, dotColor: '#ef4444' }]
-        : []),
-      ...(summary.maintenance > 0
-        ? [{ id: 'maintenance', label: `Maintenance (${summary.maintenance})`, dotColor: '#f59e0b' }]
-        : []),
+      { id: 'pending', label: `${TODAY_SHIFT_KPI_LABELS.pending} (${summary.pending})`, dotColor: '#f5a623' },
+      { id: 'entered', label: `${TODAY_SHIFT_KPI_LABELS.entered} (${summary.entered})`, dotColor: '#10b981' },
+      { id: 'unassigned', label: `${TODAY_SHIFT_KPI_LABELS.unassigned} (${summary.unassigned})`, dotColor: '#ee0000' },
+      { id: 'breakdown', label: `${TODAY_SHIFT_KPI_LABELS.breakdown} (${summary.breakdown})`, dotColor: '#ee0000' },
+      { id: 'maintenance', label: `${TODAY_SHIFT_KPI_LABELS.maintenance} (${summary.maintenance})`, dotColor: '#3b82f6' },
     ],
     [summary]
   );
 
-  // In-memory filtered and sorted day roster
+  // In-memory filtered and sorted day roster (0ms instant search + shared Web/Mobile logic)
   const filtered = useMemo(() => {
-    let r = rows;
-    if (statusFilter !== 'all') {
-      if (statusFilter === 'breakdown') {
-        r = r.filter((row) => row.machine_health_status === 'breakdown');
-      } else if (statusFilter === 'maintenance') {
-        r = r.filter(
-          (row) =>
-            row.machine_health_status === 'under_maintenance' ||
-            row.machine_status === 'under_maintenance'
-        );
-      } else {
-        r = r.filter((row) => row.status === statusFilter);
-      }
-    }
-    if (clientFilter !== 'all') {
-      r = r.filter((row) => {
-        if (clientFilter === 'unassigned') {
-          return !row.client_id && (!row.client_name || row.client_name === 'Available / Unassigned');
-        }
-        if (clientFilter.startsWith('name:')) {
-          return row.client_name === clientFilter.replace('name:', '');
-        }
-        return row.client_id === clientFilter;
-      });
-    }
-    if (shiftFilter !== 'all') {
-      const target = shiftFilter.toUpperCase().replace(/^SHIFT\s*/i, '');
-      r = r.filter((row) => {
-        if (target === 'VARIABLE') {
-          return row.client_shift_type === 'variable' || !row.shift_code;
-        }
-        const rowShift = (row.shift_code || '').toUpperCase().replace(/^SHIFT\s*/i, '');
-        return rowShift === target;
-      });
-    }
-    const search = debouncedSearchQuery.trim().toLowerCase();
-    if (search) {
-      r = r.filter((row) =>
-        [
-          row.operator_name,
-          row.operator_phone,
-          row.operator_employee_id,
-          row.machine_code,
-          row.machine_serial_number,
-          row.machine_model,
-          row.client_name,
-          row.client_code,
-          row.client_city,
-          row.site_name,
-        ].some((value) => typeof value === 'string' && value.toLowerCase().includes(search))
-      );
-    }
+    let r = filterRoster(rows, {
+      status: statusFilter,
+      clientId: clientFilter,
+      shift: shiftFilter,
+      query: searchQuery,
+    });
 
     // Timing sort by default (time_asc) matching Web
     r = [...r].sort((a, b) => {
@@ -438,12 +371,16 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         return (a.machine_code || '').localeCompare(b.machine_code || '');
       }
       if (sortBy === 'status_pending') {
-        if (a.status === 'pending' && b.status !== 'pending') return -1;
-        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        const aPending = getEffectiveOperationsStatus(a) === 'pending';
+        const bPending = getEffectiveOperationsStatus(b) === 'pending';
+        if (aPending && !bPending) return -1;
+        if (!aPending && bPending) return 1;
       }
       if (sortBy === 'status_entered') {
-        if (a.status === 'entered' && b.status !== 'entered') return -1;
-        if (a.status !== 'entered' && b.status === 'entered') return 1;
+        const aEntered = getEffectiveOperationsStatus(a) === 'entered';
+        const bEntered = getEffectiveOperationsStatus(b) === 'entered';
+        if (aEntered && !bEntered) return -1;
+        if (!aEntered && bEntered) return 1;
       }
       const ta = parseTimeToMinutes(a.shift_start) ?? 9999;
       const tb = parseTimeToMinutes(b.shift_start) ?? 9999;
@@ -456,24 +393,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     });
 
     return r;
-  }, [rows, statusFilter, clientFilter, shiftFilter, sortBy, debouncedSearchQuery]);
-
-  // Dynamic quick status pills with live counts and status dots (100% Web Parity)
-  const quickStatusTabs = useMemo(
-    () => [
-      { id: 'all', label: 'All', count: summary.total, dotColor: undefined },
-      { id: 'pending', label: 'Pending', count: summary.pending, dotColor: '#f59e0b' },
-      { id: 'entered', label: 'Entered', count: summary.entered, dotColor: '#10b981' },
-      { id: 'unassigned', label: 'Unassigned', count: summary.unassigned, dotColor: '#ef4444' },
-      ...(summary.breakdown > 0
-        ? [{ id: 'breakdown', label: 'Breakdown', count: summary.breakdown, dotColor: '#ef4444' }]
-        : []),
-      ...(summary.maintenance > 0
-        ? [{ id: 'maintenance', label: 'Maintenance', count: summary.maintenance, dotColor: '#f59e0b' }]
-        : []),
-    ],
-    [summary]
-  );
+  }, [rows, statusFilter, clientFilter, shiftFilter, sortBy, searchQuery]);
 
   const selectedDateLabel = useMemo(() => {
     if (selectedDate === todayStr) return 'Today';
@@ -508,7 +428,6 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     setShiftFilter('all');
     setSortBy('time_asc');
     setSearchQuery('');
-    setDebouncedSearchQuery('');
   }, [todayStr]);
 
   const handleRefresh = useCallback(async () => {
@@ -670,8 +589,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
             style={[
               styles.cachedErrorBanner,
               {
-                backgroundColor: isDark ? '#450a0a' : '#fef2f2',
-                borderColor: isDark ? '#991b1b' : '#fecaca',
+                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#fef2f2',
               },
             ]}
           >
@@ -690,14 +608,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
               style={[
                 styles.cachedRetryChip,
                 {
-                  backgroundColor: isDark ? '#171717' : '#ffffff',
-                  borderColor: isDark ? '#ef4444' : '#dc2626',
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#ffffff',
                 },
               ]}
             >
               <RotateCcw size={12} color={isDark ? '#f87171' : '#dc2626'} />
               <Text
                 variant="caption"
+                weight="semibold"
                 style={{ color: isDark ? '#f87171' : '#dc2626' }}
               >
                 Retry
@@ -712,8 +630,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
             style={[
               styles.historicalBanner,
               {
-                backgroundColor: isDark ? '#082f49' : '#f0f9ff',
-                borderColor: isDark ? '#0369a1' : '#bae6fd',
+                backgroundColor: isDark ? 'rgba(14, 165, 233, 0.12)' : '#f0f9ff',
               },
             ]}
           >
@@ -736,20 +653,19 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
               style={[
                 styles.historicalReturnBtn,
                 {
-                  backgroundColor: isDark ? '#0c4a6e' : '#e0f2fe',
-                  borderColor: isDark ? '#0284c7' : '#7dd3fc',
+                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#e0f2fe',
                 },
               ]}
             >
-              <RotateCcw size={12} color="#0284c7" />
-              <Text variant="caption" style={{ color: '#0284c7' }}>
+              <RotateCcw size={12} color={isDark ? '#38bdf8' : '#0284c7'} />
+              <Text variant="caption" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
                 Today
               </Text>
             </Pressable>
           </View>
         )}
 
-        {/* 1. KPI COUNTER SUMMARY CARDS — 100% Web Parity */}
+        {/* 1. KPI COUNTER SUMMARY CARDS — Interactive status filter, 100% Web Parity */}
         <TodayShiftMonitorKPIStrip
           summary={summary}
           activeStatus={statusFilter}
@@ -762,92 +678,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           placeholder="Search operator, machine, client..."
-          isLoading={isFetching && debouncedSearchQuery !== searchQuery}
+          isLoading={isFetching && searchQuery.trim().length > 0}
           activeFilterCount={activeFilterCount}
           activeFilters={activeFilterChips}
           onResetFilters={handleResetAllFilters}
           showFilterToggle
           isFilterOpen={filterPanelOpen}
           onToggleFilter={() => setFilterPanelOpen((prev) => !prev)}
-        >
-          {/* Quick Horizontal Status Filter Strip — 1-tap filtering with live counts */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickStatusScroll}
-          >
-            {quickStatusTabs.map((tab) => {
-              const isActive = statusFilter === tab.id;
-              return (
-                <Pressable
-                  key={tab.id}
-                  variant="plain"
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    setStatusFilter(tab.id as any);
-                  }}
-                  style={[
-                    styles.quickStatusPill,
-                    {
-                      backgroundColor: isActive
-                        ? '#0284c7'
-                        : isDark
-                        ? '#171717'
-                        : '#ffffff',
-                      borderColor: isActive
-                        ? '#0284c7'
-                        : theme.colors.hairline,
-                    },
-                  ]}
-                  accessibilityLabel={`Filter by ${tab.label} (${tab.count})`}
-                >
-                  {tab.dotColor && (
-                    <View
-                      style={[
-                        styles.quickStatusDot,
-                        {
-                          backgroundColor: tab.dotColor,
-                        },
-                      ]}
-                    />
-                  )}
-                  <Text
-                    variant="caption"
-                    weight={isActive ? 'bold' : 'medium'}
-                    style={{
-                      color: isActive ? '#ffffff' : theme.colors.ink,
-                    }}
-                  >
-                    {tab.label}
-                  </Text>
-                  <View
-                    style={[
-                      styles.quickStatusCountBadge,
-                      {
-                        backgroundColor: isActive
-                          ? 'rgba(255, 255, 255, 0.25)'
-                          : isDark
-                          ? '#262626'
-                          : '#f1f5f9',
-                      },
-                    ]}
-                  >
-                    <Text
-                      variant="micro"
-                      weight="bold"
-                      style={{
-                        color: isActive ? '#ffffff' : theme.colors.mute,
-                      }}
-                    >
-                      {tab.count}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </FilterToolbar>
+        />
 
         {/* 3. RESULTS COUNT LINE (100% Web & Machines Page Parity) */}
         <View style={styles.resultsCountRow}>
@@ -891,9 +729,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       summary,
       statusFilter,
       handleKpiStatusSelect,
-      quickStatusTabs,
       searchQuery,
-      debouncedSearchQuery,
       isFetching,
       filterPanelOpen,
       activeFilterCount,
@@ -925,16 +761,15 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       );
     }
 
-    if (debouncedSearchQuery.trim() !== '') {
+    if (searchQuery.trim() !== '') {
       return (
         <EmptyState
           variant="no-results"
           title="No Matching Shifts"
-          description={`No shift assignments found matching "${debouncedSearchQuery}". Try adjusting your keywords or clearing the search.`}
+          description={`No shift assignments found matching "${searchQuery}". Try adjusting your keywords or clearing the search.`}
           actionLabel="Clear Search"
           onAction={() => {
             setSearchQuery('');
-            setDebouncedSearchQuery('');
           }}
         />
       );
@@ -971,7 +806,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     isError,
     error,
     handleRefresh,
-    debouncedSearchQuery,
+    searchQuery,
     activeFilterCount,
     handleResetAllFilters,
     selectedDate,
@@ -992,7 +827,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       <MobileTodayShiftCard
         row={item}
         index={index}
-        searchQuery={debouncedSearchQuery}
+        searchQuery={searchQuery}
         canEnterLog={canEnterLog}
         isAdmin={isAdmin}
         onInitiateAssign={handleInitiateAssign}
@@ -1001,12 +836,11 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         selectedDate={selectedDate}
       />
     ),
-    [debouncedSearchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
+    [searchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
   );
 
   const keyExtractor = useCallback(
-    (item: TodayShiftMonitorRow, index: number) =>
-      `mon-${item.machine_id}-${item.shift_code || 'S1'}-${item.operator_id || 'unassigned'}-${item.log_id || index}`,
+    (item: TodayShiftMonitorRow) => `mon-${getMonitorRowIdentityKey(item)}`,
     []
   );
 
@@ -1080,243 +914,208 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         isLoading={isReactivating}
       />
 
-      {/* 3-DOT ACTION BOTTOM SHEET MODAL */}
-      <Modal
+      {/* 3-DOT ACTION BOTTOM SHEET (Reanimated Portal Sheet) */}
+      <Sheet
         visible={Boolean(menuRow)}
-        transparent={true}
-        animationType="fade"
-        statusBarTranslucent
-        hardwareAccelerated
-        onRequestClose={() => setMenuRow(null)}
+        onClose={() => setMenuRow(null)}
+        style={styles.sheetContainer}
       >
-        <Pressable
-          variant="plain"
-          haptic={false}
-          onPress={() => setMenuRow(null)}
-          style={StyleSheet.absoluteFill}
-          accessibilityLabel="Close action sheet"
-        >
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]} />
-        </Pressable>
+        {/* Sheet Header */}
+        <View style={styles.sheetHeader}>
+          <Text variant="body" weight="bold" style={{ color: theme.colors.ink }} numberOfLines={1}>
+            {menuRow?.operator_name || 'Operator Shift'}
+          </Text>
+          <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+            {`Shift ${menuRow?.shift_code || '—'} • ${menuRow?.machine_model || menuRow?.machine_code || 'Machine'}`}
+          </Text>
+        </View>
 
-        <View style={styles.sheetBackdropContainer} pointerEvents="box-none">
-          <View
-            style={[
-              styles.actionSheetCard,
-              {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
-              },
-            ]}
-          >
-            {/* Sheet Handle */}
-            <View style={styles.sheetHandleWrapper}>
-              <View style={[styles.sheetHandle, { backgroundColor: theme.colors.hairline }]} />
-            </View>
+        {/* Actions List */}
+        <View style={styles.sheetActionsList}>
+          {menuRow?.operator_phone ? (
+            <>
+              {/* Call Operator */}
+              <Pressable
+                variant="plain"
+                haptic="select"
+                hitSlopToMin48
+                onPress={() => {
+                  const phone = menuRow.operator_phone;
+                  setMenuRow(null);
+                  const callUrl = buildCallUrl(phone);
+                  if (callUrl) {
+                    Linking.openURL(callUrl).catch(() => {
+                      showToast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
+                    });
+                  }
+                }}
+                style={[
+                  styles.sheetActionItem,
+                  {
+                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                  },
+                ]}
+              >
+                <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
+                  <Phone size={16} color="#ffffff" />
+                </View>
+                <View style={styles.sheetActionTextCol}>
+                  <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
+                    Call Operator
+                  </Text>
+                  <Text variant="caption" style={{ color: theme.colors.mute, fontVariant: ['tabular-nums'] }}>
+                    {menuRow.operator_phone}
+                  </Text>
+                </View>
+              </Pressable>
 
-            {/* Sheet Header */}
-            <View style={styles.sheetHeader}>
-              <Text variant="body" weight="bold" style={[styles.sheetTitle, { color: theme.colors.ink }]} numberOfLines={1}>
-                {menuRow?.operator_name || 'Operator Shift'}
-              </Text>
-              <Text variant="caption" style={[styles.sheetSubtitle, { color: theme.colors.mute }]} numberOfLines={1}>
-                {`Shift ${menuRow?.shift_code || '—'} • ${menuRow?.machine_model || menuRow?.machine_code || 'Machine'}`}
-              </Text>
-            </View>
+              {/* WhatsApp Reminder */}
+              <Pressable
+                variant="plain"
+                haptic="select"
+                hitSlopToMin48
+                onPress={async () => {
+                  const rowForWa = menuRow;
+                  setMenuRow(null);
+                  const reminderCtx: ShiftReminderContext = {
+                    operatorName: rowForWa.operator_name,
+                    operatorPhone: rowForWa.operator_phone,
+                    machineCode: rowForWa.machine_code,
+                    machineModel: rowForWa.machine_model,
+                    machineSerialNumber: rowForWa.machine_serial_number,
+                    clientName: rowForWa.client_name,
+                    siteName: rowForWa.client_city || rowForWa.site_name,
+                    shiftCode: rowForWa.shift_code,
+                    shiftName: rowForWa.shift_name,
+                    shiftStart: rowForWa.shift_start,
+                    shiftEnd: rowForWa.shift_end,
+                    logDate: selectedDate || rowForWa.log_date,
+                    currentMeter: rowForWa.current_meter,
+                    startMeter: rowForWa.start_meter,
+                    endMeter: rowForWa.end_meter,
+                    runningHours: rowForWa.running_hours,
+                    status: rowForWa.status,
+                  };
+                  const waUrl = buildWhatsAppUrl(reminderCtx);
+                  const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(rowForWa.operator_phone)}&text=${encodeURIComponent(
+                    buildShiftReminderMessage(reminderCtx)
+                  )}`;
+                  try {
+                    const supported = await Linking.canOpenURL(deepLink);
+                    if (supported) {
+                      await Linking.openURL(deepLink);
+                    } else {
+                      await Linking.openURL(waUrl);
+                    }
+                  } catch {
+                    Linking.openURL(waUrl).catch(() => {
+                      showToast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
+                    });
+                  }
+                }}
+                style={[
+                  styles.sheetActionItem,
+                  {
+                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                  },
+                ]}
+              >
+                <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
+                  <WhatsAppIcon size={16} color="#ffffff" />
+                </View>
+                <View style={styles.sheetActionTextCol}>
+                  <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
+                    WhatsApp Reminder
+                  </Text>
+                  <Text variant="caption" style={{ color: theme.colors.mute }}>
+                    Send pending shift entry reminder with details
+                  </Text>
+                </View>
+              </Pressable>
+            </>
+          ) : null}
 
-            {/* Actions List */}
-            <View style={styles.sheetActionsList}>
-              {menuRow?.operator_phone ? (
-                <>
-                  {/* Call Operator */}
-                  <Pressable
-                    variant="plain"
-                    haptic="select"
-                    hitSlopToMin48
-                    onPress={() => {
-                      const phone = menuRow.operator_phone;
-                      setMenuRow(null);
-                      const callUrl = buildCallUrl(phone);
-                      if (callUrl) {
-                        Linking.openURL(callUrl).catch(() => {
-                          showToast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
-                        });
-                      }
-                    }}
-                    style={[
-                      styles.sheetActionItem,
-                      {
-                        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                        borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
-                      },
-                    ]}
-                  >
-                    <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
-                      <Phone size={16} color="#ffffff" />
-                    </View>
-                    <View style={styles.sheetActionTextCol}>
-                      <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
-                        Call Operator
-                      </Text>
-                      <Text variant="caption" style={{ color: theme.colors.mute }}>
-                        {menuRow.operator_phone}
-                      </Text>
-                    </View>
-                  </Pressable>
-
-                  {/* WhatsApp Reminder */}
-                  <Pressable
-                    variant="plain"
-                    haptic="select"
-                    hitSlopToMin48
-                    onPress={async () => {
-                      const rowForWa = menuRow;
-                      setMenuRow(null);
-                      const reminderCtx: ShiftReminderContext = {
-                        operatorName: rowForWa.operator_name,
-                        operatorPhone: rowForWa.operator_phone,
-                        machineCode: rowForWa.machine_code,
-                        machineModel: rowForWa.machine_model,
-                        machineSerialNumber: rowForWa.machine_serial_number,
-                        clientName: rowForWa.client_name,
-                        siteName: rowForWa.client_city || rowForWa.site_name,
-                        shiftCode: rowForWa.shift_code,
-                        shiftName: rowForWa.shift_name,
-                        shiftStart: rowForWa.shift_start,
-                        shiftEnd: rowForWa.shift_end,
-                        logDate: selectedDate || rowForWa.log_date,
-                        currentMeter: rowForWa.current_meter,
-                        startMeter: rowForWa.start_meter,
-                        endMeter: rowForWa.end_meter,
-                        runningHours: rowForWa.running_hours,
-                        status: rowForWa.status,
-                      };
-                      const waUrl = buildWhatsAppUrl(reminderCtx);
-                      const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(rowForWa.operator_phone)}&text=${encodeURIComponent(
-                        buildShiftReminderMessage(reminderCtx)
-                      )}`;
-                      try {
-                        const supported = await Linking.canOpenURL(deepLink);
-                        if (supported) {
-                          await Linking.openURL(deepLink);
-                        } else {
-                          await Linking.openURL(waUrl);
-                        }
-                      } catch {
-                        Linking.openURL(waUrl).catch(() => {
-                          showToast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
-                        });
-                      }
-                    }}
-                    style={[
-                      styles.sheetActionItem,
-                      {
-                        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                        borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#a7f3d0',
-                      },
-                    ]}
-                  >
-                    <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
-                      <WhatsAppIcon size={16} color="#ffffff" />
-                    </View>
-                    <View style={styles.sheetActionTextCol}>
-                      <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
-                        WhatsApp Reminder
-                      </Text>
-                      <Text variant="caption" style={{ color: theme.colors.mute }}>
-                        Send pending shift entry reminder with details
-                      </Text>
-                    </View>
-                  </Pressable>
-                </>
-              ) : null}
-
-              {menuRow?.status === 'entered' ? (
-                <Pressable
-                  variant="plain"
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    const rowToEdit = menuRow;
-                    setMenuRow(null);
-                    if (rowToEdit) handleCardEnterLog(rowToEdit);
-                  }}
-                  style={[
-                    styles.sheetActionItem,
-                    {
-                      backgroundColor: isDark ? '#172554' : '#e0f2fe',
-                      borderColor: isDark ? '#1e40af' : '#7dd3fc',
-                    },
-                  ]}
-                >
-                  <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
-                    <Edit2 size={16} color="#ffffff" />
-                  </View>
-                  <View style={styles.sheetActionTextCol}>
-                    <Text variant="body" weight="semibold" style={{ color: isDark ? '#7dd3fc' : '#0284c7' }}>
-                      {isAdmin ? 'Edit Shift' : 'Add Shift'}
-                    </Text>
-                    <Text variant="caption" style={{ color: theme.colors.mute }}>
-                      {isAdmin
-                        ? 'Update HMR readings, machine, or shift timings'
-                        : 'Add another shift log for this equipment'}
-                    </Text>
-                  </View>
-                </Pressable>
-              ) : (
-                <Pressable
-                  variant="plain"
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    const rowToEnter = menuRow;
-                    setMenuRow(null);
-                    if (rowToEnter) handleCardEnterLog(rowToEnter);
-                  }}
-                  style={[
-                    styles.sheetActionItem,
-                    {
-                      backgroundColor: isDark ? '#172554' : '#e0f2fe',
-                      borderColor: isDark ? '#1e40af' : '#7dd3fc',
-                    },
-                  ]}
-                >
-                  <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
-                    <User size={16} color="#ffffff" />
-                  </View>
-                  <View style={styles.sheetActionTextCol}>
-                    <Text variant="body" weight="semibold" style={{ color: isDark ? '#7dd3fc' : '#0284c7' }}>
-                      Enter Shift
-                    </Text>
-                    <Text variant="caption" style={{ color: theme.colors.mute }}>
-                      Record start & end HMR meters for this shift
-                    </Text>
-                  </View>
-                </Pressable>
-              )}
-            </View>
-
-            {/* Cancel Button */}
+          {menuRow?.status === 'entered' ? (
             <Pressable
-              variant="outline"
-              haptic="tap"
+              variant="plain"
+              haptic="select"
               hitSlopToMin48
-              onPress={() => setMenuRow(null)}
+              onPress={() => {
+                const rowToEdit = menuRow;
+                setMenuRow(null);
+                if (rowToEdit) handleCardEnterLog(rowToEdit);
+              }}
               style={[
-                styles.sheetCancelBtn,
+                styles.sheetActionItem,
                 {
-                  backgroundColor: theme.colors.canvas,
-                  borderColor: theme.colors.hairline,
+                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : '#f0f9ff',
                 },
               ]}
             >
-              <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
-                Cancel
-              </Text>
+              <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
+                <Edit2 size={16} color="#ffffff" />
+              </View>
+              <View style={styles.sheetActionTextCol}>
+                <Text variant="body" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
+                  {isAdmin ? 'Edit Shift' : 'Add Shift'}
+                </Text>
+                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                  {isAdmin
+                    ? 'Update HMR readings, machine, or shift timings'
+                    : 'Add another shift log for this equipment'}
+                </Text>
+              </View>
             </Pressable>
-          </View>
+          ) : (
+            <Pressable
+              variant="plain"
+              haptic="select"
+              hitSlopToMin48
+              onPress={() => {
+                const rowToEnter = menuRow;
+                setMenuRow(null);
+                if (rowToEnter) handleCardEnterLog(rowToEnter);
+              }}
+              style={[
+                styles.sheetActionItem,
+                {
+                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : '#f0f9ff',
+                },
+              ]}
+            >
+              <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
+                <User size={16} color="#ffffff" />
+              </View>
+              <View style={styles.sheetActionTextCol}>
+                <Text variant="body" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
+                  Enter Shift
+                </Text>
+                <Text variant="caption" style={{ color: theme.colors.mute }}>
+                  Record start & end HMR meters for this shift
+                </Text>
+              </View>
+            </Pressable>
+          )}
         </View>
-      </Modal>
+
+        {/* Cancel Button */}
+        <Pressable
+          variant="plain"
+          haptic="tap"
+          hitSlopToMin48
+          onPress={() => setMenuRow(null)}
+          style={[
+            styles.sheetCancelBtn,
+            {
+              backgroundColor: theme.colors.hairlineSoft,
+            },
+          ]}
+        >
+          <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
+            Cancel
+          </Text>
+        </Pressable>
+      </Sheet>
 
       {/* FILTER & SORTING REUSABLE SIDEBAR */}
       <FilterSidebar
@@ -1444,10 +1243,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
+    paddingHorizontal: spacingNumeric.md,
     paddingVertical: 10,
     borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
     gap: 10,
   },
   historicalBannerLeft: {
@@ -1465,146 +1263,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    minHeight: 44,
-    borderRadius: radiusNumeric.full,
-    borderWidth: 1,
-  },
-  toolbarContainer: {
-    gap: spacingNumeric.sm,
-  },
-  toolbarTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchContainer: {
-    flex: 1,
-    minWidth: 0,
-  },
-  filterToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  filterToggleBtnText: {},
-  activeCountBadge: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  activeCountBadgeText: {},
-  quickResetBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     minHeight: 44,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  quickResetBtnText: {},
-  quickStatusScroll: {
-    gap: 8,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
-  },
-  quickStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
     borderRadius: radiusNumeric.full,
-    borderWidth: 1,
-    minHeight: 44,
-  },
-  quickStatusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  quickStatusCountBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radiusNumeric.full,
-    minWidth: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   resultsCountRow: {
     paddingHorizontal: 2,
     marginTop: 2,
     marginBottom: 2,
   },
-
-  activeBadgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: spacingNumeric.xs,
-    borderTopWidth: 1,
-  },
-  activeBadgesHeader: {
-    marginRight: 2,
-  },
-  badgeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.full,
-    borderWidth: 1,
-  },
-  badgeChipText: {},
-  resetAllLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  resetAllLinkText: {},
-  sheetBackdropContainer: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  actionSheetCard: {
-    borderTopLeftRadius: radiusNumeric.lg,
-    borderTopRightRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    padding: spacingNumeric.md,
-    gap: spacingNumeric.md,
+  sheetContainer: {
+    paddingHorizontal: spacingNumeric.md,
+    paddingTop: spacingNumeric.sm,
     paddingBottom: Platform.OS === 'ios' ? 36 : spacingNumeric.lg,
-  },
-  sheetHandleWrapper: {
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
+    gap: spacingNumeric.md,
   },
   sheetHeader: {
     gap: 2,
   },
-  sheetTitle: {},
-  sheetSubtitle: {},
   sheetActionsList: {
     gap: 8,
   },
@@ -1614,7 +1290,6 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 12,
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     minHeight: 48,
   },
   sheetActionIconCircle: {
@@ -1631,7 +1306,6 @@ const styles = StyleSheet.create({
   sheetCancelBtn: {
     minHeight: 44,
     borderRadius: radiusNumeric.md,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
@@ -1640,10 +1314,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
+    paddingHorizontal: spacingNumeric.md,
+    paddingVertical: 10,
+    borderRadius: radiusNumeric.md,
     marginBottom: spacingNumeric.sm,
   },
   cachedErrorText: {
@@ -1653,28 +1326,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
-  },
-  showMoreBtn: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacingNumeric.sm,
-    marginBottom: spacingNumeric.md,
-    minHeight: 44,
-  },
-  footerLoader: {
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radiusNumeric.full,
   },
   bottomSpacer: {
     height: 40,

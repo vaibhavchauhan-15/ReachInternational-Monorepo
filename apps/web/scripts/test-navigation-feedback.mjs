@@ -88,6 +88,33 @@ if (!globalsCode.includes('.motion-press') || !globalsCode.includes('touch-actio
 }
 console.log('  ✓ Feedback 4: Circular ripple removed & lightweight compositor press feedback verified');
 
+// 5. Equipment & Services mega-menu cleanup and /equipment routing
+if (navCode.includes('Reaching All Heights') || navCode.includes('AWP & MHE Fleet')) {
+  console.error('❌ FAIL: Featured visual card (col-span-4) still present in Equipment mega-menu');
+  process.exit(1);
+}
+if (navCode.includes('href="/#awp-section"')) {
+  console.error('❌ FAIL: Browse all equipment still points to /#awp-section instead of /equipment');
+  process.exit(1);
+}
+if (!navCode.includes('href="/equipment"') || !navCode.includes('Browse all equipment')) {
+  console.error('❌ FAIL: Browse all equipment must point to /equipment');
+  process.exit(1);
+}
+if (
+  navCode.includes("label: 'Equipment Rental'") ||
+  navCode.includes("label: 'Equipment Sales'") ||
+  navCode.includes('Explore full service')
+) {
+  console.error('❌ FAIL: Removed Services dropdown items (Equipment Rental / Equipment Sales / Explore full service) still present');
+  process.exit(1);
+}
+if (!navCode.includes("label: 'Machine Service & Warranty'") || !navCode.includes("label: 'Book Service Engineer'")) {
+  console.error('❌ FAIL: Core Services dropdown links missing');
+  process.exit(1);
+}
+console.log('  ✓ Feedback 5: Equipment featured card removed, Browse all equipment -> /equipment, and Services dropdown trimmed');
+
 console.log('================================================================');
 console.log('  ALL VERIFICATION CHECKS PASSED SUCCESSFULLY!');
 console.log('================================================================');

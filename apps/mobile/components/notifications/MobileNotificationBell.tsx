@@ -24,7 +24,7 @@ import { capNotificationCount } from '@reachinternational/utils';
 import { Pressable } from '../ui/touch/Pressable';
 import { getIconDescriptor } from '../ui/icon';
 import { Text } from '../ui/Text';
-import { useTheme } from '../ui/ThemeProvider';
+import { useThemeColors } from '../ui/ThemeProvider';
 import { useNotificationUnreadCount } from '../../lib/hooks/useNotificationsData';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { haptics } from '../../lib/haptics';
@@ -41,7 +41,7 @@ export const MobileNotificationBell = React.memo(function MobileNotificationBell
   count: propCount,
 }: MobileNotificationBellProps) {
   const router = useRouter();
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const { data: hookUnreadCount = 0 } = useNotificationUnreadCount();
   const isReducedMotion = useReducedMotion();
 
@@ -168,22 +168,22 @@ export const MobileNotificationBell = React.memo(function MobileNotificationBell
       style={[
         styles.iconBtn,
         {
-          backgroundColor: theme.colors.canvasElevated,
-          borderColor: theme.colors.hairline,
+          backgroundColor: colors.canvasElevated,
+          borderColor: colors.hairline,
         },
         style,
       ]}
     >
       <Animated.View style={[styles.bellContainer, bellAnimatedStyle]}>
-        <BellGlyph size={15} color={theme.colors.ink} strokeWidth={2} />
+        <BellGlyph size={15} color={colors.ink} strokeWidth={2} />
       </Animated.View>
 
       <Animated.View
         style={[
           styles.badgeCapsule,
           {
-            backgroundColor: theme.colors.primary,
-            borderColor: theme.colors.canvas,
+            backgroundColor: '#0369a1',
+            borderColor: colors.canvas,
           },
           badgeAnimatedStyle,
         ]}

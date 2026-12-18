@@ -79,8 +79,8 @@ async function main() {
   const env = { ...process.env, CHROME_PATH: chromePath, QA_BASE_URL: BASE_URL };
 
   const res = spawnSync(
-    "npx",
-    ["--yes", "@lhci/cli@0.15.1", "autorun", "--config=apps/web/lighthouserc.cjs"],
+    "pnpm",
+    ["dlx", "@lhci/cli@0.15.1", "autorun", "--config=apps/web/lighthouserc.cjs"],
     {
       cwd: ROOT_DIR,
       env,

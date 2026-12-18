@@ -233,7 +233,7 @@ export const aboutContent: AboutContent = {
         title: 'Field Service & Maintenance',
         text: '24/7 on-site technical support, preventative service tracking, genuine OEM parts, and minimal downtime.',
         icon: 'ShieldCheck',
-        href: '/contact',
+        href: '/services',
       },
       {
         slug: 'safety-training',

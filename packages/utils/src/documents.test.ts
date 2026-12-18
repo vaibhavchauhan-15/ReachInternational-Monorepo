@@ -7,6 +7,7 @@ import {
   isDocType,
   DOCUMENT_ERROR_MESSAGES,
   fetchSignupUploadUrl,
+  fetchProfileDocumentUploadUrl,
 } from "./documents.ts";
 
 test("DOC_UPLOAD specifications match exact architectural requirements", () => {
@@ -92,6 +93,50 @@ test("fetchSignupUploadUrl correctly dispatches request to /api/signup/upload-ur
     });
     assert.equal(res.session, "session-123.9999.sig");
     assert.equal(res.main.token, "tok1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchProfileDocumentUploadUrl dispatches request to /api/documents/profile-upload-url", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let capturedUrl = "";
+    let capturedBody = "";
+    let capturedAuth = "";
+
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedBody = String(init?.body);
+      capturedAuth = (init?.headers as Record<string, string>)?.Authorization || "";
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          path: "documents/u-1/aadhaar_pending_123.pdf",
+          token: "tok-profile",
+          signedUrl: "https://example.com/profile-upload",
+        }),
+      } as Response;
+    };
+
+    const res = await fetchProfileDocumentUploadUrl({
+      baseUrl: "http://localhost:3000",
+      docType: "aadhaar",
+      fileExt: "pdf",
+      purpose: "profile_edit",
+      token: "jwt-123",
+    });
+
+    assert.equal(capturedUrl, "http://localhost:3000/api/documents/profile-upload-url");
+    assert.equal(capturedAuth, "Bearer jwt-123");
+    assert.deepEqual(JSON.parse(capturedBody), {
+      docType: "aadhaar",
+      fileExt: "pdf",
+      purpose: "profile_edit",
+    });
+    assert.equal(res.success, true);
+    assert.equal(res.path, "documents/u-1/aadhaar_pending_123.pdf");
   } finally {
     globalThis.fetch = originalFetch;
   }

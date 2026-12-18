@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getDocumentViewUrlAction } from "@/app/actions/documents";
 import { getCurrentUserOrNull } from "@/lib/dal";
+import { isValidUuid, noCacheJson } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!id || typeof id !== "string") {
-      return NextResponse.json(
+    if (!isValidUuid(id)) {
+      return noCacheJson(
         { success: false, error: "Valid Document ID is required" },
         { status: 400 }
       );
@@ -19,32 +20,32 @@ export async function GET(
 
     const user = await getCurrentUserOrNull();
     if (!user?.id) {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Unauthorized" },
         { status: 401 }
       );
     }
     if (user.status !== "active") {
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: "Forbidden" },
         { status: 403 }
       );
     }
 
-    const result = await getDocumentViewUrlAction({ documentId: id });
+    const result = await getDocumentViewUrlAction({ documentId: id.trim() });
     if (!result.success || !result.signedUrl) {
       const err = result.error || "Document not accessible";
       const isNotFound = err.toLowerCase().includes("not found");
       const isForbidden = err.toLowerCase().includes("permission") || err.toLowerCase().includes("unauthorized");
       const status = isNotFound ? 404 : isForbidden ? 403 : 500;
 
-      return NextResponse.json(
+      return noCacheJson(
         { success: false, error: err },
         { status }
       );
     }
 
-    return NextResponse.json({
+    return noCacheJson({
       success: true,
       signedUrl: result.signedUrl,
       title: result.title,
@@ -54,7 +55,7 @@ export async function GET(
     });
   } catch (err: unknown) {
     console.error("[DocumentsAPI] Error fetching document view url:", err);
-    return NextResponse.json(
+    return noCacheJson(
       { success: false, error: "An unexpected error occurred while accessing the document." },
       { status: 500 }
     );

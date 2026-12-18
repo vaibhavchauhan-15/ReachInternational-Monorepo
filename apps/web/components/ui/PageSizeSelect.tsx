@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import { useState, useRef, useEffect, memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
@@ -54,7 +56,10 @@ export const PageSizeSelect = memo(function PageSizeSelect({
     <div ref={containerRef} className={`relative inline-block text-left ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          haptics.tap();
+          setOpen((prev) => !prev);
+        }}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
@@ -99,6 +104,7 @@ export const PageSizeSelect = memo(function PageSizeSelect({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => {
+                      haptics.select();
                       onChange(opt);
                       setOpen(false);
                     }}

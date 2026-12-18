@@ -60,6 +60,7 @@ export interface MobileDocumentUploadCardProps {
   onPickSlot?: (source: 'camera' | 'gallery') => void;
   onRetrySlot?: () => void;
   onRemoveSlot?: () => void;
+  surface?: 'canvas' | 'elevated';
 }
 
 export function MobileDocumentUploadCard({
@@ -80,6 +81,7 @@ export function MobileDocumentUploadCard({
   onPickSlot,
   onRetrySlot,
   onRemoveSlot,
+  surface = 'elevated',
 }: MobileDocumentUploadCardProps) {
   const { theme, isDark } = useTheme();
   const [viewerDoc, setViewerDoc] = useState<MobileViewerDoc | null>(null);
@@ -110,11 +112,11 @@ export function MobileDocumentUploadCard({
   const hasLegacyFile = Boolean(selectedDoc || existingDoc);
   const isLegacyImage = selectedDoc?.mimeType?.startsWith('image/') || existingDoc?.mime_type?.startsWith('image/');
 
-  const defaultPlaceholder = docTypeCode === 'bank_document' || docTypeCode === 'bank_passbook'
-    ? 'Upload a clear photo (JPG or PNG)'
-    : docTypeCode === 'aadhaar'
-    ? 'Upload a clear photo (JPG or PNG)'
-    : 'Upload a clear photo (JPG or PNG)';
+  const defaultPlaceholder = 'Upload a clear photo';
+  const boxSurfaceBg =
+    surface === 'elevated'
+      ? (isDark ? '#171717' : '#ffffff')
+      : (isDark ? '#141414' : '#fafafa');
 
   const openLegacyViewer = () => {
     if (selectedDoc) {
@@ -188,9 +190,9 @@ export function MobileDocumentUploadCard({
                     borderColor: errorMessage
                       ? '#ef4444'
                       : isDark
-                      ? '#333333'
-                      : '#d1d5db',
-                    backgroundColor: isDark ? '#141414' : '#ffffff',
+                      ? '#2e2e2e'
+                      : '#d5dbe1',
+                    backgroundColor: boxSurfaceBg,
                   },
                 ]}
               >
@@ -396,7 +398,7 @@ export function MobileDocumentUploadCard({
             <View style={styles.sheetContent}>
               <Text variant="heading" style={styles.sheetTitle}>Select Document Source</Text>
               <Text variant="caption" style={{ color: theme.colors.mute, marginBottom: 16 }}>
-                Upload a clear photo (JPG or PNG) for {cleanTitle}
+                Choose a photo source for {cleanTitle}
               </Text>
 
               <Pressable
@@ -491,9 +493,9 @@ export function MobileDocumentUploadCard({
                     borderColor: errorMessage
                       ? '#ef4444'
                       : isDark
-                      ? '#333333'
-                      : '#d1d5db',
-                    backgroundColor: isDark ? '#141414' : '#ffffff',
+                      ? '#2e2e2e'
+                      : '#d5dbe1',
+                    backgroundColor: boxSurfaceBg,
                   },
                 ]}
               >
@@ -604,7 +606,7 @@ export function MobileDocumentUploadCard({
 const styles = StyleSheet.create({
   fieldContainer: {
     width: '100%',
-    marginBottom: 8,
+    marginBottom: 0,
   },
   labelRow: {
     flexDirection: 'row',
@@ -617,14 +619,14 @@ const styles = StyleSheet.create({
     color: '#ef4444',
   },
   dashedBox: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderStyle: 'dashed',
-    borderRadius: 10,
-    minHeight: 46,
+    borderRadius: 8,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   dashedInner: {
     flexDirection: 'row',

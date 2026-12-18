@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useTheme } from '../../ui/ThemeProvider';
+import { useThemeColors } from '../../ui/ThemeProvider';
 import { Text } from '../../ui/Text';
 import { spacingNumeric } from '@reachinternational/design-tokens';
 
@@ -11,10 +11,22 @@ interface DashboardHeaderProps {
 }
 
 function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  try {
+    const hourStr = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      hour12: false,
+    }).format(new Date());
+    const hour = Number.parseInt(hourStr, 10) % 24;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  } catch {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -22,17 +34,17 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   subtitle,
   actions,
 }) => {
-  const { theme } = useTheme();
+  const colors = useThemeColors();
   const greeting = getGreeting();
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderBottomColor: colors.hairline }]}>
       <View style={styles.titleContainer}>
-        <Text variant="title" weight="bold" style={[styles.greetingText, { color: theme.colors.ink }]}>
+        <Text variant="title" weight="bold" style={[styles.greetingText, { color: colors.ink }]}>
           {greeting}, {userName}
         </Text>
         {subtitle ? (
-          <Text variant="caption" style={[styles.subtitleText, { color: theme.colors.mute }]}>
+          <Text variant="caption" style={[styles.subtitleText, { color: colors.mute }]}>
             {subtitle}
           </Text>
         ) : null}
@@ -52,8 +64,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: spacingNumeric.xs,
-    paddingBottom: spacingNumeric.xs,
-    marginBottom: spacingNumeric.sm + 4,
+    paddingBottom: spacingNumeric.sm + 4,
+    marginBottom: spacingNumeric.xs,
+    borderBottomWidth: 1,
   },
   titleContainer: {
     flex: 1,

@@ -556,29 +556,23 @@ export function AttendanceSkeleton() {
 
 export function SettingsSkeleton() {
   return (
-    <div className="max-w-4xl mx-auto flex flex-col gap-5 pb-24 md:pb-8" aria-label="Loading settings...">
-      <SkeletonHeader hasEyebrow={false} hasSubtitle />
-      <Card padding="md" className="flex items-center gap-3.5">
-        <Skeleton className="h-12 w-12 rounded-full shrink-0" />
-        <div className="flex-1 flex flex-col gap-2">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-3.5 w-52" />
-        </div>
-      </Card>
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 flex flex-col gap-5 pb-28 md:pb-12" aria-label="Loading settings...">
+      <SkeletonHeader hasEyebrow={false} hasSubtitle={false} />
       <div className="flex flex-col gap-3">
         {Array.from({ length: 4 }).map((_, i) => (
           <Card key={i} padding="md" className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <Skeleton className="h-9 w-9 rounded-[var(--radius-sm)] shrink-0" />
+            <div className="flex items-center gap-3.5">
+              <Skeleton className="h-10 w-10 rounded-[10px] shrink-0" />
               <div className="flex flex-col gap-1.5">
-                <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-3 w-48" />
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3.5 w-52" />
               </div>
             </div>
             <Skeleton className="h-4 w-4 rounded-full" />
           </Card>
         ))}
       </div>
+      <Skeleton className="h-[52px] w-full rounded-[var(--radius-md)]" />
     </div>
   );
 }

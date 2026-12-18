@@ -4,6 +4,7 @@ import React from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { SegmentedToggle, type SegmentedToggleSize } from "./SegmentedToggle";
+import { haptics, suppressWebHapticEvent } from "@/lib/haptics";
 
 export interface TabItem {
   id: string;
@@ -42,7 +43,13 @@ export function Tabs({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const handleTabClick = (tabId: string) => {
+  const handleTabClick = (tabId: string, e?: React.MouseEvent<HTMLButtonElement>) => {
+    if (tabId !== activeTab) {
+      haptics.select();
+    } else if (e) {
+      suppressWebHapticEvent(e);
+    }
+
     if (onChange) {
       onChange(tabId);
     }
@@ -81,7 +88,7 @@ export function Tabs({
               key={tab.id}
               type="button"
               disabled={tab.disabled}
-              onClick={() => handleTabClick(tab.id)}
+              onClick={(e) => handleTabClick(tab.id, e)}
               className={`group group/tab interactive-parent relative pb-3 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 isActive
                   ? "text-sky-600 dark:text-sky-400 font-bold"

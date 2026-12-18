@@ -484,9 +484,14 @@ Before writing code, every AI agent MUST complete this mental checklist:
 
 After completing code modifications, every AI agent MUST perform the following mandatory QA verification protocol:
 
-1. **Monorepo Compilation Audit**: Run `pnpm typecheck` and verify `Tasks: 7 successful, 7 total` (0 errors), plus `pnpm qa:l1` (or `pnpm qa:l2` / `pnpm qa:l3` per risk level).
-2. **Production Build Audit**: Verify clean build execution if build scripts are affected (`pnpm --filter @reachinternational/web build`).
-3. **Responsive, A11y & Design Audit**: Confirm compliance with `DESIGN.md` across all 8 standard viewports (Mobile, Tablet, Desktop) in Light & Dark modes (`pnpm qa:responsive`, `pnpm qa:a11y`).
+1. **Monorepo Compilation Audit**: Run `pnpm typecheck` and verify `Tasks: 7 successful, 7 total` (0 errors), plus `pnpm qa:ui` (for UI/UX edits) and `pnpm qa:l1` / `pnpm qa:l2` / `pnpm qa:l3` per risk level.
+2. **Production Build Audit**: Verify clean build execution if build scripts/routes are affected (`pnpm --filter @reachinternational/web build` and `npx expo export --platform android --platform ios`).
+3. **5-Stage UI/UX, Responsive, A11y & Design Audit (`.agents/rules/post_change_5_stage_ui_qa.md`)**:
+   - **Stage 1 (Code-Level)**: `pnpm typecheck`, `pnpm lint`, `node scripts/check-typography.mjs`, `node scripts/test-touch-haptics.mjs`, `node scripts/test-parity-rules-and-skills.mjs`, unit/mobile suites.
+   - **Stage 2 (Browser Automation)**: Interactive Playwright flows (clicks, dropdowns, forms/Zod, filters, search, pagination, modals) across Web Desktop, Tablet & Mobile in Light & Dark (`QA_ROUTES` / `pnpm qa:responsive` / `pnpm qa:e2e`).
+   - **Stage 3 (Visual Inspection & Baselines)**: Screenshot capture + geometry/DESIGN.md Geist check (`QA_CAPTURE_SCREENSHOTS=1`) per edit; pixel baselines (`pnpm qa:visual`) on release.
+   - **Stage 4 (Real Mobile / Android Emulator)**: Mobile Phone (`<= 640px`) + Tablet (`641–1023px`) breakpoint parity, `pnpm qa:maestro` + live Android emulator/device (`adb` + `adb logcat`) when attached (honest `BLOCKED` when absent; separate Android from iOS).
+   - **Stage 5 (Accessibility & UX Audit)**: `@axe-core/playwright` (`pnpm qa:a11y`), keyboard traversal/focus traps, `>= 44px` touch targets, loading/empty/error/validation UX, and Lighthouse CI (`pnpm qa:lighthouse` for public marketing/auth routes or Level 2/3).
 4. **Security & Privacy Audit**: Confirm RLS policies (`pnpm qa:pgtap`), `verifySession()`, `pnpm qa:secrets`, and `pnpm qa:security` remain 100% active.
 5. **Memory Synchronization**: Update `AI/STATE.md`, `AI/CURRENT_TASK.md`, `AI/CHANGELOG_AI.md`, and `README.md`.
 

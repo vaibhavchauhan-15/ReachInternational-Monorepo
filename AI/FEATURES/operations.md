@@ -13,6 +13,18 @@ It provides complete cross-platform parity between the Next.js Web App (`apps/we
 
 ---
 
+## 0.16. Exclusive KPI Status Counting & Filtering + Web/Native Monitor Parity (`supabase`, `packages/utils`, `apps/web`, `apps/mobile`, 2026-12-16)
+
+> **Scope**: Prevent unlogged `breakdown` and `under_maintenance` equipment slots from leaking into `pending` and `unassigned` KPI counts and filtered lists while retaining health overlays on `entered` shifts and synchronizing empty states, exports, cache invalidations, and contrast accessibility across Web and Native Mobile.
+
+- **Root Cause**: `_get_today_shift_log_monitor_impl` computes raw `row.status` solely from `(log_id, operator_id)` (`entered | unassigned | pending`), whereas `StatusBadge` / `TodayShiftMonitorCard` / `MobileTodayShiftCard` render precedence `entered > breakdown > maintenance > unassigned > pending`. Prior KPI summaries and filter predicates in Postgres, `@reachinternational/utils`, Web export modals, and Mobile in-memory filters counted unlogged breakdown/maintenance machines inside `pending` / `unassigned`.
+- **Database (`supabase/migrations/305_fix_shift_monitor_kpi_status_exclusivity.sql`)**: Updated `public._get_today_shift_monitor_summary_impl` and `public.get_today_shift_monitor_page` so unlogged breakdown and maintenance rows are excluded from `pending` and `unassigned`, `maintenance` excludes `breakdown`, and `entered` logs retain health overlays without altering `TodayShiftMonitorRow.status`. Verified by `supabase/tests/test_shift_monitor_kpi_exclusivity.mjs`.
+- **Shared Utils (`packages/utils/src/operations-roster.ts`)**: Added `isRosterRowBreakdown`, `isRosterRowMaintenance`, and `getEffectiveOperationsStatus`; updated `matchesStatusFilter` and `summarizeRoster` with comprehensive unit coverage (`packages/utils/src/operations-roster.test.ts`).
+- **Web (`apps/web`)**: Updated `monitor-format.ts`, `TodayShiftMonitorCard.tsx` (health badge overlay on `isEntered` machine row), `MonitorEmptyState.tsx` + `TodayShiftMonitorTab.tsx` (filtered/search empty states + React-Compiler-clean `unfilteredSnapshot` state + `useHybridSearch.ts`), `TodayShiftExportModal.tsx` & `lib/utils/today-shift-export.ts`, `today-shift-monitor.ts` (`v3` cache key), `operators.ts` (`{ expire: 0 }`), `machines.ts` (`TAGS.todayShiftMonitor` + `TAGS.operations`), and `components/ui/FilterToolbar.tsx` (`#0369a1` active filter WCAG 2.2 AA contrast).
+- **Native Mobile (`apps/mobile`)**: Delegated `MobileTodayShiftMonitorTab.tsx` filtering to `filterRoster`, sorted by `getEffectiveOperationsStatus`, aligned `statusOptions` with `TODAY_SHIFT_KPI_LABELS` & Web `dotColor` tokens, added `<Badge>` health overlays on `isEntered` breakdown/maintenance rows in `MobileTodayShiftCard.tsx`, fixed `useOperationsData.ts` (`total_count` snake_case fallback, `toTodayShiftSummary(summarizeRoster(all))`, `shiftSummaryForTransition`), fixed invalidation keys across `useMachinesData.ts`, `clients/index.tsx`, `AssignMachineToOperatorModal.tsx`, and `useClientDetailData.ts`, and synced `#0369a1` on `components/ui/FilterToolbar.tsx`.
+
+---
+
 ## 0.15. Interactive 6-Metric Today Shift Monitor KPI Strip & Web/Native Summary Parity (`apps/web`, `apps/mobile`, `packages/utils`, `supabase`, 2026-12-04)
 
 > **Scope**: Upgrade `TodayShiftMonitorKPIStrip` on both Web and Native Mobile from 4 static cards (`total`, `entered`, `pending`, `unassigned`) into interactive, memoized, WCAG 2.2 AA status-filter controls covering the canonical 6 metrics (`Total Shift`, `Entered`, `Pending`, `Unassigned`, `Breakdown`, `Maintenance`) with identical labels, toggle logic, date+client summary scoping, and token colors across both platforms.

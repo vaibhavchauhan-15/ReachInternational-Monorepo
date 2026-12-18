@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { haptics } from "@/lib/haptics";
+
+import { useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { SidebarTooltip } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -30,6 +33,9 @@ interface NavigationItemProps {
   setFlyoutHref: (href: string | null) => void;
 }
 
+const prefetchedSidebarRoutes = new Map<string, number>();
+const SIDEBAR_PREFETCH_TTL_MS = 30_000;
+
 export function NavigationItem({
   item,
   collapsed,
@@ -40,9 +46,21 @@ export function NavigationItem({
   flyoutHref,
   setFlyoutHref,
 }: NavigationItemProps) {
+  const router = useRouter();
   const { isInteractive } = useSidebar();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const Icon = item.icon;
+
+  const prefetchRouteOnce = useCallback(
+    (href: string) => {
+      const now = Date.now();
+      const prev = prefetchedSidebarRoutes.get(href);
+      if (prev && now - prev < SIDEBAR_PREFETCH_TTL_MS) return;
+      prefetchedSidebarRoutes.set(href, now);
+      router.prefetch(href);
+    },
+    [router]
+  );
 
   let isActive = false;
   if (item.href.includes("?")) {
@@ -64,6 +82,7 @@ export function NavigationItem({
   const isHighlighted = isActive || isFlyoutOpen;
 
   const handleSubItemTriggerClick = (e: React.MouseEvent) => {
+    haptics.tap();
     if (collapsed) {
       e.preventDefault();
       setFlyoutHref(isFlyoutOpen ? null : item.href);
@@ -152,6 +171,9 @@ export function NavigationItem({
                         <Link
                           href={subUrl}
                           aria-current={isSubActive ? "page" : undefined}
+                          onClick={() => haptics.tap()}
+                          onMouseEnter={() => prefetchRouteOnce(subUrl)}
+                          onFocus={() => prefetchRouteOnce(subUrl)}
                           className="block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                         >
                           <SidebarMenuSubButton as="div" active={isSubActive}>
@@ -168,6 +190,9 @@ export function NavigationItem({
             <Link
               href={item.href}
               aria-current={isActive ? "page" : undefined}
+              onClick={() => haptics.tap()}
+              onMouseEnter={() => prefetchRouteOnce(item.href)}
+              onFocus={() => prefetchRouteOnce(item.href)}
               className="w-full block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             >
               <SidebarMenuButton

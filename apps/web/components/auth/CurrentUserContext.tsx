@@ -1,7 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useMemo } from "react";
-import type { User, UserRole } from "@/lib/types/database";
+import type { UserRole } from "@/lib/types/database";
+import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 import {
   roleHasPermission,
   hasAnyPermission,
@@ -9,7 +10,7 @@ import {
 } from "@reachinternational/permissions";
 
 export interface CurrentUserContextValue {
-  user: User | null;
+  user: ClientShellUser | null;
   role: UserRole | null;
   isProfileComplete: boolean;
   can: (permission: PermissionCode) => boolean;
@@ -28,7 +29,7 @@ export function CurrentUserProvider({
   user,
   children,
 }: {
-  user: User;
+  user: ClientShellUser;
   children: React.ReactNode;
 }) {
   const value = useMemo<CurrentUserContextValue>(() => {

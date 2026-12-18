@@ -1,5 +1,7 @@
 "use client";
 
+import { haptics } from "@/lib/haptics";
+
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -121,7 +123,10 @@ export function Drawer({
 
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => {
+                    haptics.tap();
+                    onClose();
+                  }}
                   className="motion-press p-1.5 rounded-lg border border-[var(--color-hairline)] text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer shrink-0"
                   aria-label="Close drawer"
                 >

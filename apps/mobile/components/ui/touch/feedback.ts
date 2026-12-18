@@ -43,6 +43,8 @@ export interface TouchFeedbackConfig {
   activeOpacity: number;
   /** UI-thread Reanimated micro-scale (1.0 = no scale transformation) */
   scale: number;
+  /** UI-thread subtle pressed surface fill opacity (0 = none) */
+  surfaceOverlayOpacity?: number;
   /** Press-in duration in ms */
   inMs: number;
   /** Press-out release duration in ms */
@@ -137,45 +139,51 @@ const FEEDBACK_CONFIGS: Record<TouchVariant, TouchFeedbackConfig> = {
     defaultHaptic: 'tap',
   }),
   card: Object.freeze({
-    activeOpacity: 0.84,
-    scale: 1.0, // Strictly 1.0: zero layout shift, zero text blurring, zero shadow clipping
-    inMs: 90,
-    outMs: 135,
+    activeOpacity: 0.92,
+    scale: 0.985, // Matches Web .card-hover-system active compression without layout jump
+    surfaceOverlayOpacity: 0.04,
+    inMs: 85,
+    outMs: 140,
     defaultHaptic: 'select',
   }),
   kpiCard: Object.freeze({
-    activeOpacity: 0.84,
-    scale: 1.0,
-    inMs: 90,
-    outMs: 135,
+    activeOpacity: 0.92,
+    scale: 0.985,
+    surfaceOverlayOpacity: 0.05,
+    inMs: 85,
+    outMs: 140,
     defaultHaptic: 'select',
   }),
   cardSelect: Object.freeze({
-    activeOpacity: 0.82,
-    scale: 1.0,
-    inMs: 85,
-    outMs: 130,
+    activeOpacity: 0.9,
+    scale: 0.985,
+    surfaceOverlayOpacity: 0.05,
+    inMs: 80,
+    outMs: 135,
     defaultHaptic: 'select',
   }),
   listRow: Object.freeze({
-    activeOpacity: 0.76,
+    activeOpacity: 0.86,
     scale: 1.0, // Preserves dense list alignment without squishing rows
-    inMs: 75,
-    outMs: 120,
+    surfaceOverlayOpacity: 0.06,
+    inMs: 70,
+    outMs: 130,
     defaultHaptic: 'select',
   }),
   dropdownOption: Object.freeze({
-    activeOpacity: 0.76,
+    activeOpacity: 0.86,
     scale: 1.0,
-    inMs: 75,
-    outMs: 120,
+    surfaceOverlayOpacity: 0.06,
+    inMs: 70,
+    outMs: 130,
     defaultHaptic: 'select',
   }),
   selectorOption: Object.freeze({
-    activeOpacity: 0.76,
+    activeOpacity: 0.86,
     scale: 1.0,
-    inMs: 75,
-    outMs: 120,
+    surfaceOverlayOpacity: 0.06,
+    inMs: 70,
+    outMs: 130,
     defaultHaptic: 'select',
   }),
   navTab: Object.freeze({
@@ -187,17 +195,19 @@ const FEEDBACK_CONFIGS: Record<TouchVariant, TouchFeedbackConfig> = {
     defaultHaptic: 'tap',
   }),
   toggle: Object.freeze({
-    activeOpacity: 0.86,
-    scale: 1.0,
+    activeOpacity: 0.88,
+    scale: 0.985,
+    surfaceOverlayOpacity: 0.04,
     inMs: 75,
-    outMs: 120,
+    outMs: 130,
     defaultHaptic: undefined, // Ownership rule: Handler owns dynamic toggle(on/off)
   }),
   segmentedOption: Object.freeze({
-    activeOpacity: 0.85,
-    scale: 1.0,
-    inMs: 75,
-    outMs: 120,
+    activeOpacity: 0.88,
+    scale: 0.985,
+    surfaceOverlayOpacity: 0.04,
+    inMs: 70,
+    outMs: 125,
     defaultHaptic: 'select',
   }),
   chip: Object.freeze({

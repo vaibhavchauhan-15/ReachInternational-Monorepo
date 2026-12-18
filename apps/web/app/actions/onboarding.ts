@@ -306,7 +306,9 @@ export async function completeOnboardingAction(
       }
     }
 
-    revalidateTag(CACHE_TAGS.users, "max");
+    revalidateTag(CACHE_TAGS.users, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboard, { expire: 0 });
+    revalidateTag(CACHE_TAGS.dashboardKpis, { expire: 0 });
     revalidatePath("/onboarding");
     revalidatePath("/machines");
     revalidatePath("/operations");

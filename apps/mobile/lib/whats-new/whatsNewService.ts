@@ -82,9 +82,18 @@ export function isReleaseApplicable(
   }
 ): boolean {
   const currentEnv = options?.currentEnv ?? getAppEnv();
-  const currentVersion = options?.currentVersion ?? Constants.expoConfig?.version ?? '1.4.0';
-  const currentVersionCode =
-    options?.currentVersionCode ?? Constants.expoConfig?.android?.versionCode ?? 5;
+  const currentVersion =
+    options?.currentVersion ??
+    Constants.expoConfig?.version ??
+    Constants.manifest2?.extra?.expoClient?.version ??
+    '1.6.0';
+  const iosBuildNumber = Constants.platform?.ios?.buildNumber
+    ? Number(Constants.platform.ios.buildNumber)
+    : undefined;
+  const resolvedNativeBuild =
+    Constants.expoConfig?.android?.versionCode ??
+    (Number.isFinite(iosBuildNumber) ? iosBuildNumber : undefined);
+  const currentVersionCode = options?.currentVersionCode ?? resolvedNativeBuild;
   const currentOtaUpdateId =
     options?.currentOtaUpdateId ?? (Updates.isEnabled ? Updates.updateId : null);
   const currentOtaChannel =
@@ -118,11 +127,19 @@ export function isReleaseApplicable(
       }
     }
   } else if (release.type === 'native') {
-    // Native app release must match marketing version or build code
+    // Native app release must match marketing version; enforce exact build code only when
+    // explicitly requested (supports EAS appVersionSource: "remote" autoIncrement & iOS builds).
     if (release.version !== currentVersion) {
       return false;
     }
-    if (release.versionCode !== undefined && release.versionCode !== currentVersionCode) {
+    const shouldCheckVersionCode =
+      options?.currentVersionCode !== undefined || release.strictVersionCode === true;
+    if (
+      shouldCheckVersionCode &&
+      release.versionCode !== undefined &&
+      currentVersionCode !== undefined &&
+      release.versionCode !== currentVersionCode
+    ) {
       return false;
     }
   }

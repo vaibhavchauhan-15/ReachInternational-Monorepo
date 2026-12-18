@@ -185,8 +185,10 @@ export function CustomFilterSelector({
 export interface UsersFiltersProps {
   searchTerm: string;
   onSearchChange: (val: string) => void;
+  onClearSearch?: () => void;
   onSubmitSearch: (e?: React.FormEvent) => void;
   isQueryLoading: boolean;
+  searchStatusHint?: string;
   activeFilterCount: number;
   onResetFilters: () => void;
   viewMode: "auto" | "cards" | "table";
@@ -213,8 +215,10 @@ export interface UsersFiltersProps {
 export function UsersFilters({
   searchTerm,
   onSearchChange,
+  onClearSearch,
   onSubmitSearch,
   isQueryLoading,
+  searchStatusHint,
   activeFilterCount,
   onResetFilters,
   viewMode,
@@ -241,8 +245,10 @@ export function UsersFilters({
     <FilterToolbar
       searchQuery={searchTerm}
       onSearchChange={onSearchChange}
+      onClearSearch={onClearSearch}
       onSubmitSearch={onSubmitSearch}
       isLoading={isQueryLoading}
+      searchStatusHint={searchStatusHint}
       placeholder="Search by name, phone, or email..."
       activeFilterCount={activeFilterCount}
       onResetFilters={onResetFilters}

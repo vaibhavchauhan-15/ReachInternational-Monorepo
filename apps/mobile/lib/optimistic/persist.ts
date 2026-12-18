@@ -21,13 +21,32 @@ export const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 24; // 24 hours
 export const appBuster =
   Constants.expoConfig?.version ||
   Constants.manifest2?.extra?.expoClient?.version ||
-  '1.4.0';
+  '1.6.0';
+
+function hasTempIdInValue(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (Array.isArray(data)) {
+    for (let i = 0; i < data.length; i++) {
+      if (hasTempIdInValue(data[i])) return true;
+    }
+    return false;
+  }
+  const record = data as Record<string, unknown>;
+  if ('id' in record && typeof record.id === 'string' && isTempId(record.id)) {
+    return true;
+  }
+  for (const key of Object.keys(record)) {
+    if (hasTempIdInValue(record[key])) return true;
+  }
+  return false;
+}
 
 /**
  * Strips temporary optimistic rows (`tmp_*`) from cached collections before dehydration.
+ * Returns the original reference with zero allocations when no `tmp_*` records are present.
  */
 export function sanitizeDataForPersistence<T>(data: T): T {
-  if (!data) return data;
+  if (!hasTempIdInValue(data)) return data;
 
   if (Array.isArray(data)) {
     return data
@@ -40,7 +59,7 @@ export function sanitizeDataForPersistence<T>(data: T): T {
       .map((item) => sanitizeDataForPersistence(item)) as unknown as T;
   }
 
-  if (typeof data === 'object') {
+  if (typeof data === 'object' && data !== null) {
     const record = data as Record<string, any>;
     // If the record itself is an optimistic temp item, omit or preserve non-temp
     if ('id' in record && isTempId(record.id)) {
@@ -82,6 +101,13 @@ export function isSensitiveQuery(query: Query): boolean {
     'credential',
     'security',
     'account-deletion',
+    'user_detail',
+    'users',
+    'approvals',
+    'hiring',
+    'rfq',
+    'profile',
+    'mobile-my-documents',
   ];
 
   return sensitivePatterns.some((pattern) => keyString.includes(pattern));
@@ -104,20 +130,31 @@ export const dehydrateOptions = {
 export const asyncStoragePersister = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: PERSIST_CACHE_STORAGE_KEY,
-  throttleTime: 1000,
+  throttleTime: 2500,
   serialize: (client) => {
-    // Deep-sanitize client data to remove tmp_ records before writing to disk
+    // Strip tmp_ optimistic records before writing to disk; read-only dashboard snapshots
+    // never contain optimistic temp rows so they skip recursive traversal completely.
     const sanitizedClient = {
       ...client,
       clientState: {
         ...client.clientState,
-        queries: client.clientState.queries.map((q) => ({
-          ...q,
-          state: {
-            ...q.state,
-            data: sanitizeDataForPersistence(q.state.data),
-          },
-        })),
+        queries: client.clientState.queries.map((q) => {
+          const isReadOnlyDashboard =
+            Array.isArray(q.queryKey) && q.queryKey[0] === 'dashboard';
+          const nextData = isReadOnlyDashboard
+            ? q.state.data
+            : sanitizeDataForPersistence(q.state.data);
+          if (nextData === q.state.data) {
+            return q;
+          }
+          return {
+            ...q,
+            state: {
+              ...q.state,
+              data: nextData,
+            },
+          };
+        }),
       },
     };
     return JSON.stringify(sanitizedClient);

@@ -1,24 +1,24 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   EnterpriseTable,
   Button,
-  SearchBox,
+  FilterToolbar,
   ConfirmationDialog,
   useToast,
   EmptyState,
   type ColumnDef,
 } from "@/components/ui";
+import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import {
   AnimatedPlus,
   AnimatedSearch,
   AnimatedEdit,
   AnimatedCopy,
   AnimatedTrash2,
-  AnimatedEye,
   AnimatedCheck,
   AnimatedX,
   AnimatedRotateCcw,
@@ -31,11 +31,22 @@ import {
   reopenJobAction,
   duplicateJobAction,
   deleteJobAction,
-  generateJobPreviewTokenAction,
 } from "@/app/actions/hiring";
 import type { JobPostingListItem, JobDepartment } from "@reachinternational/types";
 import { formatDate } from "@reachinternational/utils";
 import { cn } from "@/lib/utils";
+
+function extractJobSearchFields(j: JobPostingListItem) {
+  return [
+    j.title,
+    j.job_code,
+    j.city,
+    j.department_name,
+    j.employment_type,
+    j.workplace_type,
+    j.status,
+  ];
+}
 
 interface JobListClientProps {
   jobs: JobPostingListItem[];
@@ -81,6 +92,43 @@ export function JobListClient({
   const [closeReason, setCloseReason] = useState("");
   const [loadingAction, setLoadingAction] = useState(false);
 
+  const handleSearchUrlCommit = useCallback(
+    (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (trimmed === currentSearch) return;
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.set("page", "1");
+      startTransition(() => {
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+      });
+    },
+    [currentSearch, searchParams, pathname, router]
+  );
+
+  const hybridJobSearch = useHybridSearch<JobPostingListItem>({
+    baseItems: jobs,
+    extractSearchFields: extractJobSearchFields,
+    getId: (j) => j.id,
+    initialQuery: currentSearch,
+    onDebouncedCommit: handleSearchUrlCommit,
+    filterKey: `${currentStatus}|${currentDept}`,
+  });
+
+  useEffect(() => {
+    hybridJobSearch.syncExternalQuery(currentSearch);
+  }, [currentSearch, hybridJobSearch.syncExternalQuery]);
+
+  const displayedJobs = hybridJobSearch.displayItems;
+  const activeJobFilterCount =
+    (hybridJobSearch.searchQuery.trim() ? 1 : 0) +
+    (currentDept ? 1 : 0) +
+    (currentStatus !== "all" ? 1 : 0);
+
   // Update query params helper
   function updateQuery(key: string, value: string | null) {
     const params = new URLSearchParams(searchParams.toString());
@@ -93,20 +141,6 @@ export function JobListClient({
     startTransition(() => {
       router.push(`${pathname}?${params.toString()}`);
     });
-  }
-
-  // Handle preview token generation
-  async function handlePreview(jobId: string) {
-    try {
-      const res = await generateJobPreviewTokenAction(jobId);
-      if (res.success && res.data?.url) {
-        window.open(res.data.url, "_blank", "noopener,noreferrer");
-      } else {
-        toast("error", res.error || "Failed to generate preview");
-      }
-    } catch {
-      toast("error", "Error generating preview");
-    }
   }
 
   // Handle confirmed modal action
@@ -287,16 +321,6 @@ export function JobListClient({
         const canManage = ["super_admin", "admin", "hr"].includes(userRole);
         return (
           <div className="flex items-center justify-end gap-1">
-            {/* Preview draft or live view */}
-            <button
-              type="button"
-              onClick={() => handlePreview(row.id)}
-              title="Preview on site"
-              className="p-1.5 rounded-lg text-[var(--color-mute)] hover:text-sky-600 hover:bg-sky-500/10 transition-colors"
-            >
-              <AnimatedEye size={15} />
-            </button>
-
             {canManage && (
               <>
                 <Link
@@ -403,21 +427,29 @@ export function JobListClient({
       </div>
 
       {/* Filter toolbar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-[var(--color-canvas-elevated)] p-3 border border-[var(--color-hairline)] rounded-2xl shadow-2xs">
-        <div className="flex-1">
-          <SearchBox
-            value={currentSearch}
-            onChange={(val) => updateQuery("search", val)}
-            placeholder="Search by title, job code, or city..."
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Department Select */}
+      <FilterToolbar
+        searchQuery={hybridJobSearch.searchQuery}
+        onSearchChange={hybridJobSearch.setSearchQuery}
+        placeholder="Search by title, job code, or city..."
+        isLoading={isPending || hybridJobSearch.isSyncing}
+        searchStatusHint={
+          hybridJobSearch.isSearchActive
+            ? `${displayedJobs.length} ${displayedJobs.length === 1 ? "role" : "roles"}`
+            : undefined
+        }
+        activeFilterCount={activeJobFilterCount}
+        onResetFilters={() => {
+          hybridJobSearch.resetSearch();
+          startTransition(() => {
+            router.replace(pathname, { scroll: false });
+          });
+        }}
+        actions={
           <select
             value={currentDept}
             onChange={(e) => updateQuery("department", e.target.value)}
-            className="h-10 px-3 text-xs bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-xl text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            aria-label="Filter by department"
+            className="h-9 px-3 text-xs bg-[var(--color-canvas)] border border-[var(--color-hairline)] rounded-lg text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             <option value="">All Departments</option>
             {departments.map((d) => (
@@ -426,16 +458,16 @@ export function JobListClient({
               </option>
             ))}
           </select>
-        </div>
-      </div>
+        }
+      />
 
       {/* Main Table View */}
-      {jobs.length === 0 ? (
+      {displayedJobs.length === 0 ? (
         <EmptyState
           icon={<AnimatedBriefcase size={28} />}
           title="No job postings found"
           description={
-            currentSearch || currentStatus !== "all" || currentDept
+            hybridJobSearch.searchQuery.trim() || currentStatus !== "all" || currentDept
               ? "Try adjusting your search or filters to see more roles."
               : "Start by publishing your first open job posting."
           }
@@ -455,15 +487,15 @@ export function JobListClient({
           {/* Desktop Enterprise Table (≥641px) */}
           <div className="hidden sm:block">
             <EnterpriseTable
-              data={jobs}
+              data={displayedJobs}
               columns={columns}
-              loading={isPending}
+              loading={isPending && displayedJobs.length === 0}
             />
           </div>
 
           {/* Mobile Touch Cards (≤640px) */}
           <div className="sm:hidden space-y-3">
-            {jobs.map((job) => (
+            {displayedJobs.map((job) => (
               <div
                 key={job.id}
                 className="p-4 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-2xl shadow-2xs space-y-3"
@@ -514,13 +546,6 @@ export function JobListClient({
                     {job.application_count || 0} applications
                   </Link>
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handlePreview(job.id)}
-                      className="p-1.5 rounded-lg text-[var(--color-mute)] hover:bg-[var(--color-hairline-soft-surface)]"
-                    >
-                      <AnimatedEye size={16} />
-                    </button>
                     {["super_admin", "admin", "hr"].includes(userRole) && (
                       <Link
                         href={`/hiring/jobs/${job.id}/edit`}

@@ -246,6 +246,8 @@ export async function updateClientAction(state: ClientFormState, formData: FormD
     updateTag(TAGS.clients);
     updateTag(TAGS.operations);
     updateTag(TAGS.todayShiftMonitor);
+    updateTag(TAGS.dashboard);
+    updateTag(TAGS.dashboardKpis);
     revalidatePath(`/clients/${id}`);
     revalidatePath("/clients");
     revalidatePath("/operations");
@@ -564,6 +566,8 @@ export async function upsertClientShiftCodeAction(
       updateTag(TAGS.machines);
       updateTag(TAGS.machinesList);
       updateTag(TAGS.assignments);
+      updateTag(TAGS.dashboard);
+      updateTag(TAGS.dashboardKpis);
       revalidatePath(`/clients/${input.clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");
@@ -611,6 +615,8 @@ export async function deleteClientShiftCodeAction(
       updateTag(TAGS.machines);
       updateTag(TAGS.machinesList);
       updateTag(TAGS.assignments);
+      updateTag(TAGS.dashboard);
+      updateTag(TAGS.dashboardKpis);
       revalidatePath(`/clients/${clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");
@@ -760,6 +766,8 @@ export async function applyClientShiftPresetAction(
       updateTag(TAGS.machines);
       updateTag(TAGS.machinesList);
       updateTag(TAGS.assignments);
+      updateTag(TAGS.dashboard);
+      updateTag(TAGS.dashboardKpis);
       revalidatePath(`/clients/${clientId}`);
       revalidatePath("/machines");
       revalidatePath("/operations");
