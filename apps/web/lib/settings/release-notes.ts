@@ -17,6 +17,46 @@ export interface ReleaseEntry {
 
 export const RELEASE_NOTES_HISTORY: ReleaseEntry[] = [
   {
+    id: "v1.6.1-web-release",
+    version: "1.6.1",
+    date: "December 2026",
+    headline: "Unified Action & Assign Drawers, Full-Fleet Client Chart & Resilience Upgrades",
+    summary:
+      "Parity release consolidating operator assignment and row action drawers, adding 3-phase lazy RPC pipelines, unlocking scrollable full-fleet client running-hours charts, and hardening fetch resilience, error boundaries, and supply-chain security.",
+    highlights: [
+      {
+        title: "3-Phase Lazy AssignOperatorDrawer & RPCs",
+        description:
+          "Replaced legacy assignment modals with a single responsive drawer backed by single-roundtrip RPCs (bootstrap on open, slim equipment list on click, PII-free candidates on add) and single-dialog conflict confirmation.",
+        category: "feature",
+      },
+      {
+        title: "Universal ActionDrawer Across Operations, Machines & Users",
+        description:
+          "Consolidated Operations and Machines card/row drawers into one accessible ActionDrawer primitive with high-contrast destructive styling, vertical supervisor/operator lists, and cleaner User action headers.",
+        category: "improvement",
+      },
+      {
+        title: "Full-Fleet Scrollable Client Running Hours Chart",
+        description:
+          "Removed the 6-client cap in Super Admin, Admin, and Manager dashboard RPCs so every active client is displayed and scrollable across desktop, tablet, and mobile viewports.",
+        category: "feature",
+      },
+      {
+        title: "Resilient Supabase Fetch, Cookie Sync & Error Boundaries",
+        description:
+          "Added timeout-and-retry Supabase fetch wrappers across proxy, server, admin, and browser clients, synchronized refreshed auth cookies, and hardened route error fallbacks.",
+        category: "fix",
+      },
+      {
+        title: "Auth Guards, Dev-Only Agentation Isolation & Audit Patch",
+        description:
+          "Enforced early credential checks on protected API routes, isolated Agentation loopback probes strictly to development CSP, and patched es-toolkit to 1.54.0 (GHSA-mc5p-3gj7-h877).",
+        category: "security",
+      },
+    ],
+  },
+  {
     id: "v1.6.0-web-release",
     version: "1.6.0",
     date: "December 2026",

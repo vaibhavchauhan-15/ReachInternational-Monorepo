@@ -1,6 +1,9 @@
 # Current Task Status
 
 ## Last Completed Task:
+**Web App Version Bump `1.6.0` → `1.6.1` & What's New Release Notes** (`apps/web`, deploy configs, `README.md`) — Complete & Verified: synced Web version to `1.6.1` (matching Native Mobile `1.6.1` / `versionCode: 31`) across `apps/web/package.json`, `apps/web/lib/env/client.ts`, `netlify.toml`, `apps/web/netlify.toml`, `wrangler.jsonc`, `apps/web/wrangler.jsonc`, `scripts/build-dispatcher.js`, `.env.example`, `apps/web/.env.example`, `docs/deployments/NETLIFY_DEPLOYMENT.md`, `apps/web/e2e/03-critical-workflows.spec.ts`, and `README.md`, and prepended `v1.6.1-web-release` in `apps/web/lib/settings/release-notes.ts`. Verified via `tsc --noEmit`, `next build` (`4.4s`, `26/26` static pages), ESLint (`0`/`0`), `test-netlify-deployment-config.mjs` (`10/10`), and `qa:secrets` (`0` leaks); committed & pushed to `origin/main`.
+
+## Previous Completed Task:
 **Production DB Migrations `309` & `310` Push + Full Release Verification & Push to `main`** (`supabase`, `apps/web`, `apps/mobile`, `pnpm-workspace.yaml`) — Complete & Verified: applied and MD5-verified Migrations **`309`** (`20261223173913`) & **`310`** (`20261223173956`) on Production (`dhbbgfzbyatzvqafnsqp`), patched `es-toolkit` to `1.54.0` (`GHSA-mc5p-3gj7-h877`), configured `audit.ignore` for 3 upstream-unpatched transitive mobile/build-time GHSAs (`pnpm audit --audit-level=high` exits `0`), isolated `scripts/test-cross-platform-shift-assignment-push.mjs` with an ephemeral operator + full FK cleanup (`5/5` PASS, `0` leaked rows), verified `pnpm install --frozen-lockfile --ignore-scripts`, `pnpm typecheck` (`7/7`), `pnpm lint` (`0` errors), `pnpm qa:secrets` (`0` leaks), `verify_seed.mjs` (PASS), and `pnpm --filter @reachinternational/web build` (`Turbopack` `5.5s`, `26/26` static pages), and pushed to `origin/main`.
 
 ## Previous Completed Task:

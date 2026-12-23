@@ -15,7 +15,7 @@ by Supabase Postgres with row-level security.
 | **Shared packages** | `packages/design-tokens`, `permissions`, `types`, `utils`, `validation` |
 | **Database & auth** | Supabase Postgres, Auth, Storage, Realtime, `pg_cron`, `pg_net`, RLS |
 | **Repo tooling** | pnpm `12.29.0` workspaces + Turborepo `2.11.7`, Node 22 LTS |
-| **Mobile release** | App version `1.6.0` (Android `versionCode: 30`), runtime version `1.6.0`, EAS `appVersionSource: remote` |
+| **Mobile release** | App version `1.6.1` (Android `versionCode: 31`), runtime version `1.6.1`, EAS `appVersionSource: remote` |
 | **Dev database** | `vlmxciuogczumumrwyot` — *Reach International Dev* |
 | **Production database** | `dhbbgfzbyatzvqafnsqp` — *Reach International Production* |
 
@@ -832,8 +832,8 @@ All three share the same Next.js build and environment contract; no platform-spe
 ### Native — EAS
 
 - Profiles: `development`, `preview`, `production` (`apps/mobile/eas.json`).
-- Identity: `com.reachinternational.app`, scheme `reachinternational`, version `1.6.0` (Android `versionCode: 30`),
-  runtime version `1.6.0`, `appVersionSource: remote`.
+- Identity: `com.reachinternational.app`, scheme `reachinternational`, version `1.6.1` (Android `versionCode: 31`),
+  runtime version `1.6.1`, `appVersionSource: remote`.
 - Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `VIBRATE`; storage and
   biometric permissions are explicitly blocked.
 - EAS workflows: `apps/mobile/.eas/workflows/deploy-android.yml` (internal-track AAB) and

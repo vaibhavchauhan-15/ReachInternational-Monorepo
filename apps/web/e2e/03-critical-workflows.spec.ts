@@ -571,7 +571,7 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(hubBodyText).not.toContain("Supabase RLS Active");
       expect(hubBodyText).not.toContain("Session Role");
       expect(hubBodyText).not.toContain("Manage your account, notifications, preferences, and app details.");
-      expect(hubBodyText).toContain("v1.6.0");
+      expect(hubBodyText).toContain("v1.6.1");
       expect(hubBodyText).not.toContain("v1.7.0");
 
       // Open Sign Out dialog and cancel cleanly
@@ -868,7 +868,7 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       );
       expect(restoredScale).toBe("medium");
 
-      // 5. About App hub, Web App v1.6.0 version, & all sub-pages
+      // 5. About App hub, Web App v1.6.1 version, & all sub-pages
       await page.goto("/settings/aboutapp", { waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("about-whats-new")).toBeVisible();
       await expect(page.getByTestId("about-app-info")).toBeVisible();
@@ -880,7 +880,7 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(aboutBodyText).not.toContain("Release changelog, technical platform details");
       expect(aboutBodyText).not.toContain("Heavy Machinery Fleet & Workforce Operations Platform");
       expect(aboutBodyText).not.toContain("Platform changelog, architecture specifications");
-      expect(aboutBodyText).toContain("v1.6.0");
+      expect(aboutBodyText).toContain("v1.6.1");
       expect(aboutBodyText).not.toContain("v1.7.0");
 
       // Check zero horizontal overflow at 320px across Settings hubs
@@ -911,7 +911,7 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
         const body = await page.locator("body").innerText();
         expect(body.trim().length).toBeGreaterThan(40);
         if (route === "/settings/aboutapp/whats-new" || route === "/settings/aboutapp/app-info") {
-          expect(body).toContain("v1.6.0");
+          expect(body).toContain("v1.6.1");
           expect(body).not.toContain("v1.7.0");
         }
       }

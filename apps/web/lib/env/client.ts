@@ -71,7 +71,7 @@ export function hasSupabaseConfig(): boolean {
 }
 
 export function getAppVersion(): string {
-  return process.env.NEXT_PUBLIC_APP_VERSION?.trim() || "1.6.0";
+  return process.env.NEXT_PUBLIC_APP_VERSION?.trim() || "1.6.1";
 }
 
 export function getSentryDsn(): string | undefined {
