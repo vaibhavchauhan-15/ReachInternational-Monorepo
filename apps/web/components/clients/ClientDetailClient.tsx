@@ -67,7 +67,7 @@ import { ScrollArea } from "@/components/ui/scroll";
 import { ClientModal } from "@/components/clients/ClientModal";
 import { ClientSupervisorModal } from "./ClientSupervisorModal";
 import { ClientOperatorModal } from "./ClientOperatorModal";
-import { AssignOperatorToMachineDialog } from "@/components/assignments/AssignOperatorToMachineDialog";
+import { AssignOperatorDrawer } from "@/components/assignments/AssignOperatorDrawer";
 import { ClientShiftCodesTab } from "./ClientShiftCodesTab";
 import { SitesList } from "./SitesList";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
@@ -1973,12 +1973,13 @@ export function ClientDetailClient({
         }}
       />
 
-      {/* ─── 8B. ASSIGN OPERATOR TO MACHINE DIALOG ─── */}
+      {/* ─── 8B. ASSIGN OPERATOR TO MACHINE DRAWER ─── */}
       {isAssignOperatorOpen && (
-        <AssignOperatorToMachineDialog
+        <AssignOperatorDrawer
           isOpen={isAssignOperatorOpen}
           onClose={() => setIsAssignOperatorOpen(false)}
           machines={clientMachinesForAssign}
+          lockMachinesToProp
           initialMachineId={selectedMachineIdForAssign || initialMachines[0]?.id}
           userRole={currentUserRole}
           userId={currentUserId}

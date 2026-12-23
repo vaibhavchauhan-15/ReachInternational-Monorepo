@@ -108,7 +108,7 @@ export function UsersHeader({
                 aria-haspopup="menu"
                 aria-expanded={isExportMenuOpen}
                 aria-label="Export user directory options"
-                className={`h-11 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all ${
+                className={`h-11 sm:h-9 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 sm:px-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] touch-manipulation transition-all ${
                   isExportMenuOpen ? "border-[var(--color-ink)] ring-1 ring-[var(--color-ink)]/10" : ""
                 }`}
                 title="Export user directory (.xlsx / .csv / .pdf)"
@@ -138,7 +138,7 @@ export function UsersHeader({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
                     transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute right-0 top-full mt-1.5 z-50 w-[300px] sm:w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl backdrop-blur-md text-[var(--color-ink)] overflow-hidden"
+                    className="absolute left-0 lg:left-auto lg:right-0 top-full mt-1.5 z-50 w-[300px] sm:w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl backdrop-blur-md text-[var(--color-ink)] overflow-hidden"
                   >
                     {/* Header: Title + 3-Way Format Selector */}
                     <div className="p-3 border-b border-[var(--color-hairline)]">
@@ -154,7 +154,7 @@ export function UsersHeader({
                         <button
                           type="button"
                           onClick={() => setExportFormat("xlsx")}
-                          className={`h-7 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+                          className={`h-11 sm:h-7 min-h-[44px] sm:min-h-0 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation ${
                             exportFormat === "xlsx"
                               ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-xs"
                               : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -166,7 +166,7 @@ export function UsersHeader({
                         <button
                           type="button"
                           onClick={() => setExportFormat("csv")}
-                          className={`h-7 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+                          className={`h-11 sm:h-7 min-h-[44px] sm:min-h-0 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation ${
                             exportFormat === "csv"
                               ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-xs"
                               : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -178,7 +178,7 @@ export function UsersHeader({
                         <button
                           type="button"
                           onClick={() => setExportFormat("pdf")}
-                          className={`h-7 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer ${
+                          className={`h-11 sm:h-7 min-h-[44px] sm:min-h-0 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation ${
                             exportFormat === "pdf"
                               ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-xs"
                               : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -199,7 +199,7 @@ export function UsersHeader({
                           onExportCurrentPage(exportFormat);
                           setIsExportMenuOpen(false);
                         }}
-                        className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] transition-all cursor-pointer group"
+                        className="w-full min-h-[48px] flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] active:scale-[0.98] transition-all cursor-pointer touch-manipulation group"
                       >
                         <div className="flex items-start gap-2.5 min-w-0">
                           <div
@@ -238,7 +238,7 @@ export function UsersHeader({
                           onExportFiltered(exportFormat);
                           setIsExportMenuOpen(false);
                         }}
-                        className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] transition-all cursor-pointer group"
+                        className="w-full min-h-[48px] flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] active:scale-[0.98] transition-all cursor-pointer touch-manipulation group"
                       >
                         <div className="flex items-start gap-2.5 min-w-0">
                           <div className="h-8 w-8 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 flex items-center justify-center shrink-0 text-sky-700 dark:text-sky-400 group-hover:scale-105 transition-transform">
@@ -265,7 +265,7 @@ export function UsersHeader({
                           onExportAll(exportFormat);
                           setIsExportMenuOpen(false);
                         }}
-                        className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] transition-all cursor-pointer group"
+                        className="w-full min-h-[48px] flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] active:scale-[0.98] transition-all cursor-pointer touch-manipulation group"
                       >
                         <div className="flex items-start gap-2.5 min-w-0">
                           <div className="h-8 w-8 rounded-lg bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800/60 flex items-center justify-center shrink-0 text-purple-700 dark:text-purple-400 group-hover:scale-105 transition-transform">
@@ -293,7 +293,7 @@ export function UsersHeader({
                             onExportSelected(exportFormat);
                             setIsExportMenuOpen(false);
                           }}
-                          className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] transition-all cursor-pointer group border-t border-[var(--color-hairline)] mt-1 pt-2"
+                          className="w-full min-h-[48px] flex items-center justify-between gap-3 p-2.5 rounded-lg text-left hover:bg-[var(--color-canvas)] active:scale-[0.98] transition-all cursor-pointer touch-manipulation group border-t border-[var(--color-hairline)] mt-1 pt-2"
                         >
                           <div className="flex items-start gap-2.5 min-w-0">
                             <div className="h-8 w-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center shrink-0 text-amber-700 dark:text-amber-400 group-hover:scale-105 transition-transform">
@@ -333,7 +333,7 @@ export function UsersHeader({
                 icon={<AnimatedUserPlus size={15} />}
                 responsive
                 onClick={onAddUser}
-                className="h-9 px-4 text-xs font-semibold whitespace-nowrap"
+                className="h-11 w-11 min-h-[44px] min-w-[44px] sm:h-9 sm:min-h-0 sm:w-auto sm:min-w-0 px-0 sm:px-4 text-xs font-semibold whitespace-nowrap touch-manipulation"
               >
                 Add User
               </Button>
@@ -346,11 +346,20 @@ export function UsersHeader({
       <div className={`grid grid-cols-2 lg:grid-cols-4 ${hasProfileRequests ? "lg:grid-cols-5" : ""} gap-3 sm:gap-3.5 items-stretch`}>
         <motion.div
           whileTap={{ scale: 0.98 }}
+          role="button"
+          tabIndex={0}
           onClick={() => {
             onRoleFilterChange("all");
             onStatusFilterChange("all");
           }}
-          className={`cursor-pointer p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] ${
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onRoleFilterChange("all");
+              onStatusFilterChange("all");
+            }
+          }}
+          className={`cursor-pointer touch-manipulation p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/50 ${
             roleFilter === "all" && statusFilter === "all"
               ? "bg-[var(--color-canvas-elevated)] border-[var(--color-ink)] shadow-xs ring-1 ring-[var(--color-ink)]/10"
               : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-[var(--color-ink)]/30"
@@ -367,18 +376,26 @@ export function UsersHeader({
 
         <motion.div
           whileTap={{ scale: 0.98 }}
+          role="button"
+          tabIndex={0}
           onClick={() => onStatusFilterChange(statusFilter === "active" ? "all" : "active")}
-          className={`cursor-pointer p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] ${
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onStatusFilterChange(statusFilter === "active" ? "all" : "active");
+            }
+          }}
+          className={`cursor-pointer touch-manipulation p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/50 ${
             statusFilter === "active"
               ? "bg-emerald-50/40 border-emerald-500 shadow-xs ring-1 ring-emerald-500/20 dark:bg-emerald-950/20"
               : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-emerald-500/40"
           }`}
         >
           <div className="flex items-start justify-between gap-1.5 text-[var(--color-mute)]">
-            <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-emerald-600 dark:text-emerald-400">
+            <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-emerald-700 dark:text-emerald-400">
               Active Accounts
             </span>
-            <AnimatedUserCheck size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <AnimatedUserCheck size={14} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
           </div>
           <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 mt-1">
             <AnimatedCounter value={activeCount} />
@@ -387,18 +404,26 @@ export function UsersHeader({
 
         <motion.div
           whileTap={{ scale: 0.98 }}
+          role="button"
+          tabIndex={0}
           onClick={() => onRoleFilterChange(roleFilter === "operator" ? "all" : "operator")}
-          className={`cursor-pointer p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] ${
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onRoleFilterChange(roleFilter === "operator" ? "all" : "operator");
+            }
+          }}
+          className={`cursor-pointer touch-manipulation p-3 sm:p-3.5 rounded-[var(--radius-md)] border transition-all flex flex-col justify-between gap-2 min-h-[74px] sm:min-h-[86px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/50 ${
             roleFilter === "operator"
               ? "bg-amber-50/40 border-amber-500 shadow-xs ring-1 ring-amber-500/20 dark:bg-amber-950/20"
               : "bg-[var(--color-canvas-elevated)] border-[var(--color-hairline)] hover:border-amber-500/40"
           }`}
         >
           <div className="flex items-start justify-between gap-1.5 text-[var(--color-mute)]">
-            <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-amber-600 dark:text-amber-400">
+            <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-amber-800 dark:text-amber-300">
               Operators
             </span>
-            <AnimatedShieldCheck size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <AnimatedShieldCheck size={14} className="text-amber-800 dark:text-amber-300 shrink-0" />
           </div>
           <div className="text-2xl font-extrabold text-amber-700 dark:text-amber-300 mt-1">
             <AnimatedCounter value={operatorCount} />
@@ -420,10 +445,10 @@ export function UsersHeader({
             }`}
           >
             <div className="flex items-start justify-between gap-1.5 text-[var(--color-mute)]">
-              <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-amber-600 dark:text-amber-400">
+              <span className="min-w-0 flex-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-tight leading-tight text-amber-800 dark:text-amber-300">
                 New Registrations
               </span>
-              <AnimatedShieldAlert size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+              <AnimatedShieldAlert size={14} className="text-amber-800 dark:text-amber-300 shrink-0" />
             </div>
             <div className="text-2xl font-extrabold text-amber-700 dark:text-amber-300 mt-1">
               <AnimatedCounter value={newRegistrationsCount} />

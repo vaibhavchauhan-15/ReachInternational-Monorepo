@@ -36,15 +36,10 @@ export function AssignmentShiftPicker({
   return (
     <div className={cn("space-y-2", className)}>
       {effectiveLabel && (
-        <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-ink)]">
+        <div className="flex items-center text-xs font-semibold text-[var(--color-ink)]">
           <span className="flex items-center gap-1.5">
             <Clock className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             {effectiveLabel}
-          </span>
-          <span className="text-[10px] text-[var(--color-mute)] font-mono">
-            {isVariable
-              ? `${shifts.length} duty slots • Flexible hours`
-              : `${shifts.length} configured shifts`}
           </span>
         </div>
       )}

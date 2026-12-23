@@ -28,6 +28,7 @@ import {
   type OperationsExportCursor,
 } from "@/lib/operations/export-filters";
 import { buildCorsHeaders } from "@/lib/security/cors";
+import { hasRequestAuthCredentials } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -76,6 +77,10 @@ type AuthenticatedExportCaller = ExportActor & {
 async function authenticateExportCaller(
   request: NextRequest
 ): Promise<AuthenticatedExportCaller | null> {
+  if (!hasRequestAuthCredentials(request)) {
+    return null;
+  }
+
   const adminClient = createSupabaseAdminClient();
 
   const resolveRole = async (userId: string): Promise<string | null> => {

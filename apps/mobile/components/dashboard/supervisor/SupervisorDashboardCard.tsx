@@ -267,6 +267,7 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = R
                 byTimeframe={topMachinesByTf}
                 unit="h"
                 secondaryLabel="entries"
+                scrollAriaLabel="Supervised machines by running hours"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>
@@ -285,6 +286,7 @@ export const SupervisorDashboardCard: React.FC<SupervisorDashboardCardProps> = R
                 byTimeframe={topOpsByTf}
                 unit="h"
                 secondaryLabel="shifts"
+                scrollAriaLabel="Top team operators by hours"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>

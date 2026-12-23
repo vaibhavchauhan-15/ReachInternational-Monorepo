@@ -11,7 +11,7 @@ import {
 import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache";
 import {
-  getActiveOperatorsForUser,
+  getActiveOperatorCandidatesForUser,
   getActiveOperatorMachineAssignments,
 } from "@/lib/data/machines/machine-filters";
 import { DEFAULT_CLIENT_SHIFTS } from "@/components/operations/entry/ShiftInputs";
@@ -67,7 +67,10 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!isValidUuid(id)) {
+    const scopeParam = req.nextUrl.searchParams.get("scope") || "all";
+    const isBootstrap = id === "bootstrap" && scopeParam === "roster";
+
+    if (!isBootstrap && !isValidUuid(id)) {
       return NextResponse.json(
         { error: "Invalid machine ID format." },
         { status: 400, headers: NO_CACHE_HEADERS }
@@ -77,7 +80,6 @@ export async function GET(
     // Read access to the roster requires the operator-assignment capability and
     // record scope (supervisor: supervised; operator: assigned; manager tier: all).
     const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
-    await requireMachineRecordAccess(user, id);
 
     const supabase = createSupabaseAdminClient();
 
@@ -95,10 +97,197 @@ export async function GET(
     }
     const assignmentDate = resolveAssignmentDate(dateParam);
 
-    const skipOperators = req.nextUrl.searchParams.get("skip_operators") === "1";
-    const includeMachines = req.nextUrl.searchParams.get("include_machines") === "1";
+    const isRosterOnly = scopeParam === "roster";
+    const isCandidatesOnly = scopeParam === "candidates";
+    const skipOperators = isRosterOnly || req.nextUrl.searchParams.get("skip_operators") === "1";
+    const skipShifts = req.nextUrl.searchParams.get("skip_shifts") === "1";
+    const includeMachines = !isRosterOnly && !isCandidatesOnly && req.nextUrl.searchParams.get("include_machines") === "1";
+    const includeMachineCount = !isCandidatesOnly && req.nextUrl.searchParams.get("include_machine_count") === "1";
 
-    // ⚡ Execute in parallel: Machine metadata, Active Machine Assignments, Candidate Operators, Other Machine Assignments, and optional assignable fleet
+    // ⚡ Single-roundtrip RPC fast-path for Phase 1 ("roster" / "bootstrap")
+    if (isRosterOnly) {
+      const { data: rpcBoot, error: rpcBootErr } = await supabase.rpc(
+        "get_machine_assign_drawer_bootstrap",
+        {
+          p_actor_id: user.id,
+          p_machine_id: isBootstrap ? null : id,
+          p_assignment_date: assignmentDate,
+          p_include_machine_count: includeMachineCount,
+          p_skip_shifts: skipShifts,
+        }
+      );
+
+      if (!rpcBootErr && rpcBoot && typeof rpcBoot === "object") {
+        if (rpcBoot.success === false) {
+          const status =
+            rpcBoot.code === "MACHINE_NOT_FOUND"
+              ? 404
+              : rpcBoot.code === "FORBIDDEN"
+                ? 403
+                : 400;
+          return NextResponse.json(
+            {
+              error: rpcBoot.error || "Failed to load machine roster.",
+              code: rpcBoot.code,
+              window: getAssignmentDateWindow(),
+            },
+            { status, headers: NO_CACHE_HEADERS }
+          );
+        }
+
+        return NextResponse.json(
+          {
+            success: true,
+            scope: scopeParam,
+            machine: rpcBoot.machine ?? null,
+            client_shift_type: rpcBoot.client_shift_type || "fixed",
+            is_variable_client: Boolean(rpcBoot.is_variable_client),
+            has_shifts: Boolean(rpcBoot.has_shifts),
+            roster: Array.isArray(rpcBoot.roster) ? rpcBoot.roster : [],
+            assignment_date: rpcBoot.assignment_date || assignmentDate,
+            window: getAssignmentDateWindow(),
+            client_shifts: Array.isArray(rpcBoot.client_shifts) ? rpcBoot.client_shifts : [],
+            ...(typeof rpcBoot.machine_count === "number" ? { machine_count: rpcBoot.machine_count } : {}),
+            ...(Array.isArray(rpcBoot.supervisors) ? { supervisors: rpcBoot.supervisors } : {}),
+          },
+          { status: 200, headers: NO_CACHE_HEADERS }
+        );
+      }
+
+      if (rpcBootErr?.code === "42501") {
+        return NextResponse.json(
+          { error: rpcBootErr.message || "Forbidden.", code: "FORBIDDEN" },
+          { status: 403, headers: NO_CACHE_HEADERS }
+        );
+      }
+      if (isBootstrap) {
+        return NextResponse.json(
+          { error: rpcBootErr?.message || "Failed to bootstrap assignment drawer." },
+          { status: 500, headers: NO_CACHE_HEADERS }
+        );
+      }
+    }
+
+    // ⚡ Single-roundtrip RPC fast-path for Phase 3 ("candidates" - triggered strictly on "+ Assign Operator")
+    if (isCandidatesOnly) {
+      const { data: rpcCand, error: rpcCandErr } = await supabase.rpc(
+        "get_machine_assign_candidates",
+        {
+          p_actor_id: user.id,
+          p_machine_id: id,
+          p_assignment_date: assignmentDate,
+          p_skip_operators: skipOperators,
+        }
+      );
+
+      if (!rpcCandErr && rpcCand && typeof rpcCand === "object") {
+        if (rpcCand.success === false) {
+          const status = rpcCand.code === "MACHINE_NOT_FOUND" ? 404 : 400;
+          return NextResponse.json(
+            {
+              error: rpcCand.error || "Failed to load candidate operators.",
+              code: rpcCand.code,
+              window: getAssignmentDateWindow(),
+            },
+            { status, headers: NO_CACHE_HEADERS }
+          );
+        }
+
+        return NextResponse.json(
+          {
+            success: true,
+            scope: "candidates",
+            assignment_date: rpcCand.assignment_date || assignmentDate,
+            window: getAssignmentDateWindow(),
+            ...(rpcCand.operators !== null && rpcCand.operators !== undefined
+              ? { operators: rpcCand.operators }
+              : {}),
+            other_assignments: Array.isArray(rpcCand.other_assignments) ? rpcCand.other_assignments : [],
+            client_assignments: Array.isArray(rpcCand.client_assignments) ? rpcCand.client_assignments : [],
+          },
+          { status: 200, headers: NO_CACHE_HEADERS }
+        );
+      }
+
+      if (rpcCandErr?.code === "42501") {
+        return NextResponse.json(
+          { error: rpcCandErr.message || "Forbidden.", code: "FORBIDDEN" },
+          { status: 403, headers: NO_CACHE_HEADERS }
+        );
+      }
+
+      // Fallback path when RPC is not yet present
+      await requireMachineRecordAccess(user, id);
+      const [candidateOperators, otherAssignments, clientAssignmentsRes] = await Promise.all([
+        skipOperators ? Promise.resolve(undefined) : getActiveOperatorCandidatesForUser(user.id, user.role),
+        getActiveOperatorMachineAssignments(assignmentDate, user.id, user.role),
+        supabase
+          .from("client_operator_assignments")
+          .select(`
+            operator_id,
+            client_id,
+            shift_code,
+            operator:users!client_operator_assignments_operator_id_fkey(id, full_name),
+            client:clients!client_operator_assignments_client_id_fkey(id, company_name)
+          `)
+          .eq("is_active", true),
+      ]);
+
+      const clientAssignments = (clientAssignmentsRes.data || []).map((row: any) => {
+        const op = Array.isArray(row.operator) ? row.operator[0] : row.operator;
+        const cl = Array.isArray(row.client) ? row.client[0] : row.client;
+        return {
+          operatorId: row.operator_id,
+          operatorName: op?.full_name || "Operator",
+          clientId: row.client_id,
+          clientName: cl?.company_name || null,
+          shiftCode: row.shift_code || null,
+          source: "client" as const,
+        };
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          scope: "candidates",
+          assignment_date: assignmentDate,
+          window: getAssignmentDateWindow(),
+          ...(candidateOperators !== undefined ? { operators: candidateOperators } : {}),
+          other_assignments: otherAssignments || [],
+          client_assignments: clientAssignments,
+        },
+        { status: 200, headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    await requireMachineRecordAccess(user, id);
+
+    // ⚡ Fast head-only fleet count (~0.5ms) without transferring machine rows
+    const machineCountPromise = includeMachineCount
+      ? (async () => {
+          let cq = supabase
+            .from("machines")
+            .select("id", { count: "exact", head: true })
+            .not("status", "in", '("decommissioned","scrapped")');
+          if (user.role === "supervisor") {
+            const { data: csRows } = await supabase
+              .from("client_supervisors")
+              .select("client_id")
+              .eq("supervisor_id", user.id);
+            const supervisedClientIds = (csRows || []).map((cs: any) => cs.client_id).filter(Boolean);
+            cq =
+              supervisedClientIds.length > 0
+                ? cq.or(
+                    `client_id.in.(${supervisedClientIds.join(",")}),supervisor_ids.cs.{${user.id}},current_supervisor_id.eq.${user.id}`
+                  )
+                : cq.or(`supervisor_ids.cs.{${user.id}},current_supervisor_id.eq.${user.id}`);
+          }
+          const { count } = await cq;
+          return typeof count === "number" ? count : undefined;
+        })()
+      : Promise.resolve(undefined);
+
+    // ⚡ Execute in parallel: Machine metadata, Active Machine Assignments, and only requested pools
     const machinesPromise = includeMachines
       ? (async () => {
           let mq = supabase
@@ -156,18 +345,33 @@ export async function GET(
         })()
       : Promise.resolve(undefined);
 
-    const clientAssignmentsPromise = supabase
-      .from("client_operator_assignments")
-      .select(`
-        operator_id,
-        client_id,
-        shift_code,
-        operator:users!client_operator_assignments_operator_id_fkey(id, full_name),
-        client:clients!client_operator_assignments_client_id_fkey(id, company_name)
-      `)
-      .eq("is_active", true);
+    const clientAssignmentsPromise = isRosterOnly
+      ? Promise.resolve(null)
+      : supabase
+          .from("client_operator_assignments")
+          .select(`
+            operator_id,
+            client_id,
+            shift_code,
+            operator:users!client_operator_assignments_operator_id_fkey(id, full_name),
+            client:clients!client_operator_assignments_client_id_fkey(id, company_name)
+          `)
+          .eq("is_active", true);
 
-    const [machineRes, assignmentsRes, candidateOperators, otherAssignments, assignableMachines, clientAssignmentsRes] = await Promise.all([
+    const queryClientId = req.nextUrl.searchParams.get("client_id");
+    const preClientId = isValidUuid(queryClientId) ? queryClientId : null;
+    const preShiftCodesPromise =
+      preClientId && !skipShifts
+        ? supabase
+            .from("client_shift_codes")
+            .select("id, client_id, code, name, start_time, end_time, scheduled_minutes, normal_minutes, crosses_midnight, display_order, is_active")
+            .eq("client_id", preClientId)
+            .eq("is_active", true)
+            .order("display_order", { ascending: true })
+            .order("code", { ascending: true })
+        : Promise.resolve({ data: null });
+
+    const [machineRes, assignmentsRes, candidateOperators, otherAssignments, assignableMachines, clientAssignmentsRes, machineCount, preShiftRes] = await Promise.all([
       supabase
         .from("machines")
         .select(`
@@ -197,7 +401,7 @@ export async function GET(
           valid_from,
           valid_to,
           operator:users!operator_machine_assignments_operator_id_fkey(
-            id, full_name, employee_id, phone, email
+            id, full_name, employee_id
           )
         `)
         .eq("machine_id", id)
@@ -210,10 +414,12 @@ export async function GET(
             ? {}
             : { is_active: true }
         ),
-      skipOperators ? Promise.resolve(undefined) : getActiveOperatorsForUser(user.id, user.role),
-      getActiveOperatorMachineAssignments(assignmentDate, user.id, user.role),
+      skipOperators ? Promise.resolve(undefined) : getActiveOperatorCandidatesForUser(user.id, user.role),
+      isRosterOnly ? Promise.resolve(undefined) : getActiveOperatorMachineAssignments(assignmentDate, user.id, user.role),
       machinesPromise,
       clientAssignmentsPromise,
+      machineCountPromise,
+      preShiftCodesPromise,
     ]);
 
     if (machineRes.error) {
@@ -236,20 +442,24 @@ export async function GET(
     const isVariableClient = clientShiftType === "variable";
 
     // Load client shifts if machine has a client
-    const queryClientId = req.nextUrl.searchParams.get("client_id");
-    const effectiveClientId = machine.client_id || (isValidUuid(queryClientId) ? queryClientId : null);
+    const effectiveClientId = machine.client_id || preClientId;
 
     let clientShifts: any[] = [];
 
-    // Only load and expose shifts if client operates under fixed shifts model
-    if (!isVariableClient && effectiveClientId) {
-      const { data: shifts } = await supabase
-        .from("client_shift_codes")
-        .select("id, client_id, code, name, start_time, end_time, scheduled_minutes, normal_minutes, crosses_midnight, display_order, is_active")
-        .eq("client_id", effectiveClientId)
-        .eq("is_active", true)
-        .order("display_order", { ascending: true })
-        .order("code", { ascending: true });
+    // Only load shifts if client operates under fixed shifts model (unless client cache skipped it)
+    if (!isVariableClient && effectiveClientId && !skipShifts) {
+      const shifts =
+        preClientId === effectiveClientId && preShiftRes.data
+          ? preShiftRes.data
+          : (
+              await supabase
+                .from("client_shift_codes")
+                .select("id, client_id, code, name, start_time, end_time, scheduled_minutes, normal_minutes, crosses_midnight, display_order, is_active")
+                .eq("client_id", effectiveClientId)
+                .eq("is_active", true)
+                .order("display_order", { ascending: true })
+                .order("code", { ascending: true })
+            ).data;
 
       if (shifts && shifts.length > 0) {
         clientShifts = shifts.map((s: any) => ({
@@ -315,22 +525,25 @@ export async function GET(
       };
     });
 
-    const clientAssignments = (clientAssignmentsRes.data || []).map((row: any) => {
-      const op = Array.isArray(row.operator) ? row.operator[0] : row.operator;
-      const cl = Array.isArray(row.client) ? row.client[0] : row.client;
-      return {
-        operatorId: row.operator_id,
-        operatorName: op?.full_name || "Operator",
-        clientId: row.client_id,
-        clientName: cl?.company_name || null,
-        shiftCode: row.shift_code || null,
-        source: "client" as const,
-      };
-    });
+    const clientAssignments = clientAssignmentsRes
+      ? (clientAssignmentsRes.data || []).map((row: any) => {
+          const op = Array.isArray(row.operator) ? row.operator[0] : row.operator;
+          const cl = Array.isArray(row.client) ? row.client[0] : row.client;
+          return {
+            operatorId: row.operator_id,
+            operatorName: op?.full_name || "Operator",
+            clientId: row.client_id,
+            clientName: cl?.company_name || null,
+            shiftCode: row.shift_code || null,
+            source: "client" as const,
+          };
+        })
+      : undefined;
 
     return NextResponse.json(
       {
         success: true,
+        scope: scopeParam,
         machine: {
           ...machine,
           client_shift_type: clientShiftType,
@@ -342,10 +555,11 @@ export async function GET(
         assignment_date: assignmentDate,
         window: getAssignmentDateWindow(),
         client_shifts: clientShifts,
+        ...(machineCount !== undefined ? { machine_count: machineCount } : {}),
         ...(candidateOperators !== undefined ? { operators: candidateOperators } : {}),
         ...(assignableMachines !== undefined ? { machines: assignableMachines } : {}),
-        other_assignments: otherAssignments,
-        client_assignments: clientAssignments,
+        ...(otherAssignments !== undefined ? { other_assignments: otherAssignments } : {}),
+        ...(clientAssignments !== undefined ? { client_assignments: clientAssignments } : {}),
       },
       { status: 200, headers: NO_CACHE_HEADERS }
     );
@@ -477,7 +691,11 @@ export async function POST(
 
     // Revalidate additional route cache tags
     try {
+      revalidateTag(TAGS.machines, { expire: 0 });
+      revalidateTag(TAGS.machinesList, { expire: 0 });
+      revalidateTag(TAGS.machinesKpis, { expire: 0 });
       revalidateTag(TAGS.machinesMeta, { expire: 0 });
+      revalidateTag(TAGS.machineDetail(id), { expire: 0 });
       revalidateTag(TAGS.operationsAssignments, { expire: 0 });
       revalidateTag(TAGS.clients, { expire: 0 });
     } catch (tagErr) {

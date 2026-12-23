@@ -10,9 +10,11 @@ import {
 
 export default function RootError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   const staleChunk = isStaleChunkError(error);
@@ -31,6 +33,7 @@ export default function RootError({
         title="We encountered an unexpected error"
         description="Something interrupted your request. You can try refreshing the page or navigating back."
         error={error}
+        retry={staleChunk ? () => window.location.reload() : retry}
         reset={staleChunk ? () => window.location.reload() : reset}
         showHomeLink
         className="max-w-lg"

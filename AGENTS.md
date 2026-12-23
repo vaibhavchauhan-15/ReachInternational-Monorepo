@@ -123,6 +123,7 @@ Before planning, editing, analyzing, or executing anything, every AI agent MUST 
    - `.agents/rules/web_mobile_parity.md`
    - `.agents/rules/native_backend_architecture.md`
    - `.agents/rules/post_change_5_stage_ui_qa.md` (Mandatory 5-Stage Post-Change UI/UX, Accessibility & UX Audit)
+   - `.agents/rules/instabox_server_management.md` (InstaBox server management, approvals, snapshots, security, and monitoring)
 7. **Cross-Platform & Native Agent Skills (`.agents/skills/`)**:
    - `.agents/skills/web-mobile-parity/SKILL.md` (100% Web & Mobile parity workflow across all 8 dimensions)
    - `.agents/skills/native-backend-architecture/SKILL.md` (Native mobile backend, TanStack Query, SecureStore, touch ergonomics)

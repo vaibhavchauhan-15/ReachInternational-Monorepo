@@ -99,13 +99,13 @@ try {
     'RBAC: Hierarchy guard prevents standard admin from modifying super_admin accounts'
   );
 
-  const assignPersonnelModalPath = path.join(__dirname, 'components', 'operations', 'MobileAssignPersonnelModal.tsx');
+  const assignPersonnelModalPath = path.join(__dirname, 'components', 'assignments', 'AssignOperatorDrawer.tsx');
   const assignPersonnelContent = fs.readFileSync(assignPersonnelModalPath, 'utf8');
 
   console.log('\n--- 2. Assignment Concurrency & Capacity Invariants ---');
   // AssignMachineModal delegates to MobileAssignPersonnelModal
   assert(
-    assignMachineContent.includes('MobileAssignPersonnelModal') &&
+    assignMachineContent.includes('AssignOperatorDrawer') &&
     assignMachineContent.includes('targetUser={user}'),
     'AssignMachineModal: Integrates and delegates to canonical MobileAssignPersonnelModal'
   );
@@ -231,13 +231,16 @@ try {
 // UserTouchCard toolbar: one overflow trigger opens the actions sheet (pill toolbar removed)
 assert(
   userTouchCardContent.includes('onOpenMoreActions?.(u') &&
+  userTouchCardContent.includes('variant="iconButton"') &&
   userTouchCardContent.includes('hitSlopToMin48'),
-  'UserTouchCard: Single 44px overflow trigger opens the actions sheet'
+  'UserTouchCard: Single 44px+ iconButton overflow trigger opens the actions sheet'
 );
 assert(
+  userActionsPopoverContent.includes('variant="iconButton"') &&
+  userActionsPopoverContent.includes('variant="listRow"') &&
   userActionsPopoverContent.includes('onAssignMachine(user)') &&
   userActionsPopoverContent.includes('onAssignSupervisor(user)'),
-  'UserActionsPopover: Assign machine & supervisor actions live in the sheet (no capability lost)'
+  'UserActionsPopover: Touch-optimized iconButton close & listRow actions live in the sheet'
 );
   // UserDetailModal parity
   assert(

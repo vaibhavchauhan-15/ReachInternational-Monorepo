@@ -182,9 +182,9 @@ export async function AdminDashboardView({
             />
           </ChartCard>
 
-          {/* 4. Horizontal Bar Chart: Top Active Clients */}
+          {/* 4. Horizontal Bar Chart: All Active Clients by Running Hours */}
           <ChartCard
-            title="Top Clients by Running Hours"
+            title="Clients by Running Hours"
             total={byTf ? formatChartHours(topClientsTotalHours) : totalClients}
             totalUnit={byTf ? undefined : "Clients"}
             href="/clients"
@@ -210,6 +210,7 @@ export async function AdminDashboardView({
               unit="h"
               secondaryLabel="machines"
               height={180}
+              scrollAriaLabel="Clients by running hours"
             />
           </ChartCard>
 

@@ -188,7 +188,7 @@ check('utils window uses IST-safe date math (no local device time)', () => {
 // -----------------------------------------------------------------------------
 console.log('\n--- 3. Web (Next.js) Wiring ---');
 
-const webDialog = read('apps/web/components/assignments/AssignOperatorToMachineDialog.tsx');
+const webDialog = read('apps/web/components/assignments/AssignOperatorDrawer.tsx');
 
 check('web dialog renders the reusable CustomDatePicker with the 9-date window', () => {
   assert.match(webDialog, /<CustomDatePicker/);
@@ -201,8 +201,6 @@ check('web dialog can lock itself to today and hide the date control entirely', 
   assert.match(webDialog, /allowDateSelection = true/);
   assert.match(webDialog, /allowDateSelection \? \(/);
   assert.match(webDialog, /Editing <span[^>]*>today/);
-  const shell = read('apps/web/components/machines/AssignPersonnelModal.tsx');
-  assert.match(shell, /allowDateSelection/);
 });
 
 check('web dialog seeds the assignment date from the caller (clamped into the window)', () => {
@@ -226,7 +224,7 @@ check('/operations keeps the full 7-past + today + tomorrow date picker availabl
 
 check('web dialog fetches the roster scoped to the selected date', () => {
   assert.match(webDialog, /params\.set\("date", assignmentDate\)/);
-  assert.match(webDialog, /\[isOpen, selectedMachineId, assignmentDate\]/);
+  assert.match(webDialog, /\[isOpen, selectedMachineId, assignmentDate/);
 });
 
 check('web dialog persists the selected date on save', () => {
@@ -277,7 +275,7 @@ check('fleet assignment lookups are date-scoped (no stale/future bleed)', () => 
 // -----------------------------------------------------------------------------
 console.log('\n--- 4. Native (Expo) Wiring ---');
 
-const mobileModal = read('apps/mobile/components/operations/MobileAssignPersonnelModal.tsx');
+const mobileModal = read('apps/mobile/components/assignments/AssignOperatorDrawer.tsx');
 
 check('native modal renders the reusable CustomDatePicker with the same window', () => {
   assert.match(mobileModal, /<CustomDatePicker/);
@@ -292,9 +290,13 @@ check('native modal keeps the assignment date in state and resets on open', () =
   assert.match(mobileModal, /resolveAssignmentDate\(nextDate\)/);
 });
 
-check('native shift monitor seeds the assignment date from the displayed day', () => {
+check('native operations mounts a single AssignOperatorDrawer and passes selectedDate', () => {
+  const nativeOps = read('apps/mobile/app/(app)/operations.tsx');
   const nativeMonitor = read('apps/mobile/components/operations/MobileTodayShiftMonitorTab.tsx');
-  assert.match(nativeMonitor, /initialAssignmentDate=\{selectedDate\}/);
+  assert.match(nativeOps, /<AssignOperatorDrawer/);
+  assert.match(nativeOps, /initialAssignmentDate=\{assignDate\}/);
+  assert.match(nativeMonitor, /onOpenAssignDrawer\?\.\(machineId, selectedDate\)/);
+  assert.doesNotMatch(nativeMonitor, /<AssignOperatorDrawer|<MobileAssignPersonnelModal/);
 });
 
 check('native modal seeds the roster per machine + date and waits for scoped data', () => {
@@ -341,10 +343,12 @@ check('both platforms consume the identical shared window contract', () => {
   }
 });
 
-check('date-based copy is identical in intent on both platforms', () => {
+check('removed helper/past-correction copy stays absent while relative pill badge stays in parity', () => {
   for (const src of [webDialog, mobileModal]) {
-    assert.match(src, /Carries forward until changed|carries forward until changed/);
-    assert.match(src, /Past correction|Correcting the roster/);
+    assert.doesNotMatch(src, /Carries forward until changed|carries forward until changed/);
+    assert.doesNotMatch(src, /Past Correction|Past correction/);
+    assert.match(src, /CustomDatePicker/);
+    assert.match(src, /showRelativeBadge/);
   }
 });
 
@@ -409,7 +413,7 @@ check('web server actions resolve the assignment date (today by default)', () =>
 });
 
 check('web dialogs seed the assignment date from the caller and pass it on save', () => {
-  const machineDialog = read('apps/web/components/assignments/AssignOperatorToMachineDialog.tsx');
+  const machineDialog = read('apps/web/components/assignments/AssignOperatorDrawer.tsx');
   const operatorDialog = read('apps/web/components/assignments/AssignMachineToOperatorDialog.tsx');
   for (const src of [machineDialog, operatorDialog]) {
     assert.match(src, /initialAssignmentDate\?: string \| null/);
@@ -420,13 +424,10 @@ check('web dialogs seed the assignment date from the caller and pass it on save'
   assert.match(machineDialog, /assignmentDate,/);
   assert.match(operatorDialog, /assignmentDate,/);
   assert.match(operatorDialog, /getOperatorActiveAssignmentsAction\(operator\.id, assignmentDate\)/);
-  // The composed shell forwards the preferred date to whichever dialog it renders.
-  const shell = read('apps/web/components/machines/AssignPersonnelModal.tsx');
-  assert.equal(shell.match(/initialAssignmentDate=\{initialAssignmentDate\}/g)?.length, 2);
 });
 
 check('native dialogs default the assignment date to today and pass it on save', () => {
-  const personnel = read('apps/mobile/components/operations/MobileAssignPersonnelModal.tsx');
+  const personnel = read('apps/mobile/components/assignments/AssignOperatorDrawer.tsx');
   const operatorModal = read('apps/mobile/components/assignments/AssignMachineToOperatorModal.tsx');
   for (const src of [personnel, operatorModal]) {
     assert.match(src, /maxDaysOld=\{ASSIGNMENT_DATE_WINDOW_PAST_DAYS\}/);

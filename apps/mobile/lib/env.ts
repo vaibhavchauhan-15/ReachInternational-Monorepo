@@ -51,11 +51,12 @@ export function getSentryDsn(): string | undefined {
  * Returns whether Agentation visual feedback toolbar is enabled.
  */
 /**
- * Returns the Agentation MCP / sync server endpoint URL.
+ * Returns the Agentation MCP / sync server endpoint URL (without trailing slash).
  * Defaults to http://localhost:4747.
  */
 export function getAgentationEndpoint(): string {
-  return process.env.EXPO_PUBLIC_AGENTATION_ENDPOINT?.trim() || "http://localhost:4747";
+  const raw = process.env.EXPO_PUBLIC_AGENTATION_ENDPOINT?.trim() || "http://localhost:4747";
+  return raw.replace(/\/+$/, "");
 }
 
 export function isAgentationEnabled(): boolean {
@@ -96,9 +97,7 @@ export function getAppUrl(): string {
     ).trim();
     const isDevSupabase =
       Boolean(supabaseUrl) && !supabaseUrl.includes("dhbbgfzbyatzvqafnsqp");
-    const isProdAppUrl =
-      envUrl.includes("dashboard-reachinternational.vercel.app") ||
-      envUrl.includes("reachinternational.co.in");
+    const isProdAppUrl = envUrl.includes("dashboard-reachinternational.vercel.app");
     const isLocalBrowser =
       Platform.OS === "web" &&
       typeof window !== "undefined" &&

@@ -2,8 +2,10 @@ import "server-only";
 
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { hasSupabaseSecretKey } from "@/lib/env/server";
 import { dedupeShiftMonitorRows } from "@/lib/utils/shift-monitor";
 import { TAGS } from "@/lib/cache/tags";
 import {
@@ -35,7 +37,8 @@ export { dedupeShiftMonitorRows };
  * made this RPC a single planned statement (~50% less DB CPU than the previous
  * duplicated 3-query implementation).
  */
-async function fetchTodayShiftLogMonitorFromDb(
+async function queryTodayShiftLogMonitor(
+  supabase: SupabaseClient,
   actorId: string,
   logDate?: string,
   search?: string,
@@ -43,8 +46,6 @@ async function fetchTodayShiftLogMonitorFromDb(
   shiftCode?: string,
   sort?: string
 ): Promise<TodayShiftMonitorRow[]> {
-  const supabase = tryCreateSupabaseAdminClient() || (await createSupabaseServerClient());
-
   const trimmedSearch = search?.trim() || undefined;
   const trimmedClientId = clientId?.trim() || undefined;
   const trimmedShiftCode = shiftCode?.trim() || undefined;
@@ -61,11 +62,26 @@ async function fetchTodayShiftLogMonitorFromDb(
 
   if (error) {
     console.error("[getTodayShiftLogMonitor] RPC error:", error.message || error);
-    return [];
+    throw new Error(`Failed to load shift monitor: ${error.message || "RPC error"}`);
   }
 
   const rows = (data as TodayShiftMonitorRow[]) || [];
   return rows.length > 1 ? dedupeShiftMonitorRows(rows) : rows;
+}
+
+async function fetchTodayShiftLogMonitorFromDb(
+  actorId: string,
+  logDate?: string,
+  search?: string,
+  clientId?: string,
+  shiftCode?: string,
+  sort?: string
+): Promise<TodayShiftMonitorRow[]> {
+  const supabase = tryCreateSupabaseAdminClient();
+  if (!supabase) {
+    throw new Error("[getTodayShiftLogMonitor] Admin client unavailable inside cached loader.");
+  }
+  return queryTodayShiftLogMonitor(supabase, actorId, logDate, search, clientId, shiftCode, sort);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -105,20 +121,22 @@ function readCount(value: unknown): number {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
 }
 
-async function fetchTodayShiftMonitorPageFromDb({
-  actorId,
-  logDate,
-  search,
-  clientId,
-  shiftCode,
-  status,
-  sort,
-  page = 1,
-  pageSize = MONITOR_PAGE_SIZE,
-}: TodayShiftMonitorPageParams): Promise<TodayShiftMonitorPage> {
+async function queryTodayShiftMonitorPage(
+  supabase: SupabaseClient,
+  {
+    actorId,
+    logDate,
+    search,
+    clientId,
+    shiftCode,
+    status,
+    sort,
+    page = 1,
+    pageSize = MONITOR_PAGE_SIZE,
+  }: TodayShiftMonitorPageParams
+): Promise<TodayShiftMonitorPage> {
   const safePage = Math.max(1, Math.floor(page));
   const safePageSize = Math.min(Math.max(1, Math.floor(pageSize)), 100);
-  const supabase = tryCreateSupabaseAdminClient() || (await createSupabaseServerClient());
 
   const { data, error } = await supabase.rpc("get_today_shift_log_monitor_paginated", {
     p_actor_id: actorId,
@@ -134,15 +152,7 @@ async function fetchTodayShiftMonitorPageFromDb({
 
   if (error) {
     console.error("[getTodayShiftMonitorPage] RPC error:", error.message || error);
-    return {
-      rows: [],
-      summary: EMPTY_SUMMARY,
-      totalCount: 0,
-      hasMore: false,
-      page: safePage,
-      pageSize: safePageSize,
-      error: "Failed to load the shift roster. Please try again.",
-    };
+    throw new Error(`Failed to load shift monitor page: ${error.message || "RPC error"}`);
   }
 
   const payload = (data ?? {}) as Record<string, unknown>;
@@ -166,19 +176,54 @@ async function fetchTodayShiftMonitorPageFromDb({
   };
 }
 
+async function fetchTodayShiftMonitorPageFromDb(
+  params: TodayShiftMonitorPageParams
+): Promise<TodayShiftMonitorPage> {
+  const supabase = tryCreateSupabaseAdminClient();
+  if (!supabase) {
+    throw new Error("[getTodayShiftMonitorPage] Admin client unavailable inside cached loader.");
+  }
+  return queryTodayShiftMonitorPage(supabase, params);
+}
+
 /**
  * Cached paginated roster. Module-scope `unstable_cache` (never inside a function body)
  * with tag-based invalidation; `cache()` dedupes within a single request.
+ * Errors throw inside `unstable_cache` so failures are never poisoned in cache, and are caught cleanly outside.
  */
 const getCachedShiftMonitorPage = unstable_cache(
   fetchTodayShiftMonitorPageFromDb,
-  ["operations-today-shift-monitor-page-v3"],
+  ["operations-today-shift-monitor-page-v4"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 
 export const getTodayShiftMonitorPage = cache(
-  async (params: TodayShiftMonitorPageParams): Promise<TodayShiftMonitorPage> =>
-    getCachedShiftMonitorPage(params)
+  async (params: TodayShiftMonitorPageParams): Promise<TodayShiftMonitorPage> => {
+    const safePage = Math.max(1, Math.floor(params.page ?? 1));
+    const safePageSize = Math.min(Math.max(1, Math.floor(params.pageSize ?? MONITOR_PAGE_SIZE)), 100);
+
+    try {
+      if (hasSupabaseSecretKey()) {
+        return await getCachedShiftMonitorPage(params);
+      }
+      const serverClient = await createSupabaseServerClient();
+      return await queryTodayShiftMonitorPage(serverClient, params);
+    } catch (err) {
+      console.error(
+        "[getTodayShiftMonitorPage] Load failure:",
+        err instanceof Error ? err.message : err
+      );
+      return {
+        rows: [],
+        summary: EMPTY_SUMMARY,
+        totalCount: 0,
+        hasMore: false,
+        page: safePage,
+        pageSize: safePageSize,
+        error: "Failed to load the shift roster. Please try again.",
+      };
+    }
+  }
 );
 
 /**
@@ -195,7 +240,7 @@ export const getTodayShiftMonitorPage = cache(
  */
 const getCachedShiftMonitor = unstable_cache(
   fetchTodayShiftLogMonitorFromDb,
-  ["operations-today-shift-monitor-v2"],
+  ["operations-today-shift-monitor-v3"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 
@@ -209,6 +254,10 @@ export const getTodayShiftLogMonitor = cache(
     sort?: string
   ): Promise<TodayShiftMonitorRow[]> => {
     const targetDate = logDate || getISTDateString();
-    return getCachedShiftMonitor(actorId, targetDate, search, clientId, shiftCode, sort);
+    if (hasSupabaseSecretKey()) {
+      return getCachedShiftMonitor(actorId, targetDate, search, clientId, shiftCode, sort);
+    }
+    const serverClient = await createSupabaseServerClient();
+    return queryTodayShiftLogMonitor(serverClient, actorId, targetDate, search, clientId, shiftCode, sort);
   }
 );

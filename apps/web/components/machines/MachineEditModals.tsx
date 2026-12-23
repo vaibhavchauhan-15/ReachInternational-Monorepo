@@ -31,17 +31,9 @@ import type { MachineWithEngineer } from "@/lib/types/database";
 import type { User, UserRole } from "@reachinternational/types";
 import { isManagerOrAbove } from "@reachinternational/permissions";
 import {
-  AssignPersonnelModal,
-  type AssignPersonnelModalProps,
-} from "./AssignPersonnelModal";
-import {
   AssignSupervisorToMachineDialog,
   type AssignSupervisorToMachineDialogProps,
 } from "@/components/assignments/AssignSupervisorToMachineDialog";
-import {
-  AssignOperatorToMachineDialog,
-  type AssignOperatorToMachineDialogProps,
-} from "@/components/assignments/AssignOperatorToMachineDialog";
 import {
   AnimatedAlertCircle,
   AnimatedBuilding,
@@ -434,24 +426,6 @@ export type MachineSupervisorModalProps = AssignSupervisorToMachineDialogProps;
 
 export function MachineSupervisorModal(props: MachineSupervisorModalProps) {
   return <AssignSupervisorToMachineDialog {...props} />;
-}
-
-// ═════════════════════════════════════════════════════════════════
-// 2B. MACHINE OPERATOR MODAL (Dedicated 24h Operator Shift Roster)
-// ═════════════════════════════════════════════════════════════════
-export type MachineOperatorModalProps = AssignOperatorToMachineDialogProps;
-
-export function MachineOperatorModal(props: MachineOperatorModalProps) {
-  return <AssignOperatorToMachineDialog {...props} />;
-}
-
-// ═════════════════════════════════════════════════════════════════
-// 2C. MACHINE PERSONNEL MODAL (Backward Compatibility Alias)
-// ═════════════════════════════════════════════════════════════════
-export type MachinePersonnelModalProps = AssignPersonnelModalProps;
-
-export function MachinePersonnelModal(props: MachinePersonnelModalProps) {
-  return <AssignPersonnelModal {...props} />;
 }
 
 // ═════════════════════════════════════════════════════════════════

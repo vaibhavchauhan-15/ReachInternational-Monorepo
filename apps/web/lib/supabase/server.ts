@@ -3,7 +3,14 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { getSupabaseUrl, getSupabasePublishableKey } from "@/lib/env/client";
+import { createResilientSupabaseFetch } from "@reachinternational/utils";
 import type { User, AuthError } from "@supabase/supabase-js";
+
+const serverResilientFetch = createResilientSupabaseFetch({
+  timeoutMs: 15_000,
+  maxRetries: 2,
+  logPrefix: "[SupabaseServer]",
+});
 
 export type GetCachedAuthUserResult = {
   data: { user: User | null };
@@ -22,6 +29,9 @@ export const getCachedAuthUser = cache(async (): Promise<GetCachedAuthUserResult
     getSupabaseUrl(),
     getSupabasePublishableKey(),
     {
+      global: {
+        fetch: serverResilientFetch,
+      },
       cookies: {
         getAll() {
           return cookieStore.getAll();
@@ -47,6 +57,9 @@ export const createSupabaseServerClient = cache(async () => {
     getSupabaseUrl(),
     getSupabasePublishableKey(),
     {
+      global: {
+        fetch: serverResilientFetch,
+      },
       cookies: {
         getAll() {
           return cookieStore.getAll();

@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function ClientsError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function ClientsError({
         title="Unable to load clients directory"
         description="We couldn't retrieve the client list. Please check your connection and try again."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

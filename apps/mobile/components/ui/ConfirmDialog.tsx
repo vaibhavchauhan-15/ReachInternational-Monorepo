@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { View, StyleSheet, ActivityIndicator, Platform } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { DARK_THEME, LIGHT_THEME, useThemeSelector } from '../../lib/theming';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { AlertTriangle, Info, LogOut } from './icon';
@@ -39,6 +39,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   icon,
   isLoading = false,
 }) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const isTablet = windowWidth >= 640;
   const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
   const isDark = colors === DARK_THEME.colors;
 
@@ -80,7 +82,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       visible={visible}
       onClose={onClose}
       persistent={isLoading}
-      contentStyle={styles.dialogCardOverride}
+      contentStyle={[
+        styles.dialogCardOverride,
+        { maxWidth: isTablet ? 440 : 380 },
+      ]}
       testID="confirm-dialog-modal"
     >
       <View
@@ -179,7 +184,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
 const styles = StyleSheet.create({
   dialogCardOverride: {
-    maxWidth: 360,
+    width: '100%',
+    maxWidth: 380,
     borderRadius: 20,
     padding: spacingNumeric.lg,
     alignItems: 'center',

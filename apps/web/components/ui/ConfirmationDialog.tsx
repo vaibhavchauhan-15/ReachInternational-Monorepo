@@ -16,6 +16,7 @@ interface ConfirmationDialogProps {
   cancelLabel?: string;
   variant?: "danger" | "warning" | "info";
   loading?: boolean;
+  zClassName?: string;
 }
 
 export function ConfirmationDialog({
@@ -28,6 +29,7 @@ export function ConfirmationDialog({
   cancelLabel = "Cancel",
   variant = "danger",
   loading = false,
+  zClassName,
 }: ConfirmationDialogProps) {
   const [internalLoading, setInternalLoading] = useState(false);
   const isConfirmingRef = useRef(false);
@@ -89,27 +91,38 @@ export function ConfirmationDialog({
       open={isOpen}
       onClose={handleClose}
       title={title}
+      size="sm"
       showCloseButton={!isLoading}
       preventClose={isLoading}
+      zClassName={zClassName}
+      scrimClassName="bg-black/45"
+      className="sm:max-w-[440px] lg:max-w-[480px] overflow-hidden"
+      bodyClassName="flex-1 overflow-y-auto p-4 sm:p-5"
     >
       <div className="flex flex-col gap-4">
-        <div className="flex items-start gap-3">
-          <div className={`p-2.5 rounded-[var(--radius-md)] flex-shrink-0 ${currentConfig.bg}`}>
+        <div className="flex flex-col items-center text-center sm:flex-row sm:items-start sm:text-left gap-3 sm:gap-3.5">
+          <div className={`p-3 sm:p-2.5 rounded-xl flex-shrink-0 ${currentConfig.bg}`}>
             <Icon size={20} />
           </div>
-          <div className="body-md text-[var(--color-body)] leading-relaxed pt-0.5">
+          <div className="text-[13px] sm:text-sm text-[var(--color-body)] leading-relaxed sm:pt-0.5 min-w-0">
             {description}
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--color-hairline)] mt-2">
-          <Button variant="secondary" onClick={handleClose} disabled={isLoading}>
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-2.5 pt-3 border-t border-[var(--color-hairline)] mt-1">
+          <Button
+            variant="secondary"
+            onClick={handleClose}
+            disabled={isLoading}
+            className="h-11 sm:h-10 min-h-[44px] sm:min-h-[40px] w-full sm:w-auto touch-manipulation cursor-pointer"
+          >
             {cancelLabel}
           </Button>
           <Button
             variant={currentConfig.buttonVariant}
             onClick={handleConfirm}
             loading={isLoading}
+            className="h-11 sm:h-10 min-h-[44px] sm:min-h-[40px] w-full sm:w-auto touch-manipulation cursor-pointer"
           >
             {confirmLabel}
           </Button>

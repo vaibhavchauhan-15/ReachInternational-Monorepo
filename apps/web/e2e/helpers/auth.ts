@@ -11,6 +11,11 @@ import {
 
 const MAX_STATE_AGE_MS = 20 * 60 * 1000;
 
+export function hasDevPublicSupabaseConfig(): boolean {
+  const { url, publishableKey } = getDevSupabaseConfig();
+  return Boolean(url && publishableKey);
+}
+
 export function hasDevAdminCredentials(): boolean {
   const { url, secretKey } = getDevSupabaseConfig();
   return Boolean(url && secretKey);

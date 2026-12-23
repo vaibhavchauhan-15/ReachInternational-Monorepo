@@ -57,7 +57,7 @@ import {
   applyMonitorEntryPatch,
   type MonitorEntryPatch,
 } from "@/lib/operations/monitor-optimistic";
-import type { AssignPersonnelSuccessResult } from "./modals/AssignOperatorModal";
+import type { AssignPersonnelSuccessResult } from "@/components/assignments/AssignOperatorDrawer";
 
 export interface TodayShiftMonitorProps {
   user: User;
@@ -102,6 +102,7 @@ export function TodayShiftMonitorTab({
   const [rows, setRows] = useState<TodayShiftMonitorRow[]>(() =>
     dedupeShiftMonitorRows(page.rows)
   );
+  const [clientRecoveredPage, setClientRecoveredPage] = useState<TodayShiftMonitorPage | null>(null);
   const tuple = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.q}|${state.sort}`;
   const filterScopeKey = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.sort}`;
   const adoptedRef = useRef({ tuple, scopeKey: filterScopeKey, page: page.page });
@@ -143,6 +144,7 @@ export function TodayShiftMonitorTab({
   // Never overwrite optimistic/API-restored rows simply because client-side `replaceState`
   // mutated `?q=` without delivering a fresh server `page.rows` payload.
   useEffect(() => {
+    setClientRecoveredPage(null);
     const previous = adoptedRef.current;
     const pageRowsChanged = lastAdoptedPageRowsRef.current !== page.rows;
     adoptedRef.current = { tuple, scopeKey: filterScopeKey, page: page.page };
@@ -199,13 +201,50 @@ export function TodayShiftMonitorTab({
   const effectivePageTotalCount =
     restoredPageMeta?.scopeKey === filterScopeKey
       ? restoredPageMeta.totalCount
-      : page.totalCount;
+      : (clientRecoveredPage?.totalCount ?? page.totalCount);
   const effectiveHasMore =
     restoredPageMeta?.scopeKey === filterScopeKey
       ? restoredPageMeta.hasMore
-      : page.hasMore;
+      : (clientRecoveredPage?.hasMore ?? page.hasMore);
+  const activeSummary = clientRecoveredPage?.summary ?? page.summary;
+  const activeError = clientRecoveredPage ? clientRecoveredPage.error : page.error;
 
   const isRosterCompleteLocally = Boolean(baseSnapshot && !baseSnapshot.hasMore);
+
+  const handleRetryRoster = useCallback(async () => {
+    try {
+      const href = buildMonitorHref("/api/operations/monitor", state, {});
+      const sep = href.includes("?") ? "&" : "?";
+      const response = await fetch(`${href}${sep}pageSize=${MONITOR_PAGE_SIZE}`, {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error(`Roster reload failed (${response.status})`);
+      }
+      const json = (await response.json()) as { page?: TodayShiftMonitorPage };
+      if (json?.page && !json.page.error) {
+        const recovered = {
+          ...json.page,
+          rows: dedupeShiftMonitorRows(json.page.rows ?? []),
+        };
+        setClientRecoveredPage(recovered);
+        setRows(recovered.rows);
+        router.refresh();
+        return;
+      }
+      if (json?.page?.error) {
+        toast("error", "Retry failed", json.page.error);
+        return;
+      }
+    } catch (err) {
+      const info = classifyError(err);
+      toast("error", info.title, info.message);
+      return;
+    }
+    router.refresh();
+  }, [state, router, toast]);
 
   useEffect(() => {
     return () => {
@@ -524,7 +563,7 @@ export function TodayShiftMonitorTab({
   return (
     <div className="space-y-4">
       <TodayShiftMonitorKPIStrip
-        summary={page.summary}
+        summary={activeSummary}
         activeStatus={state.status}
         onSelectStatus={handleStatusChange}
       />
@@ -551,15 +590,17 @@ export function TodayShiftMonitorTab({
         onResetFilters={handleResetFilters}
       />
 
-      {page.error && rows.length > 0 && (
+      {activeError && rows.length > 0 && (
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle size={14} className="shrink-0" />
-            <span className="truncate">{page.error}</span>
+            <span className="truncate">{activeError}</span>
           </div>
           <button
             type="button"
-            onClick={() => router.refresh()}
+            onClick={() => {
+              void handleRetryRoster();
+            }}
             className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
           >
             Retry
@@ -567,8 +608,24 @@ export function TodayShiftMonitorTab({
         </div>
       )}
 
-      {page.error && rows.length === 0 ? (
-        <MonitorErrorState error={page.error} onRetry={() => router.refresh()} />
+      {hybrid.searchError && !activeError && (
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={14} className="shrink-0" />
+            <span className="truncate">{hybrid.searchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={hybrid.retrySearch}
+            className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
+          >
+            Retry Search
+          </button>
+        </div>
+      )}
+
+      {activeError && rows.length === 0 ? (
+        <MonitorErrorState error={activeError} onRetry={handleRetryRoster} />
       ) : hybrid.isAwaitingServerFirstHit ? (
         <div
           aria-live="polite"

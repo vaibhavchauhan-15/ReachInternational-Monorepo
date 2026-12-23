@@ -431,6 +431,58 @@ check("Web & Mobile: Operator Dashboard renders one Today's Assigned Shifts card
   assert(mobileDash.includes("if (activeRole === 'operator')"), "Mobile dashboard.tsx must suppress alerts for operator role");
 });
 
+// 12. All Clients by Running Hours RPCs & Smooth Vertical Scroll Parity (Web + Mobile)
+check("Web, Mobile & DB: Clients by Running Hours returns all active clients and scrolls vertically inside bounded container", () => {
+  const m309 = read("supabase/migrations/309_dashboard_all_clients_running_hours.sql");
+  const m309Code = m309.replace(/--[^\n]*/g, "");
+  assert(!/WHERE\s+rn\s*<=\s*6/i.test(m309Code), "Migration 309 must remove the artificial WHERE rn <= 6 cap");
+  for (const rpc of [
+    "get_super_admin_dashboard",
+    "get_admin_dashboard",
+    "get_manager_dashboard",
+  ]) {
+    assert(m309.includes(`CREATE OR REPLACE FUNCTION public.${rpc}`), `Migration 309 must update ${rpc}`);
+    assert(
+      m309.includes(`REVOKE ALL ON FUNCTION public.${rpc}() FROM PUBLIC, anon`),
+      `Migration 309 must retain REVOKE on ${rpc}`
+    );
+    assert(
+      m309.includes(`GRANT EXECUTE ON FUNCTION public.${rpc}() TO authenticated, service_role`),
+      `Migration 309 must retain GRANT on ${rpc}`
+    );
+  }
+
+  for (const rel of [
+    "apps/web/components/dashboard/super-admin/SuperAdminDashboardView.tsx",
+    "apps/web/components/dashboard/admin/AdminDashboardView.tsx",
+    "apps/mobile/components/dashboard/super-admin/SuperAdminDashboardCard.tsx",
+    "apps/mobile/components/dashboard/admin/AdminDashboardCard.tsx",
+  ]) {
+    const src = read(rel);
+    assert(src.includes('"Clients by Running Hours"') || src.includes("'Clients by Running Hours'"), `${rel} must title the card Clients by Running Hours`);
+    assert(!src.includes("Top Clients by Running Hours"), `${rel} must not use legacy Top Clients title`);
+  }
+
+  const webRank = read("apps/web/components/dashboard/charts/HorizontalRankBarChart.tsx");
+  assert(webRank.includes("ScrollArea"), "Web HorizontalRankBarChart must use canonical ScrollArea");
+  assert(webRank.includes('orientation="vertical"'), "Web HorizontalRankBarChart ScrollArea must use vertical orientation");
+  assert(webRank.includes("ANIMATED_ROW_LIMIT"), "Web HorizontalRankBarChart must cap row animations for large lists");
+  assert(webRank.includes("RankBarRow = React.memo"), "Web HorizontalRankBarChart must memoize rows");
+  assert(webRank.includes("handleViewportScroll"), "Web HorizontalRankBarChart must handle tooltip dismissal/re-sync on inner vertical scroll");
+
+  const mobileScrollArea = read("apps/mobile/components/ui/ScrollArea.tsx");
+  assert(mobileScrollArea.includes("maxHeight?: number"), "Mobile ScrollArea must support bounded maxHeight");
+  assert(mobileScrollArea.includes("autoScroll"), "Mobile ScrollArea must avoid flex: 1 collapse when maxHeight is set");
+
+  const mobileRank = read("apps/mobile/components/dashboard/charts/HorizontalRankBarChart.tsx");
+  assert(mobileRank.includes("ScrollArea"), "Mobile HorizontalRankBarChart must use canonical ScrollArea");
+  assert(mobileRank.includes("nestedScrollEnabled"), "Mobile HorizontalRankBarChart must enable nestedScrollEnabled for Android");
+  assert(mobileRank.includes("bounces={false}"), "Mobile HorizontalRankBarChart must disable edge bounce trapping inside parent ScrollArea");
+  assert(mobileRank.includes("ANIMATED_ROW_LIMIT"), "Mobile HorizontalRankBarChart must cap row animations for large lists");
+  assert(mobileRank.includes("MobileRankBarRow"), "Mobile HorizontalRankBarChart must memoize rows");
+  assert(mobileRank.includes("hitSlopToMin48={false}") && /minHeight:\s*44/.test(mobileRank), "Mobile HorizontalRankBarChart must keep 44px touch rows without cross-row hitSlop bleed");
+});
+
 console.log("================================================================");
 console.log(`  ALL ${passed} DASHBOARD ANALYTICS & PARITY CHECKS PASSED! (100%)`);
 console.log("================================================================");

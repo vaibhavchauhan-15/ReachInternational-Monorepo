@@ -54,7 +54,14 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
     .eq("id", id)
     .single();
 
-  if (error || !rawLog) {
+  if (error) {
+    if (error.code === "PGRST116") {
+      notFound();
+    }
+    console.error("[AuditDetailPage] Error fetching audit log:", error.message || error);
+    throw new Error(`Failed to load audit event: ${error.message || "Database error"}`);
+  }
+  if (!rawLog) {
     notFound();
   }
 

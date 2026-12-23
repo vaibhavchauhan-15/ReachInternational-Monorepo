@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function HiringError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function HiringError({
         title="Unable to load hiring workspace"
         description="We couldn't retrieve job postings or candidate applications. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink
       />

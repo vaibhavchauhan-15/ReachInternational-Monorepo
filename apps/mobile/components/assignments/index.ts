@@ -54,3 +54,10 @@ export {
   AssignReportingSupervisorModal,
   type AssignReportingSupervisorModalProps,
 } from './AssignReportingSupervisorModal';
+
+export {
+  AssignOperatorDrawer,
+  type AssignOperatorDrawerProps,
+  type OperatorAssignmentRow,
+  type ClientShiftItem,
+} from './AssignOperatorDrawer';

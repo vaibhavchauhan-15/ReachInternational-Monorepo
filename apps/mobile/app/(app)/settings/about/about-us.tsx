@@ -3,7 +3,7 @@
  * Route: /settings/about/about-us
  * 
  * Comprehensive company profile, leadership credentials, and fleet solutions
- * synthesized from official Reach International company records (reachinternational.co.in).
+ * synthesized from official Reach International company records.
  */
 
 import React from 'react';
@@ -38,7 +38,8 @@ import {
 
 const COMPANY_PHONE = '+918800040308';
 const COMPANY_PHONE_DISPLAY = '+91 88000 40308';
-const COMPANY_WEBSITE = 'https://www.reachinternational.co.in';
+const COMPANY_WEBSITE = 'https://dashboard-reachinternational.vercel.app';
+const COMPANY_WEBSITE_DISPLAY = 'dashboard-reachinternational.vercel.app';
 const COMPANY_EMAIL = 'contact@reachinternational.co.in';
 
 export default function AboutUsScreen() {
@@ -388,7 +389,7 @@ export default function AboutUsScreen() {
           variant="card"
           onPress={handleWebsite}
           style={[styles.contactRow, { borderColor: theme.colors.hairline }]}
-          accessibilityLabel="Open official website reachinternational.co.in"
+          accessibilityLabel={`Open official website ${COMPANY_WEBSITE_DISPLAY}`}
         >
           <View style={[styles.contactIconWrap, { backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }]}>
             <Globe size={16} color={theme.colors.link} />
@@ -398,7 +399,7 @@ export default function AboutUsScreen() {
               Official Website
             </Text>
             <Text variant="subheading" style={{ color: theme.colors.ink }}>
-              www.reachinternational.co.in
+              {COMPANY_WEBSITE_DISPLAY}
             </Text>
           </View>
           <ExternalLink size={16} color={theme.colors.mute} />

@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function AttendanceError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function AttendanceError({
         title="Unable to load attendance records"
         description="We couldn't retrieve monthly attendance logs. Please verify your connection and try again."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

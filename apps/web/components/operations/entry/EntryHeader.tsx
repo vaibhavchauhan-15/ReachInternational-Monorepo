@@ -21,6 +21,7 @@ export function EntryHeader({
         value={activeTab}
         onChange={onTabChange}
         layoutIdPrefix="operator-entry-tab"
+        ariaLabel="Operations mode switcher"
         items={[
           {
             id: "entry",

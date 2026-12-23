@@ -1,31 +1,14 @@
 "use client";
 
-import { memo, useState, useCallback, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { highlightText } from "./user-search";
-import {
-  AnimatedKey,
-  AnimatedUser,
-  AnimatedMapPin,
-  AnimatedTrash2,
-  AnimatedMoreVertical,
-  AnimatedPower,
-} from "@/components/ui/animated-icons";
-import { Button, Select, TooltipWrapper, useToast } from "@/components/ui";
+import { TooltipWrapper, useToast } from "@/components/ui";
 import { formatDate, maskAadhaar, formatLicenseNumber } from "@reachinternational/utils";
 import { isSupervisedRole } from "@reachinternational/permissions";
 import { Wrench } from "lucide-react";
+import { UserRowActionsMenu } from "./UserRowActionsMenu";
 import type { User, UserRole } from "@/lib/types/database";
-
-const allRoleOptions = [
-  { value: "super_admin", label: "Super Admin" },
-  { value: "admin", label: "Admin" },
-  { value: "manager", label: "Manager" },
-  { value: "supervisor", label: "Supervisor" },
-  { value: "hr", label: "HR" },
-  { value: "operator", label: "Operator" },
-];
 
 interface UserRowProps {
   user: User;
@@ -43,11 +26,6 @@ interface UserRowProps {
   onUpdateSupervisor?: (userId: string, supervisorIds: string[] | string | null) => void;
   onDelete: (userId: string) => void;
   searchTerm?: string;
-}
-
-function truncateText(str: string | null | undefined, max: number): string {
-  if (!str) return "";
-  return str.length > max ? str.slice(0, max) + "…" : str;
 }
 
 function getStatusBadge(status: string) {
@@ -144,19 +122,6 @@ export const UserRow = memo(function UserRow({
   searchTerm,
 }: UserRowProps) {
   const router = useRouter();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: number }>({
-    top: 0,
-    left: 0,
-    maxHeight: 280,
-  });
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const canViewContactInfo = (targetUser: User) => {
     if (currentUser.role === "super_admin" || currentUser.role === "admin") return true;
@@ -167,12 +132,6 @@ export const UserRow = memo(function UserRow({
         (targetUser.supervisor_ids && targetUser.supervisor_ids.includes(currentUser.id));
       if (isAssigned) return true;
     }
-    return false;
-  };
-
-  const canManageUser = (targetUser: User) => {
-    if (currentUser.role === "super_admin") return true;
-    if (currentUser.role === "admin" && targetUser.role !== "super_admin") return true;
     return false;
   };
 
@@ -192,82 +151,6 @@ export const UserRow = memo(function UserRow({
     [toast]
   );
 
-  const updatePosition = useCallback(() => {
-    if (!triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuWidth = 230;
-    const estimatedMenuHeight = isSupervisedRole(user.role) ? 270 : 220;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-
-    // Dynamically decide to open upwards if space below is too small and above has more room
-    const shouldOpenUpwards = spaceBelow < estimatedMenuHeight + 16 && spaceAbove > spaceBelow;
-
-    let left = rect.right - menuWidth;
-    if (left < 12) left = 12;
-    if (left + menuWidth > window.innerWidth - 12) {
-      left = window.innerWidth - menuWidth - 12;
-    }
-
-    let top = 0;
-    let maxHeight = 280;
-
-    if (shouldOpenUpwards) {
-      maxHeight = Math.max(120, Math.min(spaceAbove - 16, 380));
-      top = Math.max(12, rect.top - maxHeight - 4);
-    } else {
-      maxHeight = Math.max(120, Math.min(spaceBelow - 16, 380));
-      top = rect.bottom + 4;
-    }
-
-    setCoords({ top, left, maxHeight });
-  }, [user.role]);
-
-  const toggleDropdown = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!dropdownOpen) {
-        updatePosition();
-      }
-      setDropdownOpen((prev) => !prev);
-    },
-    [dropdownOpen, updatePosition]
-  );
-
-  const closeDropdown = useCallback(() => {
-    setDropdownOpen(false);
-  }, []);
-
-  useEffect(() => {
-    if (!dropdownOpen) return;
-
-    const handleScrollOrResize = () => {
-      updatePosition();
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setDropdownOpen(false);
-      }
-    };
-
-    window.addEventListener("scroll", handleScrollOrResize, true);
-    window.addEventListener("resize", handleScrollOrResize);
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.removeEventListener("scroll", handleScrollOrResize, true);
-      window.removeEventListener("resize", handleScrollOrResize);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [dropdownOpen, updatePosition]);
-
-  const isLoading = loadingId?.id === user.id;
-
-  const roleOptions = isSuperAdmin
-    ? allRoleOptions
-    : allRoleOptions.filter((r) => r.value !== "super_admin");
-
   const assignedSupervisors = user.supervisors && user.supervisors.length > 0
     ? user.supervisors
     : user.supervisor
@@ -286,15 +169,6 @@ export const UserRow = memo(function UserRow({
           ? "bg-[var(--color-link-soft)]/25 dark:bg-[var(--color-link)]/15"
           : "hover:bg-[var(--color-hairline-soft-surface)]"
       }`}
-      role="link"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          router.push(userDetailUrl);
-        }
-      }}
-      aria-label={`View details for ${user.full_name}`}
     >
       {/* 0. Selection Checkbox */}
       {selectable && (
@@ -500,170 +374,20 @@ export const UserRow = memo(function UserRow({
 
       {/* 7. Actions Menu — hidden entirely for read-only viewers (e.g. supervisor) since they cannot perform any action */}
       <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-end relative">
-          {canManageUser(user) && (
-            <TooltipWrapper content="More actions" side="left">
-              <Button
-                ref={triggerRef}
-                variant="ghost-sm"
-                onClick={toggleDropdown}
-                aria-label="More actions"
-                className="h-8 w-8 p-0 flex items-center justify-center rounded-sm hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] cursor-pointer active:scale-[0.98] transition-all"
-              >
-                <AnimatedMoreVertical size={16} />
-              </Button>
-            </TooltipWrapper>
-          )}
-
-          {mounted &&
-            dropdownOpen &&
-            createPortal(
-              <div className="fixed inset-0 z-50 pointer-events-none">
-                <div
-                  className="fixed inset-0 pointer-events-auto"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeDropdown();
-                  }}
-                />
-                <div
-                  ref={menuRef}
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    position: "fixed",
-                    top: `${coords.top}px`,
-                    left: `${coords.left}px`,
-                    width: "230px",
-                    maxHeight: `${coords.maxHeight}px`,
-                  }}
-                  className="pointer-events-auto z-50 overflow-y-auto bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-md shadow-xl p-1 text-left text-[var(--color-ink)] animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {canManageUser(user) ? (
-                    <>
-                      <button
-                        onClick={() => {
-                          closeDropdown();
-                          router.push(userDetailUrl);
-                        }}
-                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer text-left"
-                      >
-                        <AnimatedUser size={14} className="text-[var(--color-link)] shrink-0" />
-                        <span>View Profile Details</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          onResetPassword(user.id);
-                          closeDropdown();
-                        }}
-                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer text-left"
-                        disabled={isLoading}
-                      >
-                        <AnimatedKey size={14} className="text-amber-500 shrink-0" />
-                        <span>Reset Password</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          onToggleStatus(user.id);
-                          closeDropdown();
-                        }}
-                        className={`flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer text-left ${
-                          user.status === "active"
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-emerald-600 dark:text-emerald-400"
-                        }`}
-                        disabled={isLoading || user.id === currentUser.id}
-                      >
-                        <AnimatedPower size={14} className="shrink-0" />
-                        <span>{user.status === "active" ? "Deactivate User" : "Activate User"}</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          onEdit(user);
-                          closeDropdown();
-                        }}
-                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer text-left"
-                        disabled={isLoading}
-                      >
-                        <AnimatedUser size={14} className="text-[var(--color-link)] shrink-0" />
-                        <span>Edit User Account</span>
-                      </button>
-
-                      <div className="border-t border-[var(--color-hairline)] my-1" />
-                      <div className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
-                        <label className="text-[10px] font-mono font-bold text-[var(--color-mute)] block mb-1 uppercase tracking-wider">
-                          Change Access Role
-                        </label>
-                        <Select
-                          value={user.role}
-                          options={roleOptions}
-                          onChange={(e) => {
-                            onUpdateRole(user.id, e.target.value as UserRole);
-                            closeDropdown();
-                          }}
-                          disabled={isLoading || user.id === currentUser.id}
-                          className="text-xs font-medium w-full h-8"
-                        />
-                      </div>
-
-                      {/* Supervisor Selector for Supervised Roles */}
-                      {isSupervisedRole(user.role) && (
-                        <>
-                          <div className="border-t border-[var(--color-hairline)] my-1" />
-                          <div className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
-                            <label className="text-[10px] font-mono font-bold text-[var(--color-mute)] block mb-1 uppercase tracking-wider">
-                              Assign Supervisor
-                            </label>
-                            <Select
-                              value={user.supervisor_id || (user.supervisor_ids && user.supervisor_ids[0]) || ""}
-                              options={[
-                                { value: "", label: "No Supervisor" },
-                                ...supervisors.map((s) => ({
-                                  value: s.value,
-                                  label: s.label,
-                                })),
-                              ]}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                onUpdateSupervisor?.(user.id, val ? [val] : []);
-                                closeDropdown();
-                              }}
-                              disabled={isLoading}
-                              className="text-xs font-medium w-full h-8"
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      <div className="border-t border-[var(--color-hairline)] my-1" />
-                      <button
-                        onClick={() => {
-                          onDelete(user.id);
-                          closeDropdown();
-                        }}
-                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
-                        disabled={isLoading || user.id === currentUser.id}
-                      >
-                        <AnimatedTrash2 size={14} className="text-rose-600 shrink-0" />
-                        <span>Delete User</span>
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        router.push(`/users/${user.id}`);
-                        closeDropdown();
-                      }}
-                      className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium rounded-[calc(var(--radius-sm)-2px)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer text-left text-[var(--color-ink)]"
-                    >
-                      <AnimatedUser size={14} className="text-[var(--color-link)] shrink-0" />
-                      <span>View Details</span>
-                    </button>
-                  )}
-                </div>
-              </div>,
-              document.body
-            )}
-        </div>
+        <UserRowActionsMenu
+          user={user}
+          currentUser={currentUser}
+          isSuperAdmin={isSuperAdmin}
+          loadingId={loadingId}
+          supervisors={supervisors}
+          onResetPassword={onResetPassword}
+          onToggleStatus={onToggleStatus}
+          onEdit={onEdit}
+          onUpdateRole={onUpdateRole}
+          onUpdateSupervisor={onUpdateSupervisor}
+          onDelete={onDelete}
+          variant="table"
+        />
       </td>
     </tr>
   );

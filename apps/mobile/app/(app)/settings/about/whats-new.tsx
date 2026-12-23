@@ -29,7 +29,7 @@ export default function WhatsNewScreen() {
   const installedVersion =
     Constants.expoConfig?.version ??
     Constants.manifest2?.extra?.expoClient?.version ??
-    '1.6.0';
+    '1.6.1';
   const latestRelease = releaseHistory[0];
   const pastReleases = releaseHistory.slice(1);
 

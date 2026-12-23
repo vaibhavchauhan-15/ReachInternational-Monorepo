@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useTransition, useEffect, useRef, lazy, Suspense } from "react";
+import { useState, useMemo, useTransition, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -24,6 +24,9 @@ import {
   ExternalLink,
   Check,
   Copy,
+  Info,
+  Clock,
+  Shield,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import {
@@ -31,7 +34,8 @@ import {
   Breadcrumb,
   Button,
   Card,
-  FadeIn,
+  MotionTabGroup,
+  MotionTabPanel,
   EmptyState,
   SegmentedToggle,
   useToast,
@@ -60,12 +64,8 @@ const MachineSupervisorModal = dynamic(
   () => import("@/components/machines/MachineEditModals").then((m) => m.MachineSupervisorModal),
   { ssr: false }
 );
-const MachineOperatorModal = dynamic(
-  () => import("@/components/machines/MachineEditModals").then((m) => m.MachineOperatorModal),
-  { ssr: false }
-);
-const MachinePersonnelModal = dynamic(
-  () => import("@/components/machines/MachineEditModals").then((m) => m.MachinePersonnelModal),
+const AssignOperatorDrawer = dynamic(
+  () => import("@/components/assignments/AssignOperatorDrawer").then((m) => m.AssignOperatorDrawer),
   { ssr: false }
 );
 const MachineClientModal = dynamic(
@@ -160,21 +160,58 @@ export function MachineClientView({
   const [copiedSerial, setCopiedSerial] = useState(false);
 
   // Tab state with dynamic URL searchParams synchronization
+  const urlTab = searchParams.get("tab");
   const initialTab = useMemo(() => {
-    const t = searchParams.get("tab");
-    if (t === "running_hours" || t === "logs" || t === "hmr") return "running_hours";
-    if (t === "audit_trail" || t === "audit") return "audit_trail";
+    if (urlTab === "running_hours" || urlTab === "logs" || urlTab === "hmr") return "running_hours";
+    if (urlTab === "audit_trail" || urlTab === "audit") return "audit_trail";
     return "overview";
-  }, [searchParams]);
+  }, [urlTab]);
 
+  const [syncedUrlTab, setSyncedUrlTab] = useState(urlTab);
   const [activeTab, setActiveTab] = useState<"overview" | "running_hours" | "audit_trail">(initialTab);
+  const [visitedTabs, setVisitedTabs] = useState<
+    Record<"overview" | "running_hours" | "audit_trail", boolean>
+  >(() => ({
+    overview: initialTab === "overview",
+    running_hours: initialTab === "running_hours",
+    audit_trail: initialTab === "audit_trail",
+  }));
 
-  useEffect(() => {
-    const t = searchParams.get("tab");
-    if (t === "running_hours" || t === "logs" || t === "hmr") setActiveTab("running_hours");
-    else if (t === "audit_trail" || t === "audit") setActiveTab("audit_trail");
-    else setActiveTab("overview");
-  }, [searchParams]);
+  if (urlTab !== syncedUrlTab) {
+    setSyncedUrlTab(urlTab);
+    const nextUrlTab: "overview" | "running_hours" | "audit_trail" =
+      urlTab === "running_hours" || urlTab === "logs" || urlTab === "hmr"
+        ? "running_hours"
+        : urlTab === "audit_trail" || urlTab === "audit"
+        ? "audit_trail"
+        : "overview";
+    if (nextUrlTab !== activeTab) {
+      setActiveTab(nextUrlTab);
+      setVisitedTabs((prev) => (prev[nextUrlTab] ? prev : { ...prev, [nextUrlTab]: true }));
+    }
+  }
+
+  const handleTabChange = useCallback(
+    (nextTab: "overview" | "running_hours" | "audit_trail") => {
+      setActiveTab(nextTab);
+      setVisitedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (nextTab === "overview") {
+          params.delete("tab");
+        } else {
+          params.set("tab", nextTab);
+        }
+        const query = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          query ? `${window.location.pathname}?${query}` : window.location.pathname
+        );
+      }
+    },
+    []
+  );
 
   // Local state representing live machine record (instantly updated on modal save)
   const [machineData, setMachineData] = useState<MachineWithEngineer>(machine);
@@ -232,7 +269,6 @@ export function MachineClientView({
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [supervisorModalOpen, setSupervisorModalOpen] = useState(false);
   const [operatorModalOpen, setOperatorModalOpen] = useState(false);
-  const [personnelModalOpen, setPersonnelModalOpen] = useState(false);
   const [clientModalOpen, setClientModalOpen] = useState(false);
 
   // Register opened machine ID for mobile top header
@@ -579,24 +615,81 @@ export function MachineClientView({
 
         {/* TAB NAVIGATION TOGGLE / NAVBAR */}
         <div className="flex items-center justify-between gap-2">
-          <SegmentedToggle
+          <SegmentedToggle<"overview" | "running_hours" | "audit_trail">
+            tone="surface"
+            layoutIdPrefix="machine-detail-tab"
+            ariaLabel="Machine details section switcher"
             items={[
-              { id: "overview", label: "Basic Info" },
-              { id: "running_hours", label: "HMR" },
-              ...(allowAuditView ? [{ id: "audit_trail" as const, label: "Audit" }] : []),
+              {
+                id: "overview",
+                label: "Basic Info",
+                icon: (
+                  <Info
+                    className={`w-3.5 h-3.5 ${
+                      activeTab === "overview" ? "text-sky-600 dark:text-sky-400" : ""
+                    }`}
+                  />
+                ),
+              },
+              {
+                id: "running_hours",
+                label: "HMR",
+                icon: (
+                  <Clock
+                    className={`w-3.5 h-3.5 ${
+                      activeTab === "running_hours" ? "text-sky-600 dark:text-sky-400" : ""
+                    }`}
+                  />
+                ),
+              },
+              ...(allowAuditView
+                ? [
+                    {
+                      id: "audit_trail" as const,
+                      label: "Audit",
+                      icon: (
+                        <Shield
+                          className={`w-3.5 h-3.5 ${
+                            activeTab === "audit_trail" ? "text-sky-600 dark:text-sky-400" : ""
+                          }`}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
             ]}
             value={activeTab}
-            onChange={setActiveTab}
+            onChange={handleTabChange}
             size="sm"
           />
         </div>
       </div>
 
-      {/* ═══════════ TAB 1: BASIC INFO & CLIENT (ALL LIGHT DATA ON SAME SCREEN) ═══════════ */}
-      {activeTab === "overview" && (
-        <div className="flex flex-col gap-4 sm:gap-5">
+      {/* ═══════════ KEPT-ALIVE DIRECTIONAL TAB PANELS ═══════════ */}
+      <MotionTabGroup
+        activeIndex={
+          activeTab === "audit_trail" && allowAuditView
+            ? 2
+            : activeTab === "running_hours"
+            ? 1
+            : 0
+        }
+      >
+        {/* ═══════════ TAB 1: BASIC INFO & CLIENT (ALL LIGHT DATA ON SAME SCREEN) ═══════════ */}
+        {visitedTabs.overview && (
+          <MotionTabPanel
+            active={activeTab === "overview"}
+            index={0}
+            activeIndex={
+              activeTab === "audit_trail" && allowAuditView
+                ? 2
+                : activeTab === "running_hours"
+                ? 1
+                : 0
+            }
+            className="flex flex-col gap-4 sm:gap-5"
+          >
           {/* ═══════════ SECTION 1: BASIC INFO ═══════════ */}
-          <FadeIn delay={0.1}>
         <Card padding="md" className="card-hover-system sm:p-6" data-hover-parent>
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
             <div className="flex items-center gap-2">
@@ -686,10 +779,8 @@ export function MachineClientView({
             </div>
           </div>
         </Card>
-      </FadeIn>
 
       {/* ═══════════ SECTION 2: ASSIGNED SHIFT PERSONNEL ═══════════ */}
-      <FadeIn delay={0.15}>
         <Card padding="md" className="card-hover-system sm:p-6" data-hover-parent>
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
             <div className="flex items-center gap-2">
@@ -766,10 +857,8 @@ export function MachineClientView({
             </div>
           </div>
         </Card>
-      </FadeIn>
 
       {/* ═══════════ SECTION 3: CLIENT DETAILS ═══════════ */}
-      <FadeIn delay={0.2}>
         <Card padding="md" className="card-hover-system sm:p-6" data-hover-parent>
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-hairline)]">
             <div className="flex items-center gap-2">
@@ -916,27 +1005,47 @@ export function MachineClientView({
             </div>
           )}
         </Card>
-      </FadeIn>
-        </div>
-      )}
+          </MotionTabPanel>
+        )}
 
-      {/* ═══════════ TAB 2: HOURS METER LOGS (HEAVY DATA FETCH LAZY LOADED) ═══════════ */}
-      {activeTab === "running_hours" && (
-        <FadeIn delay={0.1}>
-          <Suspense fallback={<HMRSkeleton />}>
-            <HMRTab machineId={machineData.id} />
-          </Suspense>
-        </FadeIn>
-      )}
+        {/* ═══════════ TAB 2: HOURS METER LOGS (HEAVY DATA FETCH LAZY LOADED) ═══════════ */}
+        {visitedTabs.running_hours && (
+          <MotionTabPanel
+            active={activeTab === "running_hours"}
+            index={1}
+            activeIndex={
+              activeTab === "audit_trail" && allowAuditView
+                ? 2
+                : activeTab === "running_hours"
+                ? 1
+                : 0
+            }
+          >
+            <Suspense fallback={<HMRSkeleton />}>
+              <HMRTab machineId={machineData.id} />
+            </Suspense>
+          </MotionTabPanel>
+        )}
 
-      {/* ═══════════ TAB 3: AUDIT TRAIL (LAZY LOADED ON DEMAND) ═══════════ */}
-      {allowAuditView && activeTab === "audit_trail" && (
-        <FadeIn delay={0.1}>
-          <Suspense fallback={<AuditSkeleton />}>
-            <AuditTab machineId={machineData.id} isAdmin={allowAuditView} machine={machineData} />
-          </Suspense>
-        </FadeIn>
-      )}
+        {/* ═══════════ TAB 3: AUDIT TRAIL (LAZY LOADED ON DEMAND) ═══════════ */}
+        {allowAuditView && visitedTabs.audit_trail && (
+          <MotionTabPanel
+            active={activeTab === "audit_trail"}
+            index={2}
+            activeIndex={
+              activeTab === "audit_trail" && allowAuditView
+                ? 2
+                : activeTab === "running_hours"
+                ? 1
+                : 0
+            }
+          >
+            <Suspense fallback={<AuditSkeleton />}>
+              <AuditTab machineId={machineData.id} isAdmin={allowAuditView} machine={machineData} />
+            </Suspense>
+          </MotionTabPanel>
+        )}
+      </MotionTabGroup>
 
       {/* ═══════════ DEDICATED SEPARATE DIALOGS (mounted only when open) ═══════════ */}
       {allowEdit && infoModalOpen && (
@@ -958,23 +1067,10 @@ export function MachineClientView({
         />
       )}
       {allowPersonnelEdit && operatorModalOpen && (
-        <MachineOperatorModal
+        <AssignOperatorDrawer
           isOpen={operatorModalOpen}
           onClose={() => setOperatorModalOpen(false)}
           machine={machineData}
-          operators={operators && operators.length > 0 ? operators : ((machineData.operators || []) as any)}
-          userRole={userRole}
-          userId={currentUserId}
-          onMachineUpdated={handleMachineUpdated}
-        />
-      )}
-      {allowSupervisorEdit && personnelModalOpen && (
-        <MachinePersonnelModal
-          isOpen={personnelModalOpen}
-          onClose={() => setPersonnelModalOpen(false)}
-          machine={machineData}
-          supervisors={supervisors && supervisors.length > 0 ? supervisors : undefined}
-          operators={operators && operators.length > 0 ? operators : ((machineData.operators || []) as any)}
           userRole={userRole}
           userId={currentUserId}
           onMachineUpdated={handleMachineUpdated}

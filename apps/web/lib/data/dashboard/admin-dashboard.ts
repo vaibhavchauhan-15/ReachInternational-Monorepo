@@ -18,7 +18,7 @@ const DEFAULT_ADMIN_DASHBOARD: AdminDashboardDTO = {
 
 export const getAdminDashboard = createGlobalDashboardLoader<AdminDashboardDTO>({
   name: "getAdminDashboard",
-  cacheKey: "dashboard-admin-v2",
+  cacheKey: "dashboard-admin-v3",
   rpcName: "get_admin_dashboard",
   fallback: DEFAULT_ADMIN_DASHBOARD,
 });

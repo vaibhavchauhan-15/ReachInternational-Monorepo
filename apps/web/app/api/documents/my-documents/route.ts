@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { DOC_UPLOAD, type DocType } from "@reachinternational/utils";
+import { hasRequestAuthCredentials } from "@/lib/security/http";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,13 @@ const NO_CACHE_HEADERS = {
 
 export async function GET(req: NextRequest) {
   try {
+    if (!hasRequestAuthCredentials(req)) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: NO_CACHE_HEADERS }
+      );
+    }
+
     const adminSupabase = createSupabaseAdminClient();
     let authUser: { id: string } | null = null;
 

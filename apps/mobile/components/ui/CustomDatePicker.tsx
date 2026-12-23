@@ -40,7 +40,6 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  RotateCcw,
   X,
   Icon,
 } from './icon';
@@ -443,20 +442,81 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     setOpen(false);
   };
 
-  const handleSelectToday = () => {
-    onChange(todayStr);
-    const p = parseYMDParts(todayStr);
-    setViewMonth({ year: p.year, month: p.month });
-    setOpen(false);
-  };
-
   const isFiltered = value && value !== todayStr;
 
   const displayDateText = useMemo(() => {
     if (!value) return placeholder;
-    if (value === todayStr) return 'Today';
+    if (value === todayStr && !showRelativeBadge) return 'Today';
     return formatDate(value);
-  }, [value, todayStr, placeholder]);
+  }, [value, todayStr, placeholder, showRelativeBadge]);
+
+  const relativeBadge = useMemo(() => {
+    if (!showRelativeBadge || !value) return null;
+    const t = todayParts;
+    const v = parseYMDParts(value);
+    const tDate = new Date(t.year, t.month, t.day);
+    const vDate = new Date(v.year, v.month, v.day);
+    const diffDays = Math.round((tDate.getTime() - vDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays === -1) {
+      return {
+        label: 'Tomorrow',
+        bg: isDark ? 'rgba(99, 102, 241, 0.16)' : 'rgba(99, 102, 241, 0.1)',
+        border: isDark ? 'rgba(129, 140, 248, 0.3)' : 'rgba(99, 102, 241, 0.25)',
+        fg: isDark ? '#a5b4fc' : '#4f46e5',
+      };
+    }
+    if (diffDays === 0) {
+      return {
+        label: 'Today',
+        bg: isDark ? 'rgba(16, 185, 129, 0.16)' : 'rgba(16, 185, 129, 0.1)',
+        border: isDark ? 'rgba(52, 211, 153, 0.3)' : 'rgba(16, 185, 129, 0.25)',
+        fg: isDark ? '#6ee7b7' : '#047857',
+      };
+    }
+    if (diffDays === 1) {
+      return {
+        label: 'Yesterday',
+        bg: isDark ? 'rgba(14, 165, 233, 0.16)' : 'rgba(14, 165, 233, 0.1)',
+        border: isDark ? 'rgba(56, 189, 248, 0.3)' : 'rgba(14, 165, 233, 0.25)',
+        fg: isDark ? '#7dd3fc' : '#0369a1',
+      };
+    }
+    if (allowAnyPast) return null;
+    if (diffDays < -1) {
+      const aheadDays = Math.abs(diffDays);
+      if (!allowAnyFuture && aheadDays <= allowFutureDays) {
+        return {
+          label: `+${aheadDays}d`,
+          bg: isDark ? 'rgba(99, 102, 241, 0.16)' : 'rgba(99, 102, 241, 0.1)',
+          border: isDark ? 'rgba(129, 140, 248, 0.3)' : 'rgba(99, 102, 241, 0.25)',
+          fg: isDark ? '#a5b4fc' : '#4f46e5',
+        };
+      }
+      return {
+        label: 'Locked',
+        bg: isDark ? 'rgba(244, 63, 94, 0.16)' : 'rgba(244, 63, 94, 0.1)',
+        border: isDark ? 'rgba(251, 113, 133, 0.3)' : 'rgba(244, 63, 94, 0.25)',
+        fg: isDark ? '#fda4af' : '#be123c',
+      };
+    }
+    if (diffDays > 1 && diffDays <= maxDaysOld) {
+      return {
+        label: `${diffDays}d ago`,
+        bg: isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(245, 158, 11, 0.1)',
+        border: isDark ? 'rgba(251, 191, 36, 0.3)' : 'rgba(245, 158, 11, 0.25)',
+        fg: isDark ? '#fcd34d' : '#b45309',
+      };
+    }
+    if (diffDays > maxDaysOld) {
+      return {
+        label: 'Locked',
+        bg: isDark ? 'rgba(244, 63, 94, 0.16)' : 'rgba(244, 63, 94, 0.1)',
+        border: isDark ? 'rgba(251, 113, 133, 0.3)' : 'rgba(244, 63, 94, 0.25)',
+        fg: isDark ? '#fda4af' : '#be123c',
+      };
+    }
+    return null;
+  }, [showRelativeBadge, value, todayParts, allowAnyPast, allowAnyFuture, allowFutureDays, maxDaysOld, isDark]);
 
   const renderCalendarContent = () => (
     <View style={styles.calendarInnerContainer}>
@@ -568,59 +628,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           );
         })}
       </View>
-
-      {/* 4. Footer Info & Select Today Action */}
-      <View
-        style={[
-          styles.calendarFooterRow,
-          {
-            borderTopColor: colors.hairline,
-            backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)',
-          },
-        ]}
-      >
-        <View style={styles.footerLegendLeft}>
-          <View style={styles.legendDot} />
-          <Text variant="caption" style={{ color: colors.mute }}>
-            Green dot: Today
-          </Text>
-        </View>
-
-        <View style={styles.footerActionsRight}>
-          {clearable && Boolean(value) && (
-            <Pressable
-              variant="plain"
-              haptic="select"
-              hitSlopToMin48
-              onPress={() => {
-                onChange('');
-                setOpen(false);
-              }}
-              style={styles.clearBtn}
-              accessibilityLabel="Clear selected date"
-            >
-              <X size={12} color={colors.mute} />
-              <Text variant="label" style={{ color: colors.mute }}>
-                Clear
-              </Text>
-            </Pressable>
-          )}
-
-          <Pressable
-            variant="plain"
-            haptic="select"
-            hitSlopToMin48
-            onPress={handleSelectToday}
-            style={styles.selectTodayBtn}
-            accessibilityLabel="Select today's date"
-          >
-            <RotateCcw size={12} color="#0284c7" />
-            <Text variant="label" style={[styles.selectTodayBtnText, { color: '#0284c7' }]}>
-              Select Today
-            </Text>
-          </Pressable>
-        </View>
-      </View>
     </View>
   );
 
@@ -685,28 +692,45 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               {displayDateText}
             </Text>
           </View>
-          {clearable && Boolean(value) ? (
-            <Pressable
-              variant="plain"
-              haptic="select"
-              hitSlopToMin48
-              onPress={(e: any) => {
-                e?.stopPropagation?.();
-                onChange('');
-              }}
-              style={styles.clearTriggerIcon}
-              accessibilityLabel={`Clear ${outerLabel || label || 'date'}`}
-            >
-              <X size={13} color={colors.mute} />
-            </Pressable>
-          ) : (
-            <Icon
-              name="chevron-down"
-              size={13}
-              color={open || isFiltered ? '#0284c7' : colors.mute}
-              state={open ? 'open' : 'closed'}
-            />
-          )}
+          <View style={styles.triggerRightGroup}>
+            {relativeBadge ? (
+              <View
+                style={[
+                  styles.relativeBadgePill,
+                  {
+                    backgroundColor: relativeBadge.bg,
+                    borderColor: relativeBadge.border,
+                  },
+                ]}
+              >
+                <Text variant="micro" weight="semibold" style={{ color: relativeBadge.fg }}>
+                  {relativeBadge.label}
+                </Text>
+              </View>
+            ) : null}
+            {clearable && Boolean(value) ? (
+              <Pressable
+                variant="plain"
+                haptic="select"
+                hitSlopToMin48
+                onPress={(e: any) => {
+                  e?.stopPropagation?.();
+                  onChange('');
+                }}
+                style={styles.clearTriggerIcon}
+                accessibilityLabel={`Clear ${outerLabel || label || 'date'}`}
+              >
+                <X size={13} color={colors.mute} />
+              </Pressable>
+            ) : (
+              <Icon
+                name="chevron-down"
+                size={13}
+                color={open || isFiltered ? '#0284c7' : colors.mute}
+                state={open ? 'open' : 'closed'}
+              />
+            )}
+          </View>
         </Pressable>
       </View>
 
@@ -819,6 +843,19 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     minWidth: '47%',
+  },
+  triggerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 'auto',
+    flexShrink: 0,
+  },
+  relativeBadgePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 9999,
+    borderWidth: 1,
   },
   portalOverlayRoot: {
     position: 'absolute',
@@ -948,47 +985,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: '#10b981',
   },
-  calendarFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-  },
-  footerLegendLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10b981',
-  },
-  selectTodayBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-  },
-  selectTodayBtnText: {},
   outerLabelRow: {
     marginBottom: spacingNumeric.xs,
-  },
-  footerActionsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacingNumeric.sm,
-  },
-  clearBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
   },
   clearTriggerIcon: {
     padding: 2,

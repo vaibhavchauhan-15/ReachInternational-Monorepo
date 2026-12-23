@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function ProfileError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function ProfileError({
         title="Unable to load profile"
         description="We couldn't retrieve your profile details. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink
       />

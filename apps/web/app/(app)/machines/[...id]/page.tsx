@@ -7,7 +7,6 @@ import {
   getMachineById,
   getMachineActiveRental,
   getActiveSupervisorsOnly,
-  getActiveOperatorsForUser,
 } from "@/lib/data/machines";
 import { getClientOptions } from "@/lib/queries/clients";
 import { MachineDetailSkeleton } from "@/components/ui";
@@ -74,12 +73,12 @@ async function MachineDetailContent({
   const canDelete = auth.can(MACHINE_CAPABILITIES.DELETE);
 
   // Parallel fetch. Operators never fetch rental/client/personnel option data.
-  const [activeRental, supervisors, operators, clients] = await Promise.all([
+  // Operator candidates load strictly on demand inside AssignOperatorDrawer Phase 3.
+  const [activeRental, supervisors, clients] = await Promise.all([
     isOperatorView
       ? Promise.resolve(null)
       : getMachineActiveRental(machine.id, { includeRate: canViewRates }),
     canAssignSupervisor ? getActiveSupervisorsOnly() : Promise.resolve([]),
-    canAssignOperator ? getActiveOperatorsForUser(user.id, user.role) : Promise.resolve([]),
     canAssignClient || canEdit ? getClientOptions() : Promise.resolve([]),
   ]);
 
@@ -88,7 +87,6 @@ async function MachineDetailContent({
       machine={machine}
       activeRental={activeRental}
       supervisors={supervisors}
-      operators={operators}
       clients={clients}
       capabilities={auth.capabilities}
       canEdit={canEdit}

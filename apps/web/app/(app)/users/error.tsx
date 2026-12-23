@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function UsersError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function UsersError({
         title="Unable to load team members"
         description="We couldn't retrieve the user directory. Please check your connection and try again."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

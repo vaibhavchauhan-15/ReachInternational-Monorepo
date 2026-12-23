@@ -223,7 +223,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
       }
 
       // 4. Register token with backend RPC (provider + installation identity)
-      const appVersion = Constants.expoConfig?.version || '1.6.0';
+      const appVersion = Constants.expoConfig?.version || '1.6.1';
       const installationId = await getInstallationId();
       const { error: rpcError } = await supabase.rpc('register_push_device', {
         p_token: token,

@@ -5,9 +5,9 @@ import dynamic from "next/dynamic";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { Machine, User } from "@/lib/types/database";
 import type {
-  AssignOperatorModalProps,
+  AssignOperatorDrawerProps,
   AssignPersonnelSuccessResult,
-} from "../modals/AssignOperatorModal";
+} from "@/components/assignments/AssignOperatorDrawer";
 import type { MonitorEntryPatch } from "@/lib/operations/monitor-optimistic";
 
 export type { MonitorEntryPatch };
@@ -16,8 +16,8 @@ const AssistedShiftEntryModal = dynamic(
   () => import("../AssistedShiftEntryModal").then((mod) => mod.AssistedShiftEntryModal),
   { ssr: false }
 );
-const AssignOperatorModal = dynamic<AssignOperatorModalProps>(
-  () => import("../modals/AssignOperatorModal").then((mod) => mod.AssignOperatorModal),
+const AssignOperatorDrawer = dynamic<AssignOperatorDrawerProps>(
+  () => import("@/components/assignments/AssignOperatorDrawer").then((mod) => mod.AssignOperatorDrawer),
   { ssr: false }
 );
 const MachineStatusWarningDialog = dynamic(
@@ -92,6 +92,14 @@ export const MonitorModals = React.memo(function MonitorModals({
   isExportOpen,
   onCloseExport,
 }: MonitorModalsProps) {
+  // Pass only the 1 clicked seed machine when opening from a table row, or [] when
+  // opening from the header so Phase 1 bootstraps 1 machine and Equipment dropdown lazy-loads the fleet.
+  const seedMachines = React.useMemo(() => {
+    if (!assignMachineId) return [];
+    const found = machines.find((m) => m.id === assignMachineId);
+    return found ? [found] : [];
+  }, [assignMachineId, machines]);
+
   return (
     <>
       {entryModalMounted && (
@@ -106,11 +114,10 @@ export const MonitorModals = React.memo(function MonitorModals({
       )}
 
       {assignModalMounted && (
-        <AssignOperatorModal
+        <AssignOperatorDrawer
           isOpen={isAssignOpen}
           onClose={onCloseAssign}
-          machines={machines}
-          operators={operators}
+          machines={seedMachines}
           initialMachineId={assignMachineId}
           userRole={userRole}
           userId={user.id}

@@ -54,12 +54,14 @@ export function MachineStatusWarningDialog({
         if (!isSubmitting) onClose();
       }}
       title=""
-      size="md"
-      className="max-w-md p-0 overflow-hidden"
+      size="sm"
+      scrimClassName="bg-black/45"
+      className="sm:max-w-[440px] lg:max-w-[460px] p-0 overflow-hidden"
+      bodyClassName="flex-1 overflow-y-auto p-0"
     >
-      <div className="p-5 sm:p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         {/* Warning Icon & Header */}
-        <div className="flex items-start gap-3.5">
+        <div className="flex flex-col items-center text-center sm:flex-row sm:items-start sm:text-left gap-3 sm:gap-3.5 sm:pr-6">
           <div
             className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
               isBreakdown
@@ -72,7 +74,7 @@ export function MachineStatusWarningDialog({
             {isBreakdown ? <AlertTriangle size={20} /> : isSpare ? <ShieldAlert size={20} /> : <Wrench size={20} />}
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-base font-semibold text-[var(--color-ink)] leading-snug">
+            <h3 className="text-[15px] sm:text-base font-semibold text-[var(--color-ink)] leading-snug">
               Machine Currently {isSpare ? "Marked as Spare" : `in ${statusLabel}`}
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -82,15 +84,15 @@ export function MachineStatusWarningDialog({
         </div>
 
         {/* Machine Details Card */}
-        <div className="p-3.5 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-3 sm:p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="font-mono text-xs font-semibold text-[var(--color-ink)]">
               {machine.code}
             </div>
             <Badge
               variant={isBreakdown ? "error" : isSpare ? "spare" : "warning"}
               dot
-              className="text-[10px] px-2 py-0.5"
+              className="text-[10px] px-2 py-0.5 rounded-full"
             >
               {statusLabel}
             </Badge>
@@ -126,14 +128,14 @@ export function MachineStatusWarningDialog({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--color-hairline)]">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-2.5 pt-3 border-t border-[var(--color-hairline)]">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={onClose}
             disabled={isSubmitting}
-            className="h-9 px-4 text-xs font-semibold cursor-pointer"
+            className="h-11 sm:h-9.5 min-h-[44px] sm:min-h-[38px] w-full sm:w-auto px-4 text-xs font-semibold cursor-pointer touch-manipulation"
           >
             Cancel
           </Button>
@@ -143,7 +145,7 @@ export function MachineStatusWarningDialog({
             size="sm"
             onClick={handleConfirm}
             disabled={isSubmitting}
-            className="h-9 px-4 text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="h-11 sm:h-9.5 min-h-[44px] sm:min-h-[38px] w-full sm:w-auto px-4 text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs touch-manipulation"
           >
             {isSubmitting ? (
               <>

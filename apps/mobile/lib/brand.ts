@@ -3,17 +3,28 @@
  * Re-exports canonical company metadata from @reachinternational/utils.
  * Aligned with apps/web/lib/brand.ts and public asset directory.
  */
+import {
+  BRAND_METADATA as SHARED_BRAND_METADATA,
+  type BrandMetadata,
+} from "@reachinternational/utils";
+
 export {
   BRAND_NAME,
   BRAND_TAGLINE,
-  BRAND_WEBSITE,
-  BRAND_WEBSITE_DISPLAY,
   BRAND_EMAIL,
   BRAND_PHONE,
   BRAND_PHONE_DISPLAY,
-  BRAND_METADATA,
   type BrandMetadata,
 } from "@reachinternational/utils";
+
+export const BRAND_WEBSITE = "https://dashboard-reachinternational.vercel.app";
+export const BRAND_WEBSITE_DISPLAY = "dashboard-reachinternational.vercel.app";
+
+export const BRAND_METADATA: BrandMetadata = {
+  ...SHARED_BRAND_METADATA,
+  website: BRAND_WEBSITE,
+  websiteDisplay: BRAND_WEBSITE_DISPLAY,
+};
 
 export const BRAND_ASSETS = {
   // SVG Vector Brand Marks (crisp, scalable vectors)

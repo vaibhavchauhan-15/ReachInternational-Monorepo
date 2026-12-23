@@ -98,7 +98,7 @@ export default function AboutAppHomeScreen() {
     router.replace('/settings');
   };
 
-  const appVersion = Constants.expoConfig?.version || '1.6.0';
+  const appVersion = Constants.expoConfig?.version || '1.6.1';
 
   return (
     <SettingsScreenContainer

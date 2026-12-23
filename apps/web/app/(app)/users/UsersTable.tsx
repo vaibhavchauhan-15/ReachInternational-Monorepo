@@ -84,11 +84,11 @@ export function TableSkeletonRows({ readOnly }: { readOnly?: boolean }) {
 export function MobileUserCardSkeleton() {
   return (
     <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs flex flex-col gap-2 relative overflow-hidden border-l-[3px] border-l-[var(--color-hairline)] select-none">
-      {/* Identity row: Avatar + Name + Chevron */}
+      {/* Identity row: Avatar + Name + More actions placeholder */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="h-9 w-9 rounded-lg bg-[var(--color-hairline)]/80 shrink-0 animate-pulse" />
         <div className="h-3.5 w-28 max-w-[60%] bg-[var(--color-hairline)] rounded animate-pulse" />
-        <div className="h-3.5 w-3.5 rounded bg-[var(--color-hairline)]/40 animate-pulse ml-auto shrink-0" />
+        <div className="h-9 w-9 rounded-lg bg-[var(--color-hairline)]/40 animate-pulse ml-auto shrink-0" />
       </div>
 
       {/* Identity chips row: employee ID · status · role */}
@@ -243,7 +243,7 @@ export function UsersTable({
               <Button
                 variant="ghost-sm"
                 onClick={onResetFilters}
-                className="mt-4 h-8 px-4 text-xs font-medium rounded-sm border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs cursor-pointer active:scale-[0.98] transition-all"
+                className="mt-4 h-11 sm:h-8 min-h-[44px] sm:min-h-[32px] px-4 text-xs font-medium rounded-sm border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs cursor-pointer active:scale-[0.98] touch-manipulation transition-all"
               >
                 Clear Search & Filters
               </Button>
@@ -258,11 +258,20 @@ export function UsersTable({
                     key={u.id}
                     user={u}
                     currentUser={currentUser}
+                    isSuperAdmin={isSuperAdmin}
+                    loadingId={loading}
                     selectable={!readOnly}
                     isSelected={selectedUserIds.includes(u.id)}
                     selectionMode={selectionMode}
+                    supervisors={supervisors}
                     onToggleSelect={onToggleSelect}
                     onLongPressSelect={onLongPressSelect}
+                    onEdit={onEditUser}
+                    onResetPassword={onResetPassword}
+                    onToggleStatus={onToggleStatus}
+                    onUpdateRole={onRoleChange}
+                    onUpdateSupervisor={onSupervisorChange}
+                    onDelete={onDeleteUser}
                     searchTerm={searchTerm}
                   />
                 ))}
@@ -285,7 +294,7 @@ export function UsersTable({
                   variant="outline"
                   size="sm"
                   onClick={onMobileRetry}
-                  className="h-7 px-3 text-xs font-semibold rounded-md border-[var(--color-hairline)] hover:bg-[var(--color-hairline-soft-surface)] flex items-center gap-1.5 cursor-pointer"
+                  className="h-11 sm:h-7 min-h-[44px] sm:min-h-[28px] px-3 text-xs font-semibold rounded-md border-[var(--color-hairline)] hover:bg-[var(--color-hairline-soft-surface)] flex items-center gap-1.5 cursor-pointer touch-manipulation"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Retry

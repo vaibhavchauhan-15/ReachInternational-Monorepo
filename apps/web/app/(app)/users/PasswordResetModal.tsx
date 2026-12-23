@@ -94,7 +94,7 @@ export function PasswordResetModal({
             <Button
               variant="primary"
               onClick={handleCopy}
-              className={`h-9 px-3.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-[0.98] transition-all shrink-0 ${
+              className={`h-11 sm:h-9 min-h-[44px] sm:min-h-[36px] px-3.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-[0.98] touch-manipulation transition-all shrink-0 ${
                 copied
                   ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                   : "bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 text-white"
@@ -121,7 +121,7 @@ export function PasswordResetModal({
         <Button
           variant="secondary"
           onClick={handleModalClose}
-          className="w-full h-9 text-xs font-semibold rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs cursor-pointer active:scale-[0.98] transition-all justify-center"
+          className="w-full h-11 sm:h-9 min-h-[44px] sm:min-h-[36px] text-xs font-semibold rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-xs cursor-pointer active:scale-[0.98] touch-manipulation transition-all justify-center"
         >
           Done
         </Button>

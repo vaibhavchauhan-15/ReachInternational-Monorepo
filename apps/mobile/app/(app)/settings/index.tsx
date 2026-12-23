@@ -119,7 +119,7 @@ export default function SettingsHomeScreen() {
     }
   };
 
-  const appVersion = Constants.expoConfig?.version || '1.6.0';
+  const appVersion = Constants.expoConfig?.version || '1.6.1';
 
   return (
     <SettingsScreenContainer

@@ -2,7 +2,7 @@
 
 import { haptics } from "@/lib/haptics";
 
-import { useState, useRef, useMemo, type ReactNode } from "react";
+import { useState, useRef, useMemo, useEffect, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
@@ -94,6 +94,9 @@ export interface MachineSelectProps {
   allLabel?: string;
   compact?: boolean;
   showClientMeta?: boolean;
+  showStatusBadge?: boolean;
+  isLoading?: boolean;
+  onOpenChange?: (open: boolean) => void;
   error?: string;
   className?: string;
 }
@@ -112,23 +115,47 @@ export function MachineSelect({
   allLabel = "All Machines",
   compact = false,
   showClientMeta = true,
+  showStatusBadge,
+  isLoading = false,
+  onOpenChange,
   error,
   className = "",
 }: MachineSelectProps) {
+const INITIAL_VISIBLE_MACHINES = 60;
+
+  const shouldShowStatusBadge = showStatusBadge ?? showClientMeta;
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_MACHINES);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
+  const onOpenChangeRef = useRef(onOpenChange);
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
+  const wasOpenRef = useRef(false);
+
+  const setOpenState = useCallback((next: boolean) => {
+    setIsOpen(next);
+    if (!next) {
+      setVisibleLimit(INITIAL_VISIBLE_MACHINES);
+    }
+    if (wasOpenRef.current !== next) {
+      wasOpenRef.current = next;
+      onOpenChangeRef.current?.(next);
+    }
+  }, []);
+
   const { mounted, position, isPositioned, portalTarget, updatePosition } = useDynamicDropdownPosition({
     isOpen,
     triggerRef,
     popoverRef,
     onClose: () => {
-      setIsOpen(false);
+      setOpenState(false);
     },
     minWidth: 240,
     maxHeightCap: 280,
@@ -148,6 +175,11 @@ export function MachineSelect({
     return filterItemsBySearch(machines, searchQuery, extractMachineOptionFields);
   }, [machines, searchQuery, isOpen]);
 
+  const visibleMachines = useMemo(() => {
+    if (filteredMachines.length <= visibleLimit) return filteredMachines;
+    return filteredMachines.slice(0, visibleLimit);
+  }, [filteredMachines, visibleLimit]);
+
   const handleOpenToggle = () => {
     if (disabled) return;
     haptics.tap();
@@ -155,7 +187,7 @@ export function MachineSelect({
     if (nextState) {
       updatePosition();
     }
-    setIsOpen(nextState);
+    setOpenState(nextState);
     if (nextState) {
       if (typeof window !== "undefined" && window.innerWidth >= 640) {
         setTimeout(() => searchInputRef.current?.focus(), 50);
@@ -165,13 +197,18 @@ export function MachineSelect({
 
   const handleSelect = (machineId: string) => {
     haptics.select();
+    const activeEl =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    if (activeEl && popoverRef.current?.contains(activeEl)) {
+      activeEl.blur();
+    }
     if (machineId === "all") {
       onChange("all", null);
     } else {
       const target = machines.find((m) => m.id === machineId) || null;
       onChange(machineId, target);
     }
-    setIsOpen(false);
+    setOpenState(false);
     setSearchQuery("");
   };
 
@@ -185,7 +222,7 @@ export function MachineSelect({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (e.key === "Escape") {
-      setIsOpen(false);
+      setOpenState(false);
       setSearchQuery("");
     }
   };
@@ -237,28 +274,27 @@ export function MachineSelect({
             </span>
           ) : selectedMachine ? (
             (() => {
-              const selectedBadge = showClientMeta ? getMachineOperationalBadge(selectedMachine) : null;
+              const selectedBadge = shouldShowStatusBadge ? getMachineOperationalBadge(selectedMachine) : null;
               const selectedCode = selectedMachine.machine_code || selectedMachine.machine_id;
               return (
-                <span className="flex flex-col items-start justify-center min-w-0 flex-1 gap-0.5">
-                  <span className="flex items-center gap-1.5 min-w-0 max-w-full">
+                <span className="flex flex-col items-start justify-center min-w-0 flex-1 gap-1">
+                  <span className="flex items-center gap-1.5 min-w-0 w-full">
                     <span className="truncate font-semibold text-[11px] sm:text-xs text-[var(--color-ink)] leading-tight">
                       {selectedMachine.model || selectedMachine.machine_name || "Equipment"}
                     </span>
-                    {selectedCode && (
-                      <span className="px-1.5 py-[1px] rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-mono text-[9.5px] sm:text-[10px] shrink-0 font-bold border border-sky-500/20 whitespace-nowrap leading-tight">
-                        {selectedCode}
-                      </span>
-                    )}
+                    <span className="text-[var(--color-mute)] shrink-0 leading-tight">·</span>
+                    <span className="truncate font-mono text-[10.5px] sm:text-[11px] text-[var(--color-mute)] leading-tight">
+                      {selectedMachine.serial_number || "—"}
+                    </span>
                     {selectedBadge && (
-                      <span className={`px-1.5 py-[1px] rounded text-[9px] font-semibold uppercase tracking-wide shrink-0 whitespace-nowrap leading-tight ${selectedBadge.className}`}>
+                      <span className={`px-1.5 py-[1px] rounded-full text-[9px] font-semibold uppercase tracking-wide shrink-0 whitespace-nowrap leading-tight ${selectedBadge.className}`}>
                         {selectedBadge.label}
                       </span>
                     )}
                   </span>
-                  {!compact && (
-                    <span className="text-[10px] text-[var(--color-mute)] font-mono truncate max-w-full leading-tight">
-                      S/N: {selectedMachine.serial_number || "—"}
+                  {!compact && selectedCode && (
+                    <span className="px-2 py-[1.5px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/70 text-[#525252]/80 dark:text-[#d4d4d4]/75 font-mono text-[9.5px] shrink-0 font-medium whitespace-nowrap leading-tight">
+                      {selectedCode}
                     </span>
                   )}
                 </span>
@@ -353,7 +389,10 @@ export function MachineSelect({
                     ref={searchInputRef}
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setVisibleLimit(INITIAL_VISIBLE_MACHINES);
+                    }}
                     placeholder="Search model, ID, S/N..."
                     className="w-full bg-transparent text-[13px] sm:text-xs text-[var(--color-ink)] focus:outline-none placeholder:text-[11px] placeholder:text-[var(--color-mute)] py-0.5"
                   />
@@ -396,7 +435,12 @@ export function MachineSelect({
                   </button>
                 )}
 
-                {filteredMachines.length === 0 ? (
+                {isLoading && filteredMachines.length === 0 ? (
+                  <div className="p-2 space-y-1.5" aria-busy="true" aria-label="Loading equipment">
+                    <div className="h-10 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+                    <div className="h-10 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+                  </div>
+                ) : filteredMachines.length === 0 ? (
                   <div className="py-4 px-3 text-center text-[11px] text-[var(--color-mute)] space-y-1">
                     <p>
                       {searchQuery.trim()
@@ -414,10 +458,11 @@ export function MachineSelect({
                     )}
                   </div>
                 ) : (
-                  filteredMachines.map((m) => {
+                  <>
+                    {visibleMachines.map((m) => {
                     const isSelected = m.id === value;
                     const modelTitle = m.model || m.machine_name || "Machine Unit";
-                    const machineBadge = showClientMeta ? getMachineOperationalBadge(m) : null;
+                    const machineBadge = shouldShowStatusBadge ? getMachineOperationalBadge(m) : null;
                     return (
                       <button
                         key={m.id}
@@ -429,38 +474,60 @@ export function MachineSelect({
                             : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                         }`}
                       >
-                        <div className="min-w-0 pr-2 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="min-w-0 pr-2 flex-1 flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5 min-w-0 w-full">
                             <span className="truncate text-[11px] sm:text-xs font-semibold leading-tight">
                               {modelTitle}
                             </span>
-                            {(m.machine_code || m.machine_id) && (
-                              <span className="font-mono text-[9.5px] sm:text-[10px] text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-[1px] rounded shrink-0 border border-sky-500/20 font-bold whitespace-nowrap leading-tight">
-                                {m.machine_code || m.machine_id}
-                              </span>
-                            )}
+                            <span className="text-[var(--color-mute)] shrink-0 leading-tight">·</span>
+                            <span className="truncate font-mono text-[10.5px] sm:text-[11px] text-[var(--color-mute)] leading-tight">
+                              {m.serial_number || "—"}
+                            </span>
                             {machineBadge && (
                               <span
-                                className={`text-[9px] font-semibold px-1.5 py-[1px] rounded shrink-0 uppercase tracking-wider leading-tight ${machineBadge.className}`}
+                                className={`text-[9px] font-semibold px-1.5 py-[1px] rounded-full shrink-0 uppercase tracking-wider leading-tight ${machineBadge.className}`}
                               >
                                 {machineBadge.label}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-[var(--color-mute)] font-mono truncate mt-0.5 leading-tight">
-                            <span>S/N: {m.serial_number || "—"}</span>
-                            {showClientMeta && (m.client?.company_name || m.client_name) && (
-                              <span className="truncate">· {m.client?.company_name || m.client_name}</span>
-                            )}
-                            {showClientMeta && m.city && <span className="truncate">· {m.city}</span>}
-                          </div>
+                          {((m.machine_code || m.machine_id) ||
+                            (showClientMeta && ((m.client?.company_name || m.client_name) || m.city))) && (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {(m.machine_code || m.machine_id) && (
+                                <span className="font-mono text-[9.5px] text-[#525252]/80 dark:text-[#d4d4d4]/75 bg-[var(--color-hairline-soft-surface)]/70 px-2 py-[1.5px] rounded-full shrink-0 border border-[var(--color-hairline)] font-medium whitespace-nowrap leading-tight">
+                                  {m.machine_code || m.machine_id}
+                                </span>
+                              )}
+                              {showClientMeta && (m.client?.company_name || m.client_name) && (
+                                <span className="text-[10px] text-[var(--color-mute)] truncate leading-tight">
+                                  · {m.client?.company_name || m.client_name}
+                                </span>
+                              )}
+                              {showClientMeta && m.city && (
+                                <span className="text-[10px] text-[var(--color-mute)] truncate leading-tight">
+                                  · {m.city}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                         {isSelected && (
                           <AnimatedCheck size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
                         )}
                       </button>
                     );
-                  })
+                  })}
+                    {filteredMachines.length > visibleMachines.length && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((prev) => prev + INITIAL_VISIBLE_MACHINES)}
+                        className="w-full py-2 px-2.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-[var(--color-canvas)] rounded-lg text-center transition-colors cursor-pointer touch-manipulation"
+                      >
+                        Show more equipment ({filteredMachines.length - visibleMachines.length} remaining)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </motion.div>

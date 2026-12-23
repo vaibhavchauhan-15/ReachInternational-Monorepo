@@ -2,7 +2,7 @@
   "expo": {
     "name": "Reach Ops",
     "slug": "reachinternational-monorepo",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "reachinternational",
@@ -14,8 +14,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.reachinternational.app",
       "associatedDomains": [
-        "applinks:www.reachinternational.co.in",
-        "applinks:reachinternational.co.in"
+        "applinks:dashboard-reachinternational.vercel.app"
       ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -43,7 +42,8 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.ACCESS_WIFI_STATE",
         "android.permission.USE_FINGERPRINT",
-        "android.permission.USE_BIOMETRIC"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.RECORD_AUDIO"
       ],
       "intentFilters": [
         {
@@ -52,11 +52,7 @@
           "data": [
             {
               "scheme": "https",
-              "host": "www.reachinternational.co.in"
-            },
-            {
-              "scheme": "https",
-              "host": "reachinternational.co.in"
+              "host": "dashboard-reachinternational.vercel.app"
             }
           ],
           "category": [
@@ -76,14 +72,15 @@
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
-    "runtimeVersion": "1.6.0",
+    "runtimeVersion": "1.6.1",
     "plugins": [
       "expo-router",
       [
         "expo-image-picker",
         {
           "photosPermission": "Allow Reach Ops to access your photos to upload KYC documents and equipment records.",
-          "cameraPermission": "Allow Reach Ops to access your camera to photograph KYC documents and machinery inspections."
+          "cameraPermission": "Allow Reach Ops to access your camera to photograph KYC documents and machinery inspections.",
+          "microphonePermission": false
         }
       ],
       "expo-secure-store",

@@ -68,7 +68,7 @@ export const getCachedOperationsMachines = cache(async (): Promise<OperationsMac
 
       if (error || !data) {
         console.error("[operations-filters] Failed to fetch machines filter options:", error);
-        return [];
+        throw new Error(`Failed to fetch machines filter options: ${error?.message || "Database error"}`);
       }
 
       return data.map((m: any) => ({
@@ -105,7 +105,7 @@ export const getCachedOperationsClients = cache(async (): Promise<OperationsClie
 
       if (error || !data) {
         console.error("[operations-filters] Failed to fetch clients filter options:", error);
-        return [];
+        throw new Error(`Failed to fetch clients filter options: ${error?.message || "Database error"}`);
       }
 
       return data.map((c: any) => {
@@ -144,7 +144,7 @@ export const getCachedOperationsOperators = cache(async (): Promise<OperationsOp
 
       if (error || !data) {
         console.error("[operations-filters] Failed to fetch operators filter options:", error?.message || error);
-        return [];
+        throw new Error(`Failed to fetch operators filter options: ${error?.message || "Database error"}`);
       }
 
       return data.map((u: any) => ({

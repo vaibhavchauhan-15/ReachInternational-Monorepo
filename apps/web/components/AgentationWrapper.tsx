@@ -3,7 +3,7 @@
 import React, { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { isAgentationEnabled, getAgentationEndpoint } from "@/lib/env/client";
+import { isAgentationEnabled } from "@/lib/env/client";
 
 const Agentation = dynamic(
   () => import("agentation").then((m) => m.Agentation),
@@ -12,7 +12,12 @@ const Agentation = dynamic(
 
 const emptySubscribe = () => () => {};
 
-export function AgentationWrapper() {
+interface AgentationWrapperProps {
+  /** Verified sync endpoint (resolved server-side when reachable). Omit for localStorage-only mode. */
+  endpoint?: string;
+}
+
+export function AgentationWrapper({ endpoint }: AgentationWrapperProps = {}) {
   const isMounted = React.useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -55,7 +60,7 @@ export function AgentationWrapper() {
     <Agentation
       key={pathname}
       className="reach-agentation-toolbar"
-      endpoint={getAgentationEndpoint()}
+      {...(endpoint ? { endpoint } : {})}
     />
   );
 }

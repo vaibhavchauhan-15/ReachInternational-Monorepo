@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function PayrollError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function PayrollError({
         title="Unable to load payroll statements"
         description="We couldn't retrieve salary computations and payout records. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

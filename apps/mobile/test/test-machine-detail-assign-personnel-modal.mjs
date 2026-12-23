@@ -30,25 +30,26 @@ const machineDetailContent = fs.readFileSync(machineDetailViewPath, 'utf8');
 console.log('--- 1. Modal Integration in MachineDetailView ---');
 
 assert(
-  machineDetailContent.includes("import { MobileAssignPersonnelModal } from '../operations/MobileAssignPersonnelModal';"),
-  'MachineDetailView: Imports canonical MobileAssignPersonnelModal'
+  machineDetailContent.includes("import { AssignOperatorDrawer } from '../assignments/AssignOperatorDrawer';"),
+  'MachineDetailView: Imports canonical AssignOperatorDrawer'
 );
-console.log('  ✓ MachineDetailView imports canonical MobileAssignPersonnelModal');
+console.log('  ✓ MachineDetailView imports canonical AssignOperatorDrawer');
 
 assert(
-  !machineDetailContent.includes('<AssignOperatorToMachineModal'),
-  'MachineDetailView: Deprecated AssignOperatorToMachineModal completely replaced'
+  !machineDetailContent.includes('<AssignOperatorToMachineModal') &&
+  !machineDetailContent.includes('<MobileAssignPersonnelModal'),
+  'MachineDetailView: Legacy assign operator modals completely replaced'
 );
-console.log('  ✓ Deprecated AssignOperatorToMachineModal completely replaced');
+console.log('  ✓ Legacy assign operator modals completely replaced');
 
 assert(
-  machineDetailContent.includes('<MobileAssignPersonnelModal') &&
+  machineDetailContent.includes('<AssignOperatorDrawer') &&
   machineDetailContent.includes('visible={assignPersonnelModalVisible}') &&
   machineDetailContent.includes('initialMachineId={machine.id}') &&
   machineDetailContent.includes('userRole={userRole || undefined}'),
-  'MachineDetailView: Renders MobileAssignPersonnelModal with initialMachineId and userRole'
+  'MachineDetailView: Renders AssignOperatorDrawer with initialMachineId and userRole'
 );
-console.log('  ✓ MobileAssignPersonnelModal bound to machine.id and userRole');
+console.log('  ✓ AssignOperatorDrawer bound to machine.id and userRole');
 
 // 2. Check Trigger Points
 console.log('\n--- 2. Trigger Points in MachineDetailView ---');

@@ -17,6 +17,7 @@ This directory contains workspace-level customization rules for AI agents operat
 | [`post_change_5_stage_ui_qa.md`](./post_change_5_stage_ui_qa.md) | 5-Stage UI/UX QA | Risk-tiered post-change UI/UX, Browser, Visual, Android Emulator/Maestro, and Accessibility & UX audit (`pnpm qa:ui`) |
 | [`external_ui_component_theming.md`](./external_ui_component_theming.md) | External UI & MCPs | Tech-stack compatibility filter (`apps/web` + `apps/mobile`), connected MCPs/CLIs, and Geist theme normalization |
 | [`find_the_selected_component_workflow.md`](./find_the_selected_component_workflow.md) | "Find the selected" | Triggered workflow to search all matching MCPs/registries/CLIs, import reusable code, normalize Geist tokens, and reuse |
+| [`instabox_server_management.md`](./instabox_server_management.md) | InstaBox Ops | InstaBox MCP usage, approval gates for paid/production machines & public ports, snapshots, Next.js prod builds, Supabase credential security, health & log monitoring |
 
 ## Relationship to Monorepo Architecture
 

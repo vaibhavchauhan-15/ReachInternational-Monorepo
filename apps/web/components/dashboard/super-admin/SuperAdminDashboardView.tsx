@@ -206,7 +206,7 @@ export async function SuperAdminDashboardView({
 
           {/* Row 2: Business & People (6 + 6) */}
           <ChartCard
-            title="Top Clients by Running Hours"
+            title="Clients by Running Hours"
             total={byTf ? formatChartHours(topClientsTotalHours) : totalClients}
             totalUnit={byTf ? undefined : "Clients"}
             href="/clients"
@@ -232,6 +232,7 @@ export async function SuperAdminDashboardView({
               unit="h"
               secondaryLabel="machines"
               height={180}
+              scrollAriaLabel="Clients by running hours"
             />
           </ChartCard>
 

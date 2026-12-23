@@ -13,6 +13,14 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  const rawAuthHeader = req.headers.get('authorization') || req.headers.get('Authorization');
+  if (!rawAuthHeader || !rawAuthHeader.startsWith('Bearer ') || !rawAuthHeader.slice(7).trim()) {
+    return noCacheJson(
+      { error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
   try {
     const notifySecret = process.env.NOTIFY_SECRET;
     if (!notifySecret) {

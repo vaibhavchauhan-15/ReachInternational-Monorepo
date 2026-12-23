@@ -21,7 +21,7 @@ const DEFAULT_MANAGER_DASHBOARD: ManagerDashboardDTO = {
 
 export const getManagerDashboard = createGlobalDashboardLoader<ManagerDashboardDTO>({
   name: "getManagerDashboard",
-  cacheKey: "dashboard-manager-v2",
+  cacheKey: "dashboard-manager-v3",
   rpcName: "get_manager_dashboard",
   fallback: DEFAULT_MANAGER_DASHBOARD,
 });

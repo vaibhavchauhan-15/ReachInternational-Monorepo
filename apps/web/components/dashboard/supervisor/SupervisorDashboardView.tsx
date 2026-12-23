@@ -265,6 +265,7 @@ export async function SupervisorDashboardView({
               unit="h"
               secondaryLabel="entries"
               height={180}
+              scrollAriaLabel="Supervised machines by running hours"
             />
           </ChartCard>
 
@@ -284,6 +285,7 @@ export async function SupervisorDashboardView({
               unit="h"
               secondaryLabel="shifts"
               height={180}
+              scrollAriaLabel="Top team operators by hours"
             />
           </ChartCard>
 

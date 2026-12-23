@@ -7,8 +7,8 @@ This guide outlines every technical and operational step required to build, pack
 ## Pre-Flight Configuration Summary
 
 - **App Package Name**: `com.reachinternational.app`
-- **Current Release Version**: `1.6.0` (`runtimeVersion: "1.6.0"`)
-- **Android Version Code**: `30` (synced in `android/app/build.gradle`; managed remotely via EAS `appVersionSource: remote` + `autoIncrement: true`)
+- **Current Release Version**: `1.6.1` (`runtimeVersion: "1.6.1"`)
+- **Android Version Code**: `31` (synced in `android/app/build.gradle`; managed remotely via EAS `appVersionSource: remote` + `autoIncrement: true`)
 - **Build Target**: Android App Bundle (`.aab`)
 - **Android Target SDK**: API 36 (Android 15 / 16 compliant)
 - **Framework**: React Native 0.88.2 with Expo SDK 58
@@ -62,7 +62,7 @@ eas build --platform android --profile production
 1. Navigate to [Google Play Console](https://play.google.com/console).
 2. Click **Create app**.
 3. Fill in basic details:
-   - **App name**: `Reach International`
+   - **App name**: `Reach Ops`
    - **Default language**: `English (United States) - en-US`
    - **App or game**: `App`
    - **Free or paid**: `Free`
@@ -72,7 +72,7 @@ eas build --platform android --profile production
 Before you can publish releases, you must complete the mandatory checklist tasks in the console:
 
 - **Privacy Policy**:
-  - Paste: `https://www.reachinternational.co.in/privacy`
+  - Paste live HTTP `200` URL: `https://dashboard-reachinternational.vercel.app/privacy`
 - **App Access**:
   - Select *“All or some functionality in my app is restricted”*.
   - Add test credentials for Google Play review team:
@@ -92,7 +92,7 @@ Before you can publish releases, you must complete the mandatory checklist tasks
   - Select *“My app is not a publicly available COVID-19 contact tracing or status app”*.
 - **Data Safety**:
   - Follow the exact field-by-field answers in [PLAY_STORE_DATA_SAFETY.md](./PLAY_STORE_DATA_SAFETY.md).
-  - Paste Account Deletion URL: `https://www.reachinternational.co.in/account-deletion`.
+  - Paste Account Deletion URL (Live HTTP `200`): `https://dashboard-reachinternational.vercel.app/delete-account`.
 - **Government Apps**:
   - Select **No**.
 - **Financial Features**:
@@ -105,19 +105,19 @@ Before you can publish releases, you must complete the mandatory checklist tasks
 Navigate to **Grow → Store presence → Main store listing**:
 
 1. **Listing Details** (from [listing-details.json](../store-assets/listing-details.json)):
-   - **App name**: `Reach International`
-   - **Short description**: `Industrial machine fleet tracking, HMR logging, shifts & maintenance operations.` (80 chars)
+   - **App name**: `Reach Ops`
+   - **Short description**: `Manage industrial machine fleets, daily HMR logs, shifts & field maintenance.` (77 chars)
    - **Full description**: Copy from [listing-details.json](../store-assets/listing-details.json).
 
 2. **Graphics & Assets**:
    - **App icon**: Upload [app-icon-512x512.png](../store-assets/app-icon-512x512.png) (512×512 px).
-   - **Feature graphic**: Upload [feature-graphic-1024x500.png](../store-assets/feature-graphic-1024x500.png) (1024×500 px).
+   - **Feature graphic**: Provide a `1024×500` px RGB graphic at `apps/mobile/store-assets/feature-graphic-1024x500.png` before publishing (previous file was removed in commit `17ca4ba4`).
    - **Phone screenshots**: Upload at least 2 (recommended 5) screenshots following [SCREENSHOTS_SPEC.md](../store-assets/SCREENSHOTS_SPEC.md).
 
 3. **Store Settings**:
    - Category: **Business**
    - Contact email: `info@reachinternational.co.in`
-   - Website: `https://www.reachinternational.co.in`
+   - Website: `https://dashboard-reachinternational.vercel.app`
 
 ---
 
@@ -161,13 +161,13 @@ Alternatively, in Google Play Console: navigate to **Release → Production → 
 
 ## Phase 5: Over-the-Air (OTA) Updates & Routing Rules
 
-With `expo-updates` configured with `"runtimeVersion": "1.6.0"` (matching `version`), you can deliver immediate bug fixes, UI enhancements, and operational logic updates without resubmitting to Google Play.
+With `expo-updates` configured with `"runtimeVersion": "1.6.1"` (matching `version`), you can deliver immediate bug fixes, UI enhancements, and operational logic updates without resubmitting to Google Play.
 
 ### 1. Deterministic Routing Rules
 - **Binary Releases (Phase B — `deploy-android.yml`)**:
   - Native dependency changes (e.g. adding native modules)
   - Native Android permissions or manifest changes (`app.json`)
-  - App Version bumps (`1.5.0` → `1.6.0`)
+  - App Version bumps (`1.6.0` → `1.6.1`)
   - Triggered via `release/*` branches, commit message tag `[build]`, or manual dispatch.
 - **OTA Updates (Phase C — `publish-update.yml`)**:
   - React Native JS/TS logic, styling, UI components, bug fixes
@@ -178,5 +178,5 @@ With `expo-updates` configured with `"runtimeVersion": "1.6.0"` (matching `versi
 
 ### 2. Version Governance
 - **`versionCode` Ownership**: `autoIncrement: true` and `appVersionSource: remote` in `eas.json` mean EAS automatically increments and owns `versionCode` in the cloud. Do not manually manipulate `versionCode` in `app.json`.
-- **`runtimeVersion` Alignment**: Set to explicit version string `"1.6.0"` (matching `version`). In bare workflow projects with native code, Expo requires an explicit runtime version string rather than dynamic policy objects, guaranteeing full compatibility across Expo Go, local development, and EAS Update.
+- **`runtimeVersion` Alignment**: Set to explicit version string `"1.6.1"` (matching `version`). In bare workflow projects with native code, Expo requires an explicit runtime version string rather than dynamic policy objects, guaranteeing full compatibility across Expo Go, local development, and EAS Update.
 

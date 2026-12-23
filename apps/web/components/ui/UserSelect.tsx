@@ -2,7 +2,7 @@
 
 import { haptics } from "@/lib/haptics";
 
-import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
@@ -47,7 +47,10 @@ export interface UserSelectProps {
   allowAll?: boolean;
   allLabel?: string;
   compact?: boolean;
+  compactMetaRow?: boolean;
   roleFilter?: string[];
+  isLoading?: boolean;
+  onOpenChange?: (open: boolean) => void;
   error?: string;
   className?: string;
 }
@@ -104,24 +107,47 @@ export function UserSelect({
   allowAll = false,
   allLabel = "All Users",
   compact = false,
+  compactMetaRow = false,
   roleFilter,
+  isLoading = false,
+  onOpenChange,
   error,
   className = "",
 }: UserSelectProps) {
+const INITIAL_VISIBLE_USERS = 60;
+
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_USERS);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
+  const onOpenChangeRef = useRef(onOpenChange);
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
+  const wasOpenRef = useRef(false);
+
+  const setOpenState = useCallback((next: boolean) => {
+    setIsOpen(next);
+    if (!next) {
+      setVisibleLimit(INITIAL_VISIBLE_USERS);
+    }
+    if (wasOpenRef.current !== next) {
+      wasOpenRef.current = next;
+      onOpenChangeRef.current?.(next);
+    }
+  }, []);
+
   const { mounted, position, isPositioned, portalTarget, updatePosition } = useDynamicDropdownPosition({
     isOpen,
     triggerRef,
     popoverRef,
     onClose: () => {
-      setIsOpen(false);
+      setOpenState(false);
     },
     minWidth: 260,
     maxHeightCap: 320,
@@ -129,8 +155,9 @@ export function UserSelect({
 
   const isAllSelected = allowAll && (value === "all" || value === "");
 
-  // Optional role & strict status filtering (role=operator requires status=active)
+  // Optional role & strict status filtering (lazy: only computed when dropdown is open)
   const eligibleUsers = useMemo(() => {
+    if (!isOpen) return [];
     let filtered = users;
     const isOperatorFiltered = Boolean(roleFilter && roleFilter.includes("operator"));
     if (roleFilter && roleFilter.length > 0) {
@@ -142,18 +169,24 @@ export function UserSelect({
       }
       return !u.status || u.status === "active";
     });
-  }, [users, roleFilter]);
+  }, [users, roleFilter, isOpen]);
 
   const selectedUser = useMemo(() => {
-    if (isAllSelected) return null;
+    if (isAllSelected || !value) return null;
     return eligibleUsers.find((u) => u.id === value) || users.find((u) => u.id === value) || null;
   }, [eligibleUsers, users, value, isAllSelected]);
 
-  // Search filter matching full name, role, emp ID, email, phone, city (multi-token + digit normalized)
+  // Search filter matching full name, role, emp ID, email, phone, city (lazy: only when open)
   const filteredUsers = useMemo(() => {
+    if (!isOpen) return [];
     if (!searchQuery.trim()) return eligibleUsers;
     return filterItemsBySearch(eligibleUsers, searchQuery, extractUserOptionFields);
-  }, [eligibleUsers, searchQuery]);
+  }, [eligibleUsers, searchQuery, isOpen]);
+
+  const visibleUsers = useMemo(() => {
+    if (filteredUsers.length <= visibleLimit) return filteredUsers;
+    return filteredUsers.slice(0, visibleLimit);
+  }, [filteredUsers, visibleLimit]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
@@ -162,7 +195,7 @@ export function UserSelect({
     if (nextState) {
       updatePosition();
     }
-    setIsOpen(nextState);
+    setOpenState(nextState);
     if (nextState) {
       // Only autofocus search input on desktop viewports to prevent the mobile virtual keyboard from obscuring options
       if (typeof window !== "undefined" && window.innerWidth >= 640) {
@@ -173,13 +206,18 @@ export function UserSelect({
 
   const handleSelect = (userId: string) => {
     haptics.select();
+    const activeEl =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    if (activeEl && popoverRef.current?.contains(activeEl)) {
+      activeEl.blur();
+    }
     if (userId === "all") {
       onChange("all", null);
     } else {
       const target = users.find((u) => u.id === userId) || null;
       onChange(userId, target);
     }
-    setIsOpen(false);
+    setOpenState(false);
     setSearchQuery("");
   };
 
@@ -193,7 +231,7 @@ export function UserSelect({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (e.key === "Escape") {
-      setIsOpen(false);
+      setOpenState(false);
       setSearchQuery("");
     }
   };
@@ -246,6 +284,36 @@ export function UserSelect({
               </span>
             </span>
           ) : selectedUser ? (
+            compactMetaRow ? (
+              <span className="flex items-center gap-1.5 truncate min-w-0 text-xs">
+                <span className="truncate font-medium text-[var(--color-ink)]">
+                  {userDisplayName}
+                </span>
+                {(selectedUser.employee_id || selectedUser.emp_id) && (
+                  <>
+                    <span className="text-[var(--color-mute)] shrink-0">·</span>
+                    <span className="font-mono text-[11px] text-[var(--color-mute)] shrink-0">
+                      {formatEmployeeId(selectedUser.employee_id || selectedUser.emp_id || selectedUser.id)}
+                    </span>
+                  </>
+                )}
+                {selectedUser.badge && (
+                  <>
+                    <span className="text-[var(--color-mute)] shrink-0">·</span>
+                    <span
+                      title={selectedUser.badgeTitle || selectedUser.badge}
+                      className={`font-mono text-[11px] font-semibold shrink-0 ${
+                        selectedUser.badgeVariant === "warning"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-[var(--color-mute)]"
+                      }`}
+                    >
+                      {selectedUser.badge}
+                    </span>
+                  </>
+                )}
+              </span>
+            ) : (
             <div className="flex items-center gap-1.5 truncate min-w-0">
               <span className="truncate text-xs font-medium text-[var(--color-ink)]">
                 {userDisplayName}
@@ -270,6 +338,7 @@ export function UserSelect({
                 </span>
               )}
             </div>
+            )
           ) : (
             <span className="text-[var(--color-mute)] font-normal truncate">{placeholder}</span>
           )}
@@ -358,7 +427,10 @@ export function UserSelect({
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setVisibleLimit(INITIAL_VISIBLE_USERS);
+                  }}
                   placeholder="Search by name, ID, role..."
                   className="w-full bg-transparent text-base sm:text-xs text-[var(--color-ink)] focus:outline-none placeholder:text-[var(--color-mute)] py-1"
                 />
@@ -400,7 +472,13 @@ export function UserSelect({
                   </button>
                 )}
 
-                {filteredUsers.length === 0 ? (
+                {isLoading && filteredUsers.length === 0 ? (
+                  <div className="p-2 space-y-1.5" aria-busy="true" aria-label="Loading operators">
+                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
+                  </div>
+                ) : filteredUsers.length === 0 ? (
                   <div className="py-5 px-3 text-center text-xs text-[var(--color-mute)] space-y-1.5">
                     <p>
                       {searchQuery.trim()
@@ -418,7 +496,8 @@ export function UserSelect({
                     )}
                   </div>
                 ) : (
-                  filteredUsers.map((u) => {
+                  <>
+                    {visibleUsers.map((u) => {
                     const isSelected = u.id === value;
                     const isDisabled = Boolean(u.disabled);
                     const name = u.full_name || u.name || "User";
@@ -437,42 +516,77 @@ export function UserSelect({
                         }`}
                       >
                         <div className="min-w-0 pr-2 flex-1">
-                          <div className="flex items-center gap-1.5 truncate">
-                            <span className="text-xs font-medium text-[var(--color-ink)] truncate">{name}</span>
-                            <span className="px-1 py-0.2 rounded text-[9px] font-mono font-medium text-[var(--color-mute)] bg-[var(--color-canvas)] border border-neutral-200 dark:border-neutral-800 shrink-0 leading-tight">
-                              {u.employee_id ? formatEmployeeId(u.employee_id) : (u.emp_id ? formatEmployeeId(u.emp_id) : "EMP-001")}
-                            </span>
-                            {u.badge && (
-                              <span
-                                title={u.badgeTitle || u.badge}
-                                className={`px-1 py-0.2 rounded text-[9px] font-mono font-medium shrink-0 border leading-tight ${
-                                  u.badgeVariant === "info"
-                                    ? "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
-                                    : u.badgeVariant === "warning"
-                                    ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
-                                    : "bg-zinc-100 dark:bg-zinc-800 text-[var(--color-mute)] border-[var(--color-hairline)]"
-                                }`}
-                              >
-                                {u.badge}
-                              </span>
-                            )}
-                          </div>
-                          {u.subtitle && (
+                          {compactMetaRow ? (
                             <div
-                              className={`text-[10px] truncate mt-0.5 flex items-center gap-1 ${
-                                u.disabled
-                                  ? "text-amber-600 dark:text-amber-400 font-medium"
-                                  : "text-[var(--color-mute)]"
-                              }`}
+                              className="flex items-center gap-1.5 truncate min-w-0"
+                              title={u.badgeTitle || u.disabledReason || undefined}
                             >
-                              <Clock className="h-2.5 w-2.5 shrink-0 text-sky-500" />
-                              <span className="truncate">{u.subtitle}</span>
+                              <span className="text-xs font-medium text-[var(--color-ink)] truncate">
+                                {name}
+                              </span>
+                              {(u.employee_id || u.emp_id) && (
+                                <>
+                                  <span className="text-[var(--color-mute)] shrink-0">·</span>
+                                  <span className="font-mono text-[11px] text-[var(--color-mute)] shrink-0">
+                                    {formatEmployeeId(u.employee_id || u.emp_id)}
+                                  </span>
+                                </>
+                              )}
+                              {u.badge && (
+                                <>
+                                  <span className="text-[var(--color-mute)] shrink-0">·</span>
+                                  <span
+                                    className={`font-mono text-[11px] font-semibold shrink-0 ${
+                                      u.disabled || u.badgeVariant === "warning"
+                                        ? "text-amber-600 dark:text-amber-400"
+                                        : "text-[var(--color-mute)]"
+                                    }`}
+                                  >
+                                    {u.badge}
+                                  </span>
+                                </>
+                              )}
                             </div>
-                          )}
-                          {u.disabledReason && !u.subtitle?.includes(u.disabledReason) && (
-                            <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium truncate mt-0.5">
-                              {u.disabledReason}
-                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-1.5 truncate">
+                                <span className="text-xs font-medium text-[var(--color-ink)] truncate">{name}</span>
+                                <span className="px-1 py-0.2 rounded text-[9px] font-mono font-medium text-[var(--color-mute)] bg-[var(--color-canvas)] border border-neutral-200 dark:border-neutral-800 shrink-0 leading-tight">
+                                  {u.employee_id ? formatEmployeeId(u.employee_id) : (u.emp_id ? formatEmployeeId(u.emp_id) : "EMP-001")}
+                                </span>
+                                {u.badge && (
+                                  <span
+                                    title={u.badgeTitle || u.badge}
+                                    className={`px-1 py-0.2 rounded text-[9px] font-mono font-medium shrink-0 border leading-tight ${
+                                      u.badgeVariant === "info"
+                                        ? "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                                        : u.badgeVariant === "warning"
+                                        ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                                        : "bg-zinc-100 dark:bg-zinc-800 text-[var(--color-mute)] border-[var(--color-hairline)]"
+                                    }`}
+                                  >
+                                    {u.badge}
+                                  </span>
+                                )}
+                              </div>
+                              {u.subtitle && (
+                                <div
+                                  className={`text-[10px] truncate mt-0.5 flex items-center gap-1 ${
+                                    u.disabled
+                                      ? "text-amber-600 dark:text-amber-400 font-medium"
+                                      : "text-[var(--color-mute)]"
+                                  }`}
+                                >
+                                  <Clock className="h-2.5 w-2.5 shrink-0 text-sky-500" />
+                                  <span className="truncate">{u.subtitle}</span>
+                                </div>
+                              )}
+                              {u.disabledReason && !u.subtitle?.includes(u.disabledReason) && (
+                                <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium truncate mt-0.5">
+                                  {u.disabledReason}
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                         {isSelected && (
@@ -480,7 +594,17 @@ export function UserSelect({
                         )}
                       </button>
                     );
-                  })
+                  })}
+                    {filteredUsers.length > visibleUsers.length && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((prev) => prev + INITIAL_VISIBLE_USERS)}
+                        className="w-full py-2 px-2.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-[var(--color-canvas)] rounded-lg text-center transition-colors cursor-pointer touch-manipulation"
+                      >
+                        Show more operators ({filteredUsers.length - visibleUsers.length} remaining)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </motion.div>

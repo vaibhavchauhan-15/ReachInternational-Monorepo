@@ -1,5 +1,5 @@
-What's New in Reach Ops v1.6.0:
-• Live Analytics: Role dashboards with interactive 1D, Week, Month & Year charts plus a streamlined operator shift view.
-• New Modules: Audit Trail, Hiring & Applications, Quote Requests (RFQ), and Equipment Catalogue on mobile.
-• Speed & Polish: Instant navigation, collapsible scroll bars, smooth theme transitions, & direct push alert routing.
-• Security & Uploads: KeyStore-encrypted drafts, clean sign-out wipe, & improved document/resume uploads.
+What's New in Reach Ops v1.6.1:
+• Smoother Navigation: Crisp directional transitions across Operations, Machine Details, Audits, Logs & Notifications.
+• Expanded Client Chart: Scrollable Clients by Running Hours chart now surfaces every active client on dashboards.
+• Android Polish & Fixes: Refined segmented toggles and time inputs, plus stability fixes to prevent screen freezes.
+• Faster Updates & Privacy: Enabled Android OTA patch delivery and removed unused microphone permission.

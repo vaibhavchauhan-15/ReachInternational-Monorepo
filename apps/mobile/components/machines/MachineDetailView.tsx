@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
 import { useRouter } from 'expo-router';
 import {
   View,
@@ -12,7 +12,13 @@ import {
   Modal,
   Dimensions,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import * as Clipboard from 'expo-clipboard';
 import { AppModal } from '../ui/AppModal';
 import { Pressable } from '../ui/touch/Pressable';
@@ -32,6 +38,9 @@ import {
   FilterCategoryCard,
   FilterOptionGroup,
   EmptyState,
+  MotionTabGroup,
+  MotionTabPane,
+  TAB_PILL_SPRING,
   type ActiveFilterChip,
   type FilterOption,
 } from '../ui';
@@ -87,7 +96,7 @@ import {
 } from '../ui/icon';
 import { MachineModal } from './MachineModal';
 import { DeleteMachineDialog } from './DeleteMachineDialog';
-import { MobileAssignPersonnelModal } from '../operations/MobileAssignPersonnelModal';
+import { AssignOperatorDrawer } from '../assignments/AssignOperatorDrawer';
 import { MachineHMRSkeleton } from './MachineHMRSkeleton';
 import { MachineAuditSkeleton } from './MachineAuditSkeleton';
 
@@ -387,10 +396,20 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
 
   // Active Tab: 'overview' (Basic Info), 'running_hours' (Running Logs), or 'audit_trail' (Audit Trail)
   const [activeTab, setActiveTab] = useState<'overview' | 'running_hours' | 'audit_trail'>(initialTab || 'overview');
+  const [visitedTabs, setVisitedTabs] = useState<{
+    overview: boolean;
+    running_hours: boolean;
+    audit_trail: boolean;
+  }>(() => ({
+    overview: (initialTab || 'overview') === 'overview',
+    running_hours: initialTab === 'running_hours',
+    audit_trail: initialTab === 'audit_trail',
+  }));
 
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
+      setVisitedTabs((prev) => (prev[initialTab] ? prev : { ...prev, [initialTab]: true }));
     }
   }, [initialTab]);
 
@@ -442,10 +461,64 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
     return '#10b981';
   }, [machine.health_status, machine.status]);
 
-  const handleTabChange = useCallback((val: string) => {
-    chrome.reset();
-    setActiveTab(val as 'overview' | 'running_hours' | 'audit_trail');
-  }, [chrome]);
+  const pillX = useSharedValue(0);
+  const pillW = useSharedValue(0);
+  const pillVisible = useSharedValue(0);
+  const tabLayoutsRef = useRef<Record<number, { x: number; width: number }>>({});
+  const lastTargetPillRef = useRef<{ x: number; width: number } | null>(null);
+  const lastPillSpringAtRef = useRef(0);
+  const hasInitializedTabPillRef = useRef(false);
+  const [tabPillReady, setTabPillReady] = useState(false);
+
+  const animatedTabPillStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      opacity: pillVisible.value,
+      width: pillW.value,
+      transform: [{ translateX: pillX.value }],
+    };
+  });
+
+  const applyTabPillTarget = useCallback(
+    (idx: number, animate: boolean) => {
+      const layout = tabLayoutsRef.current[idx];
+      if (!layout || layout.width <= 0) return;
+
+      const prevTarget = lastTargetPillRef.current;
+      if (
+        hasInitializedTabPillRef.current &&
+        prevTarget &&
+        Math.abs(prevTarget.x - layout.x) < 0.5 &&
+        Math.abs(prevTarget.width - layout.width) < 0.5
+      ) {
+        return;
+      }
+
+      lastTargetPillRef.current = { x: layout.x, width: layout.width };
+
+      const springCfg = {
+        ...TAB_PILL_SPRING,
+        reduceMotion: ReduceMotion.System,
+      };
+
+      if (!animate || !hasInitializedTabPillRef.current) {
+        cancelAnimation(pillX);
+        cancelAnimation(pillW);
+        hasInitializedTabPillRef.current = true;
+        pillX.value = layout.x;
+        pillW.value = layout.width;
+        pillVisible.value = 1;
+        setTabPillReady(true);
+        return;
+      }
+
+      lastPillSpringAtRef.current = Date.now();
+      pillX.value = withSpring(layout.x, springCfg);
+      pillW.value = withSpring(layout.width, springCfg);
+      pillVisible.value = 1;
+    },
+    [pillVisible, pillW, pillX]
+  );
 
   const segmentedTabItems = useMemo(
     () => [
@@ -470,6 +543,50 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
     [hasLoadedLogs, hourLogs, canViewAudit, hasLoadedAudit, auditLogs]
   );
   const tabItems = segmentedTabItems;
+
+  const activeTabIndex = useMemo(() => {
+    const idx = tabItems.findIndex((item) => item.id === activeTab);
+    return idx >= 0 ? idx : 0;
+  }, [activeTab, tabItems]);
+
+  const handleTabOptionLayout = useCallback(
+    (idx: number, x: number, layoutWidth: number) => {
+      if (layoutWidth <= 0) return;
+      const prev = tabLayoutsRef.current[idx];
+      if (prev && Math.abs(prev.x - x) < 0.5 && Math.abs(prev.width - layoutWidth) < 0.5) {
+        return;
+      }
+      tabLayoutsRef.current[idx] = { x, width: layoutWidth };
+      if (idx === activeTabIndex) {
+        const shouldAnimateResize =
+          hasInitializedTabPillRef.current && Date.now() - lastPillSpringAtRef.current < 320;
+        applyTabPillTarget(idx, shouldAnimateResize);
+      }
+    },
+    [activeTabIndex, applyTabPillTarget]
+  );
+
+  useEffect(() => {
+    if (hasInitializedTabPillRef.current) {
+      applyTabPillTarget(activeTabIndex, true);
+    }
+  }, [activeTabIndex, applyTabPillTarget]);
+
+  const handleTabChange = useCallback(
+    (val: string) => {
+      const nextTab = val as 'overview' | 'running_hours' | 'audit_trail';
+      chrome.reset();
+      const nextIdx = tabItems.findIndex((item) => item.id === nextTab);
+      if (nextIdx >= 0) {
+        applyTabPillTarget(nextIdx, true);
+      }
+      startTransition(() => {
+        setActiveTab(nextTab);
+        setVisitedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+      });
+    },
+    [applyTabPillTarget, chrome, tabItems]
+  );
 
   // Logs Filter / Sort State
   const [logSearch, setLogSearch] = useState('');
@@ -758,7 +875,7 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
     } finally {
       setIsLoadingAudit(false);
     }
-  }, [machine.id, machine.machine_id]);
+  }, [canViewAudit, machine.id, machine.machine_id]);
 
   useEffect(() => {
     if (activeTab === 'audit_trail' && !hasLoadedAudit && !isLoadingAudit) {
@@ -1556,7 +1673,7 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
             </View>
           </View>
 
-          {/* REUSABLE TAB BUTTON BAR (Replaces broken ToggleSwitch) */}
+          {/* REUSABLE TAB BUTTON BAR (UI-Thread Sliding Pill Indicator) */}
           <View
             style={[
               styles.tabButtonBar,
@@ -1566,84 +1683,112 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
               },
             ]}
           >
-            {tabItems.map((tab) => {
-              const isActive = activeTab === tab.id;
-              const IconComp = tab.icon;
-              return (
-                <Pressable
-                  key={tab.id}
-                  variant="segmentedOption"
-                  haptic="select"
-                  hitSlopToMin48
-                  onPress={() => {
-                    handleTabChange(tab.id);
-                  }}
-                  style={[
-                    styles.tabButton,
-                    isActive
-                      ? [
-                          styles.tabButtonActive,
-                          {
-                            backgroundColor: isDark ? '#262626' : '#ffffff',
-                            borderColor: isDark ? '#383838' : '#e2e2e4',
-                          },
-                        ]
-                      : styles.tabButtonInactive,
-                  ]}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`${tab.label} tab`}
-                >
-                  <IconComp
-                    size={14}
-                    color={isActive ? (isDark ? '#38bdf8' : '#0284c7') : theme.colors.mute}
-                  />
-                  <Text
-                    variant="caption"
-                    weight={isActive ? 'bold' : 'medium'}
-                    style={{
-                      color: isActive ? theme.colors.ink : theme.colors.mute,
+            <View style={styles.tabButtonTrack}>
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.tabSlidingPill,
+                  {
+                    backgroundColor: isDark ? '#262626' : '#ffffff',
+                    borderColor: isDark ? '#383838' : '#e2e2e4',
+                  },
+                  animatedTabPillStyle,
+                ]}
+              />
+              {tabItems.map((tab, idx) => {
+                const isActive = activeTab === tab.id;
+                const IconComp = tab.icon;
+                return (
+                  <View
+                    key={tab.id}
+                    style={styles.tabOptionBtn}
+                    onLayout={(e) => {
+                      const { x, width: optionWidth } = e.nativeEvent.layout;
+                      handleTabOptionLayout(idx, x, optionWidth);
                     }}
                   >
-                    {tab.label}
-                  </Text>
-                  {tab.count !== undefined && tab.count > 0 && (
-                    <View
+                    <Pressable
+                      variant="segmentedOption"
+                      haptic="select"
+                      hitSlopToMin48
+                      pressScale={isActive ? 1 : undefined}
+                      onPress={() => {
+                        handleTabChange(tab.id);
+                      }}
                       style={[
-                        styles.tabCountPill,
-                        {
-                          backgroundColor: isActive
-                            ? (isDark ? '#38bdf825' : '#0284c718')
-                            : (isDark ? '#1f1f1f' : '#e4e4e7'),
-                        },
+                        styles.tabButton,
+                        !tabPillReady && isActive
+                          ? [
+                              styles.tabButtonActive,
+                              {
+                                backgroundColor: isDark ? '#262626' : '#ffffff',
+                                borderColor: isDark ? '#383838' : '#e2e2e4',
+                              },
+                            ]
+                          : styles.tabButtonInactive,
                       ]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isActive }}
+                      accessibilityLabel={`${tab.label} tab`}
                     >
+                      <IconComp
+                        size={14}
+                        color={isActive ? (isDark ? '#38bdf8' : '#0284c7') : theme.colors.mute}
+                      />
                       <Text
-                        variant="micro"
-                        weight="bold"
+                        variant="caption"
+                        weight={isActive ? 'bold' : 'medium'}
                         style={{
-                          color: isActive
-                            ? (isDark ? '#38bdf8' : '#0284c7')
-                            : theme.colors.mute,
+                          color: isActive ? theme.colors.ink : theme.colors.mute,
                         }}
                       >
-                        {tab.count}
+                        {tab.label}
                       </Text>
-                    </View>
-                  )}
-                </Pressable>
-              );
-            })}
+                      {tab.count !== undefined && tab.count > 0 && (
+                        <View
+                          style={[
+                            styles.tabCountPill,
+                            {
+                              backgroundColor: isActive
+                                ? (isDark ? '#38bdf825' : '#0284c718')
+                                : (isDark ? '#1f1f1f' : '#e4e4e7'),
+                            },
+                          ]}
+                        >
+                          <Text
+                            variant="micro"
+                            weight="bold"
+                            style={{
+                              color: isActive
+                                ? (isDark ? '#38bdf8' : '#0284c7')
+                                : theme.colors.mute,
+                            }}
+                          >
+                            {tab.count}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
           </View>
         </View>
 
-        {/* TAB 1: BASIC INFO, PERSONNEL & CLIENT DETAILS */}
-        {activeTab === 'overview' && (
-          <Animated.View
-            key="tab_overview"
-            entering={FadeIn.duration(200)}
-            style={styles.tabContentArea}
-          >
+        {/* SMOOTH DIRECTIONAL TAB TRANSITION STAGE */}
+        <View style={styles.tabContentStage}>
+          <MotionTabGroup activeIndex={activeTabIndex}>
+          {/* TAB 1: BASIC INFO, PERSONNEL & CLIENT DETAILS */}
+          {visitedTabs.overview && (
+            <MotionTabPane
+              key="tab_overview"
+              mode="flow"
+              active={activeTab === 'overview'}
+              index={0}
+              activeIndex={activeTabIndex}
+              style={styles.tabContentArea}
+            >
             {/* 1. Basic Info Specs Grid Card */}
             <View
               style={[
@@ -2386,16 +2531,19 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                 />
               )}
             </View>
-          </Animated.View>
-        )}
+          </MotionTabPane>
+          )}
 
-        {/* TAB 2: RUNNING LOGS (Hours Meter Logs) */}
-        {activeTab === 'running_hours' && (
-          <Animated.View
-            key="tab_running_hours"
-            entering={FadeIn.duration(200)}
-            style={styles.tabContentArea}
-          >
+          {/* TAB 2: RUNNING LOGS (Hours Meter Logs) */}
+          {visitedTabs.running_hours && (
+            <MotionTabPane
+              key="tab_running_hours"
+              mode="flow"
+              active={activeTab === 'running_hours'}
+              index={1}
+              activeIndex={activeTabIndex}
+              style={styles.tabContentArea}
+            >
             <View
               style={[
                 styles.contentCard,
@@ -2530,16 +2678,19 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                 </View>
               )}
             </View>
-          </Animated.View>
-        )}
+          </MotionTabPane>
+          )}
 
-        {/* TAB 3: AUDIT TRAIL */}
-        {activeTab === 'audit_trail' && canViewAudit && (
-          <Animated.View
-            key="tab_audit_trail"
-            entering={FadeIn.duration(200)}
-            style={styles.tabContentArea}
-          >
+          {/* TAB 3: AUDIT TRAIL */}
+          {canViewAudit && visitedTabs.audit_trail && (
+            <MotionTabPane
+              key="tab_audit_trail"
+              mode="flow"
+              active={activeTab === 'audit_trail'}
+              index={2}
+              activeIndex={activeTabIndex}
+              style={styles.tabContentArea}
+            >
             <View
               style={[
                 styles.contentCard,
@@ -3160,8 +3311,10 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
                 </View>
               )}
             </View>
-          </Animated.View>
-        )}
+          </MotionTabPane>
+          )}
+          </MotionTabGroup>
+        </View>
       </ScrollView>
 
       {/* Complete Audit Log Details Modal (Mobile Bottom-Sheet / Dialog) */}
@@ -3562,8 +3715,8 @@ export const MachineDetailView: React.FC<MachineDetailViewProps> = ({
         description={`Serial No: ${machine.serial_number || 'N/A'} • Status: ${machine.health_status || 'Active'} • Operational Fleet Asset`}
       />
 
-      {/* Assign Personnel Modal */}
-      <MobileAssignPersonnelModal
+      {/* Assign Operator Drawer */}
+      <AssignOperatorDrawer
         visible={assignPersonnelModalVisible}
         onClose={() => setAssignPersonnelModalVisible(false)}
         initialMachineId={machine.id}
@@ -3762,8 +3915,36 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
     padding: 3,
-    gap: 4,
     width: '100%',
+  },
+  tabButtonTrack: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    position: 'relative',
+    flex: 1,
+    gap: 4,
+  },
+  tabSlidingPill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    zIndex: 0,
+    // Omit Android `elevation` so text/icons/badges stay rendered above the sliding pill
+    ...Platform.select({
+      web: {
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+      },
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
+        shadowRadius: 2,
+      },
+      default: {},
+    }),
   },
   tabButton: {
     flex: 1,
@@ -3780,6 +3961,7 @@ const styles = StyleSheet.create({
   },
   tabOptionBtn: {
     flex: 1,
+    zIndex: 1,
   },
   tabButtonActive: {
     borderWidth: 1,
@@ -3787,16 +3969,21 @@ const styles = StyleSheet.create({
       web: {
         boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
       },
-      default: {
+      ios: {
         shadowColor: '#000000',
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.08,
         shadowRadius: 2,
-        elevation: 2,
       },
+      default: {},
     }),
   },
   tabButtonInactive: {},
+  tabContentStage: {
+    overflow: 'hidden',
+    position: 'relative',
+    width: '100%',
+  },
   tabCountPill: {
     paddingHorizontal: 6,
     paddingVertical: 1.5,

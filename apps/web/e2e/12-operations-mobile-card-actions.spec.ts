@@ -1,0 +1,428 @@
+import fs from "node:fs";
+import path from "node:path";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { createAuthenticatedContext, hasDevAdminCredentials } from "./helpers/auth";
+import {
+  attachErrorMonitors,
+  assertThemeApplied,
+  assertVisualIntegrity,
+} from "./helpers/viewports";
+
+const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const CAPTURE_SCREENSHOTS = process.env.QA_CAPTURE_SCREENSHOTS === "1";
+const SCREENSHOT_DIR = path.resolve(__dirname, "../../../reports/ui-qa-screenshots");
+
+async function dismissCookieBannerIfPresent(page: Page) {
+  const rejectCookies = page.getByRole("button", { name: /reject all/i });
+  if (await rejectCookies.isVisible({ timeout: 1200 }).catch(() => false)) {
+    await rejectCookies.click();
+  }
+}
+
+async function runAxeAudit(page: Page, label: string, scopeSelector?: string) {
+  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  if (scopeSelector) {
+    builder = builder.include(scopeSelector);
+  }
+  const results = await builder.analyze();
+  const severe = results.violations.filter(
+    (v) => v.impact === "critical" || v.impact === "serious"
+  );
+  if (severe.length > 0) {
+    const summary = severe
+      .map(
+        (v) =>
+          `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} node(s)) -> ${v.nodes
+            .slice(0, 3)
+            .map((n) => n.target.join(" "))
+            .join(", ")}`
+      )
+      .join("\n");
+    expect(severe, `WCAG critical/serious violations on ${label}:\n${summary}`).toEqual([]);
+  }
+}
+
+/**
+ * Verifies the redesigned screenshot-matched header & button invariants:
+ * - Status badge sits at the top right (strictly right of title, left of close button)
+ * - Info card displays `Shift`, `Client` (never `Asset ID`), and `Equipment`
+ * - `Cancel` button is a solid red button (never ghost/transparent)
+ * - Primary CTA is a solid blue button
+ */
+async function assertDrawerVisualContract(container: Locator, label: string, options: { expectCloseBtn: boolean }) {
+  await expect(container.getByText(/^shift$/i).first()).toBeVisible();
+  await expect(container.getByText(/^client$/i).first()).toBeVisible();
+  await expect(container.getByText(/^equipment$/i).first()).toBeVisible();
+  await expect(container).not.toContainText(/asset id/i);
+
+  const badge = container.locator(".badge-base").first();
+  const titleEl = container.locator("h4").first();
+  await expect(badge).toBeVisible();
+  await expect(titleEl).toBeVisible();
+
+  const [badgeBox, titleBox, containerBox] = await Promise.all([
+    badge.boundingBox(),
+    titleEl.boundingBox(),
+    container.boundingBox(),
+  ]);
+  expect(badgeBox, `${label}: badge box`).not.toBeNull();
+  expect(titleBox, `${label}: title box`).not.toBeNull();
+  expect(containerBox, `${label}: container box`).not.toBeNull();
+  if (badgeBox && titleBox && containerBox) {
+    expect(
+      badgeBox.x,
+      `${label}: status badge must sit at the top right (right of title)`
+    ).toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 2);
+    expect(
+      badgeBox.y - containerBox.y,
+      `${label}: status badge must sit near the top header row`
+    ).toBeLessThanOrEqual(72);
+    expect(
+      badgeBox.x + badgeBox.width,
+      `${label}: status badge must stay inside drawer bounds`
+    ).toBeLessThanOrEqual(containerBox.x + containerBox.width + 1);
+  }
+
+  if (options.expectCloseBtn) {
+    const closeBtn = container.getByRole("button", { name: /close actions/i });
+    const closeBox = await closeBtn.boundingBox();
+    if (badgeBox && closeBox) {
+      expect(
+        badgeBox.x + badgeBox.width,
+        `${label}: status badge must sit left of the close button`
+      ).toBeLessThanOrEqual(closeBox.x + 12);
+    }
+  }
+
+  const cancelBtn = container.getByRole("button", { name: /^cancel$/i });
+  await expect(cancelBtn).toBeVisible();
+  const cancelStyle = await cancelBtn.evaluate((el) => {
+    const cs = window.getComputedStyle(el);
+    const toRgba = (raw: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return { raw, r: 0, g: 0, b: 0, a: 0 };
+      ctx.fillStyle = raw;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, aByte] = ctx.getImageData(0, 0, 1, 1).data;
+      return { raw, r, g, b, a: aByte / 255 };
+    };
+    return {
+      bg: toRgba(cs.backgroundColor),
+      fg: toRgba(cs.color),
+      borderWidth: parseFloat(cs.borderTopWidth) || 0,
+    };
+  });
+  expect(cancelStyle.bg.a, `${label}: Cancel button must have tinted background (got ${cancelStyle.bg.raw})`).toBeGreaterThan(0.1);
+  expect(cancelStyle.borderWidth, `${label}: Cancel button must have hairline tinted border`).toBeGreaterThanOrEqual(1);
+  expect(cancelStyle.fg.r, `${label}: Cancel button text must be rose/red-shaded (got ${cancelStyle.fg.raw})`).toBeGreaterThan(cancelStyle.fg.b + 20);
+  expect(cancelStyle.bg.r, `${label}: Cancel button surface must be soft red-shaded (got ${cancelStyle.bg.raw})`).toBeGreaterThanOrEqual(cancelStyle.bg.g);
+}
+
+test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Parity", () => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`assigned & unassigned drawers at 440x956 match screenshot UI, use lightweight non-blur scrim, red Cancel & top-right badge (${theme})`, async ({
+      browser,
+    }) => {
+      test.skip(
+        !hasDevAdminCredentials(),
+        "Dev Supabase credentials missing; skipping authenticated /operations mobile E2E."
+      );
+
+      const context = await createAuthenticatedContext(browser, "super_admin", {
+        viewport: { width: 440, height: 956 },
+        theme,
+      });
+      const page = await context.newPage();
+      const monitor = attachErrorMonitors(page);
+
+      try {
+        await page.goto("/operations", { waitUntil: "domcontentloaded" });
+        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+        await dismissCookieBannerIfPresent(page);
+        await assertThemeApplied(page, theme, `/operations @ 440x956 (${theme})`);
+
+        // Locate assigned mobile shift cards
+        const assignedMoreBtns = page.locator(
+          '.block.lg\\:hidden button[aria-label^="More actions for "]:not([aria-label*="Unassigned Machine"]):not([aria-label*="Breakdown Machine"]):not([aria-label*="Under Maintenance"])'
+        );
+        await expect(assignedMoreBtns.first()).toBeVisible({ timeout: 15_000 });
+        expect(await assignedMoreBtns.count()).toBeGreaterThan(0);
+
+        const firstMoreBtn = assignedMoreBtns.first();
+        const firstCard = firstMoreBtn.locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+        await firstCard.scrollIntoViewIfNeeded();
+
+        // 1. Trigger >= 44x44px, strictly right of status badge, no bottom action buttons
+        const [moreBox, badgeBox, cardBox] = await Promise.all([
+          firstMoreBtn.boundingBox(),
+          firstCard.locator(".badge-base").first().boundingBox(),
+          firstCard.boundingBox(),
+        ]);
+        expect(moreBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+        expect(moreBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+        if (moreBox && badgeBox && cardBox) {
+          expect(moreBox.x).toBeGreaterThanOrEqual(badgeBox.x + badgeBox.width - 1);
+          expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+        }
+        await expect(firstCard.getByRole("button", { name: /^enter shift$|^edit shift$|^add shift$|^edit entry$/i })).toHaveCount(0);
+        await expect(firstCard.getByRole("button", { name: /^call /i })).toHaveCount(0);
+        await expect(firstCard.getByRole("button", { name: /whatsapp/i })).toHaveCount(0);
+
+        // 2. Operator name truncation threshold invariant (<= 20 chars)
+        const cardNameCheck = await page.evaluate(() => {
+          const triggers = Array.from(
+            document.querySelectorAll('.block.lg\\:hidden button[aria-label^="More actions for "]')
+          );
+          const issues: string[] = [];
+          for (const btn of triggers) {
+            const card = btn.closest(".rounded-xl");
+            if (!card) continue;
+            const titleEl = card.querySelector("[title]");
+            if (!titleEl) continue;
+            const fullName = titleEl.getAttribute("title")?.trim() || "";
+            const shownName = (titleEl.textContent || "").trim();
+            if (shownName.length > 20) {
+              issues.push(`Name exceeded 20 chars: "${shownName}"`);
+            }
+            if (fullName.replace(/\s+/g, " ").length > 20 && !shownName.endsWith("...")) {
+              issues.push(`Long name "${fullName}" rendered as "${shownName}" without "..."`);
+            }
+          }
+          return { checked: triggers.length, issues };
+        });
+        expect(cardNameCheck.checked).toBeGreaterThan(0);
+        expect(cardNameCheck.issues, cardNameCheck.issues.join("\n")).toEqual([]);
+
+        // 3. Open assigned Bottom Sheet drawer
+        const cardSerialMatch = (await firstCard.textContent())?.match(/\(SN:\s*([^)]+)\)/i);
+        const expectedSerial = cardSerialMatch ? cardSerialMatch[1].trim() : null;
+        await firstMoreBtn.click();
+        const sheetDialog = page.getByRole("dialog", { name: /actions for/i });
+        await expect(sheetDialog).toBeVisible({ timeout: 5_000 });
+        await page.waitForTimeout(260);
+
+        // Lightweight scrim: zero backdrop-filter blur
+        const scrimBlur = await page.locator('[data-action-drawer-scrim="true"]').evaluate((el) => {
+          const cs = window.getComputedStyle(el);
+          return cs.backdropFilter || (cs as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || "none";
+        });
+        expect(scrimBlur, `Drawer scrim must avoid heavy backdrop-blur, got: ${scrimBlur}`).toBe("none");
+
+        await assertDrawerVisualContract(sheetDialog, `assigned sheet (${theme})`, { expectCloseBtn: true });
+
+        // Equipment row displays serial number when present
+        if (expectedSerial) {
+          await expect(sheetDialog).toContainText(expectedSerial);
+        }
+
+        // Contact Operator 2-column grid + solid blue primary CTA
+        await expect(sheetDialog.getByText(/contact operator/i)).toBeVisible();
+        await expect(sheetDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
+        await expect(sheetDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
+        const primaryBtn = sheetDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i });
+        await expect(primaryBtn).toBeVisible();
+        await expect(sheetDialog).not.toContainText(/add shift entry/i);
+
+        const primaryStyle = await primaryBtn.evaluate((el) => {
+          const cs = window.getComputedStyle(el);
+          const toRgba = (raw: string) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return { raw, r: 0, g: 0, b: 0, a: 0 };
+            ctx.fillStyle = raw;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b, aByte] = ctx.getImageData(0, 0, 1, 1).data;
+            return { raw, r, g, b, a: aByte / 255 };
+          };
+          return {
+            bg: toRgba(cs.backgroundColor),
+            fg: toRgba(cs.color),
+            borderWidth: parseFloat(cs.borderTopWidth) || 0,
+          };
+        });
+        expect(primaryStyle.bg.a, `Primary CTA must have soft blue-tinted background (${primaryStyle.bg.raw})`).toBeGreaterThan(0.1);
+        expect(primaryStyle.borderWidth, "Primary CTA must have hairline blue border").toBeGreaterThanOrEqual(1);
+        expect(primaryStyle.fg.b, `Primary CTA text must be blue-shaded (${primaryStyle.fg.raw})`).toBeGreaterThan(primaryStyle.fg.r + 30);
+        expect(primaryStyle.bg.b, `Primary CTA surface must be soft blue-shaded (${primaryStyle.bg.raw})`).toBeGreaterThanOrEqual(primaryStyle.bg.r);
+
+        // All visible buttons inside sheet must be >= 44px tall
+        const sheetButtons = sheetDialog.locator("button");
+        const sheetBtnCount = await sheetButtons.count();
+        for (let i = 0; i < sheetBtnCount; i++) {
+          const b = sheetButtons.nth(i);
+          if (!(await b.isVisible())) continue;
+          const box = await b.boundingBox();
+          expect(box?.height ?? 0, `Sheet button #${i} height must be >= 44px`).toBeGreaterThanOrEqual(44);
+        }
+
+        await assertVisualIntegrity(page, `/operations bottom sheet @ 440x956 (${theme})`);
+        await runAxeAudit(page, `/operations bottom sheet (${theme})`, '[role="dialog"]');
+
+        if (CAPTURE_SCREENSHOTS) {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-sheet--440x956--${theme}.png`),
+            fullPage: false,
+            animations: "disabled",
+          });
+        }
+
+        // Escape closes bottom sheet and restores focus to trigger
+        await page.keyboard.press("Escape");
+        await expect(sheetDialog).not.toBeVisible({ timeout: 3_000 });
+        await expect(firstMoreBtn).toBeFocused();
+
+        // 4. Verify unassigned machine drawer (Shift · Model · Serial subtitle, no contact section, Client label, blue Assign, red Cancel)
+        const unassignedMoreBtn = page
+          .locator(
+            '.block.lg\\:hidden button[aria-label*="Unassigned Machine"], .block.lg\\:hidden button[aria-label*="Breakdown Machine"], .block.lg\\:hidden button[aria-label*="Under Maintenance"]'
+          )
+          .first();
+        if (await unassignedMoreBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+          const unassignedCard = unassignedMoreBtn.locator(
+            "xpath=ancestor::div[contains(@class,'rounded-xl')][1]"
+          );
+          await unassignedCard.scrollIntoViewIfNeeded();
+          const uCardText = (await unassignedCard.textContent()) || "";
+          const uSerialMatch = uCardText.match(/\(SN:\s*([^)]+)\)/i);
+          const uExpectedSerial = uSerialMatch ? uSerialMatch[1].trim() : null;
+
+          await expect(
+            unassignedCard.getByRole("button", { name: /assign operator|activate & assign/i })
+          ).toHaveCount(0);
+
+          await unassignedMoreBtn.click();
+          const uSheet = page.getByRole("dialog", { name: /actions for/i });
+          await expect(uSheet).toBeVisible({ timeout: 5_000 });
+          await page.waitForTimeout(260);
+
+          await assertDrawerVisualContract(uSheet, `unassigned sheet (${theme})`, { expectCloseBtn: true });
+
+          // Unassigned header omits duplicate Shift · Model · Serial subtitle (already shown in card below)
+          await expect(uSheet.locator("h4 + p")).toHaveCount(0);
+          if (uExpectedSerial) {
+            await expect(uSheet).toContainText(uExpectedSerial);
+          }
+
+          await expect(uSheet.getByText(/contact operator/i)).toHaveCount(0);
+          await expect(uSheet.getByRole("button", { name: /assign operator|activate & assign/i })).toBeVisible();
+          await runAxeAudit(page, `/operations unassigned bottom sheet (${theme})`, '[role="dialog"]');
+
+          if (CAPTURE_SCREENSHOTS) {
+            fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+            await page.screenshot({
+              path: path.join(SCREENSHOT_DIR, `operations-mobile-unassigned-sheet--440x956--${theme}.png`),
+              fullPage: false,
+              animations: "disabled",
+            });
+          }
+
+          // Test 320x568 with sheet open to confirm zero clipping / overflow
+          await page.setViewportSize({ width: 320, height: 568 });
+          await page.waitForTimeout(160);
+          await assertVisualIntegrity(page, `/operations unassigned sheet @ 320x568 (${theme})`);
+
+          await page.keyboard.press("Escape");
+          await expect(uSheet).not.toBeVisible({ timeout: 3_000 });
+          await page.setViewportSize({ width: 440, height: 956 });
+          await page.waitForTimeout(120);
+        }
+
+        // 5. Verify assigned drawer at compact mobile 320x568 & standard 375x812
+        await page.setViewportSize({ width: 375, height: 812 });
+        await page.waitForTimeout(160);
+        await assertVisualIntegrity(page, `/operations @ 375x812 (${theme})`);
+
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.waitForTimeout(160);
+        const compactBtn = assignedMoreBtns.first();
+        await compactBtn.scrollIntoViewIfNeeded();
+        await compactBtn.click();
+        const compactSheet = page.getByRole("dialog", { name: /actions for/i });
+        await expect(compactSheet).toBeVisible({ timeout: 5_000 });
+        await page.waitForTimeout(240);
+        await assertDrawerVisualContract(compactSheet, `assigned sheet @ 320x568 (${theme})`, { expectCloseBtn: true });
+        await assertVisualIntegrity(page, `/operations assigned sheet @ 320x568 (${theme})`);
+        if (CAPTURE_SCREENSHOTS && theme === "light") {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-sheet--320x568--${theme}.png`),
+            fullPage: false,
+            animations: "disabled",
+          });
+        }
+        await page.keyboard.press("Escape");
+        await expect(compactSheet).not.toBeVisible({ timeout: 3_000 });
+
+        // 6. Verify tablet (768x1024) opens anchored popover dialog matching the redesigned UI
+        await page.setViewportSize({ width: 768, height: 1024 });
+        await page.waitForTimeout(200);
+        const tabletMoreBtn = page
+          .locator(
+            '.block.lg\\:hidden button[aria-label^="More actions for "]:not([aria-label*="Unassigned Machine"]):not([aria-label*="Breakdown Machine"]):not([aria-label*="Under Maintenance"])'
+          )
+          .first();
+        await expect(tabletMoreBtn).toBeVisible({ timeout: 5_000 });
+        await tabletMoreBtn.click();
+        const popoverDialog = page.getByRole("dialog", { name: /actions for/i });
+        await expect(popoverDialog).toBeVisible({ timeout: 3_000 });
+        await assertDrawerVisualContract(popoverDialog, `tablet popover (${theme})`, { expectCloseBtn: true });
+        await expect(popoverDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
+        await expect(popoverDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
+        await expect(popoverDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i })).toBeVisible();
+        if (expectedSerial) {
+          await expect(popoverDialog).toContainText(expectedSerial);
+        }
+        await assertVisualIntegrity(page, `/operations tablet popover @ 768x1024 (${theme})`);
+        await runAxeAudit(page, `/operations tablet popover (${theme})`, '[role="dialog"]');
+        await page.keyboard.press("Escape");
+        await expect(popoverDialog).not.toBeVisible({ timeout: 3_000 });
+
+        monitor.assertClean(`operations-mobile-card-actions-${theme}`);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test("desktop 1440x900 table retains inline Call, WhatsApp, and Enter/Edit Shift actions", async ({
+    browser,
+  }) => {
+    test.skip(
+      !hasDevAdminCredentials(),
+      "Dev Supabase credentials missing; skipping desktop /operations table E2E."
+    );
+
+    const context = await createAuthenticatedContext(browser, "super_admin", {
+      viewport: { width: 1440, height: 900 },
+      theme: "light",
+    });
+    const page = await context.newPage();
+    const monitor = attachErrorMonitors(page);
+
+    try {
+      await page.goto("/operations", { waitUntil: "domcontentloaded" });
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+      await dismissCookieBannerIfPresent(page);
+
+      const tableRows = page.locator("table tbody tr");
+      await expect(tableRows.first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("button", { name: /^call /i }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /send whatsapp reminder/i }).first()).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /enter shift|edit shift|add shift/i }).first()
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: /more actions for/i })).toHaveCount(0);
+
+      monitor.assertClean("operations-desktop-table-actions");
+    } finally {
+      await context.close();
+    }
+  });
+});

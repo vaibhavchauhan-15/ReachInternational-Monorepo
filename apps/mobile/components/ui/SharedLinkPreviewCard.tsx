@@ -83,7 +83,7 @@ export const SharedLinkPreviewCard = memo(function SharedLinkPreviewCard({
     try {
       return new URL(url).hostname;
     } catch {
-      return 'www.reachinternational.co.in';
+      return 'dashboard-reachinternational.vercel.app';
     }
   }, [url]);
 

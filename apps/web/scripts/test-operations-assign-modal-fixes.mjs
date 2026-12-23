@@ -86,22 +86,61 @@ async function main() {
     assert.match(content, /supervisor_ids:\s*\[supervisorId\]/);
   });
 
-  check("SSR machine detail page uses getActiveOperatorsForUser and passes userId to modals", () => {
+  check("SSR machine detail page defers candidate operators to Phase 3 lazy load and passes userId to modals", () => {
     const pageContent = fs.readFileSync(path.join(webRoot, "app/(app)/machines/[...id]/page.tsx"), "utf8");
-    assert.match(pageContent, /getActiveOperatorsForUser\(user\.id,\s*user\.role\)/);
+    assert.doesNotMatch(pageContent, /getActiveOperatorsForUser\(user\.id,\s*user\.role\)/);
     const viewContent = fs.readFileSync(path.join(webRoot, "app/(app)/machines/[...id]/MachineClientView.tsx"), "utf8");
     assert.match(viewContent, /userId=\{currentUserId\}/);
     const listPage = fs.readFileSync(path.join(webRoot, "app/(app)/machines/page.tsx"), "utf8");
     assert.match(listPage, /userId=\{user\.id\}/);
     const clientPage = fs.readFileSync(path.join(webRoot, "app/(app)/clients/[id]/page.tsx"), "utf8");
-    assert.match(clientPage, /currentUserId=\{user\.id\}/);
+    assert.match(clientPage, /currentUserId=\{userId\}/);
+  });
+
+  check("3-Phase UI-First Lazy Architecture (Migration 310 RPCs, Web API/Drawer/Callers & Mobile Hooks)", () => {
+    const mig310 = fs.readFileSync(
+      path.join(repoRoot, "supabase/migrations/310_optimize_assign_operator_drawer_rpcs.sql"),
+      "utf8"
+    );
+    assert.match(mig310, /get_machine_assign_drawer_bootstrap/);
+    assert.match(mig310, /get_assignable_machines_slim/);
+    assert.match(mig310, /get_machine_assign_candidates/);
+
+    const opRoute = fs.readFileSync(path.join(webRoot, "app/api/machines/[id]/operators/route.ts"), "utf8");
+    assert.match(opRoute, /get_machine_assign_drawer_bootstrap/);
+    assert.match(opRoute, /get_machine_assign_candidates/);
+    assert.match(opRoute, /id === "bootstrap" && scopeParam === "roster"/);
+
+    const assignableRoute = fs.readFileSync(path.join(webRoot, "app/api/machines/assignable/route.ts"), "utf8");
+    assert.match(assignableRoute, /get_assignable_machines_slim/);
+
+    const webDrawer = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
+    assert.match(webDrawer, /\/api\/machines\/bootstrap\/operators\?/);
+    assert.match(webDrawer, /skip_operators/);
+
+    const listClient = fs.readFileSync(path.join(webRoot, "components/machines/MachineListClient.tsx"), "utf8");
+    assert.match(listClient, /const handleOpenAssignOperator = useCallback\(\(m: Machine\) => \{\s*setOperatorMachine\(m\);/);
+
+    const mobileHook = fs.readFileSync(
+      path.join(repoRoot, "apps/mobile/lib/hooks/useAssignPersonnelModalData.ts"),
+      "utf8"
+    );
+    assert.match(mobileHook, /useMachineAssignBootstrap/);
+    assert.match(mobileHook, /useMachineAssignCandidates/);
+    assert.match(mobileHook, /get_machine_assign_drawer_bootstrap/);
+    assert.match(mobileHook, /get_assignable_machines_slim/);
+    assert.match(mobileHook, /get_machine_assign_candidates/);
+    assert.match(
+      mobileHook,
+      /const fullFleetWanted = !lockMachinesToProp && Boolean\(isMachineDropdownOpen \|\| hasOpenedMachineDropdown\);/
+    );
   });
 
   check("Web UserSelect & AssignOperatorToMachineDialog strictly gate active operators & supervisor pathways", () => {
     const userSelect = fs.readFileSync(path.join(webRoot, "components/ui/UserSelect.tsx"), "utf8");
     assert.match(userSelect, /isOperatorFiltered/);
     assert.match(userSelect, /return u\.status === "active"/);
-    const dialog = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+    const dialog = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
     assert.match(dialog, /hasMultiSupervisorAccess/);
     assert.match(dialog, /o\.status && o\.status !== "active"/);
     assert.match(dialog, /status: o\.status \|\| "active"/);
@@ -118,7 +157,7 @@ async function main() {
     );
     assert.doesNotMatch(mobileSummary, /\{Boolean\(item\.shiftName\) \?\s*<Text[^>]*>\s*\{'• '\}\{item\.shiftName\}/);
     const mobileModal = fs.readFileSync(
-      path.join(repoRoot, "apps/mobile/components/operations/MobileAssignPersonnelModal.tsx"),
+      path.join(repoRoot, "apps/mobile/components/assignments/AssignOperatorDrawer.tsx"),
       "utf8"
     );
     assert.doesNotMatch(mobileModal, /• \{clientShifts\.find/);
@@ -132,7 +171,7 @@ async function main() {
     assert.match(machineSelect, /label: "Breakdown"/);
     assert.match(machineSelect, /label: "Maintenance"/);
 
-    const dialog = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+    const dialog = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
     assert.match(dialog, /MACHINE_SPARE/);
     assert.match(dialog, /MACHINE_BREAKDOWN/);
     assert.match(dialog, /MACHINE_UNDER_MAINTENANCE/);
@@ -149,15 +188,15 @@ async function main() {
   });
 
   // ── 4. Modal Layout & Smooth Motion Polish ───────────────────────────────────
-  check("AssignmentDialog delegates bodyClassName & footer cleanly to Modal (no nested scrollboxes)", () => {
-    const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignmentDialog.tsx"), "utf8");
-    assert.match(content, /bodyClassName="space-y-4 overflow-x-hidden"/);
-    assert.match(content, /footer=\{footer\}/);
-    assert.doesNotMatch(content, /flex-1 overflow-y-auto p-4 sm:p-5/);
+  check("AssignOperatorDrawer reuses responsive Drawer directly (zero AssignmentDialog / Modal wrapper)", () => {
+    const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
+    assert.match(content, /<Drawer/);
+    assert.match(content, /position="responsive"/);
+    assert.doesNotMatch(content, /AssignmentDialog/);
   });
 
-  check("AssignOperatorToMachineDialog wraps both add-operator states in AnimatePresence with useReducedMotion", () => {
-    const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+  check("AssignOperatorDrawer wraps both add-operator states in AnimatePresence with useReducedMotion", () => {
+    const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
     assert.match(content, /useReducedMotion/);
     assert.match(content, /<AnimatePresence mode="wait" initial=\{false\}>/);
   });
@@ -173,7 +212,7 @@ async function main() {
     assert.doesNotMatch(hook, /query = query\.eq\('supervisor_id',\s*supervisorId\)/);
 
     const modal = fs.readFileSync(
-      path.join(repoRoot, "apps/mobile/components/operations/MobileAssignPersonnelModal.tsx"),
+      path.join(repoRoot, "apps/mobile/components/assignments/AssignOperatorDrawer.tsx"),
       "utf8"
     );
     assert.match(modal, /if \(op\.status !== 'active'\) return false;/);
@@ -225,7 +264,7 @@ async function main() {
         .eq("role", "operator")
         .eq("status", "active")
         .limit(1);
-      const { data: pendingOps } = await admin
+      const { data: existingPendingOps } = await admin
         .from("users")
         .select("id")
         .eq("role", "operator")
@@ -238,12 +277,35 @@ async function main() {
         .eq("status", "active")
         .limit(1);
 
-      assert.ok(activeOps?.length > 0 && pendingOps?.length > 0 && adminUsers?.length > 0, "Need sample active/pending ops and admin in Dev DB");
+      assert.ok(activeOps?.length > 0 && adminUsers?.length > 0, "Need sample active op and admin in Dev DB");
 
       const activeOpId = activeOps[0].id;
-      const pendingOpId = pendingOps[0].id;
       const adminId = adminUsers[0].id;
       const uniq = Date.now().toString().slice(-6);
+
+      let ephemeralPendingUserId = null;
+      let pendingOpId = existingPendingOps?.[0]?.id || null;
+      if (!pendingOpId) {
+        const fakeEmail = `test-pending-op-${uniq}@example.invalid`;
+        const fakePhone = `98${uniq.padStart(8, "0").slice(-8)}`;
+        const { data: authCreated, error: authCreateErr } = await admin.auth.admin.createUser({
+          email: fakeEmail,
+          password: `TempPass!${uniq}`,
+          email_confirm: true,
+          user_metadata: {
+            full_name: `Temp Pending ${uniq}`,
+            role: "operator",
+            phone: fakePhone,
+            city: "Mumbai",
+            district: "Mumbai",
+            state: "Maharashtra",
+          },
+        });
+        assert.ifError(authCreateErr);
+        ephemeralPendingUserId = authCreated?.user?.id;
+        assert.ok(ephemeralPendingUserId, "Expected ephemeral pending auth user ID");
+        pendingOpId = ephemeralPendingUserId;
+      }
 
       const { data: tempMachine, error: mErr } = await admin
         .from("machines")
@@ -324,7 +386,29 @@ async function main() {
         assert.equal(pendingOpRes.code, "INVALID_OPERATOR");
       } finally {
         await admin.from("operator_machine_assignments").delete().eq("machine_id", tempMachine.id);
+        await admin.from("audit_logs").delete().eq("entity_id", tempMachine.id);
         await admin.from("machines").delete().eq("id", tempMachine.id);
+        if (ephemeralPendingUserId) {
+          const { data: reqs } = await admin
+            .from("approval_requests")
+            .select("id")
+            .or(`requested_by.eq.${ephemeralPendingUserId},subject_id.eq.${ephemeralPendingUserId}`);
+          const reqIds = (reqs || []).map((r) => r.id);
+          if (reqIds.length > 0) {
+            await admin.from("approval_outbox").delete().in("request_id", reqIds);
+            await admin.from("approval_events").delete().in("request_id", reqIds);
+            await admin.from("approval_decisions").delete().in("request_id", reqIds);
+            await admin.from("approval_requests").delete().in("id", reqIds);
+          }
+          await admin.from("approval_events").delete().eq("actor_id", ephemeralPendingUserId);
+          await admin.from("approval_decisions").delete().eq("approver_id", ephemeralPendingUserId);
+          await admin.from("notifications").delete().eq("user_id", ephemeralPendingUserId);
+          await admin.from("user_notification_preferences").delete().eq("user_id", ephemeralPendingUserId);
+          await admin.from("audit_logs").delete().or(`entity_id.eq.${ephemeralPendingUserId},user_id.eq.${ephemeralPendingUserId},target_user_id.eq.${ephemeralPendingUserId}`);
+          await admin.from("users").delete().eq("id", ephemeralPendingUserId);
+          const { error: delAuthErr } = await admin.auth.admin.deleteUser(ephemeralPendingUserId);
+          assert.ifError(delAuthErr);
+        }
       }
     });
   } else {

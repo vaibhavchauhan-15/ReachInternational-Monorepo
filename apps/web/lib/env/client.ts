@@ -79,14 +79,18 @@ export function getSentryDsn(): string | undefined {
 }
 
 /**
- * Returns the Agentation MCP / sync server endpoint URL.
+ * Returns the Agentation MCP / sync server endpoint URL (without trailing slash).
  * Defaults to http://localhost:4747.
  */
 export function getAgentationEndpoint(): string {
-  return process.env.NEXT_PUBLIC_AGENTATION_ENDPOINT?.trim() || "http://localhost:4747";
+  const raw = process.env.NEXT_PUBLIC_AGENTATION_ENDPOINT?.trim() || "http://localhost:4747";
+  return raw.replace(/\/+$/, "");
 }
 
 export function isAgentationEnabled(): boolean {
+  if (process.env.NEXT_PUBLIC_ENABLE_AGENTATION === "false") {
+    return false;
+  }
   if (process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_ENABLE_AGENTATION !== "true") {
     return false;
   }

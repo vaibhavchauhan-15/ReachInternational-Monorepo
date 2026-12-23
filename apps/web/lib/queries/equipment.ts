@@ -1,8 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
+import { hasSupabaseUrl } from "@/lib/env/client";
+import { hasSupabaseSecretKey } from "@/lib/env/server";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type {
   EquipmentSegment,
@@ -23,7 +24,8 @@ import type {
 
 const getCachedEquipmentSegments = unstable_cache(
   async (): Promise<EquipmentSegment[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     const { data, error } = await supabase
       .from("equipment_segments")
       .select("id, name, slug, description, sort_order, created_at")
@@ -44,6 +46,7 @@ const getCachedEquipmentSegments = unstable_cache(
 );
 
 export const getEquipmentSegments = cache(async (): Promise<EquipmentSegment[]> => {
+  if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return [];
   return getCachedEquipmentSegments();
 });
 
@@ -58,7 +61,8 @@ export interface CategoryWithMeta extends EquipmentCategory {
 
 const getCachedEquipmentCategories = unstable_cache(
   async (segmentSlug?: string): Promise<CategoryWithMeta[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     let query = supabase
       .from("equipment_categories")
       .select(`
@@ -122,6 +126,7 @@ const getCachedEquipmentCategories = unstable_cache(
 
 export const getEquipmentCategories = cache(
   async (segmentSlug?: string): Promise<CategoryWithMeta[]> => {
+    if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return [];
     return getCachedEquipmentCategories(segmentSlug);
   }
 );
@@ -150,7 +155,8 @@ export interface BrandWithMeta extends EquipmentBrand {
 
 const getCachedEquipmentBrands = unstable_cache(
   async (): Promise<BrandWithMeta[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     const { data: brands, error } = await supabase
       .from("equipment_brands")
       .select("id, name, slug, logo_url, dark_logo_url, website, is_partner, sort_order, created_at")
@@ -190,6 +196,7 @@ const getCachedEquipmentBrands = unstable_cache(
 );
 
 export const getEquipmentBrands = cache(async (): Promise<BrandWithMeta[]> => {
+  if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return [];
   return getCachedEquipmentBrands();
 });
 
@@ -209,7 +216,8 @@ export interface FeaturedEquipmentCard extends EquipmentModel {
 
 const getCachedFeaturedEquipment = unstable_cache(
   async (limit = 6): Promise<FeaturedEquipmentCard[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     const { data: models, error } = await supabase
       .from("equipment_models")
       .select(`
@@ -321,6 +329,7 @@ const getCachedFeaturedEquipment = unstable_cache(
 );
 
 export const getFeaturedEquipment = cache(async (limit = 6): Promise<FeaturedEquipmentCard[]> => {
+  if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return [];
   return getCachedFeaturedEquipment(limit);
 });
 
@@ -343,7 +352,16 @@ export async function getEquipmentList(
   const limit = Math.max(1, Math.min(48, Number(params.limit) || 12));
   const offset = (page - 1) * limit;
 
-  const supabase = createSupabaseAdminClient();
+  const supabase = tryCreateSupabaseAdminClient();
+  if (!supabase) {
+    return {
+      items: [],
+      total: 0,
+      page,
+      limit,
+      totalPages: 0,
+    };
+  }
 
   let query = supabase
     .from("equipment_models")
@@ -549,7 +567,16 @@ export interface FilterOptions {
 
 export const getAvailableFilters = cache(
   async (categorySlug?: string, segmentSlug?: string): Promise<FilterOptions> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) {
+      return {
+        brands: [],
+        subtypes: [],
+        powerSources: [],
+        rentalCount: 0,
+        purchaseCount: 0,
+      };
+    }
 
     let query = supabase
       .from("equipment_models")
@@ -669,7 +696,8 @@ export interface EquipmentDetailData extends EquipmentModel {
 
 export const getEquipmentBySlug = cache(
   async (slug: string): Promise<EquipmentDetailData | null> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return null;
 
     // 1. Fetch model with brand and category
     const { data: model, error } = await supabase
@@ -838,7 +866,8 @@ export const getRelatedEquipment = cache(
     categoryId: string,
     limit = 3
   ): Promise<FeaturedEquipmentCard[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     const { data: models, error } = await supabase
       .from("equipment_models")
       .select(`

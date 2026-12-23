@@ -25,6 +25,7 @@ import {
   FilterDropdown,
   FilterChips,
   EmptyState,
+  ErrorState,
   MonthSelect,
   useToast,
   highlightText,
@@ -71,6 +72,7 @@ interface AttendanceClientProps {
   currentMonth: string; // "2026-09"
   currentPage: number;
   userRole: UserRole;
+  loadError?: string | null;
 }
 
 function formatMinutes(mins: number): string {
@@ -96,6 +98,7 @@ export function AttendanceClient({
   initialData,
   currentMonth: initialMonth,
   currentPage: initialPage,
+  loadError = null,
 }: AttendanceClientProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -149,6 +152,7 @@ export function AttendanceClient({
     (initialData.rows?.length || 0) < (initialData.total || 0)
   );
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [activeLoadError, setActiveLoadError] = useState<string | null>(loadError);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const { begin: beginAbortableQuery, isCurrent: isCurrentQuerySeq } =
     useAbortableQuery();
@@ -177,7 +181,8 @@ export function AttendanceClient({
     setScheduledDaysCount(initialData.scheduledDays || 0);
     setHasMore((initialData.rows?.length || 0) < (initialData.total || 0));
     setCurrentPageNum(initialPage);
-  }, [initialData, initialPage, initialUrlSearch]);
+    setActiveLoadError(loadError);
+  }, [initialData, initialPage, initialUrlSearch, loadError]);
 
   // Execute abortable server query across the database
   const executeQuery = useCallback(
@@ -209,6 +214,7 @@ export function AttendanceClient({
 
       setIsQueryLoading(true);
       setLoadMoreError(null);
+      setActiveLoadError(null);
 
       // Synchronize URL parameters seamlessly via replaceState (no page reload, no full blur)
       const urlParams = new URLSearchParams();
@@ -276,10 +282,9 @@ export function AttendanceClient({
           (err instanceof Error && err.name === "AbortError");
         if (!isAbort && isCurrentQuerySeq(seqId)) {
           console.error("Failed to query attendance:", err);
-          toast(
-            "error",
-            err instanceof Error ? err.message : "Failed to load records"
-          );
+          const msg = err instanceof Error ? err.message : "Failed to load records";
+          setActiveLoadError(msg);
+          toast("error", msg);
         }
       } finally {
         if (!controller.signal.aborted && isCurrentQuerySeq(seqId)) {
@@ -859,84 +864,94 @@ export function AttendanceClient({
         )}
       </div>
 
-      {/* 5. Desktop High-Density Table */}
-      <AttendanceDesktopTable
-        displayedRows={renderedRows}
-        isQueryLoading={tableIsQueryLoading}
-        hasMore={hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore}
-        isLoadingMore={isLoadingMore}
-        loadMoreError={loadMoreError}
-        totalCount={activeDisplayTotal}
-        activeMonth={activeMonth}
-        searchQuery={searchQuery}
-        statusFilter={statusFilter}
-        overtimeFilter={overtimeFilter}
-        stateFilter={stateFilter}
-        activeFilterCount={activeFilterCount}
-        onResetFilters={resetFilters}
-        onLoadMore={handleLoadMore}
-        desktopSentinelRef={desktopSentinelRef}
-      />
+      {/* 5. Error State or Desktop Table & Mobile Touch Cards */}
+      {activeLoadError && renderedRows.length === 0 ? (
+        <ErrorState
+          title="Unable to Load Attendance"
+          description={activeLoadError}
+          onRetry={() => executeQuery({})}
+        />
+      ) : (
+        <>
+          <AttendanceDesktopTable
+            displayedRows={renderedRows}
+            isQueryLoading={tableIsQueryLoading}
+            hasMore={hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore}
+            isLoadingMore={isLoadingMore}
+            loadMoreError={loadMoreError}
+            totalCount={activeDisplayTotal}
+            activeMonth={activeMonth}
+            searchQuery={searchQuery}
+            statusFilter={statusFilter}
+            overtimeFilter={overtimeFilter}
+            stateFilter={stateFilter}
+            activeFilterCount={activeFilterCount}
+            onResetFilters={resetFilters}
+            onLoadMore={handleLoadMore}
+            desktopSentinelRef={desktopSentinelRef}
+          />
 
-      {/* 6. Mobile Touch Cards View (≤640px) */}
-      <div className="block md:hidden space-y-3">
-        {tableIsQueryLoading ? (
-          <AttendanceMobileCardSkeleton count={4} />
-        ) : renderedRows.length === 0 ? (
-          <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-6">
-            <EmptyState
-              icon={<AnimatedCalendarCheck size={28} />}
-              title="No attendance records found"
-              description="No records match your active search or filter."
-              action={
-                activeFilterCount > 0 ? (
-                  <Button variant="secondary" size="sm" onClick={resetFilters}>
-                    Clear Filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : (
-          <>
-            {renderedRows.map((emp) => (
-              <AttendanceMobileCard
-                key={emp.employee_id}
-                emp={emp}
-                activeMonth={activeMonth}
-                searchQuery={searchQuery}
-              />
-            ))}
+          {/* 6. Mobile Touch Cards View (≤640px) */}
+          <div className="block md:hidden space-y-3">
+            {tableIsQueryLoading ? (
+              <AttendanceMobileCardSkeleton count={4} />
+            ) : renderedRows.length === 0 ? (
+              <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-6">
+                <EmptyState
+                  icon={<AnimatedCalendarCheck size={28} />}
+                  title="No attendance records found"
+                  description="No records match your active search or filter."
+                  action={
+                    activeFilterCount > 0 ? (
+                      <Button variant="secondary" size="sm" onClick={resetFilters}>
+                        Clear Filters
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                {renderedRows.map((emp) => (
+                  <AttendanceMobileCard
+                    key={emp.employee_id}
+                    emp={emp}
+                    activeMonth={activeMonth}
+                    searchQuery={searchQuery}
+                  />
+                ))}
 
-            {/* Infinite Scroll Mobile Sentinel */}
-            {(hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore) && (
-              <div ref={mobileSentinelRef} className="py-2">
-                {isLoadingMore && <AttendanceMobileCardSkeleton count={2} />}
-                {loadMoreError && (
-                  <div className="text-center py-2">
-                    <button
-                      type="button"
-                      onClick={handleLoadMore}
-                      className="inline-flex items-center gap-1.5 text-xs text-rose-500 hover:underline font-medium cursor-pointer"
-                    >
-                      <RotateCcw size={12} />
-                      <span>{loadMoreError}</span>
-                    </button>
+                {/* Infinite Scroll Mobile Sentinel */}
+                {(hybridAttendance.isSearchActive ? hasServerSyncForCurrent && hasMore : hasMore) && (
+                  <div ref={mobileSentinelRef} className="py-2">
+                    {isLoadingMore && <AttendanceMobileCardSkeleton count={2} />}
+                    {loadMoreError && (
+                      <div className="text-center py-2">
+                        <button
+                          type="button"
+                          onClick={handleLoadMore}
+                          className="inline-flex items-center gap-1.5 text-xs text-rose-500 hover:underline font-medium cursor-pointer"
+                        >
+                          <RotateCcw size={12} />
+                          <span>{loadMoreError}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {!tableIsQueryLoading && !hasMore && renderedRows.length > 0 && (
-              <div className="py-4 text-center text-xs text-[var(--color-mute)] flex items-center justify-center gap-3 select-none">
-                <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
-                <span className="font-medium">All {activeDisplayTotal} attendance records loaded</span>
-                <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
-              </div>
+                {!tableIsQueryLoading && !hasMore && renderedRows.length > 0 && (
+                  <div className="py-4 text-center text-xs text-[var(--color-mute)] flex items-center justify-center gap-3 select-none">
+                    <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
+                    <span className="font-medium">All {activeDisplayTotal} attendance records loaded</span>
+                    <div className="h-[1px] flex-1 bg-[var(--color-hairline)]" />
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

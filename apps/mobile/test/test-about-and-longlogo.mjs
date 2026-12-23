@@ -74,7 +74,7 @@ assert(aboutUsContent.includes('Safe'), 'Features core pillar Safe');
 assert(aboutUsContent.includes('Quick'), 'Features core pillar Quick');
 assert(aboutUsContent.includes('Cost-Effective'), 'Features core pillar Cost-Effective');
 assert(aboutUsContent.includes('8800040308'), 'Features official phone number');
-assert(aboutUsContent.includes('reachinternational.co.in'), 'Features official website');
+assert(aboutUsContent.includes('dashboard-reachinternational.vercel.app'), 'Features official Vercel website URL');
 assert(aboutUsContent.includes('ReachLongLogo'), 'Features ReachLongLogo');
 console.log('  ✓ About Us screen verified with authentic founders, directors, and company history');
 

@@ -50,7 +50,16 @@ export const getClientWithSites = cache(async (clientId: string): Promise<Client
         supabase.from('machine_hour_logs').select('id', { count: 'exact', head: true }).eq('client_id', clientId),
       ]);
 
-      if (clientRes.error || !clientRes.data) return null;
+      if (clientRes.error) {
+        if (clientRes.error.code === "PGRST116") return null;
+        console.error("Error in getClientWithSites:", clientRes.error.message || clientRes.error);
+        throw new Error(`Failed to fetch client with sites: ${clientRes.error.message || "Database error"}`);
+      }
+      if (!clientRes.data) return null;
+      if (sitesRes.error) {
+        console.error("Error in getClientWithSites sites query:", sitesRes.error.message || sitesRes.error);
+        throw new Error(`Failed to fetch client sites: ${sitesRes.error.message || "Database error"}`);
+      }
       const clientRow = clientRes.data;
 
       const rawSites = sitesRes.data || [];
@@ -143,7 +152,10 @@ export const getActiveClientSites = cache(async (clientId: string): Promise<Clie
         .eq('status', 'active')
         .order('created_at', { ascending: true });
 
-      if (error || !data) return [];
+      if (error || !data) {
+        console.error("Error in getActiveClientSites:", error?.message || error);
+        throw new Error(`Failed to fetch active client sites: ${error?.message || "Database error"}`);
+      }
 
       return data.map((row: any, idx: number) => {
         const siteNo = row.site_no != null ? Number(row.site_no) : idx;

@@ -18,11 +18,11 @@ export const CHART_TONE_COLOR: Record<DashboardChartTone, string> = {
   error: "var(--color-error)",
   info: "var(--color-link)",
   violet: "var(--color-violet)",
-  neutral: "var(--color-priority-low)",
+  neutral: "var(--color-mute)",
 };
 
 /** WCAG AA (>= 4.5:1) muted text color for chart axes & labels across light/dark themes */
-export const CHART_AXIS_COLOR = "var(--color-priority-low)";
+export const CHART_AXIS_COLOR = "var(--color-mute)";
 export const CHART_LABEL_COLOR = "var(--color-body)";
 
 export const CHART_TONE_BADGE_CLASS: Record<DashboardChartTone, string> = {

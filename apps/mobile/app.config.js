@@ -113,6 +113,7 @@ const withAndroidLargeScreenAndPermissions = (config) => {
       'android.permission.ACCESS_WIFI_STATE',
       'android.permission.USE_FINGERPRINT',
       'android.permission.USE_BIOMETRIC',
+      'android.permission.RECORD_AUDIO',
     ];
 
     if (!Array.isArray(androidManifest.manifest['uses-permission'])) {
@@ -270,7 +271,7 @@ module.exports = ({ config }) => {
     runtimeVersion:
       typeof config.runtimeVersion === 'string'
         ? config.runtimeVersion
-        : (config.version || '1.6.0'),
+        : (config.version || '1.6.1'),
     plugins,
     updates: isEASBuild
       ? {

@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import type { User } from "@/lib/types/database";
-import { getISTDateString, sanitizeSearchInput, tokenizeSearchQuery } from "@reachinternational/utils";
+import { chunkIds, getISTDateString, sanitizeSearchInput, tokenizeSearchQuery } from "@reachinternational/utils";
 import { SUPERVISOR_VISIBLE_USER_ROLES } from "@reachinternational/permissions";
 import { getActiveSupervisorsCached } from "./user-shared";
 
@@ -130,25 +130,32 @@ export async function hydrateUsersPersonnel(
     prefetchedSupervisors ?? (await getActiveSupervisorsCached());
   const supervisorMap = new Map<string, CachedSupervisor>(activeSupervisors.map((s) => [s.id, s]));
 
-  // Query user_supervisors junction table for all users
+  // Query user_supervisors junction table for all users in safe PostgREST chunks
   const userIds = rawUsers.map((u) => u.id);
   const userToSupsMap = new Map<string, string[]>();
   if (userIds.length > 0) {
-    try {
-      const adminClient = createSupabaseAdminClient();
-      const { data: userSupsRes } = await adminClient
-        .from("user_supervisors")
-        .select("user_id, supervisor_id")
-        .in("user_id", userIds);
-      if (userSupsRes) {
-        for (const rel of userSupsRes as Array<{ user_id: string; supervisor_id: string }>) {
+    const adminClient = createSupabaseAdminClient();
+    const batches = chunkIds(userIds);
+    const results = await Promise.all(
+      batches.map((idBatch) =>
+        adminClient
+          .from("user_supervisors")
+          .select("user_id, supervisor_id")
+          .in("user_id", idBatch)
+      )
+    );
+    for (const res of results) {
+      if (res.error) {
+        console.warn("[hydrateUsersPersonnel] Supervisor junction query failed:", res.error.message);
+        continue;
+      }
+      if (res.data) {
+        for (const rel of res.data as Array<{ user_id: string; supervisor_id: string }>) {
           const existing = userToSupsMap.get(rel.user_id) || [];
           existing.push(rel.supervisor_id);
           userToSupsMap.set(rel.user_id, existing);
         }
       }
-    } catch {
-      // Fallback to u.supervisor_id
     }
   }
 
@@ -261,17 +268,18 @@ export async function getUserList(params: UserListParams = {}): Promise<UserList
 
   if (isSupervisor) {
     // Supervisor scope: assigned via primary supervisor_id or user_supervisors junction table
-    let assignedIds: string[] = [];
-    try {
-      const { data: supRows } = await supabase
-        .from("user_supervisors")
-        .select("user_id")
-        .eq("supervisor_id", currentUser.id);
-      assignedIds = (supRows || []).map((r: any) => r.user_id);
-    } catch {}
+    const { data: supRows, error: supErr } = await supabase
+      .from("user_supervisors")
+      .select("user_id")
+      .eq("supervisor_id", currentUser.id);
+    if (supErr) {
+      throw new Error(`Failed to resolve supervisor user scope: ${supErr.message}`);
+    }
+    const assignedIds = (supRows || []).map((r: any) => r.user_id).filter(Boolean);
 
     if (assignedIds.length > 0) {
-      query = query.or(`supervisor_id.eq.${currentUser.id},id.in.(${assignedIds.join(",")})`);
+      const inClauses = chunkIds(assignedIds, 100).map((batch) => `id.in.(${batch.join(",")})`);
+      query = query.or([`supervisor_id.eq.${currentUser.id}`, ...inClauses].join(","));
     } else {
       query = query.eq("supervisor_id", currentUser.id);
     }
@@ -301,17 +309,18 @@ export async function getUserList(params: UserListParams = {}): Promise<UserList
   }
 
   if (!isSupervisor && supervisor && supervisor !== "all") {
-    let assignedIds: string[] = [];
-    try {
-      const { data: supRows } = await supabase
-        .from("user_supervisors")
-        .select("user_id")
-        .eq("supervisor_id", supervisor);
-      assignedIds = (supRows || []).map((r: any) => r.user_id);
-    } catch {}
+    const { data: supRows, error: supErr } = await supabase
+      .from("user_supervisors")
+      .select("user_id")
+      .eq("supervisor_id", supervisor);
+    if (supErr) {
+      throw new Error(`Failed to filter by supervisor: ${supErr.message}`);
+    }
+    const assignedIds = (supRows || []).map((r: any) => r.user_id).filter(Boolean);
 
     if (assignedIds.length > 0) {
-      query = query.or(`supervisor_id.eq.${supervisor},id.in.(${assignedIds.join(",")})`);
+      const inClauses = chunkIds(assignedIds, 100).map((batch) => `id.in.(${batch.join(",")})`);
+      query = query.or([`supervisor_id.eq.${supervisor}`, ...inClauses].join(","));
     } else {
       query = query.eq("supervisor_id", supervisor);
     }

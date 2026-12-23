@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
-import { AlertCircle, RotateCcw, Home } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, RotateCcw, Home, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import {
   attemptChunkErrorReload,
@@ -12,11 +13,15 @@ import {
 
 export default function AppError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const staleChunk = isStaleChunkError(error);
 
   useEffect(() => {
@@ -31,6 +36,22 @@ export default function AppError({
       timestamp: new Date().toISOString(),
     });
   }, [error, staleChunk]);
+
+  const handleRetry = () => {
+    if (isPending) return;
+    if (staleChunk) {
+      window.location.reload();
+      return;
+    }
+    startTransition(() => {
+      if (retry) {
+        retry();
+      } else {
+        router.refresh();
+        reset();
+      }
+    });
+  };
 
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-4 sm:p-6">
@@ -56,11 +77,12 @@ export default function AppError({
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Button
             variant="primary"
-            icon={<RotateCcw className="h-4 w-4" />}
-            onClick={() => (staleChunk ? window.location.reload() : reset())}
+            disabled={isPending}
+            icon={isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+            onClick={handleRetry}
             className="w-full sm:w-auto min-h-[44px] justify-center"
           >
-            Try again
+            {isPending ? "Retrying..." : "Try again"}
           </Button>
 
           <Link

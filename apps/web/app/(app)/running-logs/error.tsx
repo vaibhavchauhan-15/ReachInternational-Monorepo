@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function RunningLogsError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function RunningLogsError({
         title="Unable to load running logs"
         description="We couldn't retrieve daily running hour records. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink
       />

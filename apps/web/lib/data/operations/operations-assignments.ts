@@ -208,12 +208,12 @@ async function fetchMachineAssignmentHistory(machineId: string): Promise<any[]> 
     .order("assigned_at", { ascending: false })
     .limit(30);
 
-  if (error || !data) {
+  if (error) {
     console.error("[operations-assignments] Failed to query assignment history:", error);
-    return [];
+    throw new Error(`Failed to query assignment history: ${error.message}`);
   }
 
-  return data;
+  return data || [];
 }
 
 /**

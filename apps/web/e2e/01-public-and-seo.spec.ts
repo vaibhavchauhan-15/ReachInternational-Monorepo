@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { hasDevPublicSupabaseConfig } from "./helpers/auth";
 import { attachErrorMonitors } from "./helpers/viewports";
 
 const PUBLIC_PAGES = [
@@ -63,7 +64,15 @@ test.describe("01 — Public Marketing, SEO & Health Endpoints", () => {
     expect(liveness.status()).toBe(200);
     const livenessJson = await liveness.json();
     expect(livenessJson.status).toBe("ok");
+  });
 
+  test("database readiness endpoint (/api/health?check=ready) reports healthy when configured", async ({
+    request,
+  }) => {
+    test.skip(
+      !hasDevPublicSupabaseConfig(),
+      "Public Supabase env vars missing; skipping live DB readiness check."
+    );
     const readiness = await request.get("/api/health?check=ready");
     expect(readiness.status()).toBe(200);
     const readinessJson = await readiness.json();

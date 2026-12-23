@@ -4,6 +4,7 @@ import React from "react";
 import { UserCheck, AlertCircle, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
+import { truncateOperatorName } from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import type { User } from "@/lib/types/database";
 import { MonitorRowMenu } from "./monitor/MonitorRowMenu";
@@ -37,20 +38,13 @@ export function TodayShiftMonitorCard({
   operators = [],
 }: TodayShiftMonitorCardProps) {
   const { isUnassigned, isEntered, isBreakdown, isMaintenance } = getMonitorRowFlags(row);
+  const fullOperatorName = row.operator_name || "Operator";
+  const displayOperatorName = truncateOperatorName(fullOperatorName);
 
 
   return (
     <div
-      onClick={() => {
-        if (isUnassigned) {
-          onInitiateAssign(row);
-        }
-      }}
-      className={`rounded-xl border border-[var(--color-hairline)] border-l-[3px] bg-[var(--color-canvas-elevated)] p-3.5 space-y-2 transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        isUnassigned
-          ? "cursor-pointer hover:border-[var(--color-ink)]/30 active:scale-[0.98] motion-reduce:active:scale-100"
-          : ""
-      } ${
+      className={`rounded-xl border border-[var(--color-hairline)] border-l-[3px] bg-[var(--color-canvas-elevated)] p-3.5 space-y-2 ${
         isEntered
           ? row.is_standby
             ? "border-l-amber-500"
@@ -69,24 +63,27 @@ export function TodayShiftMonitorCard({
         <div className="flex-1 min-w-0">
           {isUnassigned ? (
             isBreakdown ? (
-              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-rose-600 dark:text-rose-400">
-                <AlertCircle size={15} />
-                <span>Breakdown Machine</span>
+              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-rose-600 dark:text-rose-400 min-w-0">
+                <AlertCircle size={15} className="shrink-0" />
+                <span className="truncate">Breakdown Machine</span>
               </div>
             ) : isMaintenance ? (
-              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24]">
-                <Wrench size={15} />
-                <span>Under Maintenance</span>
+              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24] min-w-0">
+                <Wrench size={15} className="shrink-0" />
+                <span className="truncate">Under Maintenance</span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24]">
-                <AlertCircle size={15} />
-                <span>Unassigned Machine</span>
+              <div className="flex items-center gap-1.5 font-bold text-sm sm:text-base text-[#ab570a] dark:text-[#fbbf24] min-w-0">
+                <AlertCircle size={15} className="shrink-0" />
+                <span className="truncate">Unassigned Machine</span>
               </div>
             )
           ) : (
-            <div className="font-bold text-sm text-[var(--color-ink)] truncate">
-              <Highlight text={row.operator_name} query={searchQuery} />
+            <div
+              className="font-bold text-sm text-[var(--color-ink)] truncate"
+              title={fullOperatorName}
+            >
+              <Highlight text={displayOperatorName} query={searchQuery} />
             </div>
           )}
         </div>
@@ -129,6 +126,16 @@ export function TodayShiftMonitorCard({
               ? "Unassigned"
               : "Pending"}
           </Badge>
+          <MonitorRowMenu
+            row={row}
+            canEnterLog={canEnterLog}
+            isAdmin={isAdmin}
+            selectedDate={selectedDate}
+            operators={operators}
+            layout="card-menu"
+            onInitiateAssign={onInitiateAssign}
+            onEnterLog={onEnterLog}
+          />
         </div>
       </div>
 
@@ -260,18 +267,6 @@ export function TodayShiftMonitorCard({
           )}
         </div>
       )}
-
-      {/* Action Button Row - shared with the desktop table */}
-      <MonitorRowMenu
-        row={row}
-        canEnterLog={canEnterLog}
-        isAdmin={isAdmin}
-        selectedDate={selectedDate}
-        operators={operators}
-        layout="card"
-        onInitiateAssign={onInitiateAssign}
-        onEnterLog={onEnterLog}
-      />
     </div>
   );
 }

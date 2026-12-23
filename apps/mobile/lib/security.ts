@@ -247,6 +247,8 @@ export function sanitizeDeepLinkRoute(incomingRoute: string, role?: UserRole): s
     '/(app)/account-deletion/index',
     '/account-deletion/guide',
     '/(app)/account-deletion/guide',
+    '/delete-account',
+    '/account-deletion-guide',
     '/motion-lab',
     '/(app)/motion-lab',
   ];

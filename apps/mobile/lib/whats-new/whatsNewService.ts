@@ -86,7 +86,7 @@ export function isReleaseApplicable(
     options?.currentVersion ??
     Constants.expoConfig?.version ??
     Constants.manifest2?.extra?.expoClient?.version ??
-    '1.6.0';
+    '1.6.1';
   const iosBuildNumber = Constants.platform?.ios?.buildNumber
     ? Number(Constants.platform.ios.buildNumber)
     : undefined;

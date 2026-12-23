@@ -49,7 +49,7 @@ export interface UserActionsPopoverProps {
 interface ActionItemConfig {
   key: string;
   label: string;
-  subtitle: string;
+  subtitle?: string;
   icon: React.ReactNode;
   iconBg: string;
   onPress: () => void;
@@ -76,7 +76,7 @@ function ActionRow({
 
   return (
     <Pressable
-      variant="plain"
+      variant="listRow"
       hitSlopToMin48
       onPress={item.onPress}
       accessibilityRole="button"
@@ -96,9 +96,11 @@ function ActionRow({
         <Text variant="small" weight="semibold" style={{ color: labelColor }} numberOfLines={1}>
           {item.label}
         </Text>
-        <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
-          {item.subtitle}
-        </Text>
+        {item.subtitle ? (
+          <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+            {item.subtitle}
+          </Text>
+        ) : null}
       </View>
       <ChevronRight
         size={15}
@@ -178,7 +180,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     accountActions.push({
       key: 'view',
       label: 'View full profile',
-      subtitle: 'Details, KYC verification & activity trail',
       icon: <Eye size={16} color={theme.colors.ink} />,
       iconBg: tints.neutral,
       onPress: () => {
@@ -192,7 +193,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     accountActions.push({
       key: 'edit',
       label: 'Edit user details',
-      subtitle: 'Update contact info, address, salary & profile',
       icon: <Edit2 size={16} color={theme.colors.link} />,
       iconBg: tints.blue,
       onPress: () => {
@@ -206,7 +206,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     accountActions.push({
       key: 'reset_pwd',
       label: 'Reset password',
-      subtitle: 'Set a temporary password for next sign-in',
       icon: <KeyRound size={16} color="#d97706" />,
       iconBg: tints.amber,
       onPress: () => {
@@ -238,10 +237,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     assignmentActions.push({
       key: 'assign_machine',
       label: 'Assign machine',
-      subtitle:
-        normalizedTargetRole === 'operator'
-          ? 'Manage active machinery & shift schedule'
-          : 'Assign supervised machines & sites',
       icon: <Wrench size={16} color="#0d9488" />,
       iconBg: tints.teal,
       onPress: () => {
@@ -258,9 +253,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     accessControlActions.push({
       key: 'toggle_status',
       label: isActive ? 'Deactivate user' : 'Activate user',
-      subtitle: isActive
-        ? 'Pause login access & detach active shifts'
-        : 'Restore account sign-in access',
       icon: isActive ? (
         <UserX size={16} color="#d97706" />
       ) : (
@@ -280,7 +272,6 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
     accessControlActions.push({
       key: 'delete',
       label: 'Delete user',
-      subtitle: 'Deactivate or remove unused account record',
       icon: <Trash2 size={16} color={theme.colors.error} />,
       iconBg: tints.red,
       danger: true,
@@ -321,13 +312,17 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
                 {user.full_name || 'Unnamed User'}
               </Text>
               <View style={styles.headerMetaRow}>
-                <Badge role={user.role} size="sm" />
-                <Badge status={user.status} dot size="sm" />
                 {user.employee_id ? (
                   <Text variant="mono" numberOfLines={1} style={{ color: theme.colors.mute }}>
                     {user.employee_id}
                   </Text>
-                ) : null}
+                ) : (
+                  <View />
+                )}
+                <View style={styles.headerBadges}>
+                  <Badge role={user.role} size="sm" />
+                  <Badge status={user.status} dot size="sm" />
+                </View>
               </View>
               {user.phone || locationLine ? (
                 <Text variant="caption" numberOfLines={1} style={{ color: theme.colors.mute, marginTop: 3 }}>
@@ -337,7 +332,7 @@ export const UserActionsPopover: React.FC<UserActionsPopoverProps> = ({
             </View>
           </View>
           <Pressable
-            variant="plain"
+            variant="iconButton"
             hitSlopToMin48
             onPress={onClose}
             accessibilityRole="button"
@@ -430,14 +425,22 @@ const styles = StyleSheet.create({
   headerMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 6,
     marginTop: 4,
   },
+  headerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 'auto',
+    flexShrink: 0,
+  },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -462,8 +465,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacingNumeric.md,
     paddingHorizontal: spacingNumeric.md,
-    paddingVertical: spacingNumeric.md - 2,
-    minHeight: 54,
+    paddingVertical: spacingNumeric.sm + 2,
+    minHeight: 52,
   },
   iconBox: {
     width: 34,

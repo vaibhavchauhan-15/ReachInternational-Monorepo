@@ -13,6 +13,7 @@ export const ScrollArea = React.forwardRef<HTMLDivElement, ScrollAreaProps>(
       nested = false,
       className,
       viewportClassName,
+      viewportStyle,
       viewportRef: externalViewportRef,
       tabIndex,
       children,
@@ -88,6 +89,7 @@ export const ScrollArea = React.forwardRef<HTMLDivElement, ScrollAreaProps>(
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
           tabIndex={tabIndex ?? (autoFocusable ? 0 : undefined)}
+          style={viewportStyle}
           className={cn(
             "scroll-viewport h-full w-full",
             orientation === "vertical" && "overflow-y-auto overflow-x-hidden",

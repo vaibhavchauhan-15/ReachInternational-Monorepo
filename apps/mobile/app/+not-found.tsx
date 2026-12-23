@@ -133,6 +133,12 @@ export default function NotFoundScreen() {
     if (bare === '/marketing-equipment') {
       return <Redirect href="/marketing/equipment" />;
     }
+    if (bare === '/delete-account') {
+      return <Redirect href="/account-deletion" />;
+    }
+    if (bare === '/account-deletion-guide') {
+      return <Redirect href="/account-deletion/guide" />;
+    }
 
     // Specific Settings sub-pages aliases
     if (raw.startsWith('/(app)/settings/')) {

@@ -31,6 +31,7 @@ import {
   AppRefreshControl,
   EmptyState,
   SearchInput,
+  ActionDrawer,
   showToast,
 } from '../ui';
 import {
@@ -39,6 +40,7 @@ import {
 } from '../navigation';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
+  buildMachineActionDrawerConfig,
   formatDate,
   formatTimeAgo,
   maskAadhaar,
@@ -302,6 +304,9 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showFullAadhaar, setShowFullAadhaar] = useState(false);
   const [showFullBankAccount, setShowFullBankAccount] = useState(false);
+  const tabStripScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tabStripWidthRef = useRef(0);
+  const tabChipLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
 
   const effectiveUserId = user?.id || initialUserId || '';
 
@@ -322,6 +327,12 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
     setActiveTab(tabKey);
     setTabSearch('');
     setVisitedTabs((prev) => ({ ...prev, [tabKey]: true }));
+    const chipRect = tabChipLayoutsRef.current[tabKey];
+    const stripWidth = tabStripWidthRef.current;
+    if (chipRect && stripWidth > 0 && tabStripScrollRef.current) {
+      const targetX = Math.max(0, chipRect.x - (stripWidth - chipRect.width) / 2);
+      tabStripScrollRef.current.scrollTo({ x: targetX, animated: true });
+    }
   }, [chrome]);
 
   const handleToggleAadhaar = useCallback(async () => {
@@ -466,7 +477,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const canEditUsers = canManageUsers;
   const canDeleteUsers = (isSuperAdmin || isAdmin) && !isSelf;
   const canActivateUsers = (isSuperAdmin || isAdmin || isHr) && !isSelf;
-  const canAssignSupervisorUsers = canManageUsers;
+  const canAssignSupervisorUsers = canManageUsers && user?.role === 'operator' && !isSelf;
   const canAssignMachineUsers = (canManageUsers || isSupervisor) && user?.role === 'operator';
   const canResetPwdUsers = canManageUsers;
   const canViewSalary = canManageUsers || isSelf;
@@ -553,6 +564,10 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
 
   const [assignSupervisorVisible, setAssignSupervisorVisible] = useState(false);
   const [assignMachineVisible, setAssignMachineVisible] = useState(false);
+  const [menuMachine, setMenuMachine] = useState<any | null>(null);
+  const lastMenuMachineRef = useRef<any | null>(null);
+  if (menuMachine) lastMenuMachineRef.current = menuMachine;
+  const activeSheetMachine = menuMachine ?? lastMenuMachineRef.current;
   const [activeViewerDoc, setActiveViewerDoc] = useState<MobileViewerDoc | null>(null);
   const [openingDocId, setOpeningDocId] = useState<string | null>(null);
 
@@ -902,7 +917,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
 
     tabs.push({
       id: 'documents',
-      label: 'Documents',
+      label: 'KYC & Documents',
       icon: FileText,
       count: totalDocumentsCount || kpis.documentsCount || 0,
     });
@@ -910,7 +925,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
     if (canViewAudit) {
       tabs.push({
         id: 'audit',
-        label: 'Audit',
+        label: 'Audit Trail',
         icon: ShieldCheck,
         count: totalAuditCount || 0,
       });
@@ -1016,13 +1031,6 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
         (d.verification_status && d.verification_status.toLowerCase().includes(q))
     );
   }, [documents, tabSearch]);
-
-  // Document status summary (Web parity with docStats)
-  const docStatusCounts = useMemo(() => {
-    const verified = documents.filter((d) => d.verification_status === 'verified').length;
-    const rejected = documents.filter((d) => d.verification_status === 'rejected').length;
-    return { verified, rejected, pending: Math.max(documents.length - verified - rejected, 0) };
-  }, [documents]);
 
   // Statutory numbers on record whose scan has not been uploaded yet
   const missingTypedDocs = useMemo(() => {
@@ -1500,10 +1508,17 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
           </View>
         </View>
 
-        {/* ─── 4. HORIZONTAL TAB STRIP (CHIPS) ─── */}
+        {/* ─── 4. HORIZONTAL TAB STRIP (Single scrollable row, touch-responsive) ─── */}
         <ScrollView
+          ref={tabStripScrollRef}
           horizontal
+          nestedScrollEnabled
+          decelerationRate="fast"
+          keyboardShouldPersistTaps="handled"
           showsHorizontalScrollIndicator={false}
+          onLayout={(e) => {
+            tabStripWidthRef.current = e.nativeEvent.layout.width;
+          }}
           contentContainerStyle={styles.tabStripContent}
           style={styles.tabStripContainer}
         >
@@ -1511,32 +1526,64 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             const isActive = activeTab === tab.id;
             const IconComponent = tab.icon;
             return (
-              <Pressable
+              <View
                 key={tab.id}
-                variant="chip"
-                haptic="select"
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={`${tab.label} tab${tab.count > 0 ? `, ${tab.count} items` : ''}`}
-                onPress={() => handleTabChange(tab.id)}
-                style={[
-                  styles.tabChip,
-                  {
-                    backgroundColor: isActive ? theme.colors.primary : theme.colors.canvasElevated,
-                    borderColor: isActive ? theme.colors.primary : theme.colors.hairline,
-                    minHeight: 44,
-                  },
-                ]}
+                onLayout={(e) => {
+                  tabChipLayoutsRef.current[tab.id] = {
+                    x: e.nativeEvent.layout.x,
+                    width: e.nativeEvent.layout.width,
+                  };
+                }}
               >
-                <IconComponent size={13} color={isActive ? '#ffffff' : theme.colors.mute} />
-                <Text
-                  variant="caption"
-                  weight="semibold"
-                  style={{ color: isActive ? '#ffffff' : theme.colors.ink }}
+                <Pressable
+                  variant="chip"
+                  haptic="select"
+                  hitSlopToMin48
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                  accessibilityLabel={`${tab.label} tab${tab.count > 0 ? `, ${tab.count} items` : ''}`}
+                  onPress={() => handleTabChange(tab.id)}
+                  style={[
+                    styles.tabChip,
+                    {
+                      backgroundColor: isActive ? theme.colors.ink : theme.colors.canvasElevated,
+                      borderColor: isActive ? theme.colors.ink : theme.colors.hairline,
+                      minHeight: 44,
+                    },
+                  ]}
                 >
-                  {tab.label} {tab.count > 0 ? `(${tab.count})` : ''}
-                </Text>
-              </Pressable>
+                  <IconComponent size={13} color={isActive ? theme.colors.canvas : theme.colors.mute} />
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: isActive ? theme.colors.canvas : theme.colors.body }}
+                  >
+                    {tab.label}
+                  </Text>
+                  {tab.count > 0 ? (
+                    <View
+                      style={[
+                        styles.tabCountBadge,
+                        {
+                          backgroundColor: isActive
+                            ? isDark
+                              ? 'rgba(10, 10, 10, 0.16)'
+                              : 'rgba(250, 250, 250, 0.2)'
+                            : theme.colors.hairline,
+                        },
+                      ]}
+                    >
+                      <Text
+                        variant="micro"
+                        weight="bold"
+                        style={{ color: isActive ? theme.colors.canvas : theme.colors.mute }}
+                      >
+                        {tab.count}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              </View>
             );
           })}
         </ScrollView>
@@ -1611,6 +1658,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                       machine={m}
                       isAdmin={canManageUsers}
                       isSupervisor={isSupervisor}
+                      canAssignOperator={canAssignMachineUsers}
+                      onOpenMenu={setMenuMachine}
                       onAssignOperator={canAssignMachineUsers ? () => setAssignMachineVisible(true) : undefined}
                       onViewDetails={(item: any) => {
                         router.push(`/(app)/machines?id=${item.id || item.machine_id}` as any);
@@ -2168,19 +2217,14 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             <View style={[styles.panelHeader, { borderBottomColor: theme.colors.hairline }]}>
               <View style={styles.panelHeaderLeft}>
                 <FileText size={16} color="#0d9488" />
-                <Text variant="heading" weight="bold" style={{ color: theme.colors.ink }}>
-                  Identity & KYC Documents
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Badge status="active" customLabel={`${docStatusCounts.verified} verified`} />
-                {docStatusCounts.pending > 0 && (
-                  <Badge status="pending" customLabel={`${docStatusCounts.pending} pending`} />
-                )}
-                {docStatusCounts.rejected > 0 && (
-                  <Badge status="overdue" customLabel={`${docStatusCounts.rejected} rejected`} />
-                )}
+                <View style={{ flexShrink: 1 }}>
+                  <Text variant="heading" weight="bold" style={{ color: theme.colors.ink }}>
+                    Identity & KYC Documents
+                  </Text>
+                  <Text variant="micro" style={{ color: theme.colors.mute, marginTop: 2 }}>
+                    {filteredDocuments.length} file{filteredDocuments.length === 1 ? '' : 's'} · Aadhaar, licence, banking & compliance
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -2236,6 +2280,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                             variant="plain"
                             haptic="tap"
                             hitSlopToMin48
+                            disabled={openingDocId === doc.id}
                             onPress={() => handleViewDocument(doc)}
                             accessibilityLabel={`View full ${doc.type_label || doc.document_type_code} document`}
                             style={[
@@ -2243,7 +2288,9 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                               { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                             ]}
                           >
-                            {isPdf ? (
+                            {openingDocId === doc.id ? (
+                              <ActivityIndicator size="small" color={theme.colors.ink} />
+                            ) : isPdf ? (
                               <View style={{ alignItems: 'center', gap: 2 }}>
                                 <FileText size={18} color="#e11d48" />
                                 <Text variant="micro" weight="bold" style={{ color: '#e11d48' }}>
@@ -2366,35 +2413,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                           </View>
                         ) : null}
 
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <Pressable
-                            variant="outline"
-                            haptic="tap"
-                            hitSlopToMin48
-                            disabled={openingDocId === doc.id}
-                            onPress={() => handleViewDocument(doc)}
-                            style={[
-                              styles.viewDocBtn,
-                              {
-                                backgroundColor: theme.colors.canvasElevated,
-                                borderColor: theme.colors.hairline,
-                              },
-                            ]}
-                            accessibilityLabel={`View ${doc.type_label || 'Document'}`}
-                          >
-                            {openingDocId === doc.id ? (
-                              <ActivityIndicator size="small" color={theme.colors.ink} />
-                            ) : (
-                              <>
-                                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                                  View document
-                                </Text>
-                                <ChevronRight size={12} color={theme.colors.mute} />
-                              </>
-                            )}
-                          </Pressable>
-
-                          {!isVerified && canVerifyReject && (
+                        {!isVerified && canVerifyReject ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <Pressable
                               variant="buttonPrimary"
                               hitSlopToMin48
@@ -2402,7 +2422,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                                 router.push('/(app)/approvals');
                               }}
                               style={[
-                                styles.viewDocBtn,
+                                styles.reviewApprovalsBtn,
                                 {
                                   backgroundColor: theme.colors.primary,
                                   borderColor: theme.colors.primary,
@@ -2416,8 +2436,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                                 Review in approvals →
                               </Text>
                             </Pressable>
-                          )}
-                        </View>
+                          </View>
+                        ) : null}
 
                         {/* Staged Replacement Document Callout (100% Web Parity) */}
                         {doc.pending_replacement && (
@@ -2780,6 +2800,33 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
         }}
       />
 
+      {/* Universal Reusable Action Drawer */}
+      <ActionDrawer
+        visible={Boolean(menuMachine)}
+        config={
+          activeSheetMachine
+            ? buildMachineActionDrawerConfig(activeSheetMachine, {
+                canAssignOperator: canAssignMachineUsers,
+                hasAssignOperatorHandler: canAssignMachineUsers,
+                hasLogsHandler: true,
+                hasDetailsHandler: true,
+              })
+            : null
+        }
+        onClose={() => setMenuMachine(null)}
+        onAction={(actionId) => {
+          const item = activeSheetMachine;
+          if (!item) return;
+          if (actionId === 'assign_operator' && canAssignMachineUsers) {
+            setAssignMachineVisible(true);
+          } else if (actionId === 'view_logs') {
+            router.push(`/(app)/machines?id=${item.id || item.machine_id}&tab=running_hours` as any);
+          } else if (actionId === 'view_details') {
+            router.push(`/(app)/machines?id=${item.id || item.machine_id}` as any);
+          }
+        }}
+      />
+
       {/* Delete User Confirmation Dialog */}
       <DeleteUserConfirmDialog
         visible={deleteConfirmVisible}
@@ -3007,21 +3054,29 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tabStripContainer: {
-    maxHeight: 48,
+    flexGrow: 0,
     marginBottom: 16,
   },
   tabStripContent: {
-    gap: 6,
+    gap: 8,
     paddingVertical: 2,
+    paddingHorizontal: 2,
   },
   tabChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
+  },
+  tabCountBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radiusNumeric.full,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabPanelCard: {
     borderRadius: radiusNumeric.lg,
@@ -3176,7 +3231,7 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.sm,
     borderWidth: 1,
   },
-  viewDocBtn: {
+  reviewApprovalsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

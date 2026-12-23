@@ -77,7 +77,7 @@ export function CustomFilterSelector({
         onMouseLeave={() => iconRef.current?.stopAnimation?.()}
         aria-label={ariaLabel}
         aria-expanded={open}
-        className={`w-full h-11 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 transition-all cursor-pointer shadow-xs select-none ${
+        className={`w-full h-11 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-1.5 transition-all cursor-pointer touch-manipulation shadow-xs select-none ${
           value !== "all"
             ? "border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500/20"
             : open
@@ -157,7 +157,7 @@ export function CustomFilterSelector({
                     onChange(opt.id);
                     setOpen(false);
                   }}
-                  className={`w-full min-h-[44px] sm:min-h-[36px] flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-all cursor-pointer active:scale-[0.98] ${
+                  className={`w-full min-h-[44px] sm:min-h-[36px] flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
                     isSelected
                       ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold shadow-xs"
                       : "text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline-soft-surface)]"
@@ -374,118 +374,118 @@ export function UsersFilters({
 
         {/* Active Filter Chips Strip */}
         {activeFilterCount > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-2.5 border-t border-[var(--color-hairline)] text-xs">
+          <div className="flex items-center gap-2 sm:gap-1.5 flex-wrap pt-2.5 border-t border-[var(--color-hairline)] text-xs">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-mute)] mr-1 shrink-0">
               Active ({activeFilterCount}):
             </span>
             {searchTerm.trim() !== "" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Search: &quot;{searchTerm}&quot;</span>
                 <button
                   type="button"
                   onClick={() => onSearchChange("")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear search keyword"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {roleFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Role: {roleOptions.find((o) => o.id === roleFilter)?.label}</span>
                 <button
                   type="button"
                   onClick={() => onRoleFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear role filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {statusFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Status: {STATUS_OPTIONS.find((o) => o.id === statusFilter)?.label}</span>
                 <button
                   type="button"
                   onClick={() => onStatusFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear status filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {stateFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>State: {stateOptions.find((o) => o.id === stateFilter)?.label || stateFilter}</span>
                 <button
                   type="button"
                   onClick={() => onStateFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear state filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {supervisorFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Supervisor: {supervisorOptions.find((o) => o.id === supervisorFilter)?.label || "Selected"}</span>
                 <button
                   type="button"
                   onClick={() => onSupervisorFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear supervisor filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {kycFilter && kycFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>KYC: {KYC_OPTIONS.find((o) => o.id === kycFilter)?.label}</span>
                 <button
                   type="button"
                   onClick={() => onKycFilterChange && onKycFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear KYC filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {dateRangeFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Joined: {DATE_RANGE_OPTIONS.find((o) => o.id === dateRangeFilter)?.label}</span>
                 <button
                   type="button"
                   onClick={() => onDateRangeFilterChange("all")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Clear date range filter"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             {sortBy !== "newest" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
+              <span className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1 sm:py-0.5 sm:px-2 rounded-full text-[11px] font-medium bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] border border-[var(--color-hairline)]">
                 <span>Sort: {SORT_OPTIONS.find((o) => o.id === sortBy)?.label}</span>
                 <button
                   type="button"
                   onClick={() => onSortByChange("newest")}
-                  className="hover:text-[var(--color-link)] transition-colors ml-0.5"
+                  className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-full hover:text-[var(--color-link)] transition-colors ml-0.5 cursor-pointer touch-manipulation"
                   aria-label="Reset sort order to default"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 </button>
               </span>
             )}
             <button
               type="button"
               onClick={onResetFilters}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-[var(--color-link)] hover:underline cursor-pointer transition-all ml-1"
+              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded-full text-[11px] font-semibold text-[var(--color-link)] hover:underline cursor-pointer touch-manipulation transition-all ml-1"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Reset all</span>

@@ -125,11 +125,16 @@ export const resolveUserId = cache(async (idOrCode: string): Promise<string | nu
   const fn = unstable_cache(
     async (codeStr: string) => {
       const supabase = createSupabaseAdminClient();
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("users")
         .select("id")
         .ilike("employee_id", codeStr)
         .maybeSingle();
+
+      if (error) {
+        console.error("[resolveUserId] Database error:", error.message || error);
+        throw new Error(`Failed to resolve user ID: ${error.message || "Database error"}`);
+      }
 
       return data?.id || null;
     },
@@ -483,7 +488,12 @@ export const getUserById = cache(async (userId: string): Promise<User | null> =>
     .eq("id", userId)
     .single();
 
-  if (error || !data) {
+  if (error) {
+    if (error.code === "PGRST116") return null;
+    console.error("[getUserById] Database error:", error.message || error);
+    throw new Error(`Failed to fetch user: ${error.message || "Database error"}`);
+  }
+  if (!data) {
     return null;
   }
 
@@ -524,7 +534,12 @@ export const getUserDetail = cache(async (userId: string): Promise<User | null> 
     .eq("id", userId)
     .single();
 
-  if (error || !data) {
+  if (error) {
+    if (error.code === "PGRST116") return null;
+    console.error("[getUserById] Database error:", error.message || error);
+    throw new Error(`Failed to fetch user: ${error.message || "Database error"}`);
+  }
+  if (!data) {
     return null;
   }
 

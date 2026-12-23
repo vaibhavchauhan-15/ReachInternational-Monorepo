@@ -199,7 +199,7 @@ export const getOperationsOperatorLogsData = cache(
 
         // Server search across location, remarks, machine code/model/serial, client name, and shift
         if (params.search) {
-          const searchOrClause = await resolveOperationsSearchClause(params.search, "operator");
+          const searchOrClause = await resolveOperationsSearchClause(params.search, "operator", { limit: 100 });
           if (searchOrClause) {
             query = query.or(searchOrClause);
           }
@@ -249,6 +249,16 @@ export const getOperationsOperatorLogsData = cache(
 
         const [summaryRes, logsRes] = await Promise.all([rpcPromise, query]);
 
+        if (logsRes.error) {
+          console.error("[getOperationsOperatorLogsData] Logs query error:", logsRes.error.message || logsRes.error);
+          throw new Error(`Failed to fetch operator logs: ${logsRes.error.message || "Database error"}`);
+        }
+
+        if (summaryRes.error) {
+          console.error("[getOperationsOperatorLogsData] Summary RPC error:", summaryRes.error.message || summaryRes.error);
+          throw new Error(`Failed to fetch operator log summary: ${summaryRes.error.message || "Database error"}`);
+        }
+
         const totalCount = logsRes.count ?? (logsRes.data?.length || 0);
         const rawLogs = logsRes.data || [];
 
@@ -259,7 +269,7 @@ export const getOperationsOperatorLogsData = cache(
           loggedDaysCount: 0,
         };
 
-        if (summaryRes.data && !summaryRes.error) {
+        if (summaryRes.data) {
           const s = summaryRes.data;
           summary = {
             totalRunHours: Number(s.total_run_hours) || 0,

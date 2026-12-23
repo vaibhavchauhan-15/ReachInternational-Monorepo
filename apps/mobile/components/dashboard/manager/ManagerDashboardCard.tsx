@@ -258,6 +258,7 @@ export const ManagerDashboardCard: React.FC<ManagerDashboardCardProps> = React.m
                 byTimeframe={topClientsByTf}
                 unit="h"
                 secondaryLabel="machines"
+                scrollAriaLabel="Running hours by client worksite"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>

@@ -104,7 +104,49 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
         await expect(selectedGroup).toBeAttached({ timeout: 10_000 });
         expect(await selectedGroup.locator("path").count()).toBeGreaterThanOrEqual(2);
 
-        // 4. Timeframe selector dropdown interaction (light pass)
+        // 4. Clients by Running Hours card renders all clients inside bounded vertical ScrollArea
+        const clientsCard = page
+          .locator('[data-testid="chart-card"]')
+          .filter({ hasText: "Clients by Running Hours" })
+          .first();
+        await expect(clientsCard).toBeVisible();
+        const clientsScrollArea = clientsCard.getByTestId("rank-bar-scroll-area");
+        await expect(clientsScrollArea).toBeVisible();
+        const scrollViewport = clientsScrollArea.locator(".scroll-viewport").first();
+        await scrollViewport.scrollIntoViewIfNeeded();
+        const rowCount = await scrollViewport.locator("button[aria-pressed]").count();
+        expect(rowCount).toBeGreaterThanOrEqual(6);
+        const scrollMetrics = await scrollViewport.evaluate((el) => {
+          const before = {
+            clientHeight: el.clientHeight,
+            scrollHeight: el.scrollHeight,
+            scrollTop: el.scrollTop,
+          };
+          el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+          return {
+            ...before,
+            afterScrollTop: el.scrollTop,
+          };
+        });
+        expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight);
+        expect(scrollMetrics.afterScrollTop).toBeGreaterThan(0);
+
+        // Switching the card timeframe resets inner scroll offset back to top
+        const clientMonthTrigger = clientsCard.getByRole("button", { name: /\bmonth\b/i }).first();
+        if (await clientMonthTrigger.isVisible().catch(() => false)) {
+          await clientMonthTrigger.click();
+          const weekOption = page.getByRole("option", { name: /\bweek\b/i }).first();
+          if (await weekOption.isVisible().catch(() => false)) {
+            await weekOption.click();
+            await page.waitForTimeout(200);
+            const resetTop = await scrollViewport.evaluate((el) => el.scrollTop);
+            expect(resetTop).toBe(0);
+          } else {
+            await page.keyboard.press("Escape");
+          }
+        }
+
+        // 5. Timeframe selector dropdown interaction (light pass)
         if (theme === "light") {
           const monthTrigger = page.getByRole("button", { name: /\bmonth\b/i }).first();
           if (await monthTrigger.isVisible().catch(() => false)) {

@@ -66,6 +66,9 @@ jobs:
           pnpm --filter @reachinternational/validation test
           pnpm --filter @reachinternational/utils test
 
+      - name: Install Playwright Chromium for Mobile Runtime Tests
+        run: pnpm --filter @reachinternational/web exec playwright install --with-deps chromium
+
       - name: Run Mobile Test Suite & Maestro Static Validation
         run: |
           node apps/mobile/test/run-tests.mjs
@@ -76,6 +79,11 @@ jobs:
       - name: Full Monorepo Test Suite
         if: ${{ env.SUPABASE_SECRET_KEY != '' }}
         run: pnpm test
+
+      # Static/offline acceptance battery when Dev DB secrets are absent (e.g. forks).
+      - name: Static Monorepo Test Suite (Offline)
+        if: ${{ env.SUPABASE_SECRET_KEY == '' }}
+        run: node scripts/run-all-tests.mjs --fast
 
       # Supply-chain gate: fail on high/critical advisories only.
       - name: Dependency Vulnerability Audit

@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function OperationsError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function OperationsError({
         title="Unable to load operations telemetry"
         description="We couldn't retrieve shift logs and machine activity. Please try reloading."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

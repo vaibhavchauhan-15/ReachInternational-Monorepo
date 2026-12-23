@@ -73,7 +73,11 @@ export const getJobDetailByIdOrCode = cache(async (identifier: string): Promise<
       }
 
       const { data, error } = await query.maybeSingle();
-      if (error || !data) {
+      if (error) {
+        console.error("[getJobDetailByIdOrCode] Database error:", error.message || error);
+        throw new Error(`Failed to fetch job detail: ${error.message || "Database error"}`);
+      }
+      if (!data) {
         return null;
       }
 

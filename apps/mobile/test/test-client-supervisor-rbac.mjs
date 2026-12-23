@@ -198,13 +198,10 @@ runAssertion('useAssignPersonnelMachines queries client_supervisors for supervis
   assert.ok(content.includes('client_id.in.'), 'Expected client_id inclusion for supervised machinery');
 });
 
-runAssertion('MobileAssignPersonnelModal handles native operator assignments', () => {
-  const filePath = path.join(mobileRoot, 'components', 'operations', 'MobileAssignPersonnelModal.tsx');
+runAssertion('AssignOperatorDrawer handles native operator assignments', () => {
+  const filePath = path.join(mobileRoot, 'components', 'assignments', 'AssignOperatorDrawer.tsx');
   const content = fs.readFileSync(filePath, 'utf-8');
-  assert.ok(content.includes('MobileAssignPersonnelModal'), 'Expected MobileAssignPersonnelModal component');
-
-
-
+  assert.ok(content.includes('AssignOperatorDrawer'), 'Expected AssignOperatorDrawer component');
 });
 
 // ─── 7. SHARED PACKAGES & MONOREPO TYPES ─────────────────────────────────────
@@ -292,15 +289,13 @@ runAssertion('Migration 176 enhances directory summary and supervisor dashboard 
 
 // ─── 13. ADDITIONAL WORKFLOW & RE-EXPORT VERIFICATIONS ───────────────────────
 
-runAssertion('MobileAssignPersonnelModal.tsx is re-exported from components/clients/', () => {
-  const reexportPath = path.join(mobileRoot, 'components', 'clients', 'MobileAssignPersonnelModal.tsx');
-  assert.ok(fs.existsSync(reexportPath), 'Expected components/clients/MobileAssignPersonnelModal.tsx to exist');
-  const content = fs.readFileSync(reexportPath, 'utf-8');
-  assert.ok(content.includes("export * from '../operations/MobileAssignPersonnelModal'"), 'Expected re-export from operations');
+runAssertion('AssignOperatorDrawer is exported from components/assignments/ and legacy modal duplicates are removed', () => {
+  assert.ok(!fs.existsSync(path.join(mobileRoot, 'components', 'clients', 'MobileAssignPersonnelModal.tsx')), 'Legacy clients/MobileAssignPersonnelModal.tsx must be removed');
+  assert.ok(!fs.existsSync(path.join(mobileRoot, 'components', 'operations', 'MobileAssignPersonnelModal.tsx')), 'Legacy operations/MobileAssignPersonnelModal.tsx must be removed');
 
-  const indexPath = path.join(mobileRoot, 'components', 'clients', 'index.ts');
+  const indexPath = path.join(mobileRoot, 'components', 'assignments', 'index.ts');
   const indexContent = fs.readFileSync(indexPath, 'utf-8');
-  assert.ok(indexContent.includes("export * from './MobileAssignPersonnelModal'"), 'Expected index.ts export');
+  assert.ok(indexContent.includes('AssignOperatorDrawer'), 'Expected AssignOperatorDrawer export in components/assignments/index.ts');
 });
 
 runAssertion('AssignClientSupervisorModal supports toggle deselection of selected candidate', () => {

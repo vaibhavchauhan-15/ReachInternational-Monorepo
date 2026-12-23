@@ -5,7 +5,7 @@ import { ErrorState } from "@/components/ui";
 
 export interface MonitorErrorStateProps {
   error: string;
-  onRetry: () => void;
+  onRetry: () => void | Promise<void>;
 }
 
 export const MonitorErrorState = React.memo(function MonitorErrorState({

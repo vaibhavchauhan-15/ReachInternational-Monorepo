@@ -76,7 +76,7 @@ export function getCachedClientOperators(clientId: string) {
 
       if (error) {
         console.error("Error in getClientOperators:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client operators: ${error.message}`);
       }
 
       return (data || []).map((row: any) => {

@@ -47,7 +47,7 @@ function getCachedClientLocations(filter?: ClientLocationFilter) {
 
       if (error || !data) {
         console.error("Error fetching client locations:", error?.message || error);
-        return [];
+        throw new Error(`Failed to fetch client locations: ${error?.message || "Database error"}`);
       }
 
       const unique = Array.from(

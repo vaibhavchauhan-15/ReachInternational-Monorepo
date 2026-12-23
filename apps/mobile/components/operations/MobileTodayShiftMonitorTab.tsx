@@ -20,9 +20,9 @@ import {
   View,
   StyleSheet,
   FlatList,
+  Linking,
   Platform,
   RefreshControl,
-  Linking,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -38,7 +38,7 @@ import {
   type FilterOption,
   Text,
   ConfirmDialog,
-  Sheet,
+  ActionDrawer,
   showToast,
   EmptyState,
   ErrorState,
@@ -61,15 +61,16 @@ import {
   AlertCircle,
   RotateCcw,
   Calendar,
-  Edit2,
-  User,
-  Phone,
-  WhatsAppIcon,
 } from '../ui/icon';
-import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
 import { MobileTodayShiftCard } from './MobileTodayShiftCard';
 import { isAdminRole, isManagerOrAbove, isSupervisorOrAbove } from '@reachinternational/permissions';
 import {
+  buildCallUrl,
+  buildShiftActionDrawerConfig,
+  buildShiftReminderMessage,
+  buildWhatsAppUrl,
+  formatWhatsAppPhone,
+  type ShiftReminderContext,
   getISTDateString,
   formatDate,
   addDaysToDateStr,
@@ -77,15 +78,12 @@ import {
   filterRoster,
   getEffectiveOperationsStatus,
   getMonitorRowIdentityKey,
+  isRosterRowBreakdown,
+  isRosterRowMaintenance,
   summarizeRoster,
   TODAY_SHIFT_KPI_LABELS,
   toTodayShiftSummary,
   parseTimeToMinutes,
-  buildCallUrl,
-  buildWhatsAppUrl,
-  formatWhatsAppPhone,
-  buildShiftReminderMessage,
-  type ShiftReminderContext,
 } from '@reachinternational/utils';
 import { useAuth } from '../../lib/auth/useAuth';
 import { haptics } from '../../lib/haptics';
@@ -101,8 +99,7 @@ export interface MobileTodayShiftMonitorTabProps {
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
-  isAssignModalOpen?: boolean;
-  onCloseAssignModal?: () => void;
+  onOpenAssignDrawer?: (machineId?: string, assignmentDate?: string) => void;
   chrome?: CollapsibleScrollChrome;
 }
 
@@ -139,8 +136,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   onEnterLog,
   onRefresh,
   refreshing = false,
-  isAssignModalOpen: isAssignModalOpenProp,
-  onCloseAssignModal,
+  onOpenAssignDrawer,
   chrome,
 }) => {
   const { theme, isDark } = useTheme();
@@ -168,27 +164,22 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   const searchInputRef = useRef<any>(null);
   const [menuRow, setMenuRow] = useState<TodayShiftMonitorRow | null>(null);
+  const lastMenuRowRef = useRef<TodayShiftMonitorRow | null>(null);
+  if (menuRow) lastMenuRowRef.current = menuRow;
+  const activeSheetRow = menuRow ?? lastMenuRowRef.current;
 
   // Filter Drawer state
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
-  const [internalAssignModalOpen, setInternalAssignModalOpen] = useState(false);
-  const [assignMachineId, setAssignMachineId] = useState<string | undefined>();
   const [rowToReactivate, setRowToReactivate] = useState<TodayShiftMonitorRow | null>(null);
   const [isReactivating, setIsReactivating] = useState(false);
 
-  const isAssignModalOpen = isAssignModalOpenProp !== undefined ? isAssignModalOpenProp : internalAssignModalOpen;
-
-  const handleOpenAssignModal = useCallback((machineId?: string) => {
-    setAssignMachineId(machineId);
-    setInternalAssignModalOpen(true);
-  }, []);
-
-  const handleCloseAssignModal = useCallback(() => {
-    setInternalAssignModalOpen(false);
-    setAssignMachineId(undefined);
-    onCloseAssignModal?.();
-  }, [onCloseAssignModal]);
+  const handleOpenAssignModal = useCallback(
+    (machineId?: string) => {
+      onOpenAssignDrawer?.(machineId, selectedDate);
+    },
+    [onOpenAssignDrawer, selectedDate]
+  );
 
   // Fast authoritative day roster via get_today_shift_log_monitor RPC (~5.8ms)
   const {
@@ -503,16 +494,78 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     setMenuRow(row);
   }, []);
 
-  // Stable handler for the nested Assign Personnel modal (also keeps it memo-skippable)
-  const handleAssignSuccess = useCallback(
-    (_ops?: any, savedDate?: string) => {
-      if (savedDate && savedDate !== selectedDate) {
-        setSelectedDate(savedDate);
-      } else {
-        void refetchMonitor();
+  const activeDrawerConfig = useMemo(
+    () =>
+      activeSheetRow
+        ? buildShiftActionDrawerConfig(activeSheetRow, {
+            canEnterLog,
+            isAdmin,
+            hasPhone: Boolean(activeSheetRow.operator_phone),
+          })
+        : null,
+    [activeSheetRow, canEnterLog, isAdmin]
+  );
+
+  const handleDrawerAction = useCallback(
+    async (actionId: string) => {
+      const targetRow = activeSheetRow;
+      if (!targetRow) return;
+      if (actionId === 'call') {
+        const phone = targetRow.operator_phone;
+        if (!phone) return;
+        const callUrl = buildCallUrl(phone);
+        if (callUrl) {
+          Linking.openURL(callUrl).catch(() => {
+            showToast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
+          });
+        }
+        return;
+      }
+      if (actionId === 'whatsapp') {
+        const phone = targetRow.operator_phone;
+        if (!phone) return;
+        const reminderCtx: ShiftReminderContext = {
+          operatorName: targetRow.operator_name,
+          operatorPhone: phone,
+          machineCode: targetRow.machine_code,
+          machineModel: targetRow.machine_model,
+          machineSerialNumber: targetRow.machine_serial_number,
+          clientName: targetRow.client_name,
+          siteName: targetRow.client_city || targetRow.site_name,
+          shiftCode: targetRow.shift_code,
+          shiftName: targetRow.shift_name,
+          shiftStart: targetRow.shift_start,
+          shiftEnd: targetRow.shift_end,
+          logDate: selectedDate || targetRow.log_date,
+          currentMeter: targetRow.current_meter,
+          startMeter: targetRow.start_meter,
+          endMeter: targetRow.end_meter,
+          runningHours: targetRow.running_hours,
+          status: targetRow.status,
+        };
+        const waUrl = buildWhatsAppUrl(reminderCtx);
+        const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(phone)}&text=${encodeURIComponent(
+          buildShiftReminderMessage(reminderCtx)
+        )}`;
+        try {
+          const supported = await Linking.canOpenURL(deepLink);
+          await Linking.openURL(supported ? deepLink : waUrl);
+        } catch {
+          Linking.openURL(waUrl).catch(() => {
+            showToast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
+          });
+        }
+        return;
+      }
+      if (actionId === 'primary') {
+        if (targetRow.status === 'unassigned' || !targetRow.operator_id) {
+          handleInitiateAssign(targetRow);
+        } else {
+          handleCardEnterLog(targetRow);
+        }
       }
     },
-    [selectedDate, refetchMonitor]
+    [activeSheetRow, selectedDate, handleInitiateAssign, handleCardEnterLog]
   );
 
   const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
@@ -874,15 +927,6 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         ]}
       />
 
-      {/* 4. ASSIGN PERSONNEL MODAL */}
-      <MobileAssignPersonnelModal
-        visible={isAssignModalOpen}
-        onClose={handleCloseAssignModal}
-        initialMachineId={assignMachineId}
-        initialAssignmentDate={selectedDate}
-        onSuccess={handleAssignSuccess}
-      />
-
       {/* Equipment Reactivation Confirmation Dialog */}
       <ConfirmDialog
         visible={Boolean(rowToReactivate)}
@@ -914,208 +958,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         isLoading={isReactivating}
       />
 
-      {/* 3-DOT ACTION BOTTOM SHEET (Reanimated Portal Sheet) */}
-      <Sheet
+      {/* Universal Reusable Action Drawer (100% Web & Machines Parity) */}
+      <ActionDrawer
         visible={Boolean(menuRow)}
+        config={activeDrawerConfig}
         onClose={() => setMenuRow(null)}
-        style={styles.sheetContainer}
-      >
-        {/* Sheet Header */}
-        <View style={styles.sheetHeader}>
-          <Text variant="body" weight="bold" style={{ color: theme.colors.ink }} numberOfLines={1}>
-            {menuRow?.operator_name || 'Operator Shift'}
-          </Text>
-          <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
-            {`Shift ${menuRow?.shift_code || '—'} • ${menuRow?.machine_model || menuRow?.machine_code || 'Machine'}`}
-          </Text>
-        </View>
-
-        {/* Actions List */}
-        <View style={styles.sheetActionsList}>
-          {menuRow?.operator_phone ? (
-            <>
-              {/* Call Operator */}
-              <Pressable
-                variant="plain"
-                haptic="select"
-                hitSlopToMin48
-                onPress={() => {
-                  const phone = menuRow.operator_phone;
-                  setMenuRow(null);
-                  const callUrl = buildCallUrl(phone);
-                  if (callUrl) {
-                    Linking.openURL(callUrl).catch(() => {
-                      showToast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
-                    });
-                  }
-                }}
-                style={[
-                  styles.sheetActionItem,
-                  {
-                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                  },
-                ]}
-              >
-                <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
-                  <Phone size={16} color="#ffffff" />
-                </View>
-                <View style={styles.sheetActionTextCol}>
-                  <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
-                    Call Operator
-                  </Text>
-                  <Text variant="caption" style={{ color: theme.colors.mute, fontVariant: ['tabular-nums'] }}>
-                    {menuRow.operator_phone}
-                  </Text>
-                </View>
-              </Pressable>
-
-              {/* WhatsApp Reminder */}
-              <Pressable
-                variant="plain"
-                haptic="select"
-                hitSlopToMin48
-                onPress={async () => {
-                  const rowForWa = menuRow;
-                  setMenuRow(null);
-                  const reminderCtx: ShiftReminderContext = {
-                    operatorName: rowForWa.operator_name,
-                    operatorPhone: rowForWa.operator_phone,
-                    machineCode: rowForWa.machine_code,
-                    machineModel: rowForWa.machine_model,
-                    machineSerialNumber: rowForWa.machine_serial_number,
-                    clientName: rowForWa.client_name,
-                    siteName: rowForWa.client_city || rowForWa.site_name,
-                    shiftCode: rowForWa.shift_code,
-                    shiftName: rowForWa.shift_name,
-                    shiftStart: rowForWa.shift_start,
-                    shiftEnd: rowForWa.shift_end,
-                    logDate: selectedDate || rowForWa.log_date,
-                    currentMeter: rowForWa.current_meter,
-                    startMeter: rowForWa.start_meter,
-                    endMeter: rowForWa.end_meter,
-                    runningHours: rowForWa.running_hours,
-                    status: rowForWa.status,
-                  };
-                  const waUrl = buildWhatsAppUrl(reminderCtx);
-                  const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(rowForWa.operator_phone)}&text=${encodeURIComponent(
-                    buildShiftReminderMessage(reminderCtx)
-                  )}`;
-                  try {
-                    const supported = await Linking.canOpenURL(deepLink);
-                    if (supported) {
-                      await Linking.openURL(deepLink);
-                    } else {
-                      await Linking.openURL(waUrl);
-                    }
-                  } catch {
-                    Linking.openURL(waUrl).catch(() => {
-                      showToast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
-                    });
-                  }
-                }}
-                style={[
-                  styles.sheetActionItem,
-                  {
-                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                  },
-                ]}
-              >
-                <View style={[styles.sheetActionIconCircle, { backgroundColor: '#10b981' }]}>
-                  <WhatsAppIcon size={16} color="#ffffff" />
-                </View>
-                <View style={styles.sheetActionTextCol}>
-                  <Text variant="body" weight="semibold" style={{ color: isDark ? '#34d399' : '#059669' }}>
-                    WhatsApp Reminder
-                  </Text>
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>
-                    Send pending shift entry reminder with details
-                  </Text>
-                </View>
-              </Pressable>
-            </>
-          ) : null}
-
-          {menuRow?.status === 'entered' ? (
-            <Pressable
-              variant="plain"
-              haptic="select"
-              hitSlopToMin48
-              onPress={() => {
-                const rowToEdit = menuRow;
-                setMenuRow(null);
-                if (rowToEdit) handleCardEnterLog(rowToEdit);
-              }}
-              style={[
-                styles.sheetActionItem,
-                {
-                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : '#f0f9ff',
-                },
-              ]}
-            >
-              <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
-                <Edit2 size={16} color="#ffffff" />
-              </View>
-              <View style={styles.sheetActionTextCol}>
-                <Text variant="body" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
-                  {isAdmin ? 'Edit Shift' : 'Add Shift'}
-                </Text>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  {isAdmin
-                    ? 'Update HMR readings, machine, or shift timings'
-                    : 'Add another shift log for this equipment'}
-                </Text>
-              </View>
-            </Pressable>
-          ) : (
-            <Pressable
-              variant="plain"
-              haptic="select"
-              hitSlopToMin48
-              onPress={() => {
-                const rowToEnter = menuRow;
-                setMenuRow(null);
-                if (rowToEnter) handleCardEnterLog(rowToEnter);
-              }}
-              style={[
-                styles.sheetActionItem,
-                {
-                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : '#f0f9ff',
-                },
-              ]}
-            >
-              <View style={[styles.sheetActionIconCircle, { backgroundColor: '#0284c7' }]}>
-                <User size={16} color="#ffffff" />
-              </View>
-              <View style={styles.sheetActionTextCol}>
-                <Text variant="body" weight="semibold" style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>
-                  Enter Shift
-                </Text>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  Record start & end HMR meters for this shift
-                </Text>
-              </View>
-            </Pressable>
-          )}
-        </View>
-
-        {/* Cancel Button */}
-        <Pressable
-          variant="plain"
-          haptic="tap"
-          hitSlopToMin48
-          onPress={() => setMenuRow(null)}
-          style={[
-            styles.sheetCancelBtn,
-            {
-              backgroundColor: theme.colors.hairlineSoft,
-            },
-          ]}
-        >
-          <Text variant="caption" weight="medium" style={{ color: theme.colors.ink }}>
-            Cancel
-          </Text>
-        </Pressable>
-      </Sheet>
+        onAction={handleDrawerAction}
+      />
 
       {/* FILTER & SORTING REUSABLE SIDEBAR */}
       <FilterSidebar
@@ -1274,41 +1123,8 @@ const styles = StyleSheet.create({
   },
   sheetContainer: {
     paddingHorizontal: spacingNumeric.md,
-    paddingTop: spacingNumeric.sm,
-    paddingBottom: Platform.OS === 'ios' ? 36 : spacingNumeric.lg,
-    gap: spacingNumeric.md,
-  },
-  sheetHeader: {
-    gap: 2,
-  },
-  sheetActionsList: {
-    gap: 8,
-  },
-  sheetActionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: radiusNumeric.md,
-    minHeight: 48,
-  },
-  sheetActionIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetActionTextCol: {
-    flex: 1,
-    gap: 2,
-  },
-  sheetCancelBtn: {
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
+    paddingTop: spacingNumeric.xxs,
+    paddingBottom: Platform.OS === 'ios' ? 32 : spacingNumeric.md,
   },
   cachedErrorBanner: {
     flexDirection: 'row',

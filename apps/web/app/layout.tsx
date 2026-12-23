@@ -1,3 +1,4 @@
+import React, { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -5,7 +6,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ThemeScript } from "@/components/theme/ThemeScript";
 import { GoogleAnalytics } from "@/components/analytics";
-import { getAppUrl, getSupabaseUrl, hasSupabaseUrl } from "@/lib/env/client";
+import { getAppUrl, getSupabaseUrl, hasSupabaseUrl, isAgentationEnabled } from "@/lib/env/client";
 
 const geistSans = localFont({
   src: "./fonts/Geist-Variable.woff2",
@@ -95,13 +96,7 @@ import { ScrollRuntime } from "@/components/ui/scroll";
 import { AndroidAppBanner } from "@/components/app-promotion/AndroidAppBanner";
 import "@/components/ui/scroll/scroll.css";
 
-const showAgentation =
-  process.env.NODE_ENV !== "production" ||
-  process.env.NEXT_PUBLIC_ENABLE_AGENTATION === "true";
-
-const AgentationWrapper = dynamic(
-  () => import("@/components/AgentationWrapper").then((m) => m.AgentationWrapper)
-);
+import { AgentationServer } from "@/components/AgentationServer";
 
 const CookieConsent = dynamic(
   () => import("@/components/ui/CookieConsent").then((m) => m.CookieConsent)
@@ -112,6 +107,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const showAgentation = isAgentationEnabled();
   return (
     <html
       lang="en"
@@ -144,7 +140,11 @@ export default function RootLayout({
               <WebOfflineBanner />
               <ScrollRuntime />
               {children}
-              {showAgentation ? <AgentationWrapper /> : null}
+              {showAgentation ? (
+                <Suspense fallback={null}>
+                  <AgentationServer />
+                </Suspense>
+              ) : null}
               <CookieConsent />
               <AndroidAppBanner />
               <GoogleAnalytics />

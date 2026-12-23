@@ -33,7 +33,7 @@ export const getActiveSupervisorsCached = unstable_cache(
 
     if (error) {
       console.error("[DAL] Error fetching active supervisors:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch active supervisors: ${error.message || "Database error"}`);
     }
 
     return (data as unknown as Pick<User, "id" | "full_name" | "email" | "phone" | "role">[]) || [];
@@ -55,7 +55,7 @@ export const getSupervisorSelectOptions = unstable_cache(
 
     if (error || !data) {
       console.error("[DAL] Error fetching supervisors select list:", error?.message || error);
-      return [];
+      throw new Error(`Failed to fetch supervisor options: ${error?.message || "Database error"}`);
     }
 
     return data.map((s) => ({
@@ -142,6 +142,15 @@ export const getUserListAggregatesCached = unstable_cache(
       supabase.from("users").select("state, state_id").not("state", "is", null).limit(300),
     ]);
 
+    if (totalRes.error || activeRes.error || operatorRes.error) {
+      const errMsg =
+        totalRes.error?.message ||
+        activeRes.error?.message ||
+        operatorRes.error?.message ||
+        "Database error";
+      throw new Error(`Failed to fetch user aggregates: ${errMsg}`);
+    }
+
     const statesMap = new Map<string, { id: string; label: string }>();
     if (statesRes.data) {
       for (const row of statesRes.data as Array<{ state: string | null; state_id: string | number | null }>) {
@@ -218,10 +227,13 @@ export async function getSupervisorUserListAggregatesCached(
       }
 
       // 2. Secondary fallback parallel queries
-      const { data: supRelRows } = await supabase
+      const { data: supRelRows, error: supRelErr } = await supabase
         .from("user_supervisors")
         .select("user_id")
         .eq("supervisor_id", supId);
+      if (supRelErr) {
+        throw new Error(`Failed to fetch supervisor relationships: ${supRelErr.message}`);
+      }
       const assignedIds = (supRelRows || []).map((r: any) => r.user_id);
       const scopeFilter = assignedIds.length > 0
         ? `supervisor_id.eq.${supId},id.in.(${assignedIds.join(",")})`
@@ -252,6 +264,15 @@ export async function getSupervisorUserListAggregatesCached(
           .not("state", "is", null)
           .limit(100),
       ]);
+
+      if (totalRes.error || activeRes.error || operatorRes.error) {
+        const errMsg =
+          totalRes.error?.message ||
+          activeRes.error?.message ||
+          operatorRes.error?.message ||
+          "Database error";
+        throw new Error(`Failed to fetch supervisor user aggregates: ${errMsg}`);
+      }
 
       const statesMap = new Map<string, { id: string; label: string }>();
       if (statesRes.data) {
@@ -307,7 +328,7 @@ export const getAllUsersCached = unstable_cache(
 
     if (usersRes.error) {
       console.error("[DAL] Error in getAllUsersCached:", usersRes.error.message || usersRes.error);
-      return [];
+      throw new Error(`Failed to fetch users: ${usersRes.error.message || "Database error"}`);
     }
 
     const rawUsers = (usersRes.data as unknown as User[]) || [];
@@ -367,7 +388,7 @@ export const getPendingUsersCached = unstable_cache(
 
     if (error) {
       console.error("[DAL] Error fetching pending users:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch pending users: ${error.message || "Database error"}`);
     }
 
     return (data as unknown as User[]) || [];
@@ -416,7 +437,7 @@ export const getPendingProfileChangeRequests = unstable_cache(
     const { data, error } = await query;
     if (error) {
       console.error("[DAL] Error in getPendingProfileChangeRequests:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch profile change requests: ${error.message || "Database error"}`);
     }
 
     return (data as unknown as ProfileChangeRequest[]) || [];
@@ -439,7 +460,10 @@ export const getUserOptions = unstable_cache(
     }
 
     const { data, error } = await query;
-    if (error) return [];
+    if (error) {
+      console.error("[DAL] Error in getUserOptions:", error.message || error);
+      throw new Error(`Failed to fetch user options: ${error.message || "Database error"}`);
+    }
 
     return (data || []).map((u: any) => ({
       id: u.id,

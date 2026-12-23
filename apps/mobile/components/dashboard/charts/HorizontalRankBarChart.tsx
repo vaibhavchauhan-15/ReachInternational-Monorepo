@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, ScrollView, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
@@ -9,6 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
+import { ScrollArea } from '../../ui/ScrollArea';
 import { Pressable } from '../../ui/touch/Pressable';
 import { useThemeColors } from '../../ui/ThemeProvider';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
@@ -18,7 +19,6 @@ import {
   formatChartHours,
   formatChartNumber,
 } from '@reachinternational/utils';
-import { haptics } from '../../../lib/haptics';
 import {
   getTimeframeEmptyHint,
   resolveChartToneColor,
@@ -26,6 +26,10 @@ import {
   useAnimatedChartNumber,
 } from './chartTheme';
 import { ChartTransition } from './ChartTransition';
+
+const ANIMATED_ROW_LIMIT = 8;
+const DEFAULT_SCROLL_MAX_HEIGHT = 184;
+const OVERFLOW_SLOP = 2;
 
 const AnimatedFillBar: React.FC<{
   pct: number;
@@ -95,11 +99,139 @@ const AnimatedRankRowValue: React.FC<{
   );
 });
 
+interface MobileRankBarRowProps {
+  item: DashboardSeriesItem;
+  idx: number;
+  pct: number;
+  sharePct: number;
+  formattedVal: string;
+  barColor: string;
+  isHoursUnit: boolean;
+  unit: string;
+  secondaryLabel?: string;
+  timeframe: DashboardTimeframe;
+  isSelected: boolean;
+  isDimmed: boolean;
+  animateRow: boolean;
+  inkColor: string;
+  muteColor: string;
+  hairlineColor: string;
+  hairlineSoftColor: string;
+  onSelect: (idx: number) => void;
+}
+
+const MobileRankBarRow: React.FC<MobileRankBarRowProps> = React.memo(({
+  item,
+  idx,
+  pct,
+  sharePct,
+  formattedVal,
+  barColor,
+  isHoursUnit,
+  unit,
+  secondaryLabel,
+  timeframe,
+  isSelected,
+  isDimmed,
+  animateRow,
+  inkColor,
+  muteColor,
+  hairlineColor,
+  hairlineSoftColor,
+  onSelect,
+}) => {
+  const delayMs = Math.min(idx, 6) * 35;
+
+  return (
+    <Pressable
+      variant="ghost"
+      haptic="select"
+      activeOpacity={0.92}
+      pressScale={0.99}
+      hitSlopToMin48={false}
+      onPress={() => onSelect(idx)}
+      accessibilityRole="button"
+      accessibilityState={{ selected: isSelected }}
+      accessibilityLabel={`${item.label}: ${formattedVal} (${sharePct}%)`}
+      style={[
+        styles.rowBlock,
+        isSelected && {
+          backgroundColor: hairlineSoftColor,
+          borderColor: hairlineColor,
+        },
+        isDimmed && styles.rowDimmed,
+      ]}
+    >
+      <View style={styles.labelRow}>
+        <Text
+          variant="caption"
+          weight={isSelected ? 'semibold' : 'medium'}
+          style={[styles.entityLabel, { color: inkColor }]}
+          numberOfLines={2}
+        >
+          {item.label}
+        </Text>
+        <View style={styles.valueGroup}>
+          {secondaryLabel && item.secondaryValue != null ? (
+            <Text variant="micro" style={{ color: muteColor }}>
+              {item.secondaryValue} {secondaryLabel} ·
+            </Text>
+          ) : null}
+          {animateRow && item.value > 0 ? (
+            <AnimatedRankRowValue
+              value={item.value}
+              isHoursUnit={isHoursUnit}
+              unit={unit}
+              timeframe={timeframe}
+              delayMs={delayMs}
+              color={inkColor}
+            />
+          ) : (
+            <Text
+              variant="mono"
+              weight="semibold"
+              style={[styles.tabularText, { color: item.value > 0 ? inkColor : muteColor }]}
+            >
+              {formattedVal}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <View style={[styles.track, { backgroundColor: hairlineSoftColor }]}>
+        {animateRow ? (
+          <AnimatedFillBar
+            pct={pct}
+            color={barColor}
+            opacity={item.value > 0 ? 0.92 : 0.35}
+            timeframe={timeframe}
+            delayMs={delayMs}
+          />
+        ) : (
+          <View
+            style={[
+              styles.fill,
+              {
+                width: `${pct}%`,
+                backgroundColor: barColor,
+                opacity: item.value > 0 ? 0.92 : 0.35,
+              },
+            ]}
+          />
+        )}
+      </View>
+    </Pressable>
+  );
+});
+
 export interface HorizontalRankBarChartProps {
   items: DashboardSeriesItem[];
   byTimeframe?: Partial<Record<DashboardTimeframe, DashboardSeriesItem[]>>;
   unit?: string;
   secondaryLabel?: string;
+  maxHeight?: number;
+  scrollable?: boolean;
+  scrollAriaLabel?: string;
 }
 
 export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = React.memo(({
@@ -107,9 +239,16 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = Rea
   byTimeframe,
   unit = 'h',
   secondaryLabel,
+  maxHeight = DEFAULT_SCROLL_MAX_HEIGHT,
+  scrollable = true,
+  scrollAriaLabel = 'Ranked items',
 }) => {
   const colors = useThemeColors();
   const timeframe = useAnalyticsTimeframe();
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
+  const containerHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const [hasOverflow, setHasOverflow] = useState(false);
   const [selectionState, setSelectionState] = useState<{
     index: number;
     timeframe: DashboardTimeframe;
@@ -120,10 +259,68 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = Rea
     [byTimeframe, timeframe, items]
   );
   const hasAny = activeItems.some((i) => i.value > 0 || (i.secondaryValue ?? 0) > 0);
+  const isHoursUnit = unit === 'h' || unit === 'hrs';
+
   const sharePcts = useMemo(
     () => allocatePercentagesTo100(activeItems.map((i) => i.value), 0),
     [activeItems]
   );
+  const maxVal = useMemo(
+    () => Math.max(...activeItems.map((i) => i.value), 1),
+    [activeItems]
+  );
+  const scaleTicks = useMemo(
+    () => [0, Math.round(maxVal * 0.5), Math.ceil(maxVal)],
+    [maxVal]
+  );
+
+  const formatVal = useCallback(
+    (val: number) =>
+      isHoursUnit ? formatChartHours(val) : `${formatChartNumber(val, 0)}${unit ? ` ${unit}` : ''}`,
+    [isHoursUnit, unit]
+  );
+
+  const handleSelectRow = useCallback(
+    (idx: number) => {
+      setSelectionState((prev) =>
+        prev && prev.timeframe === timeframe && prev.index === idx
+          ? null
+          : { index: idx, timeframe }
+      );
+    },
+    [timeframe]
+  );
+
+  const syncOverflow = useCallback(() => {
+    if (!scrollable) {
+      setHasOverflow(false);
+      return;
+    }
+    const next =
+      containerHeightRef.current > 0 &&
+      contentHeightRef.current > containerHeightRef.current + OVERFLOW_SLOP;
+    setHasOverflow((prev) => (prev === next ? prev : next));
+  }, [scrollable]);
+
+  const handleScrollLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      containerHeightRef.current = e.nativeEvent.layout.height;
+      syncOverflow();
+    },
+    [syncOverflow]
+  );
+
+  const handleScrollContentSizeChange = useCallback(
+    (_w: number, h: number) => {
+      contentHeightRef.current = h;
+      syncOverflow();
+    },
+    [syncOverflow]
+  );
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [timeframe]);
 
   if (activeItems.length === 0 || !hasAny) {
     return (
@@ -141,29 +338,55 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = Rea
             No ranking data for {getTimeframeEmptyHint(timeframe)}
           </Text>
           <Text variant="micro" style={{ color: colors.mute }}>
-            Top contributors appear once operational activity is logged.
+            Contributors appear once operational activity is logged.
           </Text>
         </View>
       </ChartTransition>
     );
   }
 
-  const maxVal = Math.max(...activeItems.map((i) => i.value), 1);
-  const isHoursUnit = unit === 'h' || unit === 'hrs';
   const selectedIdx =
     selectionState && selectionState.timeframe === timeframe && selectionState.index < activeItems.length
       ? selectionState.index
       : null;
   const activeItem = selectedIdx !== null ? activeItems[selectedIdx] : null;
   const activePct = selectedIdx !== null ? sharePcts[selectedIdx] ?? 0 : 0;
-  const scaleTicks = [0, Math.round(maxVal * 0.5), Math.ceil(maxVal)];
+  const showScrollChrome = scrollable && hasOverflow;
 
-  const formatVal = (val: number) =>
-    isHoursUnit ? formatChartHours(val) : `${formatChartNumber(val, 0)}${unit ? ` ${unit}` : ''}`;
+  const rowList = activeItems.map((item, idx) => {
+    const pct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 6 : 0);
+    const barColor = resolveChartToneColor(item.tone, colors);
+    const isSelected = selectedIdx === idx;
+    const isDimmed = selectedIdx !== null && !isSelected;
+
+    return (
+      <MobileRankBarRow
+        key={item.key}
+        item={item}
+        idx={idx}
+        pct={pct}
+        sharePct={sharePcts[idx] ?? 0}
+        formattedVal={formatVal(item.value)}
+        barColor={barColor}
+        isHoursUnit={isHoursUnit}
+        unit={unit}
+        secondaryLabel={secondaryLabel}
+        timeframe={timeframe}
+        isSelected={isSelected}
+        isDimmed={isDimmed}
+        animateRow={idx < ANIMATED_ROW_LIMIT}
+        inkColor={colors.ink}
+        muteColor={colors.mute}
+        hairlineColor={colors.hairline}
+        hairlineSoftColor={colors.hairlineSoft}
+        onSelect={handleSelectRow}
+      />
+    );
+  });
 
   return (
     <ChartTransition transitionKey={timeframe}>
-      <View style={styles.list}>
+      <View style={styles.container}>
         {activeItem ? (
           <View
             style={[
@@ -190,83 +413,38 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = Rea
           </View>
         ) : null}
 
-        {activeItems.map((item, idx) => {
-          const pct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 6 : 0);
-          const barColor = resolveChartToneColor(item.tone, colors);
-          const delayMs = idx * 40;
-          const isSelected = selectedIdx === idx;
-          const isDimmed = selectedIdx !== null && !isSelected;
+        {scrollable ? (
+          <ScrollArea
+            ref={scrollRef}
+            testID="rank-bar-scroll-area"
+            accessibilityLabel={scrollAriaLabel}
+            orientation="vertical"
+            visibility="always"
+            maxHeight={maxHeight}
+            nestedScrollEnabled
+            bounces={false}
+            onLayout={handleScrollLayout}
+            onContentSizeChange={handleScrollContentSizeChange}
+            contentContainerStyle={[
+              styles.list,
+              showScrollChrome && styles.listWithThumb,
+            ]}
+          >
+            {rowList}
+          </ScrollArea>
+        ) : (
+          <View style={styles.list}>{rowList}</View>
+        )}
 
-          return (
-            <Pressable
-              key={item.key}
-              variant="ghost"
-              activeOpacity={0.92}
-              pressScale={0.99}
-              onPress={() => {
-                setSelectionState((prev) =>
-                  prev && prev.timeframe === timeframe && prev.index === idx
-                    ? null
-                    : { index: idx, timeframe }
-                );
-                try {
-                  haptics.select();
-                } catch {
-                  // ignore
-                }
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={`${item.label}: ${formatVal(item.value)} (${sharePcts[idx] ?? 0}%)`}
-              style={[
-                styles.rowBlock,
-                isSelected && {
-                  backgroundColor: colors.hairlineSoft,
-                  borderColor: colors.hairline,
-                },
-                isDimmed && styles.rowDimmed,
-              ]}
-            >
-              <View style={styles.labelRow}>
-                <Text
-                  variant="caption"
-                  weight={isSelected ? 'semibold' : 'medium'}
-                  style={[styles.entityLabel, { color: colors.ink }]}
-                  numberOfLines={2}
-                >
-                  {item.label}
-                </Text>
-                <View style={styles.valueGroup}>
-                  {secondaryLabel && item.secondaryValue != null ? (
-                    <Text variant="micro" style={{ color: colors.mute }}>
-                      {item.secondaryValue} {secondaryLabel} ·
-                    </Text>
-                  ) : null}
-                  <AnimatedRankRowValue
-                    value={item.value}
-                    isHoursUnit={isHoursUnit}
-                    unit={unit}
-                    timeframe={timeframe}
-                    delayMs={delayMs}
-                    color={item.value > 0 ? colors.ink : colors.mute}
-                  />
-                </View>
-              </View>
-
-              <View style={[styles.track, { backgroundColor: colors.hairlineSoft }]}>
-                <AnimatedFillBar
-                  pct={pct}
-                  color={barColor}
-                  opacity={item.value > 0 ? 0.92 : 0.35}
-                  timeframe={timeframe}
-                  delayMs={delayMs}
-                />
-              </View>
-            </Pressable>
-          );
-        })}
-
-        <View style={styles.scaleRow}>
+        <View
+          style={[
+            styles.scaleRow,
+            showScrollChrome && [
+              styles.scaleRowScrollable,
+              { borderTopColor: colors.hairline },
+            ],
+          ]}
+        >
           {scaleTicks.map((tick, idx) => (
             <Text key={`${tick}-${idx}`} variant="micro" style={[styles.tabularText, { color: colors.mute }]}>
               {isHoursUnit ? formatChartHours(tick) : formatChartNumber(tick, 0)}
@@ -279,8 +457,14 @@ export const HorizontalRankBarChart: React.FC<HorizontalRankBarChartProps> = Rea
 });
 
 const styles = StyleSheet.create({
+  container: {
+    gap: spacingNumeric.xs + 2,
+  },
   list: {
     gap: spacingNumeric.xs + 2,
+  },
+  listWithThumb: {
+    paddingRight: 10,
   },
   readoutPill: {
     flexDirection: 'row',
@@ -316,6 +500,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 6,
     marginTop: 2,
+  },
+  scaleRowScrollable: {
+    borderTopWidth: 1,
+    paddingTop: 6,
+    paddingRight: 16,
+    marginTop: 0,
   },
   labelRow: {
     flexDirection: 'row',

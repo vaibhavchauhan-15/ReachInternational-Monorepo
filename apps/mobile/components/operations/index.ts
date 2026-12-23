@@ -3,7 +3,12 @@ export * from './MobileConflictResolutionModal';
 export * from './OperationsExportModal';
 export * from './OperationsSkeleton';
 export * from './MobileTodayShiftMonitorTab';
-export * from './MobileAssignPersonnelModal';
+export {
+  AssignOperatorDrawer,
+  type AssignOperatorDrawerProps,
+  type OperatorAssignmentRow,
+  type ClientShiftItem,
+} from '../assignments/AssignOperatorDrawer';
 export * from './MobileOperatorEntryCard';
 export * from './MobileOperatorHistoryTab';
 export * from './MobileOperatorHistoryCard';

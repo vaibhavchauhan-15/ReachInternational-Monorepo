@@ -43,15 +43,7 @@ const getCachedMachineKPIs = unstable_cache(
 
     if (error || !data) {
       console.error("Error fetching machine KPIs summary:", error?.message || error);
-      return {
-        total: 0,
-        available: 0,
-        rented: 0,
-        breakdown: 0,
-        maintenance: 0,
-        spare: 0,
-        active: 0,
-      };
+      throw new Error(`Failed to fetch machine KPIs: ${error?.message || "Empty response"}`);
     }
 
     return {

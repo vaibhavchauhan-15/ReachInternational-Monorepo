@@ -8,7 +8,7 @@
 ## 1. Native Mobile Entry Point Catalog
 
 ### A. Deep Links & Universal Links
-- **Identifiers**: Scheme `reachinternational://`, Universal/App Links `https://reachinternational.co.in` and `https://www.reachinternational.co.in`.
+- **Identifiers**: Scheme `reachinternational://`, Universal/App Links `https://dashboard-reachinternational.vercel.app`.
 - **Trust Boundary**: External OS / Browser / Third-Party App → Expo Router.
 - **Risks**:
   - Arbitrary route injection attacks (e.g. navigating unauthorized users to administrative screens).

@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 import { getAppUrl, getSupabaseUrl } from "../lib/env";
 
 // App Version
-export const SHELL_VERSION = "1.6.0";
+export const SHELL_VERSION = "1.6.1";
 export const SHELL_USER_AGENT_SUFFIX = `ReachInternationalApp/${SHELL_VERSION} (${Platform.OS}; MobileShell)`;
 
 /**
@@ -34,8 +34,7 @@ function getHostname(urlStr: string): string | null {
  */
 export function getTrustedDomains(): string[] {
   const domains = [
-    "reachinternational.co.in",
-    "www.reachinternational.co.in",
+    "dashboard-reachinternational.vercel.app",
     "localhost",
     "10.0.2.2",
     "127.0.0.1",
@@ -63,8 +62,7 @@ export function getTrustedDomains(): string[] {
 }
 
 export const TRUSTED_DOMAINS: string[] = [
-  "reachinternational.co.in",
-  "www.reachinternational.co.in",
+  "dashboard-reachinternational.vercel.app",
   "localhost",
   "10.0.2.2",
   "127.0.0.1",

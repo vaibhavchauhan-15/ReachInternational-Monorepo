@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AnimatedX } from "@/components/ui/animated-icons";
 import {
+  ErrorState,
   useToast,
   Pagination,
   FilterToolbar,
@@ -55,6 +56,7 @@ interface OperatorHistoryTabProps {
   user: User;
   assignedMachine?: Machine | null;
   initialLogs?: OperatorHourLog[];
+  refreshKey?: number;
 }
 
 /**
@@ -86,6 +88,7 @@ export function OperatorHistoryTab({
   user,
   assignedMachine,
   initialLogs = [],
+  refreshKey = 0,
 }: OperatorHistoryTabProps) {
   const { toast } = useToast();
   const [logsList, setLogsList] = useState<OperatorHourLog[]>(() => {
@@ -99,8 +102,35 @@ export function OperatorHistoryTab({
     if (initialLogs.length > 0) return false;
     return readHistoryCache(user.id) === null;
   });
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   const initialLogsCount = initialLogs.length;
+
+  const fetchHistoryLogs = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) {
+        historyCache.delete(user.id);
+      }
+      setLoading(true);
+      setFetchError(null);
+      try {
+        const res = await getOperatorHistoryLogsAction(100);
+        if (res.success && res.logs) {
+          const logs = res.logs as OperatorHourLog[];
+          setLogsList(logs);
+          writeHistoryCache(user.id, logs);
+        } else {
+          setFetchError(res.error || "Failed to load shift log history. Please try again.");
+        }
+      } catch (err: unknown) {
+        console.error("Failed to load history logs:", err);
+        setFetchError("Unable to load shift log history. Check your connection and try again.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user.id]
+  );
 
   // Fetch on mount only when neither SSR data nor a warm cache is available.
   useEffect(() => {
@@ -110,25 +140,53 @@ export function OperatorHistoryTab({
     let isMounted = true;
     getOperatorHistoryLogsAction(100)
       .then((res) => {
-        if (isMounted) {
-          if (res.success && res.logs) {
-            const logs = res.logs as OperatorHourLog[];
-            setLogsList(logs);
-            writeHistoryCache(user.id, logs);
-          }
-          setLoading(false);
+        if (!isMounted) return;
+        if (res.success && res.logs) {
+          const logs = res.logs as OperatorHourLog[];
+          setLogsList(logs);
+          writeHistoryCache(user.id, logs);
+          setFetchError(null);
+        } else {
+          setFetchError(res.error || "Failed to load shift log history. Please try again.");
         }
+        setLoading(false);
       })
       .catch((err: unknown) => {
-        if (isMounted) {
-          console.error("Failed to load history logs:", err);
-          setLoading(false);
-        }
+        if (!isMounted) return;
+        console.error("Failed to load history logs:", err);
+        setFetchError("Unable to load shift log history. Check your connection and try again.");
+        setLoading(false);
       });
     return () => {
       isMounted = false;
     };
   }, [initialLogsCount, user.id]);
+
+  // Silently re-sync kept-alive history list after a new shift entry is submitted.
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey <= prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    historyCache.delete(user.id);
+
+    let isMounted = true;
+    getOperatorHistoryLogsAction(100)
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success && res.logs) {
+          const logs = res.logs as OperatorHourLog[];
+          setLogsList(logs);
+          writeHistoryCache(user.id, logs);
+          setFetchError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        console.error("Failed to refresh history logs:", err);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshKey, user.id]);
 
 // Preset options for FilterDropdown components
 const DATE_FILTER_OPTIONS: FilterDropdownOption[] = [
@@ -479,7 +537,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
   }, [user.id]);
 
   return (
-    <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-sm space-y-4 animate-in fade-in duration-200">
+    <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-sm space-y-4">
       {/* Top Header & Export CTAs */}
       <div className="flex flex-row items-center justify-between gap-2 sm:gap-4 border-b border-[var(--color-hairline)] pb-3">
         <div>
@@ -692,6 +750,12 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
             </table>
           </div>
         </>
+      ) : fetchError && sortedLogs.length === 0 ? (
+        <ErrorState
+          title="Unable to Load Shift History"
+          description={fetchError}
+          onRetry={() => fetchHistoryLogs(true)}
+        />
       ) : sortedLogs.length === 0 ? (
         <div className="py-12 text-center rounded-xl border border-dashed border-[var(--color-hairline)] p-6">
           <Calendar className="h-8 w-8 text-[var(--color-mute)] mx-auto mb-2 opacity-50" />

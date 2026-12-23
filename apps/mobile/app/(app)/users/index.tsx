@@ -351,7 +351,7 @@ export default function UsersScreen() {
 
   const showLoading =
     (isUsersLoading && displayedUsers.length === 0) || hybridSearch.isAwaitingServerFirstHit;
-  const initialError = infiniteError ? 'Failed to load user accounts.' : null;
+  const initialError = infiniteError && flatUsers.length === 0 ? infiniteError : null;
 
   // Modals & Action States
 

@@ -24,7 +24,7 @@ const getCachedClients = unstable_cache(
 
     if (error) {
       console.error("Error fetching clients from database:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch clients: ${error.message || "Database error"}`);
     }
 
     return ((data as CRMClient[]) ?? []).map((client) => {
@@ -86,29 +86,31 @@ export const getClientOptions = unstable_cache(
       .is("deleted_at", null)
       .order("company_name", { ascending: true });
 
-    if (!error && data) {
-      return data.map((c: any) => {
-        const fullAddress = [c.street, c.city, c.district, c.state, c.pincode]
-          .filter(Boolean)
-          .map((s: any) => String(s).trim())
-          .filter(Boolean)
-          .join(", ");
-        return {
-          id: c.id,
-          label: c.company_name || c.code || "Unknown Client",
-          company_name: c.company_name || c.code || "Unknown Client",
-          client_name: c.company_name,
-          code: c.code || undefined,
-          city: c.city || undefined,
-          state: c.state || undefined,
-          address: fullAddress || undefined,
-          phone: c.phone || undefined,
-          shift_type: c.shift_type === "variable" ? "variable" : "fixed",
-          machine_type: c.machine_type === "variable" ? "variable" : "fixed",
-        };
-      });
+    if (error || !data) {
+      console.error("Error fetching client options:", error?.message || error);
+      throw new Error(`Failed to fetch client options: ${error?.message || "Database error"}`);
     }
-    return [];
+
+    return data.map((c: any) => {
+      const fullAddress = [c.street, c.city, c.district, c.state, c.pincode]
+        .filter(Boolean)
+        .map((s: any) => String(s).trim())
+        .filter(Boolean)
+        .join(", ");
+      return {
+        id: c.id,
+        label: c.company_name || c.code || "Unknown Client",
+        company_name: c.company_name || c.code || "Unknown Client",
+        client_name: c.company_name,
+        code: c.code || undefined,
+        city: c.city || undefined,
+        state: c.state || undefined,
+        address: fullAddress || undefined,
+        phone: c.phone || undefined,
+        shift_type: c.shift_type === "variable" ? "variable" : "fixed",
+        machine_type: c.machine_type === "variable" ? "variable" : "fixed",
+      };
+    });
   },
   ["client-options-v5"],
   { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.clients] }

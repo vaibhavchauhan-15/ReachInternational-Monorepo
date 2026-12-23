@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
-import { getSupabaseUrl, getSupabasePublishableKey } from "@/lib/env/client";
+import { getSupabaseUrl, getSupabasePublishableKey, hasSupabaseConfig } from "@/lib/env/client";
 import { TAGS } from "@/lib/cache";
 import type {
   PublicJobListItem,
@@ -10,7 +10,8 @@ import type {
   PublicJobFilters,
 } from "@reachinternational/types";
 
-function getPublicSupabaseClient() {
+function tryGetPublicSupabaseClient() {
+  if (!hasSupabaseConfig()) return null;
   return createClient(getSupabaseUrl(), getSupabasePublishableKey(), {
     auth: {
       persistSession: false,
@@ -42,6 +43,16 @@ export const getPublicJobs = cache(
     const page = Math.max(1, params.page || 1);
     const pageSize = Math.min(Math.max(1, params.pageSize || 10), 50);
 
+    if (!hasSupabaseConfig()) {
+      return {
+        jobs: [],
+        total: 0,
+        page,
+        pageSize,
+        totalPages: 0,
+      };
+    }
+
     const cacheKey = [
       "public-jobs",
       `p:${page}`,
@@ -55,7 +66,16 @@ export const getPublicJobs = cache(
 
     return unstable_cache(
       async () => {
-        const supabase = getPublicSupabaseClient();
+        const supabase = tryGetPublicSupabaseClient();
+        if (!supabase) {
+          return {
+            jobs: [],
+            total: 0,
+            page,
+            pageSize,
+            totalPages: 0,
+          };
+        }
 
         const { data, error } = await supabase.rpc("get_public_jobs", {
           p_search: params.search && params.search.trim() ? params.search.trim() : null,
@@ -99,11 +119,12 @@ export const getPublicJobs = cache(
 
 export const getPublicJobBySlug = cache(
   async (slug: string): Promise<PublicJobDetail | null> => {
-    if (!slug) return null;
+    if (!slug || !hasSupabaseConfig()) return null;
 
     return unstable_cache(
       async () => {
-        const supabase = getPublicSupabaseClient();
+        const supabase = tryGetPublicSupabaseClient();
+        if (!supabase) return null;
 
         const { data, error } = await supabase.rpc("get_public_job_by_slug", {
           p_slug: slug,
@@ -129,9 +150,11 @@ export const getPublicJobBySlug = cache(
 
 export const getPublicJobSlugs = cache(
   async (): Promise<Array<{ slug: string; updated_at: string }>> => {
+    if (!hasSupabaseConfig()) return [];
     return unstable_cache(
       async () => {
-        const supabase = getPublicSupabaseClient();
+        const supabase = tryGetPublicSupabaseClient();
+        if (!supabase) return [];
 
         const { data, error } = await supabase.rpc("get_public_job_slugs");
 
@@ -153,9 +176,27 @@ export const getPublicJobSlugs = cache(
 
 export const getPublicJobFilters = cache(
   async (): Promise<PublicJobFilters> => {
+    if (!hasSupabaseConfig()) {
+      return {
+        total: 0,
+        departments: [],
+        employment_types: [],
+        workplace_types: [],
+        states: [],
+      };
+    }
     return unstable_cache(
       async () => {
-        const supabase = getPublicSupabaseClient();
+        const supabase = tryGetPublicSupabaseClient();
+        if (!supabase) {
+          return {
+            total: 0,
+            departments: [],
+            employment_types: [],
+            workplace_types: [],
+            states: [],
+          };
+        }
 
         const { data, error } = await supabase.rpc("get_public_job_filters");
 

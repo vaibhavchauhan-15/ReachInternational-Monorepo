@@ -760,10 +760,10 @@ async function run() {
     // SCENARIO 6: WEB & MOBILE UI UNASSIGN / VARIABLE SHIFT CONTRACT CHECKS
     // ------------------------------------------------------------------
     console.log('\n--- SCENARIO 6: Web & Mobile UI Unassign & Shift Handling Contracts ---');
-    const dialogSrc = fs.readFileSync('apps/web/components/assignments/AssignOperatorToMachineDialog.tsx', 'utf8');
+    const dialogSrc = fs.readFileSync('apps/web/components/assignments/AssignOperatorDrawer.tsx', 'utf8');
     const summarySrc = fs.readFileSync('apps/web/components/assignments/AssignmentSelectionSummary.tsx', 'utf8');
     const routeSrc = fs.readFileSync('apps/web/app/api/machines/[id]/operators/route.ts', 'utf8');
-    const mobileModalSrc = fs.readFileSync('apps/mobile/components/operations/MobileAssignPersonnelModal.tsx', 'utf8');
+    const mobileModalSrc = fs.readFileSync('apps/mobile/components/assignments/AssignOperatorDrawer.tsx', 'utf8');
 
     assert.match(routeSrc, /internalShiftCode:\s*rawShiftCode/);
     assert.match(dialogSrc, /r\.internalShiftCode\s*\|\|\s*r\.shiftCode/);

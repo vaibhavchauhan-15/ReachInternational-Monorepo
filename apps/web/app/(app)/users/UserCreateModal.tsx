@@ -518,24 +518,25 @@ export function UserCreateModal({
         </FormSectionCard>
 
         {/* Form Action Controls */}
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--color-hairline)]">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2 border-t border-[var(--color-hairline)]">
           <Button
             type="button"
             variant="ghost-sm"
             onClick={onClose}
-            className="h-9 px-4 text-xs font-medium rounded-sm border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] cursor-pointer active:scale-[0.98] transition-all"
+            className="h-11 sm:h-9 min-h-[44px] sm:min-h-[36px] w-full sm:w-auto px-4 text-xs font-medium rounded-sm border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] cursor-pointer active:scale-[0.98] touch-manipulation transition-all"
           >
             Cancel
           </Button>
-          <div className="min-w-[180px]">
+          <div className="w-full sm:w-auto sm:min-w-[180px]">
             <FormSubmitButton
               isReady={isAllMandatoryFilled}
               loading={loading}
               label="Create User Account"
               loadingLabel="Creating User Account..."
               missingCount={missingMandatoryCount}
-              fullWidth={false}
+              fullWidth={true}
               size="sm"
+              className="min-h-[44px] sm:min-h-[36px] sm:h-9 touch-manipulation"
             />
           </div>
         </div>

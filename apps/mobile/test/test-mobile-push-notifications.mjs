@@ -187,87 +187,93 @@ console.log('  ✓ Mobile settings screen synchronizes with user_notification_pr
 
 // 7. Supabase Database RPC Integration Verification (Dev DB)
 console.log('7. Verifying Dev DB device registration & unregistration RPCs...');
-const { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY } = loadDevSupabaseEnv();
-
-const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
-  auth: { persistSession: false, autoRefreshToken: false },
+const { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY } = loadDevSupabaseEnv({
+  requireServiceKey: process.env.CI !== 'true',
 });
 
-const testToken = `ExponentPushToken[TestMobile-${Date.now()}]`;
-const testUserIdA = 'b3400740-3e79-44c7-9aec-a0ec3ccd22ce'; // Rohit Singh
-const testUserIdB = '13841eaa-c894-448f-b60f-093b341605e7'; // Supervisor
-
-try {
-  // Test 7a: Unauthenticated call is rejected by register_push_device (Security Invariant)
-  const { error: unauthErr } = await admin.rpc('register_push_device', {
-    p_token: testToken,
-    p_platform: 'android',
-    p_provider: 'expo',
-    p_app_version: '1.6.0',
-    p_label: 'Galaxy A54',
+if (!SERVICE_KEY) {
+  console.log('  - Live Dev DB device RPC verification skipped (SUPABASE_SECRET_KEY not configured in CI)');
+} else {
+  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
   });
-  assert(unauthErr && unauthErr.message.includes('unauthenticated'), 'register_push_device must reject unauthenticated calls');
-  console.log('  ✓ register_push_device rejects unauthenticated calls (security guard verified)');
 
-  // Test 7b: Device Registration & Token Uniqueness (Shared Device Reassignment)
-  const { data: devA, error: insDevA } = await admin
-    .from('push_devices')
-    .insert({
-      user_id: testUserIdA,
-      platform: 'android',
-      provider: 'expo',
-      token: testToken,
-      device_label: 'Samsung Galaxy A54 - Operator',
-      app_version: '1.6.0',
-      is_active: true,
-    })
-    .select('id, user_id, token, is_active')
-    .single();
-  assert.ifError(insDevA);
-  assert.strictEqual(devA.is_active, true);
-  assert.strictEqual(devA.user_id, testUserIdA);
-  console.log('  ✓ Initial device registration created for User A (is_active = true)');
+  const testToken = `ExponentPushToken[TestMobile-${Date.now()}]`;
+  const testUserIdA = 'b3400740-3e79-44c7-9aec-a0ec3ccd22ce'; // Rohit Singh
+  const testUserIdB = '13841eaa-c894-448f-b60f-093b341605e7'; // Supervisor
 
-  // User B logs in to the same device (reassigns token to User B on conflict)
-  const { data: devB, error: insDevB } = await admin
-    .from('push_devices')
-    .upsert(
-      {
-        user_id: testUserIdB,
+  try {
+    // Test 7a: Unauthenticated call is rejected by register_push_device (Security Invariant)
+    const { error: unauthErr } = await admin.rpc('register_push_device', {
+      p_token: testToken,
+      p_platform: 'android',
+      p_provider: 'expo',
+      p_app_version: '1.6.0',
+      p_label: 'Galaxy A54',
+    });
+    assert(unauthErr && unauthErr.message.includes('unauthenticated'), 'register_push_device must reject unauthenticated calls');
+    console.log('  ✓ register_push_device rejects unauthenticated calls (security guard verified)');
+
+    // Test 7b: Device Registration & Token Uniqueness (Shared Device Reassignment)
+    const { data: devA, error: insDevA } = await admin
+      .from('push_devices')
+      .insert({
+        user_id: testUserIdA,
         platform: 'android',
         provider: 'expo',
         token: testToken,
-        device_label: 'Samsung Galaxy A54 - Supervisor',
+        device_label: 'Samsung Galaxy A54 - Operator',
         app_version: '1.6.0',
         is_active: true,
-      },
-      { onConflict: 'token' }
-    )
-    .select('id, user_id, token, is_active')
-    .single();
-  assert.ifError(insDevB);
-  assert.strictEqual(devA.id, devB.id, 'Device row is reused for same hardware token');
-  assert.strictEqual(devB.user_id, testUserIdB, 'Device token ownership seamlessly transfers to User B');
-  console.log('  ✓ Shared device token reassigned to User B without duplicate constraint collision');
+      })
+      .select('id, user_id, token, is_active')
+      .single();
+    assert.ifError(insDevA);
+    assert.strictEqual(devA.is_active, true);
+    assert.strictEqual(devA.user_id, testUserIdA);
+    console.log('  ✓ Initial device registration created for User A (is_active = true)');
 
-  // Test 7c: Device Unregistration on Sign Out
-  const { error: deactErr } = await admin
-    .from('push_devices')
-    .update({ is_active: false })
-    .eq('token', testToken)
-    .eq('user_id', testUserIdB);
-  assert.ifError(deactErr);
+    // User B logs in to the same device (reassigns token to User B on conflict)
+    const { data: devB, error: insDevB } = await admin
+      .from('push_devices')
+      .upsert(
+        {
+          user_id: testUserIdB,
+          platform: 'android',
+          provider: 'expo',
+          token: testToken,
+          device_label: 'Samsung Galaxy A54 - Supervisor',
+          app_version: '1.6.0',
+          is_active: true,
+        },
+        { onConflict: 'token' }
+      )
+      .select('id, user_id, token, is_active')
+      .single();
+    assert.ifError(insDevB);
+    assert.strictEqual(devA.id, devB.id, 'Device row is reused for same hardware token');
+    assert.strictEqual(devB.user_id, testUserIdB, 'Device token ownership seamlessly transfers to User B');
+    console.log('  ✓ Shared device token reassigned to User B without duplicate constraint collision');
 
-  const { data: checkDeact } = await admin
-    .from('push_devices')
-    .select('is_active')
-    .eq('token', testToken)
-    .single();
-  assert.strictEqual(checkDeact.is_active, false, 'Device is marked inactive on sign out');
-  console.log('  ✓ Device successfully marked inactive on sign out');
-} finally {
-  // Clean up test token
-  await admin.from('push_devices').delete().eq('token', testToken);
+    // Test 7c: Device Unregistration on Sign Out
+    const { error: deactErr } = await admin
+      .from('push_devices')
+      .update({ is_active: false })
+      .eq('token', testToken)
+      .eq('user_id', testUserIdB);
+    assert.ifError(deactErr);
+
+    const { data: checkDeact } = await admin
+      .from('push_devices')
+      .select('is_active')
+      .eq('token', testToken)
+      .single();
+    assert.strictEqual(checkDeact.is_active, false, 'Device is marked inactive on sign out');
+    console.log('  ✓ Device successfully marked inactive on sign out');
+  } finally {
+    // Clean up test token
+    await admin.from('push_devices').delete().eq('token', testToken);
+  }
 }
 
 // 8. Native Android FCM, Icons, Gitignore & Token-Rotation Wiring Verification

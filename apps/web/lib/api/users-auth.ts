@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { buildCorsHeaders } from "@/lib/security/cors";
-import { NO_CACHE_HEADERS } from "@/lib/security/http";
+import { NO_CACHE_HEADERS, hasRequestAuthCredentials } from "@/lib/security/http";
 import type { UserRole } from "@reachinternational/permissions";
 
 /**
@@ -45,6 +45,10 @@ export async function authenticateUsersApiRequest(request: NextRequest): Promise
   caller: AuthenticatedUsersCaller;
   adminSupabase: ReturnType<typeof createSupabaseAdminClient>;
 } | null> {
+  if (!hasRequestAuthCredentials(request)) {
+    return null;
+  }
+
   const adminSupabase = createSupabaseAdminClient();
   const authHeader = request.headers.get("authorization");
 

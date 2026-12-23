@@ -80,6 +80,7 @@ This index maps features directly to exact file paths. AI agents must use this t
 - Global Responsive Design Rules: `.agents/rules/global_responsive_design.md`
 - Mandatory Rules Enforcement: `.agents/rules/mandatory_rules_reading_and_enforcement.md`
 - 5-Stage Post-Change UI/UX, Accessibility & UX Audit Rule: `.agents/rules/post_change_5_stage_ui_qa.md`, `scripts/qa-ui-5stage.mjs`
+- InstaBox Server Management Rules: `.agents/rules/instabox_server_management.md`
 
 ## 9. Client Directory & CRM
 - Web Pages: `apps/web/app/(app)/clients/page.tsx`, `apps/web/app/(app)/clients/loading.tsx`

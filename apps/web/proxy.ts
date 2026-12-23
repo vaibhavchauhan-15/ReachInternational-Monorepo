@@ -1,6 +1,30 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { createResilientSupabaseFetch } from "@reachinternational/utils";
 import { getSupabaseUrl, getSupabasePublishableKey } from "@/lib/env/client";
+
+const proxyResilientFetch = createResilientSupabaseFetch({
+  timeoutMs: 2_200,
+  mutationTimeoutMs: 4_500,
+  maxRetries: 1,
+  baseDelayMs: 100,
+  logPrefix: "[Auth Proxy Fetch]",
+});
+
+function syncCookiesToRequestHeaders(
+  request: NextRequest,
+  requestHeaders: Headers
+): void {
+  const serialized = request.cookies
+    .getAll()
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
+  if (serialized) {
+    requestHeaders.set("cookie", serialized);
+  } else {
+    requestHeaders.delete("cookie");
+  }
+}
 import { checkRateLimitAsync, getClientIp, RATE_LIMIT_PROFILES } from "@/lib/security/rate-limiter";
 import { signInternalUser } from "@/lib/security/internal-auth-token";
 import {
@@ -211,6 +235,9 @@ export async function proxy(request: NextRequest) {
         getSupabaseUrl(),
         getSupabasePublishableKey(),
         {
+          global: {
+            fetch: proxyResilientFetch,
+          },
           cookies: {
             getAll() {
               return request.cookies.getAll();
@@ -220,6 +247,7 @@ export async function proxy(request: NextRequest) {
                 request.cookies.set(name, value);
                 refreshedCookies.push({ name, value, options });
               });
+              syncCookiesToRequestHeaders(request, requestHeaders);
               response = NextResponse.next({
                 request: {
                   headers: requestHeaders,
@@ -333,6 +361,15 @@ export async function proxy(request: NextRequest) {
         }
         resolved = await pending;
         if (resolved && resolved.refreshedCookies.length > 0) {
+          resolved.refreshedCookies.forEach(({ name, value }) => {
+            request.cookies.set(name, value);
+          });
+          syncCookiesToRequestHeaders(request, requestHeaders);
+          response = NextResponse.next({
+            request: {
+              headers: requestHeaders,
+            },
+          });
           resolved.refreshedCookies.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options as any)
           );

@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SEARCH_DEBOUNCE_MS,
+  classifyError,
   dedupeAndIndexHybridPool,
   dedupeHybridItems,
   defaultGetHybridId,
+  isAbortError,
   normalizeSearchQuery,
   queryPreIndexedHybridSearch,
   type SearchOptions,
@@ -55,6 +57,8 @@ export interface UseHybridSearchResult<T> {
   isSyncing: boolean;
   isAwaitingServerFirstHit: boolean;
   isShowingServerResults: boolean;
+  searchError: string | null;
+  retrySearch: () => void;
   flushSearch: (explicitQuery?: string) => void;
   resetSearch: () => void;
   syncExternalQuery: (externalQuery: string) => void;
@@ -87,6 +91,7 @@ export function useHybridSearch<T>({
     totalCount: number | null;
   } | null>(null);
   const [isServerFetching, setIsServerFetching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const serverItems = serverResult?.items ?? null;
   const serverTotalCount = serverResult?.totalCount ?? null;
@@ -185,6 +190,7 @@ export function useHybridSearch<T>({
         setCommittedQuery("");
         setServerResult(null);
         setIsServerFetching(false);
+        setSearchError(null);
         return;
       }
 
@@ -193,6 +199,7 @@ export function useHybridSearch<T>({
         setCommittedQuery(trimmed);
         setServerResult(null);
         setIsServerFetching(false);
+        setSearchError(null);
         return;
       }
 
@@ -203,6 +210,7 @@ export function useHybridSearch<T>({
       abortControllerRef.current = controller;
       const reqId = ++requestSeqRef.current;
       setIsServerFetching(true);
+      setSearchError(null);
 
       try {
         const res = await fetcher(trimmed, controller.signal);
@@ -222,12 +230,11 @@ export function useHybridSearch<T>({
           totalCount: total,
         });
         setCommittedQuery(trimmed);
+        setSearchError(null);
       } catch (err: unknown) {
-        const isAbort =
-          controller.signal.aborted ||
-          (err instanceof Error && err.name === "AbortError");
-        if (!isAbort && reqId === requestSeqRef.current) {
+        if (!isAbortError(err, controller.signal) && reqId === requestSeqRef.current) {
           setIsServerFetching(false);
+          setSearchError(classifyError(err).message);
         }
       } finally {
         if (!controller.signal.aborted && reqId === requestSeqRef.current) {
@@ -272,6 +279,7 @@ export function useHybridSearch<T>({
         setCommittedQuery("");
         setServerResult(null);
         setIsServerFetching(false);
+        setSearchError(null);
         onDebouncedCommitRef.current?.("");
         return;
       }
@@ -307,9 +315,18 @@ export function useHybridSearch<T>({
     setCommittedQuery("");
     setServerResult(null);
     setIsServerFetching(false);
+    setSearchError(null);
     lastExternalRef.current = "";
     onDebouncedCommitRef.current?.("");
   }, [cancelPendingWork]);
+
+  const retrySearch = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    void runServerSync(searchQueryRef.current);
+  }, [runServerSync]);
 
   const syncExternalQuery = useCallback(
     (externalQuery: string) => {
@@ -435,6 +452,8 @@ export function useHybridSearch<T>({
     isSyncing,
     isAwaitingServerFirstHit,
     isShowingServerResults: hybrid.isShowingServerResults,
+    searchError,
+    retrySearch,
     flushSearch,
     resetSearch,
     syncExternalQuery,

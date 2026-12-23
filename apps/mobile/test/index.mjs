@@ -142,6 +142,13 @@ export const SUITES = [
     description: '100% card height and width uniformity across mobile, tablet, and desktop for all roles',
   },
   {
+    id: 'horizontal-rank-bar-scroll',
+    file: 'test-horizontal-rank-bar-scroll.mjs',
+    name: 'Horizontal Rank Bar Vertical Scroll',
+    category: 'operations',
+    description: 'Bounded nested ScrollArea vertical scroll for all active clients, pinned axis ticks, selection pill, and timeframe scroll reset',
+  },
+  {
     id: 'payroll',
     file: 'test-payroll-workflows.mjs',
     name: 'Payroll & Salary Statement',

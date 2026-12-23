@@ -44,6 +44,11 @@ export interface ScrollAreaProps extends React.HTMLAttributes<HTMLDivElement> {
   viewportClassName?: string;
 
   /**
+   * Optional inline styles applied to the scrollable viewport element.
+   */
+  viewportStyle?: React.CSSProperties;
+
+  /**
    * Optional ref to access the scrollable viewport DOM element directly.
    */
   viewportRef?: React.Ref<HTMLDivElement>;

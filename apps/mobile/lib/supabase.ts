@@ -16,7 +16,14 @@ import { createClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform, AppState, type AppStateStatus } from 'react-native';
+import { createResilientSupabaseFetch } from '@reachinternational/utils';
 import { getSupabaseUrl, getSupabaseAnonKey } from './env';
+
+const mobileResilientFetch = createResilientSupabaseFetch({
+  timeoutMs: 15_000,
+  maxRetries: 2,
+  logPrefix: '[SupabaseMobile]',
+});
 
 const SUPABASE_URL = getSupabaseUrl();
 const SUPABASE_ANON_KEY = getSupabaseAnonKey();
@@ -200,6 +207,9 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+  },
+  global: {
+    fetch: mobileResilientFetch,
   },
 });
 

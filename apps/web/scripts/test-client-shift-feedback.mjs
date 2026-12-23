@@ -30,7 +30,7 @@ function check(name, fn) {
 // -----------------------------------------------------------------------------
 check("Feedback 1: Variable Shift Model Context Banner is completely removed", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   assert.doesNotMatch(content, /Variable Shift Model Context Banner/);
@@ -39,7 +39,7 @@ check("Feedback 1: Variable Shift Model Context Banner is completely removed", (
 
 check("Feedback 1: Equipment selector in AssignOperatorToMachineDialog is not statically locked when machines list provided", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   // isSingleMachineFixed should not lock merely because initialMachineId is set
@@ -75,11 +75,11 @@ check("Feedback 2: CustomDatePicker prevents truncation clipping of relative bad
 
 check("Feedback 2: AssignOperatorToMachineDialog optimizes date picker width for desktop and mobile", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   assert.match(content, /sm:min-w-\[240px\]/);
-  assert.match(content, /h-10\s+sm:h-\[44px\]/);
+  assert.match(content, /h-11/);
 });
 
 check("Feedback 2: AssignMachineToOperatorDialog optimizes date picker width for desktop and mobile", () => {
@@ -88,7 +88,7 @@ check("Feedback 2: AssignMachineToOperatorDialog optimizes date picker width for
     "utf8"
   );
   assert.match(content, /sm:min-w-\[240px\]/);
-  assert.match(content, /h-10\s+sm:h-\[44px\]/);
+  assert.match(content, /h-11/);
 });
 
 // -----------------------------------------------------------------------------
@@ -96,7 +96,7 @@ check("Feedback 2: AssignMachineToOperatorDialog optimizes date picker width for
 // -----------------------------------------------------------------------------
 check("Feedback 3: AssignOperatorToMachineDialog exports to24HourTimeString sanitizer", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   assert.match(content, /export function to24HourTimeString/);
@@ -106,15 +106,15 @@ check("Feedback 3: AssignOperatorToMachineDialog exports to24HourTimeString sani
 
 check("Feedback 3: AssignOperatorToMachineDialog adapts title for fixed vs variable clients", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
-  assert.match(content, /title=\{(?:hasConfiguredShifts \? "Assign Operator to Shift" : "Assign Operator to Machinery"|isVariableClient \? "Assign Operator to Machinery" : "Assign Operator to Shift")\}/);
+  assert.match(content, /const drawerTitle = hasConfiguredShifts\s*\?\s*"Assign Operator to Shift"\s*:\s*"Assign Operator to Machinery"/);
 });
 
 check("Feedback 3: AssignOperatorToMachineDialog conditionally hides AssignmentShiftPicker for variable clients", () => {
   const content = fs.readFileSync(
-    path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"),
+    path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   assert.match(content, /\{(?:hasConfiguredShifts|!isVariableClient)\s*&&\s*\(\s*<AssignmentShiftPicker/);
@@ -158,7 +158,7 @@ check("Feedback 3: Native Mobile ClientDetailView formats variable client shifts
 
 check("Feedback 3: MobileAssignPersonnelModal detects variable clients via nested client or client_shift_type", () => {
   const content = fs.readFileSync(
-    path.join(repoRoot, "apps/mobile/components/operations/MobileAssignPersonnelModal.tsx"),
+    path.join(repoRoot, "apps/mobile/components/assignments/AssignOperatorDrawer.tsx"),
     "utf8"
   );
   assert.match(content, /activeMachine\?\.client\?\.shift_type\s*\|\|\s*\(activeMachine as any\)\?\.client_shift_type/);

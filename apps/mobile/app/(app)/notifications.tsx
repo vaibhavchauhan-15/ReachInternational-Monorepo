@@ -318,6 +318,14 @@ export default function NotificationsScreen() {
     [unreadCount, totalCount]
   );
 
+  const handleFilterChange = useCallback(
+    (next: 'unread' | 'all') => {
+      chrome.reset();
+      setFilter(next);
+    },
+    [chrome]
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <CollapsibleTopChrome chrome={chrome}>
@@ -340,13 +348,11 @@ export default function NotificationsScreen() {
         >
           <SegmentedToggle<'unread' | 'all'>
             value={filter}
-            onChange={(next) => {
-              chrome.reset();
-              setFilter(next);
-            }}
+            onChange={handleFilterChange}
             options={filterOptions}
             size="sm"
             tone="ink"
+            fullWidth={false}
           />
 
           {/* Mark All Read Action Button */}

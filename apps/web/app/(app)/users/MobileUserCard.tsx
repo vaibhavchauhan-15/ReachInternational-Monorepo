@@ -11,8 +11,9 @@ import {
 } from "@/components/ui/animated-icons";
 import { Wrench, User as SupervisorIcon } from "lucide-react";
 import { maskAadhaar, formatLicenseNumber } from "@reachinternational/utils";
-import type { User } from "@/lib/types/database";
+import type { User, UserRole } from "@/lib/types/database";
 import { haptics } from "@/lib/haptics";
+import { UserRowActionsMenu } from "./UserRowActionsMenu";
 
 /** Long-press duration (ms) that promotes a card into multi-select mode. */
 const LONG_PRESS_MS = 450;
@@ -20,12 +21,21 @@ const LONG_PRESS_MS = 450;
 interface MobileUserCardProps {
   user: User;
   currentUser: User;
+  isSuperAdmin?: boolean;
+  loadingId?: { type: string; id: string } | null;
   selectable?: boolean;
   isSelected?: boolean;
   /** True once multi-select mode has been entered (via long press). */
   selectionMode?: boolean;
+  supervisors?: Array<{ value: string; label: string; description?: string }>;
   onToggleSelect?: (userId: string) => void;
   onLongPressSelect?: (userId: string) => void;
+  onResetPassword?: (userId: string) => void;
+  onToggleStatus?: (userId: string) => void;
+  onEdit?: (user: User) => void;
+  onUpdateRole?: (userId: string, newRole: UserRole) => void;
+  onUpdateSupervisor?: (userId: string, supervisorIds: string[] | string | null) => void;
+  onDelete?: (userId: string) => void;
   searchTerm?: string;
 }
 
@@ -121,11 +131,20 @@ function getStatusIndicator(status: string) {
 export const MobileUserCard = memo(function MobileUserCard({
   user,
   currentUser,
+  isSuperAdmin = false,
+  loadingId = null,
   selectable = false,
   isSelected = false,
   selectionMode = false,
+  supervisors = [],
   onToggleSelect,
   onLongPressSelect,
+  onResetPassword,
+  onToggleStatus,
+  onEdit,
+  onUpdateRole,
+  onUpdateSupervisor,
+  onDelete,
   searchTerm,
 }: MobileUserCardProps) {
   const router = useRouter();
@@ -165,7 +184,7 @@ export const MobileUserCard = memo(function MobileUserCard({
       return;
     }
     router.push(userDetailUrl);
-  }, [onToggleSelect, router, selectable, selectionMode, userDetailUrl]);
+  }, [onToggleSelect, router, selectable, selectionMode, user.id, userDetailUrl]);
 
   const canViewContactInfo = () => {
     if (currentUser.role === "super_admin" || currentUser.role === "admin") return true;
@@ -208,14 +227,13 @@ export const MobileUserCard = memo(function MobileUserCard({
   const hasKyc = Boolean(user.aadhaar_number || user.license_number);
 
   return (
-    <motion.div
+    <motion.article
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       whileTap={{ scale: 0.985 }}
       transition={{ duration: 0.2, type: "spring", stiffness: 350, damping: 25 }}
-      role="button"
       tabIndex={0}
       aria-label={`${user.full_name}${user.employee_id ? `, ${user.employee_id}` : ""}, ${formatRoleLabel(
         user.role
@@ -229,6 +247,7 @@ export const MobileUserCard = memo(function MobileUserCard({
       }}
       onClick={handleActivate}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           handleActivate();
@@ -238,20 +257,24 @@ export const MobileUserCard = memo(function MobileUserCard({
         isSelected
           ? "border-[var(--color-ink)] dark:border-white ring-1 ring-[var(--color-ink)]/70 dark:ring-white/70 bg-[var(--color-link-soft)]/20"
           : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)]"
-      } shadow-xs hover:border-[var(--color-ink)]/30 hover:shadow-sm transition-all flex flex-col gap-2 relative overflow-hidden group cursor-pointer border-l-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/50 ${borderAccentClass}`}
+      } shadow-xs hover:border-[var(--color-ink)]/30 hover:shadow-sm transition-all flex flex-col gap-2 relative overflow-hidden group cursor-pointer border-l-[3px] touch-manipulation [-webkit-tap-highlight-color:transparent] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/50 ${borderAccentClass}`}
     >
-      {/* ── Identity: selection box (select mode only) · avatar · name ── */}
+      {/* ── Identity: selection box (select mode only) · avatar · name · More actions ── */}
       <div className="flex items-center gap-2.5 min-w-0">
         {selectable && selectionMode && (
-          <div onClick={(e) => e.stopPropagation()} className="flex items-center shrink-0">
+          <label
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="min-h-[44px] min-w-[44px] -ml-2 -my-2 flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
+          >
             <input
               type="checkbox"
               checked={isSelected}
               onChange={() => onToggleSelect?.(user.id)}
               aria-label={`Select ${user.full_name}`}
-              className="h-4 w-4 rounded-[4px] border-[var(--color-hairline)] text-[var(--color-ink)] focus:ring-[var(--color-link)] cursor-pointer transition-all accent-[var(--color-ink)]"
+              className="h-5 w-5 rounded-[4px] border-[var(--color-hairline)] text-[var(--color-ink)] focus:ring-[var(--color-link)] cursor-pointer transition-all accent-[var(--color-ink)]"
             />
-          </div>
+          </label>
         )}
 
         <div
@@ -268,6 +291,28 @@ export const MobileUserCard = memo(function MobileUserCard({
         >
           {highlightText(user.full_name, searchTerm)}
         </h3>
+
+        {!selectionMode &&
+          onResetPassword &&
+          onToggleStatus &&
+          onEdit &&
+          onUpdateRole &&
+          onDelete && (
+            <UserRowActionsMenu
+              user={user}
+              currentUser={currentUser}
+              isSuperAdmin={isSuperAdmin}
+              loadingId={loadingId}
+              supervisors={supervisors}
+              onResetPassword={onResetPassword}
+              onToggleStatus={onToggleStatus}
+              onEdit={onEdit}
+              onUpdateRole={onUpdateRole}
+              onUpdateSupervisor={onUpdateSupervisor}
+              onDelete={onDelete}
+              variant="card"
+            />
+          )}
       </div>
 
       {/* ── Identity chips: employee ID left, status + role pushed to the right ── */}
@@ -385,6 +430,6 @@ export const MobileUserCard = memo(function MobileUserCard({
           )}
         </div>
       )}
-    </motion.div>
+    </motion.article>
   );
 });

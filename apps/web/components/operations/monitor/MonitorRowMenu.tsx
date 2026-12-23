@@ -1,12 +1,26 @@
 "use client";
 
-import React, { useCallback } from "react";
-import { UserPlus, Wrench, Edit2, Phone } from "lucide-react";
-import { Button, WhatsAppIcon, useToast } from "@/components/ui";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { Edit2, Phone, UserPlus, Wrench } from "lucide-react";
+import {
+  ActionDrawer,
+  ActionDrawerTrigger,
+  Button,
+  WhatsAppIcon,
+  useToast,
+} from "@/components/ui";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
-import { buildCallUrl, buildWhatsAppUrl } from "@reachinternational/utils";
-import { getMonitorRowFlags, getOperatorPhone, buildMonitorReminderContext } from "@/lib/operations/monitor-format";
+import {
+  buildCallUrl,
+  buildShiftActionDrawerConfig,
+  buildWhatsAppUrl,
+} from "@reachinternational/utils";
+import {
+  buildMonitorReminderContext,
+  getMonitorRowFlags,
+  getOperatorPhone,
+} from "@/lib/operations/monitor-format";
 
 export interface MonitorRowMenuProps {
   row: TodayShiftMonitorRow;
@@ -14,14 +28,19 @@ export interface MonitorRowMenuProps {
   isAdmin?: boolean;
   selectedDate?: string;
   operators?: User[];
-  /** `table` renders the compact desktop cluster; `card` the ≥44px touch cluster. */
-  layout?: "table" | "card";
+  /**
+   * - `table`: compact inline desktop cluster (Call / WhatsApp / Enter|Edit Shift).
+   * - `card`: legacy alias (returns null; card actions live in `card-menu`).
+   * - `card-menu`: canonical 3-dot `<ActionDrawerTrigger />` beside the status chip,
+   *   opening the universal `<ActionDrawer />` (Bottom Sheet on mobile, popover on tablet).
+   */
+  layout?: "table" | "card" | "card-menu";
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
 }
 
 /**
- * Shared row action cluster (call / WhatsApp / assign / enter log).
+ * Shared row action cluster & universal 3-dot ActionDrawer integration.
  * Presentation only: every mutation is delegated to the parent through props.
  */
 export const MonitorRowMenu = React.memo(function MonitorRowMenu({
@@ -35,11 +54,25 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   onEnterLog,
 }: MonitorRowMenuProps) {
   const { toast } = useToast();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
   const { isUnassigned, isEntered, isBreakdown, isMaintenance } = getMonitorRowFlags(row);
   const operatorPhone = getOperatorPhone(row, operators);
   const dense = layout === "table";
-  const iconButton = dense ? "h-7 w-7" : "h-11 min-h-[44px] w-11 min-w-[44px]";
-  const actionButton = dense ? "h-7 px-2.5 text-[10px]" : "h-11 min-h-[44px] text-xs sm:text-sm";
+  const isCardMenu = layout === "card-menu";
+  const operatorLabel = row.operator_name || "Operator";
+  const machineLabel = row.machine_model || row.machine_code || "Machine";
+
+  const drawerConfig = useMemo(
+    () =>
+      buildShiftActionDrawerConfig(row, {
+        canEnterLog,
+        isAdmin,
+        hasPhone: Boolean(operatorPhone),
+      }),
+    [row, canEnterLog, isAdmin, operatorPhone]
+  );
 
   const handleCall = useCallback(
     (e: React.MouseEvent) => {
@@ -77,9 +110,56 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
     [operatorPhone, operators, row, selectedDate, toast]
   );
 
+  const handleDrawerAction = useCallback(
+    (actionId: string, e: React.MouseEvent) => {
+      if (actionId === "call") {
+        handleCall(e);
+      } else if (actionId === "whatsapp") {
+        handleWhatsApp(e);
+      } else if (actionId === "primary") {
+        e.stopPropagation();
+        if (isUnassigned) onInitiateAssign(row);
+        else onEnterLog(row);
+      }
+    },
+    [handleCall, handleWhatsApp, isUnassigned, onInitiateAssign, onEnterLog, row]
+  );
+
+  const handleCloseDrawer = useCallback(() => {
+    setDrawerOpen(false);
+  }, []);
+
+  if (isCardMenu) {
+    return (
+      <>
+        <ActionDrawerTrigger
+          triggerRef={triggerRef}
+          ariaLabel={`More ${drawerConfig.ariaLabel.replace(/^Actions/, "actions")}`}
+          expanded={drawerOpen}
+          onClick={() => setDrawerOpen((prev) => !prev)}
+        />
+        <ActionDrawer
+          open={drawerOpen}
+          onClose={handleCloseDrawer}
+          config={drawerConfig}
+          onAction={handleDrawerAction}
+          anchorRef={triggerRef}
+        />
+      </>
+    );
+  }
+
+  const iconButton = dense ? "h-7 w-7" : "h-11 min-h-[44px] w-11 min-w-[44px]";
+  const actionButton = dense ? "h-7 px-2.5 text-[10px]" : "h-11 min-h-[44px] text-xs sm:text-sm";
+
   const contactClasses = operatorPhone
     ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95"
     : "bg-[var(--color-hairline-soft-surface)] text-muted-foreground/40 cursor-not-allowed opacity-50";
+
+  // On card layout, all card actions (assigned & unassigned) live in the header 3-dot drawer (`layout="card-menu"`).
+  if (layout === "card") {
+    return null;
+  }
 
   if (isUnassigned) {
     return (
@@ -89,7 +169,7 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
           e.stopPropagation();
           onInitiateAssign(row);
         }}
-        className={`${dense ? "h-7 px-2.5 text-[10px] mx-auto" : "w-full mt-1 text-xs sm:text-sm"} font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] lg:min-h-0 ${
+        className={`h-7 px-2.5 text-[10px] mx-auto font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
           isBreakdown
             ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
             : isMaintenance
@@ -97,32 +177,27 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
               : "bg-sky-600 hover:bg-sky-500 text-white"
         }`}
       >
-        {isBreakdown || isMaintenance ? <Wrench size={dense ? 11 : 15} /> : <UserPlus size={dense ? 11 : 15} />}
+        {isBreakdown || isMaintenance ? <Wrench size={11} /> : <UserPlus size={11} />}
         <span>
-          {isBreakdown
-            ? `Activate & Assign ${row.machine_model || row.machine_code}`
-            : isMaintenance
-              ? `Activate & Assign ${row.machine_model || row.machine_code}`
-              : dense
-                ? "Assign"
-                : `Assign Operator to ${row.machine_model || row.machine_code}`}
+          {isBreakdown || isMaintenance
+            ? `Activate & Assign ${machineLabel}`
+            : "Assign"}
         </span>
       </Button>
     );
   }
 
   return (
-    <div className={`flex items-center ${dense ? "justify-center gap-1.5 whitespace-nowrap" : "gap-2 mt-2 w-full"}`}>
+    <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
       <button
         type="button"
         onClick={handleCall}
         disabled={!operatorPhone}
         className={`${iconButton} rounded-md flex items-center justify-center transition-all cursor-pointer ${contactClasses}`}
-        title={operatorPhone ? `Call ${row.operator_name || "Operator"}: ${operatorPhone}` : "No phone number available"}
-        aria-label={`Call ${row.operator_name || "Operator"}`}
+        title={operatorPhone ? `Call ${operatorLabel}: ${operatorPhone}` : "No phone number available"}
+        aria-label={`Call ${operatorLabel}`}
       >
-        <Phone size={dense ? 12 : 15} className="shrink-0" />
-        {!dense && <span className="hidden xs:inline sm:inline">Call</span>}
+        <Phone size={12} className="shrink-0" />
       </button>
 
       <button
@@ -130,11 +205,10 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
         onClick={handleWhatsApp}
         disabled={!operatorPhone}
         className={`${iconButton} rounded-md flex items-center justify-center transition-all cursor-pointer ${contactClasses}`}
-        title={operatorPhone ? `WhatsApp ${row.operator_name || "Operator"}` : "No phone number available"}
-        aria-label={`Send WhatsApp reminder to ${row.operator_name || "Operator"}`}
+        title={operatorPhone ? `WhatsApp ${operatorLabel}` : "No phone number available"}
+        aria-label={`Send WhatsApp reminder to ${operatorLabel}`}
       >
-        <WhatsAppIcon size={dense ? 12 : 15} color="currentColor" />
-        {!dense && <span className="hidden xs:inline sm:inline">WhatsApp</span>}
+        <WhatsAppIcon size={12} color="currentColor" />
       </button>
 
       {canEnterLog ? (
@@ -144,13 +218,13 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
             e.stopPropagation();
             onEnterLog(row);
           }}
-          className={`${actionButton} ${dense ? "" : "flex-1"} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`${actionButton} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
             isEntered
               ? "bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20"
               : "bg-sky-600 hover:bg-sky-500 text-white"
           }`}
         >
-          <Edit2 size={dense ? 11 : 14} className="shrink-0" />
+          <Edit2 size={11} className="shrink-0" />
           <span>{isEntered ? (isAdmin ? "Edit Shift" : "Add Shift") : "Enter Shift"}</span>
         </Button>
       ) : row.status === "pending" ? (

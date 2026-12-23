@@ -7,7 +7,8 @@ interface RouteErrorFallbackProps {
   logTag: string;
   title: string;
   description: string;
-  error: Error & { digest?: string };
+  error: unknown;
+  retry?: () => void;
   reset: () => void;
   showHomeLink?: boolean;
 }
@@ -17,6 +18,7 @@ export function RouteErrorFallback({
   title,
   description,
   error,
+  retry,
   reset,
   showHomeLink = true,
 }: RouteErrorFallbackProps) {
@@ -30,6 +32,7 @@ export function RouteErrorFallback({
         title={title}
         description={description}
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink={showHomeLink}
       />

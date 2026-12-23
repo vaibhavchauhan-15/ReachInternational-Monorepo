@@ -23,6 +23,8 @@ export interface ScrollAreaProps extends ScrollViewProps {
   visibility?: ScrollVisibility;
   thumbColor?: string;
   chrome?: CollapsibleScrollChrome;
+  /** Optional max height for bounded auto-sizing nested scroll containers */
+  maxHeight?: number;
   children?: React.ReactNode;
 }
 
@@ -84,6 +86,7 @@ export const ScrollArea = forwardRef<React.ElementRef<typeof ScrollView>, Scroll
       horizontal,
       thumbColor: customThumbColor,
       chrome,
+      maxHeight,
       style,
       contentContainerStyle,
       onScroll: onScrollProp,
@@ -135,8 +138,17 @@ export const ScrollArea = forwardRef<React.ElementRef<typeof ScrollView>, Scroll
     const thumbColor =
       customThumbColor || (isDark ? 'rgba(250, 250, 250, 0.35)' : 'rgba(23, 23, 23, 0.35)');
 
+    const hasMaxHeight = typeof maxHeight === 'number' && Number.isFinite(maxHeight);
+
     return (
-      <View style={[styles.wrapper, !isHorizontal && styles.fill, style]} onLayout={thumb.onLayout}>
+      <View
+        style={[
+          styles.wrapper,
+          hasMaxHeight ? { maxHeight } : !isHorizontal && styles.fill,
+          style,
+        ]}
+        onLayout={thumb.onLayout}
+      >
         <ScrollView
           ref={ref}
           horizontal={isHorizontal}
@@ -145,7 +157,7 @@ export const ScrollArea = forwardRef<React.ElementRef<typeof ScrollView>, Scroll
           scrollEventThrottle={chrome && !isHorizontal ? 16 : scrollEventThrottle ?? 32}
           onScroll={thumb.onScroll}
           onContentSizeChange={thumb.onContentSizeChange}
-          style={styles.fill}
+          style={hasMaxHeight ? [styles.autoScroll, { maxHeight }] : styles.fill}
           contentContainerStyle={contentContainerStyle}
           {...rest}
         >
@@ -240,6 +252,11 @@ const styles = StyleSheet.create({
   },
   fill: {
     flex: 1,
+  },
+  autoScroll: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
   },
   verticalThumb: {
     position: 'absolute',

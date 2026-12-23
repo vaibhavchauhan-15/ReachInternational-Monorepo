@@ -105,11 +105,18 @@ check(
 );
 
 check(
-  'MachineDetailView wraps all tab content panels in Reanimated FadeIn for smooth cross-fades',
+  'MachineDetailView wraps all tab content panels in MotionTabGroup + kept-alive flow MotionTabPane + UI-thread sliding pill',
+  machineDetailContent.includes('<MotionTabGroup') &&
   machineDetailContent.includes('key="tab_overview"') &&
   machineDetailContent.includes('key="tab_running_hours"') &&
   machineDetailContent.includes('key="tab_audit_trail"') &&
-  machineDetailContent.includes('entering={FadeIn.duration(200)}')
+  machineDetailContent.includes('styles.tabSlidingPill') &&
+  machineDetailContent.includes('TAB_PILL_SPRING') &&
+  machineDetailContent.includes('lastTargetPillRef') &&
+  machineDetailContent.includes('<MotionTabPane') &&
+  machineDetailContent.includes('mode="flow"') &&
+  machineDetailContent.includes('visitedTabs') &&
+  !/tabSlidingPill:\s*{[\s\S]*?elevation:\s*[1-9]/.test(machineDetailContent.split('tabButton:')[0] || '')
 );
 
 console.log('\n--- 4. Basic Info 6 Cards 2-Column Flexbox Layout ---');

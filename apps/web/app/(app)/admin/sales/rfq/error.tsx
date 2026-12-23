@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function RfqSalesError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function RfqSalesError({
         title="Unable to load quote requests"
         description="We couldn't retrieve the RFQ pipeline. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink
       />

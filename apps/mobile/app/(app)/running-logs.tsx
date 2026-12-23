@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, startTransition } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Pressable } from '../../components/ui/touch/Pressable';
 import {
   useTheme,
   MobileHeader,
@@ -16,6 +17,7 @@ import {
   ErrorState,
   PermissionDeniedView,
   SegmentedToggle,
+  MotionDirectionalContent,
   Text,
   FilterToolbar,
   FilterSidebar,
@@ -52,6 +54,7 @@ import {
   RefreshCw,
   Printer,
   FileSpreadsheet,
+  RotateCcw,
 } from '../../components/ui/icon';
 import {
   MACHINE_CAPABILITIES,
@@ -109,6 +112,13 @@ const RUNNING_LOG_SORT_OPTIONS: FilterOption[] = [
   { id: 'meter_asc', label: 'End Meter: Low to High' },
 ];
 
+const LOGS_VIEW_ORDER: LogsViewMode[] = ['machine', 'client', 'operator'];
+const LOGS_VIEW_OPTIONS: { id: LogsViewMode; label: string }[] = [
+  { id: 'machine', label: 'Machine' },
+  { id: 'client', label: 'Clients' },
+  { id: 'operator', label: 'Operator' },
+];
+
 export default function RunningLogsScreen() {
   const { theme, isDark } = useTheme();
   const { role, user, userProfile } = useAuth();
@@ -119,7 +129,7 @@ export default function RunningLogsScreen() {
   // Guard: Restrict operator role from accessing Daily Running Logs
   const isOperator = (role || '').toLowerCase() === 'operator';
   const chrome = useCollapsibleScrollChrome({
-    estimatedExtraHeight: 54,
+    estimatedExtraHeight: 67,
     disabled: Boolean(role && isOperator),
   });
 
@@ -132,6 +142,21 @@ export default function RunningLogsScreen() {
 
   // View Mode: 'machine' | 'client' | 'operator'
   const [logsViewMode, setLogsViewMode] = useState<LogsViewMode>('client');
+
+  const handleLogsViewModeChange = useCallback(
+    (mode: LogsViewMode) => {
+      chrome.reset();
+      startTransition(() => {
+        setLogsViewMode(mode);
+      });
+    },
+    [chrome]
+  );
+
+  const activeViewIndex = useMemo(() => {
+    const idx = LOGS_VIEW_ORDER.indexOf(logsViewMode);
+    return idx >= 0 ? idx : 0;
+  }, [logsViewMode]);
 
   const getCurrentMonthValue = (): string => {
     const m = new Date().getMonth() + 1;
@@ -711,23 +736,26 @@ export default function RunningLogsScreen() {
         />
 
         {/* 2. Top Navbar: Sliding Pill Segmented Toggle (Machine | Clients | Operator) */}
-        <View style={[styles.segmentedToggleWrapper, { backgroundColor: theme.colors.canvas }]}>
-          <View style={[styles.segmentedToggleInner, isWide && styles.segmentedToggleInnerWide]}>
-            <SegmentedToggle<LogsViewMode>
-              value={logsViewMode}
-              onChange={(mode) => {
-                chrome.reset();
-                setLogsViewMode(mode);
-              }}
-              options={[
-                { id: 'machine', label: 'Machine' },
-                { id: 'client', label: 'Clients' },
-                { id: 'operator', label: 'Operator' },
-              ]}
-              size="md"
-              tone="ink"
-              fullWidth
-            />
+        <View
+          style={[
+            styles.segmentedToggleWrapper,
+            {
+              backgroundColor: theme.colors.canvas,
+              borderBottomColor: theme.colors.hairline,
+            },
+          ]}
+        >
+          <View style={styles.segmentedToggleContainer}>
+            <View style={[styles.segmentedToggleInner, isWide && styles.segmentedToggleInnerWide]}>
+              <SegmentedToggle<LogsViewMode>
+                value={logsViewMode}
+                onChange={handleLogsViewModeChange}
+                options={LOGS_VIEW_OPTIONS}
+                size="md"
+                tone="ink"
+                fullWidth
+              />
+            </View>
           </View>
         </View>
       </CollapsibleTopChrome>
@@ -934,8 +962,62 @@ export default function RunningLogsScreen() {
           </FilterCategoryCard>
         </FilterSidebar>
 
-        {/* Results Count Summary */}
-        {!isLogsLoading && logs.length > 0 && (
+        {/* Smooth Directional Tab Transition Stage (Machine | Clients | Operator) */}
+        <View style={styles.tabStageClip}>
+          <MotionDirectionalContent activeKey={logsViewMode} index={activeViewIndex}>
+            {(isLogsError || isMasterError) && filteredLogs.length > 0 && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  marginBottom: spacingNumeric.sm,
+                  borderRadius: radiusNumeric.md,
+                  borderWidth: 1,
+                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.10)' : '#fef2f2',
+                  borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : 'rgba(239, 68, 68, 0.25)',
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  <AlertTriangle size={15} color={isDark ? '#f87171' : '#dc2626'} />
+                  <Text
+                    variant="caption"
+                    style={{ color: isDark ? '#fca5a5' : '#b91c1c', flex: 1 }}
+                    numberOfLines={2}
+                  >
+                    Displaying cached logs. Unable to refresh live running logs.
+                  </Text>
+                </View>
+                <Pressable
+                  variant="chip"
+                  haptic="select"
+                  hitSlopToMin48
+                  onPress={onRefresh}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: radiusNumeric.sm,
+                    borderWidth: 1,
+                    borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : 'rgba(239, 68, 68, 0.25)',
+                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#ffffff',
+                  }}
+                >
+                  <RotateCcw size={12} color={isDark ? '#f87171' : '#dc2626'} />
+                  <Text variant="caption" weight="semibold" style={{ color: isDark ? '#f87171' : '#dc2626' }}>
+                    Retry
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* Results Count Summary */}
+            {!isLogsLoading && logs.length > 0 && (
           <View style={styles.resultsCountRow}>
             <Text variant="caption" style={{ color: theme.colors.mute }}>
               Showing{' '}
@@ -1109,6 +1191,8 @@ export default function RunningLogsScreen() {
             )}
           </View>
         )}
+          </MotionDirectionalContent>
+        </View>
       </ScrollView>
 
       {/* Conflict Resolution Modal */}
@@ -1208,8 +1292,11 @@ const styles = StyleSheet.create({
   segmentedToggleWrapper: {
     paddingHorizontal: spacingNumeric.md,
     paddingTop: 8,
-    paddingBottom: 6,
-    backgroundColor: 'transparent',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    width: '100%',
+  },
+  segmentedToggleContainer: {
     maxWidth: 1200,
     width: '100%',
     alignSelf: 'center',
@@ -1219,6 +1306,10 @@ const styles = StyleSheet.create({
   },
   segmentedToggleInnerWide: {
     maxWidth: 420,
+  },
+  tabStageClip: {
+    overflow: 'hidden',
+    width: '100%',
   },
   resultsCountRow: {
     paddingHorizontal: 2,

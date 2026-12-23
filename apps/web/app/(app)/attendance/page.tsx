@@ -122,6 +122,7 @@ async function AttendanceContent({
   const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
 
   let initialData: AttendanceSummaryResult;
+  let loadError: string | null = null;
   try {
     initialData = await getAttendanceSummary({
       year,
@@ -136,6 +137,7 @@ async function AttendanceContent({
     });
   } catch (err: unknown) {
     console.error("[AttendancePage] Error loading attendance summary:", err);
+    loadError = "Unable to retrieve monthly attendance records. Please check your connection and try again.";
     initialData = {
       rows: [],
       total: 0,
@@ -159,6 +161,7 @@ async function AttendanceContent({
       currentMonth={monthStr}
       currentPage={page}
       userRole={user.role}
+      loadError={loadError}
     />
   );
 }

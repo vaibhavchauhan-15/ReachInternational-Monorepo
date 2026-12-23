@@ -41,18 +41,7 @@ function getCachedClientKPIs(filter?: ClientKPIFilter) {
 
       if (error || !data) {
         console.error("Error fetching client KPIs summary:", error?.message || error);
-        return {
-          total: 0,
-          active: 0,
-          inactive: 0,
-          cities: 0,
-          locationsCovered: 0,
-          cities_list: [],
-          fixed_shift_count: 0,
-          variable_shift_count: 0,
-          fixed_machine_count: 0,
-          variable_machine_count: 0,
-        };
+        throw new Error(`Failed to fetch client KPIs: ${error?.message || "Empty response"}`);
       }
 
       const total = Number(data.total ?? 0);

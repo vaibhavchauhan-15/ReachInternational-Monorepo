@@ -11,15 +11,19 @@ import { getClientSitesAction } from "@/app/actions/client-sites";
 import type { ClientSite } from "@/lib/data/clients";
 import dynamic from "next/dynamic";
 import {
+  ErrorState,
   FilterToolbar,
   MachineSelect,
   ClientSelect,
   UserSelect,
   SearchableSelect,
   DateRangePicker,
+  SegmentedToggle,
+  MotionDirectionalContent,
   useToast,
   usePullToRefresh,
 } from "@/components/ui";
+import { AlertCircle } from "lucide-react";
 import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import type {
   Machine,
@@ -29,6 +33,7 @@ import type {
 } from "@/lib/types/database";
 import { MONTH_NAMES } from "@/lib/pdf/pdf-config";
 import {
+  classifyError,
   getISTDateString,
   formatDate,
   type NormalizedOperationsFilter,
@@ -278,6 +283,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   const [activeDbClients, setActiveDbClients] = useState<CRMClient[]>(dbClients);
   const [activeOperatorsList, setActiveOperatorsList] = useState<User[]>(operators || []);
   const [isClientDataLoading, setIsClientDataLoading] = useState<boolean>(false);
+  const [logsLoadError, setLogsLoadError] = useState<string | null>(null);
 
   // Sub-tab memory session cache: preserves machine, client & operator datasets across toggles
   interface SubTabCacheData {
@@ -322,6 +328,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   }
 
   const queryCacheRef = useRef<Map<string, QueryCacheEntry>>(new Map());
+  const subTabRequestSeqRef = useRef(0);
 
   // Synchronize state with URL props when route navigation updates
   useEffect(() => {
@@ -390,6 +397,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       return;
     }
     setActiveLogs(hourLogs);
+    setLogsLoadError(null);
     setActiveSummary(logsSummary || { totalRunHours: 0, totalOtHours: 0, totalBreakdowns: 0, loggedDaysCount: 0 });
     setActiveTotalCount(totalLogsCount || 0);
     setActiveCurrentPage(currentPage || 1);
@@ -472,6 +480,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   const handleSubTabClick = useCallback(async (targetMode: "machine" | "client" | "operator") => {
     if (targetMode === logsViewMode) return;
 
+    const reqId = ++subTabRequestSeqRef.current;
+
     // 1. Stash current tab state into subTabCacheRef before leaving
     subTabCacheRef.current[logsViewMode] = {
       hourLogs: activeLogs,
@@ -490,9 +500,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           : logsSelectedOperatorId,
     };
 
-    startTransition(() => {
-      setLogsViewMode(targetMode);
-    });
+    // Switch view mode urgently so the ink pill & directional transition glide immediately (0ms lag)
+    setLogsViewMode(targetMode);
 
     // 2. Check if target tab data is already in cache
     const cached = subTabCacheRef.current[targetMode];
@@ -534,8 +543,12 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         }
       }
       window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+      setIsClientDataLoading(false);
+      setLogsLoadError(null);
       return;
     }
+
+    setLogsLoadError(null);
 
     // 3. Not in cache: only then execute client query!
     if (targetMode === "client") {
@@ -570,6 +583,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           fetchLogs: true,
         });
 
+        if (subTabRequestSeqRef.current !== reqId) return;
         if (res.success && res.data) {
           const d = res.data;
           const targetId = d.activeClientId || (d.dbClients[0]?.id ?? "");
@@ -630,11 +644,23 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           updatedParams.delete("operator");
           updatedParams.delete("site");
           window.history.replaceState(null, "", `${pathname}?${updatedParams.toString()}`);
+          setLogsLoadError(null);
+        } else {
+          const msg = res.error || "Failed to load client running logs. Please try again.";
+          setLogsLoadError(msg);
+          toast("error", "Failed to load client logs", msg);
         }
       } catch (err) {
-        console.error("[OperationsLogsTab] Failed to fetch client logs:", err);
+        if (subTabRequestSeqRef.current === reqId) {
+          console.error("[OperationsLogsTab] Failed to fetch client logs:", err);
+          const info = classifyError(err);
+          setLogsLoadError(info.message);
+          toast("error", info.title, info.message);
+        }
       } finally {
-        setIsClientDataLoading(false);
+        if (subTabRequestSeqRef.current === reqId) {
+          setIsClientDataLoading(false);
+        }
       }
       return;
     }
@@ -666,6 +692,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           pageSize: activeLogsPageSize || 500,
         });
 
+        if (subTabRequestSeqRef.current !== reqId) return;
         if (res.success && res.data) {
           const d = res.data;
           const targetId = d.activeMachineId || (d.machines[0]?.id ?? "");
@@ -688,11 +715,23 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           setActiveCurrentPage(d.currentPage);
           setActiveLogsPageSize(d.logsPageSize);
           setActiveMachinesList(d.machines as any);
+          setLogsLoadError(null);
+        } else {
+          const msg = res.error || "Failed to load machine running logs. Please try again.";
+          setLogsLoadError(msg);
+          toast("error", "Failed to load machine logs", msg);
         }
       } catch (err) {
-        console.error("[OperationsLogsTab] Failed to fetch machine logs:", err);
+        if (subTabRequestSeqRef.current === reqId) {
+          console.error("[OperationsLogsTab] Failed to fetch machine logs:", err);
+          const info = classifyError(err);
+          setLogsLoadError(info.message);
+          toast("error", info.title, info.message);
+        }
       } finally {
-        setIsClientDataLoading(false);
+        if (subTabRequestSeqRef.current === reqId) {
+          setIsClientDataLoading(false);
+        }
       }
       return;
     }
@@ -726,6 +765,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           pageSize: activeLogsPageSize || 500,
         });
 
+        if (subTabRequestSeqRef.current !== reqId) return;
         if (res.success && res.data) {
           const d = res.data;
           const targetId = d.activeOperatorId || targetOperator || (d.operators?.[0]?.id ?? activeOperatorsList[0]?.id ?? operators[0]?.id ?? "");
@@ -752,11 +792,23 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           setActiveTotalCount(d.totalLogsCount);
           setActiveCurrentPage(d.currentPage);
           setActiveLogsPageSize(d.logsPageSize);
+          setLogsLoadError(null);
+        } else {
+          const msg = res.error || "Failed to load operator running logs. Please try again.";
+          setLogsLoadError(msg);
+          toast("error", "Failed to load operator logs", msg);
         }
       } catch (err) {
-        console.error("[OperationsLogsTab] Failed to fetch operator logs:", err);
+        if (subTabRequestSeqRef.current === reqId) {
+          console.error("[OperationsLogsTab] Failed to fetch operator logs:", err);
+          const info = classifyError(err);
+          setLogsLoadError(info.message);
+          toast("error", info.title, info.message);
+        }
       } finally {
-        setIsClientDataLoading(false);
+        if (subTabRequestSeqRef.current === reqId) {
+          setIsClientDataLoading(false);
+        }
       }
       return;
     }
@@ -933,6 +985,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
 
       // 6. Database query only if cache miss
       setIsClientDataLoading(true);
+      setLogsLoadError(null);
       try {
         if (targetView === "machine") {
           const res = await getOperationsMachineLogsAction({
@@ -981,6 +1034,11 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             setActiveCurrentPage(d.currentPage);
             setActiveLogsPageSize(d.logsPageSize);
             setActiveMachinesList(d.machines as any);
+            setLogsLoadError(null);
+          } else {
+            const msg = res.error || "Failed to load machine running logs.";
+            setLogsLoadError(msg);
+            toast("error", "Failed to load logs", msg);
           }
         } else if (targetView === "client") {
           const res = await getOperationsClientLogsAction({
@@ -1034,6 +1092,11 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             setActiveLogsPageSize(d.logsPageSize);
             setActiveDbClients(d.dbClients as any);
             setActiveMachinesList(d.machines);
+            setLogsLoadError(null);
+          } else {
+            const msg = res.error || "Failed to load client running logs.";
+            setLogsLoadError(msg);
+            toast("error", "Failed to load logs", msg);
           }
         } else if (targetView === "operator") {
           const res = await getOperationsOperatorLogsAction({
@@ -1085,10 +1148,18 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             setActiveTotalCount(d.totalLogsCount);
             setActiveCurrentPage(d.currentPage);
             setActiveLogsPageSize(d.logsPageSize);
+            setLogsLoadError(null);
+          } else {
+            const msg = res.error || "Failed to load operator running logs.";
+            setLogsLoadError(msg);
+            toast("error", "Failed to load logs", msg);
           }
         }
       } catch (err) {
         console.error("[OperationsLogsTab] Filter error:", err);
+        const info = classifyError(err);
+        setLogsLoadError(info.message);
+        toast("error", info.title, info.message);
       } finally {
         setIsClientDataLoading(false);
       }
@@ -1834,6 +1905,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       }
 
       setIsClientLogsLoading(true);
+      setLogsLoadError(null);
       try {
         const res = await getOperationsClientLogsAction({
           clientId: activeClientId,
@@ -1877,9 +1949,17 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             dbClients: d.dbClients as any,
             selectedId: activeClientId,
           };
+          setLogsLoadError(null);
+        } else {
+          const msg = res.error || "Failed to load client running logs.";
+          setLogsLoadError(msg);
+          toast("error", "Failed to load logs", msg);
         }
       } catch (err) {
         console.error("[handleToggleClientExpand] Error:", err);
+        const info = classifyError(err);
+        setLogsLoadError(info.message);
+        toast("error", info.title, info.message);
       } finally {
         setIsClientLogsLoading(false);
       }
@@ -2066,43 +2146,28 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         activeFilterCount={logsActiveFilterCount}
         onResetFilters={handleResetLogsFilters}
         actions={
-          <div className="flex items-center gap-1 overflow-x-auto p-1 bg-[var(--color-hairline-soft-surface)] rounded-xl shrink-0">
-            <button
-              type="button"
-              onClick={() => handleSubTabClick("machine")}
-              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                logsViewMode === "machine"
-                  ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
-                  : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-              }`}
-            >
-              Machine
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubTabClick("client")}
-              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                logsViewMode === "client"
-                  ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
-                  : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-              }`}
-            >
-              Clients
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubTabClick("operator")}
-              className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                logsViewMode === "operator"
-                  ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-2xs"
-                  : "text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-              }`}
-            >
-              Operator
-            </button>
-          </div>
+          <SegmentedToggle<"machine" | "client" | "operator">
+            value={logsViewMode}
+            onChange={(mode) => handleSubTabClick(mode)}
+            layoutIdPrefix="running-logs-view"
+            tone="ink"
+            size="sm"
+            responsive={false}
+            ariaLabel="Daily running logs view switcher"
+            className="max-w-full"
+            items={[
+              { id: "machine", label: "Machine" },
+              { id: "client", label: "Clients" },
+              { id: "operator", label: "Operator" },
+            ]}
+          />
         }
       >
+        <MotionDirectionalContent
+          activeKey={logsViewMode}
+          index={logsViewMode === "operator" ? 2 : logsViewMode === "client" ? 1 : 0}
+          distance={10}
+        >
         <div className="space-y-3">
                 {logsViewMode === "client" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2296,8 +2361,16 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                   </div>
                 )}
         </div>
+        </MotionDirectionalContent>
       </FilterToolbar>
 
+      {/* SUB-VIEW HEADER CARDS & LOGS FEED (SMOOTH DIRECTIONAL GLIDE) */}
+      <MotionDirectionalContent
+        activeKey={logsViewMode}
+        index={logsViewMode === "operator" ? 2 : logsViewMode === "client" ? 1 : 0}
+        distance={16}
+        className="space-y-3.5 sm:space-y-4"
+      >
       {/* SUB-VIEW HEADER CARDS (INDEPENDENT LOADING STATES) */}
       {logsViewMode === "machine" && (
         isClientDataLoading && !activeMachineObj ? (
@@ -2356,45 +2429,78 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         ) : null
       )}
 
-      {/* DESKTOP LOGS TABLE */}
-      <OperationsLogsTable
-        logs={renderedLogs}
-        logsViewMode={logsViewMode}
-        selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
-        clientMachines={clientMachines}
-        isPending={renderedTablePending}
-        currentPage={currentCurrentPage}
-        logsPageSize={currentLogsPageSize}
-        totalMatchingLogs={renderedTotalCount}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        onOpenConflictModal={handleOpenConflictModal}
-        currentSort={activeSort}
-        onSortChange={handleSortChange}
-        searchTerm={hybridSearch.searchQuery}
-      />
+      {/* DESKTOP LOGS TABLE & MOBILE TOUCH CARDS (or Error State on Failed Fetch) */}
+      {(logsLoadError && renderedLogs.length > 0) || hybridSearch.searchError ? (
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={14} className="shrink-0" />
+            <span className="truncate">{hybridSearch.searchError || logsLoadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (hybridSearch.searchError) {
+                hybridSearch.retrySearch();
+              } else {
+                handleNormalizedFilterChange({}, true);
+              }
+            }}
+            className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
 
-      {/* MOBILE TOUCH CARDS */}
-      <OperationsLogsMobileList
-        logs={renderedLogs}
-        logsViewMode={logsViewMode}
-        selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
-        clientMachines={clientMachines}
-        isPending={renderedTablePending}
-        currentPage={currentCurrentPage}
-        logsPageSize={currentLogsPageSize}
-        totalMatchingLogs={renderedTotalCount}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        onOpenConflictModal={handleOpenConflictModal}
-        mobileLogsList={hybridSearch.isSearchActive ? renderedLogs : mobileLogsList}
-        isLoadingMoreMobile={isLoadingMoreMobile}
-        mobileHasMore={hybridSearch.isSearchActive ? false : mobileHasMore}
-        loadMoreMobileError={loadMoreMobileError}
-        onMobileRetry={handleMobileRetry}
-        mobileSentinelRef={mobileSentinelRef}
-        searchTerm={hybridSearch.searchQuery}
-      />
+      {logsLoadError && renderedLogs.length === 0 && !renderedTablePending ? (
+        <ErrorState
+          title="Unable to Load Running Logs"
+          description={logsLoadError}
+          onRetry={() => handleNormalizedFilterChange({}, true)}
+        />
+      ) : (
+        <>
+          <OperationsLogsTable
+            logs={renderedLogs}
+            logsViewMode={logsViewMode}
+            selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
+            clientMachines={clientMachines}
+            isPending={renderedTablePending}
+            currentPage={currentCurrentPage}
+            logsPageSize={currentLogsPageSize}
+            totalMatchingLogs={renderedTotalCount}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
+            onOpenConflictModal={handleOpenConflictModal}
+            currentSort={activeSort}
+            onSortChange={handleSortChange}
+            searchTerm={hybridSearch.searchQuery}
+          />
+
+          {/* MOBILE TOUCH CARDS */}
+          <OperationsLogsMobileList
+            logs={renderedLogs}
+            logsViewMode={logsViewMode}
+            selectedMachineId={logsViewMode === "client" ? effectiveSelectedClientMachineId : activeMachineId}
+            clientMachines={clientMachines}
+            isPending={renderedTablePending}
+            currentPage={currentCurrentPage}
+            logsPageSize={currentLogsPageSize}
+            totalMatchingLogs={renderedTotalCount}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
+            onOpenConflictModal={handleOpenConflictModal}
+            mobileLogsList={hybridSearch.isSearchActive ? renderedLogs : mobileLogsList}
+            isLoadingMoreMobile={isLoadingMoreMobile}
+            mobileHasMore={hybridSearch.isSearchActive ? false : mobileHasMore}
+            loadMoreMobileError={loadMoreMobileError}
+            onMobileRetry={handleMobileRetry}
+            mobileSentinelRef={mobileSentinelRef}
+            searchTerm={hybridSearch.searchQuery}
+          />
+        </>
+      )}
+      </MotionDirectionalContent>
 
       {/* DYNAMIC ON-DEMAND MODALS */}
       {showMachineHistoryModal && activeMachineObj && (

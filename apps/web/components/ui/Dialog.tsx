@@ -15,6 +15,8 @@ export interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   from?: DialogFrom;
   showCloseButton?: boolean;
+  zClassName?: string;
+  scrimClassName?: string;
 }
 
 const DialogContext = React.createContext<{
@@ -101,7 +103,18 @@ export const DialogContent = React.forwardRef<
   DialogContentProps
 >(
   (
-        { className, children, from = "center", showCloseButton = true, onPointerDownOutside, onInteractOutside, onEscapeKeyDown, ...props },
+    {
+      className,
+      children,
+      from = "center",
+      showCloseButton = true,
+      zClassName = "z-50",
+      scrimClassName,
+      onPointerDownOutside,
+      onInteractOutside,
+      onEscapeKeyDown,
+      ...props
+    },
     ref
   ) => {
     const { open } = React.useContext(DialogContext);
@@ -122,11 +135,11 @@ export const DialogContent = React.forwardRef<
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm"
+                className={cn("fixed inset-0 bg-black/40 backdrop-blur-sm", scrimClassName, zClassName)}
               />
             </DialogPrimitive.Overlay>
 
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className={cn("fixed inset-0 flex items-center justify-center p-3 sm:p-5", zClassName)}>
                             <DialogPrimitive.Content
                 ref={ref}
                 asChild
@@ -172,7 +185,7 @@ export const DialogContent = React.forwardRef<
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   data-portal-container="true"
                   className={cn(
-                    "relative z-10 w-full card-elevated flex flex-col max-h-[90vh] focus:outline-none",
+                    "relative z-10 w-full card-elevated flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] rounded-2xl focus:outline-none",
                     className
                   )}
                 >
@@ -181,7 +194,7 @@ export const DialogContent = React.forwardRef<
                     <TooltipWrapper content="Close modal (Esc)" side="left">
                       <DialogPrimitive.Close
                         onClick={() => haptics.tap()}
-                        className="motion-press absolute right-4 sm:right-5 top-3.5 sm:top-4 rounded-[var(--radius-sm)] p-1.5 text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline-soft-surface)] hover:text-[var(--color-ink)] focus:outline-none cursor-pointer"
+                        className="motion-press absolute right-3 top-3 sm:right-4 sm:top-3.5 h-9 w-9 sm:h-8 sm:w-8 flex items-center justify-center rounded-full text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline-soft-surface)] hover:text-[var(--color-ink)] focus:outline-none cursor-pointer touch-manipulation"
                       >
                         <AnimatedX size={16} />
                         <span className="sr-only">Close</span>

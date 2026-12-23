@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'expo-router';
 import {
   View,
@@ -20,6 +20,7 @@ import {
   Card,
   AppRefreshControl,
   ConfirmDialog,
+  ActionDrawer,
   type HeaderActionItem,
 } from '../ui';
 import {
@@ -28,7 +29,7 @@ import {
 } from '../navigation';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { formatDate, getUserInitials, DEFAULT_CLIENT_SHIFT_PRESET_ID } from '@reachinternational/utils';
+import { buildMachineActionDrawerConfig, formatDate, getUserInitials, DEFAULT_CLIENT_SHIFT_PRESET_ID } from '@reachinternational/utils';
 import { haptics } from '../../lib/haptics';
 import {
   Wrench,
@@ -59,7 +60,7 @@ import { ClientModal } from './ClientModal';
 import { ClientSiteModal } from './ClientSiteModal';
 import { AssignClientSupervisorModal } from './AssignClientSupervisorModal';
 import { AssignClientOperatorModal } from './AssignClientOperatorModal';
-import { MobileAssignPersonnelModal } from './MobileAssignPersonnelModal';
+import { AssignOperatorDrawer } from '../assignments/AssignOperatorDrawer';
 import { MobileMachineCard } from '../machines/MobileMachineCard';
 
 export interface ClientDetailViewProps {
@@ -177,6 +178,10 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   // Assign Operator Modal state
   const [assignOperatorModalVisible, setAssignOperatorModalVisible] = useState(false);
   const [selectedMachineForAssign, setSelectedMachineForAssign] = useState<string | undefined>(undefined);
+  const [menuMachine, setMenuMachine] = useState<any | null>(null);
+  const lastMenuMachineRef = useRef<any | null>(null);
+  if (menuMachine) lastMenuMachineRef.current = menuMachine;
+  const activeSheetMachine = menuMachine ?? lastMenuMachineRef.current;
 
   // Pull server data via TanStack Query
   const {
@@ -909,6 +914,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                       <MobileMachineCard
                         key={m.id}
                         machine={m}
+                        onOpenMenu={setMenuMachine}
                         onViewDetails={() => router.push(`/machines?id=${m.machine_id || m.id}` as any)}
                         onViewHistory={() => router.push(`/machines?id=${m.machine_id || m.id}&tab=running_hours` as any)}
                       />
@@ -1712,11 +1718,26 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         />
       )}
 
-      {/* Assign Operator to Client Equipment Modal */}
+      {/* Assign Operator to Client Equipment Drawer */}
       {client && (
-        <MobileAssignPersonnelModal
+        <AssignOperatorDrawer
           visible={assignOperatorModalVisible}
           initialMachineId={selectedMachineForAssign || machines[0]?.id}
+          machines={machines.map((m) => ({
+            id: m.id,
+            machine_id: m.machine_id,
+            model: m.model,
+            serial_number: m.serial_number,
+            client_id: client.id,
+            status: m.status,
+            health_status: m.health_status,
+            client: {
+              id: client.id,
+              company_name: client.company_name,
+              shift_type: client.shift_type === 'variable' ? 'variable' : 'fixed',
+            },
+          }))}
+          lockMachinesToProp
           onClose={() => setAssignOperatorModalVisible(false)}
           onSuccess={() => {
             setAssignOperatorModalVisible(false);
@@ -1755,6 +1776,29 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           onConfirm={handleConfirmRemoveClientOperator}
         />
       )}
+
+      {/* Universal Reusable Action Drawer */}
+      <ActionDrawer
+        visible={Boolean(menuMachine)}
+        config={
+          activeSheetMachine
+            ? buildMachineActionDrawerConfig(activeSheetMachine, {
+                hasLogsHandler: true,
+                hasDetailsHandler: true,
+              })
+            : null
+        }
+        onClose={() => setMenuMachine(null)}
+        onAction={(actionId) => {
+          const m = activeSheetMachine;
+          if (!m) return;
+          if (actionId === 'view_logs') {
+            router.push(`/machines?id=${m.machine_id || m.id}&tab=running_hours` as any);
+          } else if (actionId === 'view_details') {
+            router.push(`/machines?id=${m.machine_id || m.id}` as any);
+          }
+        }}
+      />
     </View>
   );
 };

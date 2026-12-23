@@ -98,11 +98,14 @@ function MobileAgentation() {
 
   try {
     const { Agentation } = require('agentation');
+    const configuredEndpoint = process.env.EXPO_PUBLIC_AGENTATION_ENDPOINT?.trim()
+      ? getAgentationEndpoint()
+      : undefined;
     return (
       <Agentation
         key={pathname || 'mobile-web'}
         className="reach-agentation-toolbar"
-        endpoint={getAgentationEndpoint()}
+        {...(configuredEndpoint ? { endpoint: configuredEndpoint } : {})}
       />
     );
   } catch (err) {

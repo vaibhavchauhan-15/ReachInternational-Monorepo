@@ -50,6 +50,7 @@ export interface DrawerProps {
   widthRatio?: number;
   maxPixelWidth?: number;
   persistent?: boolean;
+  suspended?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   testID?: string;
@@ -68,6 +69,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   widthRatio = 0.86,
   maxPixelWidth = 348,
   persistent = false,
+  suspended = false,
   style,
   contentStyle,
   testID,
@@ -320,7 +322,7 @@ export const Drawer: React.FC<DrawerProps> = ({
     };
   });
 
-  if (!mounted) return null;
+  if (!mounted || suspended) return null;
 
   const panelElement = (
     <Animated.View

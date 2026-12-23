@@ -56,7 +56,7 @@ export function getCachedClientSupervisors(clientId: string) {
 
       if (error) {
         console.error("Error in getClientSupervisors:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client supervisors: ${error.message}`);
       }
 
       return (data || []).map((row: any) => {

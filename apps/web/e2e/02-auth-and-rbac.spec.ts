@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { createAuthenticatedContext, hasDevAdminCredentials } from "./helpers/auth";
+import {
+  createAuthenticatedContext,
+  hasDevAdminCredentials,
+  hasDevPublicSupabaseConfig,
+} from "./helpers/auth";
 import type { CanonicalQaRole } from "./helpers/env";
 import { attachErrorMonitors } from "./helpers/viewports";
 
@@ -76,6 +80,10 @@ test.describe("02 — Authentication & 6-Role RBAC Enforcement", () => {
   test("login rejects invalid credentials with single alert banner and highlights inputs", async ({
     page,
   }) => {
+    test.skip(
+      !hasDevPublicSupabaseConfig(),
+      "Public Supabase env vars missing; skipping live credential rejection test."
+    );
     const monitor = attachErrorMonitors(page);
     await page.goto("/login", { waitUntil: "domcontentloaded" });
 

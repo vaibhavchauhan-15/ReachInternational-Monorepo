@@ -40,7 +40,7 @@
     "qa:secrets": "node scripts/qa-secret-scan.mjs",
     "seed": "node supabase/seed.mjs",
     "verify:seed": "node supabase/verify_seed.mjs",
-    "agentation:mcp": "npx -y agentation-mcp server",
+    "agentation:mcp": "pnpm --allow-build=better-sqlite3 dlx agentation-mcp@latest server",
     "postinstall": "node scripts/patch-opennext.js"
   },
   "devDependencies": {

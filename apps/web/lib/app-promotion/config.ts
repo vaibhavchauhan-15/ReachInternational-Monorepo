@@ -7,7 +7,7 @@ export const ANDROID_APP_INFO = {
   name: "Reach Ops",
   organization: "Reach International",
   packageId: PLAY_STORE_PACKAGE_ID,
-  version: "1.6.0",
+  version: "1.6.1",
   playStoreUrl: PLAY_STORE_APP_URL,
   downloadPagePath: "/download-app",
   iconPath: "/images/mobile-app/app-icon.png",

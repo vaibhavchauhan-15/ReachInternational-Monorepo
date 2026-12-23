@@ -34,6 +34,13 @@
 import { parseTimeToMinutes } from './date.ts';
 import { normalizeOperationsFilter } from './operations-keys.ts';
 import { dedupeShiftMonitorRows } from './shift.ts';
+import { getUserInitials } from './string.ts';
+import type {
+  ActionDrawerConfig,
+  ActionDrawerIconName,
+  ActionDrawerSection,
+  ActionDrawerTone,
+} from './action-drawer.ts';
 
 // ─── Status Vocabulary ───────────────────────────────────────────────────────
 
@@ -188,6 +195,302 @@ export function toTodayShiftSummary(
   };
 }
 
+/**
+ * Maximum character threshold before an operator's display name is truncated
+ * with a trailing ellipsis (`...`) on Today's Shift Monitor cards across Web & Mobile.
+ */
+export const MONITOR_OPERATOR_NAME_MAX_LENGTH = 20;
+
+/**
+ * Truncates an operator display name past `maxLength` characters (default 20),
+ * trimming dangling whitespace before appending `...` so both Web and Native Mobile
+ * display identical ellipsis indicators on long names.
+ */
+export function truncateOperatorName(
+  name?: string | null,
+  maxLength: number = MONITOR_OPERATOR_NAME_MAX_LENGTH
+): string {
+  const cleaned = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+  if (!cleaned) return '';
+  if (maxLength <= 3) return cleaned.slice(0, Math.max(0, maxLength));
+  if (cleaned.length <= maxLength) return cleaned;
+  return `${cleaned.slice(0, maxLength - 3).trimEnd()}...`;
+}
+
+// ─── Today Shift Monitor Action Drawer View Model (Shared Web + Mobile) ──────
+
+export type ShiftDrawerAvatarKind = 'operator' | 'unassigned' | 'breakdown' | 'maintenance';
+export type ShiftDrawerBadgeVariant = 'success' | 'warning' | 'error';
+export type ShiftDrawerActionKind = 'enter' | 'edit' | 'add' | 'assign' | 'activate_assign';
+
+export interface ShiftDrawerViewModel {
+  isUnassigned: boolean;
+  isEntered: boolean;
+  isStandby: boolean;
+  isBreakdown: boolean;
+  isMaintenance: boolean;
+  avatarKind: ShiftDrawerAvatarKind;
+  initials: string | null;
+  title: string;
+  subtitle: string | null;
+  menuTargetLabel: string;
+  badgeLabel: string;
+  badgeVariant: ShiftDrawerBadgeVariant;
+  badgeStatus: 'entered' | 'warning' | 'breakdown' | 'maintenance' | 'unassigned' | 'pending';
+  shiftValue: string;
+  clientValue: string;
+  equipmentModel: string;
+  equipmentSerial: string | null;
+  showContactActions: boolean;
+  primaryAction: {
+    kind: ShiftDrawerActionKind;
+    label: string;
+  } | null;
+}
+
+/**
+ * Normalizes a shift code and client shift mode into a clean drawer display label:
+ * `A` -> `Shift A`, `SHIFT S1` -> `Shift S1`, variable -> `Variable Shift`, absent -> `—`.
+ */
+export function formatDrawerShiftLabel(
+  shiftCode?: string | null,
+  clientShiftType?: 'fixed' | 'variable' | null
+): string {
+  const normalizedType = typeof clientShiftType === 'string' ? clientShiftType.trim().toLowerCase() : '';
+  if (normalizedType === 'variable') return 'Variable Shift';
+  const raw = typeof shiftCode === 'string' ? shiftCode.trim() : '';
+  if (!raw) return '—';
+  const withoutPrefix = raw.replace(/^shift\s*/i, '').trim();
+  if (!withoutPrefix) return '—';
+  return `Shift ${withoutPrefix}`;
+}
+
+/**
+ * Single source of truth for the `/operations` shift card action drawer across
+ * Web (`MonitorRowMenu` / `ShiftRowActionSheet`) and Native Mobile (`ShiftRowActionSheet`).
+ *
+ * Keeps headers, top-right status badges, `SHIFT` / `CLIENT` / `EQUIPMENT` metadata,
+ * unassigned `Shift · Model · Serial` subtitle order, contact visibility, and
+ * RBAC-safe primary actions (`Enter Shift`, `Edit Entry`, `Add Shift`,
+ * `Assign Operator`, `Activate & Assign`) 100% identical across both platforms.
+ */
+export function buildShiftDrawerViewModel(
+  row: OperationsRosterRow,
+  options: { canEnterLog?: boolean; isAdmin?: boolean } = {}
+): ShiftDrawerViewModel {
+  const canEnterLog = Boolean(options.canEnterLog);
+  const isAdmin = Boolean(options.isAdmin);
+  const entryStatus = getEntryStatus(row);
+  const isUnassigned = entryStatus === 'unassigned' || !cleanText(row.operator_id);
+  const isEntered = entryStatus === 'entered' && !isUnassigned;
+  const isStandby = Boolean(row.is_standby);
+  const isBreakdown = isRosterRowBreakdown(row);
+  const isMaintenance = isRosterRowMaintenance(row);
+
+  const machineModel = getMachineModel(row) ?? (getMachineCode(row) || 'Machine');
+  const rawSerial = getMachineSerial(row) ?? (getMachineCode(row) || null);
+  const equipmentSerial =
+    rawSerial && rawSerial.toLowerCase() !== machineModel.toLowerCase() ? rawSerial : null;
+  const shiftValue = formatDrawerShiftLabel(row.shift_code, getClientShiftType(row));
+  const clientValue = getClientName(row) ?? 'Unassigned';
+
+  let badgeLabel: string;
+  let badgeVariant: ShiftDrawerBadgeVariant;
+  let badgeStatus: ShiftDrawerViewModel['badgeStatus'];
+  if (isEntered) {
+    if (isStandby) {
+      badgeLabel = 'Standby';
+      badgeVariant = 'warning';
+      badgeStatus = 'warning';
+    } else {
+      badgeLabel = 'Entered';
+      badgeVariant = 'success';
+      badgeStatus = 'entered';
+    }
+  } else if (isBreakdown) {
+    badgeLabel = 'Breakdown';
+    badgeVariant = 'error';
+    badgeStatus = 'breakdown';
+  } else if (isMaintenance) {
+    badgeLabel = 'Maintenance';
+    badgeVariant = 'warning';
+    badgeStatus = 'maintenance';
+  } else if (isUnassigned) {
+    badgeLabel = 'Unassigned';
+    badgeVariant = 'warning';
+    badgeStatus = 'unassigned';
+  } else {
+    badgeLabel = 'Pending';
+    badgeVariant = 'warning';
+    badgeStatus = 'pending';
+  }
+
+  let avatarKind: ShiftDrawerAvatarKind;
+  let initials: string | null = null;
+  let title: string;
+  let subtitle: string | null;
+  let menuTargetLabel: string;
+
+  if (isUnassigned) {
+    avatarKind = isBreakdown ? 'breakdown' : isMaintenance ? 'maintenance' : 'unassigned';
+    title = isBreakdown
+      ? 'Breakdown Machine'
+      : isMaintenance
+        ? 'Under Maintenance'
+        : 'Unassigned Machine';
+    subtitle = null;
+    menuTargetLabel = `${title} (${machineModel})`;
+  } else {
+    avatarKind = 'operator';
+    title = getOperatorName(row) ?? 'Operator';
+    initials = getUserInitials(title);
+    subtitle = getOperatorEmployeeId(row);
+    menuTargetLabel = title;
+  }
+
+  let primaryAction: ShiftDrawerViewModel['primaryAction'] = null;
+  if (canEnterLog) {
+    if (isUnassigned) {
+      primaryAction =
+        isBreakdown || isMaintenance
+          ? { kind: 'activate_assign', label: 'Activate & Assign' }
+          : { kind: 'assign', label: 'Assign Operator' };
+    } else if (isEntered) {
+      primaryAction = isAdmin
+        ? { kind: 'edit', label: 'Edit Entry' }
+        : { kind: 'add', label: 'Add Shift' };
+    } else {
+      primaryAction = { kind: 'enter', label: 'Enter Shift' };
+    }
+  }
+
+  return {
+    isUnassigned,
+    isEntered,
+    isStandby,
+    isBreakdown,
+    isMaintenance,
+    avatarKind,
+    initials,
+    title,
+    subtitle,
+    menuTargetLabel,
+    badgeLabel,
+    badgeVariant,
+    badgeStatus,
+    shiftValue,
+    clientValue,
+    equipmentModel: machineModel,
+    equipmentSerial,
+    showContactActions: !isUnassigned,
+    primaryAction,
+  };
+}
+
+/**
+ * Pure adapter mapping a Today's Shift Monitor row onto the universal
+ * {@link ActionDrawerConfig} contract consumed by both Web and Native `<ActionDrawer />`.
+ */
+export function buildShiftActionDrawerConfig(
+  row: OperationsRosterRow,
+  options: { canEnterLog?: boolean; isAdmin?: boolean; hasPhone?: boolean } = {}
+): ActionDrawerConfig {
+  const vm = buildShiftDrawerViewModel(row, options);
+  const hasPhone =
+    options.hasPhone !== undefined ? options.hasPhone : Boolean(cleanText(getOperatorPhone(row)));
+
+  const avatarTone: ActionDrawerTone =
+    vm.avatarKind === 'operator'
+      ? 'info'
+      : vm.avatarKind === 'breakdown'
+        ? 'error'
+        : 'warning';
+  const avatarIcon: ActionDrawerIconName | undefined =
+    vm.avatarKind === 'operator'
+      ? undefined
+      : vm.avatarKind === 'maintenance'
+        ? 'wrench'
+        : 'alert-circle';
+
+  const sections: ActionDrawerSection[] = [];
+  if (vm.showContactActions) {
+    sections.push({
+      id: 'contact',
+      title: 'Contact Operator',
+      layout: 'grid',
+      items: [
+        {
+          id: 'call',
+          label: 'Call Operator',
+          icon: 'phone',
+          tone: 'success',
+          iconVariant: 'solid',
+          disabled: !hasPhone,
+          disabledReason: !hasPhone ? 'No phone number registered' : undefined,
+          haptic: 'select',
+        },
+        {
+          id: 'whatsapp',
+          label: 'WhatsApp Reminder',
+          icon: 'whatsapp',
+          tone: 'success',
+          iconVariant: 'solid',
+          disabled: !hasPhone,
+          disabledReason: !hasPhone ? 'No phone number registered' : undefined,
+          haptic: 'select',
+        },
+      ],
+    });
+  }
+
+  const primaryIcon: ActionDrawerIconName =
+    vm.primaryAction?.kind === 'assign'
+      ? 'user-plus'
+      : vm.primaryAction?.kind === 'activate_assign'
+        ? 'wrench'
+        : 'square-pen';
+
+  return {
+    ariaLabel: `Actions for ${vm.menuTargetLabel}`,
+    avatar: {
+      kind: vm.avatarKind === 'operator' ? 'initials' : 'icon',
+      initials: vm.initials,
+      icon: avatarIcon,
+      tone: avatarTone,
+    },
+    title: vm.title,
+    subtitleParts: vm.subtitle ? [vm.subtitle] : undefined,
+    badge: {
+      label: vm.badgeLabel,
+      tone: vm.badgeVariant,
+      dot: true,
+      status: vm.badgeStatus,
+    },
+    metadata: {
+      topRow: [
+        { label: 'Shift', value: vm.shiftValue },
+        { label: 'Client', value: vm.clientValue },
+      ],
+      bottomRow: {
+        label: 'Equipment',
+        value: vm.equipmentModel,
+        secondaryValue: vm.equipmentSerial ? `· ${vm.equipmentSerial}` : null,
+      },
+    },
+    sections,
+    primaryAction: vm.primaryAction
+      ? {
+          id: 'primary',
+          label: vm.primaryAction.label,
+          icon: primaryIcon,
+          tone: 'info',
+          haptic: 'select',
+        }
+      : null,
+    cancelLabel: 'Cancel',
+  };
+}
+
 /** Canonical roster sort keys. */
 export type OperationsRosterSortKey =
   | 'date-asc'
@@ -265,6 +568,7 @@ export interface OperationsRosterRow {
   running_hours?: number | null;
   remarks?: string | null;
   is_breakdown?: boolean | null;
+  is_standby?: boolean | null;
   machine_status?: string | null;
   machine_health_status?: string | null;
   machine?: OperationsRosterNestedMachine | null;

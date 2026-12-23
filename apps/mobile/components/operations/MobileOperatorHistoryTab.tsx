@@ -856,7 +856,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.container,
-            { paddingBottom: 120, paddingTop: chrome ? chrome.topInset : 0 },
+            { paddingBottom: 120, paddingTop: chrome ? chrome.topInset + spacingNumeric.xs : 0 },
           ]}
           refreshControl={
             <RefreshControl

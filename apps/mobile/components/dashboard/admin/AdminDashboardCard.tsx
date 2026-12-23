@@ -182,7 +182,7 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = React.memo(
 
           <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
             <AnalyticsCard
-              title="Top Clients by Running Hours"
+              title="Clients by Running Hours"
               kpiValue={byTf ? formatChartHours(topClientsTotalHours) : totalClients}
               kpiUnit={byTf ? undefined : 'Clients'}
               href="/clients"
@@ -206,6 +206,7 @@ export const AdminDashboardCard: React.FC<AdminDashboardCardProps> = React.memo(
                 byTimeframe={topClientsByTf}
                 unit="h"
                 secondaryLabel="machines"
+                scrollAriaLabel="Clients by running hours"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>

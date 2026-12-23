@@ -16,7 +16,7 @@ const DEFAULT_SUPER_ADMIN_DASHBOARD: SuperAdminDashboardDTO = {
 
 export const getSuperAdminDashboard = createGlobalDashboardLoader<SuperAdminDashboardDTO>({
   name: "getSuperAdminDashboard",
-  cacheKey: "dashboard-super-admin-v2",
+  cacheKey: "dashboard-super-admin-v3",
   rpcName: "get_super_admin_dashboard",
   fallback: DEFAULT_SUPER_ADMIN_DASHBOARD,
 });

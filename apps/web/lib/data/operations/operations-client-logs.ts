@@ -265,7 +265,7 @@ export const getOperationsClientLogsData = cache(
 
           // Server search across location, remarks, operator name, machine code/model/serial, and shift
           if (params.search) {
-            const searchOrClause = await resolveOperationsSearchClause(params.search, "client");
+            const searchOrClause = await resolveOperationsSearchClause(params.search, "client", { limit: 100 });
             if (searchOrClause) {
               query = query.or(searchOrClause);
             }
@@ -321,12 +321,29 @@ export const getOperationsClientLogsData = cache(
             query,
           ]);
 
+          if (logsRes.error) {
+            console.error("[getOperationsClientLogsData] Logs query error:", logsRes.error.message || logsRes.error);
+            throw new Error(`Failed to fetch client logs: ${logsRes.error.message || "Database error"}`);
+          }
+          if (clientMachinesRes.error) {
+            console.error("[getOperationsClientLogsData] Client machines error:", clientMachinesRes.error.message || clientMachinesRes.error);
+            throw new Error(`Failed to fetch client machines: ${clientMachinesRes.error.message || "Database error"}`);
+          }
+          if (clientLocationsRes.error) {
+            console.error("[getOperationsClientLogsData] Client locations error:", clientLocationsRes.error.message || clientLocationsRes.error);
+            throw new Error(`Failed to fetch client locations: ${clientLocationsRes.error.message || "Database error"}`);
+          }
+          if (summaryRes.error) {
+            console.error("[getOperationsClientLogsData] Summary RPC error:", summaryRes.error.message || summaryRes.error);
+            throw new Error(`Failed to fetch client log summary: ${summaryRes.error.message || "Database error"}`);
+          }
+
           clientMachinesRaw = clientMachinesRes.data || [];
           clientLocationsRaw = clientLocationsRes.data || [];
           rawLogs = logsRes.data || [];
           totalCount = logsRes.count ?? (logsRes.data?.length || 0);
 
-          if (summaryRes.data && !summaryRes.error) {
+          if (summaryRes.data) {
             const s = summaryRes.data;
             summary = {
               totalRunHours: Number(s.total_run_hours) || 0,
@@ -346,11 +363,24 @@ export const getOperationsClientLogsData = cache(
             rpcPromise,
           ]);
 
+          if (clientMachinesRes.error) {
+            console.error("[getOperationsClientLogsData] Client machines error:", clientMachinesRes.error.message || clientMachinesRes.error);
+            throw new Error(`Failed to fetch client machines: ${clientMachinesRes.error.message || "Database error"}`);
+          }
+          if (clientLocationsRes.error) {
+            console.error("[getOperationsClientLogsData] Client locations error:", clientLocationsRes.error.message || clientLocationsRes.error);
+            throw new Error(`Failed to fetch client locations: ${clientLocationsRes.error.message || "Database error"}`);
+          }
+          if (summaryRes.error) {
+            console.error("[getOperationsClientLogsData] Summary RPC error:", summaryRes.error.message || summaryRes.error);
+            throw new Error(`Failed to fetch client log summary: ${summaryRes.error.message || "Database error"}`);
+          }
+
           clientMachinesRaw = clientMachinesRes.data || [];
           clientLocationsRaw = clientLocationsRes.data || [];
           rawLogs = [];
 
-          if (summaryRes.data && !summaryRes.error) {
+          if (summaryRes.data) {
             const s = summaryRes.data;
             summary = {
               totalRunHours: Number(s.total_run_hours) || 0,

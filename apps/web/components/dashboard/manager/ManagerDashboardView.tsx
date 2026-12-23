@@ -255,6 +255,7 @@ export async function ManagerDashboardView({
               unit="h"
               secondaryLabel="machines"
               height={180}
+              scrollAriaLabel="Running hours by client worksite"
             />
           </ChartCard>
 

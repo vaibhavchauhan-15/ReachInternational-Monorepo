@@ -1,6 +1,6 @@
 import React from 'react';
 import { AssignMachineToOperatorModal } from '../assignments/AssignMachineToOperatorModal';
-import { MobileAssignPersonnelModal } from '../operations/MobileAssignPersonnelModal';
+import { AssignOperatorDrawer } from '../assignments/AssignOperatorDrawer';
 import type { UserRecord } from './UserDetailModal';
 
 export interface AssignMachineModalProps {
@@ -14,7 +14,7 @@ export interface AssignMachineModalProps {
 /**
  * AssignMachineModal — Focused assignment modal for users roster.
  * Delegates to the standardized AssignMachineToOperatorModal for operators
- * while maintaining canonical MobileAssignPersonnelModal fallback for backwards compatibility.
+ * while maintaining canonical AssignOperatorDrawer fallback for backwards compatibility.
  */
 export const AssignMachineModal: React.FC<AssignMachineModalProps> = ({
   visible,
@@ -38,7 +38,7 @@ export const AssignMachineModal: React.FC<AssignMachineModalProps> = ({
   }
 
   return (
-    <MobileAssignPersonnelModal
+    <AssignOperatorDrawer
       visible={visible}
       onClose={onClose}
       targetUser={user}

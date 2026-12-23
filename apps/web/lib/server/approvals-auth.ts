@@ -2,7 +2,7 @@ import "server-only";
 import { NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { NO_CACHE_HEADERS } from "@/lib/security/http";
+import { NO_CACHE_HEADERS, hasRequestAuthCredentials } from "@/lib/security/http";
 
 export { NO_CACHE_HEADERS };
 
@@ -22,6 +22,10 @@ export async function authenticateApprovalsRequest(
   req: NextRequest
 ): Promise<{ user: AuthenticatedUser | null; error: string | null; status: number }> {
   try {
+    if (!hasRequestAuthCredentials(req)) {
+      return { user: null, error: "Unauthorized: Valid session or token required.", status: 401 };
+    }
+
     const adminSupabase = createSupabaseAdminClient();
     let authUserId: string | null = null;
     let authEmail: string = "";

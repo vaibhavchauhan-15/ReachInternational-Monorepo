@@ -35,7 +35,7 @@ check("assignments/index.ts: exports all reusable assignment components and type
   assert.match(content, /export\s+\{\s*AssignmentActions/);
   assert.match(content, /export\s+\{\s*AssignSupervisorToClientDialog/);
   assert.match(content, /export\s+\{\s*AssignSupervisorToMachineDialog/);
-  assert.match(content, /export\s+\{\s*AssignOperatorToMachineDialog/);
+  assert.match(content, /export\s+\{\s*AssignOperatorDrawer/);
   assert.match(content, /export\s+\{\s*AssignMachineToOperatorDialog/);
 });
 
@@ -110,9 +110,9 @@ check("AssignSupervisorToClientDialog: supervisor dropdown, site selection, and 
   assert.match(content, /AssignmentActions/);
 });
 
-// 9. AssignOperatorToMachineDialog
-check("AssignOperatorToMachineDialog: enforces max 3 operators, shift overlap check, and snapshot rollback", () => {
-  const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+// 9. AssignOperatorDrawer
+check("AssignOperatorDrawer: enforces max 3 operators, shift overlap check, and snapshot rollback", () => {
+  const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(content, /roster\.length\s*>=\s*3/);
   assert.match(content, /updateMachinePersonnelAction/);
   assert.match(content, /doRangesOverlap/);
@@ -152,15 +152,15 @@ check("ClientDetailClient: uses ConfirmationDialog (zero window.confirm) and opt
   assert.match(content, /removeClientSupervisorAction/);
 });
 
-// 13. AssignPersonnelModal Backward Compatibility & Reusable Composition
-check("AssignPersonnelModal: exports backward-compatible types and delegates to specialized dialogs", () => {
-  const content = fs.readFileSync(path.join(webRoot, "components/machines/AssignPersonnelModal.tsx"), "utf8");
-  assert.match(content, /export\s+(interface|type)\s+OperatorAssignmentItem/);
-  assert.match(content, /export\s+(interface|type)\s+MachineAssignmentItem/);
-  assert.match(content, /export\s+(interface|type)\s+AssignPersonnelModalProps/);
-  assert.match(content, /AssignOperatorToMachineDialog/);
-  assert.match(content, /AssignMachineToOperatorDialog/);
-  assert.match(content, /export function AssignPersonnelModal/);
+// 13. Legacy assign operator modals removed & AssignOperatorDrawer reuses Drawer
+check("AssignOperatorDrawer: reuses canonical Drawer and legacy modal wrappers are removed", () => {
+  assert.ok(!fs.existsSync(path.join(webRoot, "components/machines/AssignPersonnelModal.tsx")));
+  assert.ok(!fs.existsSync(path.join(webRoot, "components/operations/modals/AssignOperatorModal.tsx")));
+  assert.ok(!fs.existsSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx")));
+  const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
+  assert.match(content, /import\s+\{\s*Drawer\s*\}\s+from\s+"@\/components\/ui\/Drawer"/);
+  assert.match(content, /position="responsive"/);
+  assert.match(content, /export function AssignOperatorDrawer/);
 });
 
 // 14. MachineAssignmentsQuickModal Monochromatic Initials
@@ -221,7 +221,7 @@ check("MachineClientView: separates Assign Supervisor and Assign Operator button
   assert.match(content, /setSupervisorModalOpen/);
   assert.match(content, /setOperatorModalOpen/);
   assert.match(content, /<MachineSupervisorModal/);
-  assert.match(content, /<MachineOperatorModal/);
+  assert.match(content, /<AssignOperatorDrawer/);
 });
 
 // 19. AssignSupervisorToMachineDialog: Strictly Role = Supervisor Only Filtering
@@ -276,7 +276,7 @@ check("Assign Dialogs: machine ID small and grey, machine model and serial numbe
   assert.match(supContent, /currentMachine\?\.serial_number/);
   assert.match(supContent, /text-\[11px\] font-mono text-\[var\(--color-mute\)\]/);
 
-  const opContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+  const opContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(opContent, /isSingleMachineFixed/);
   assert.match(opContent, /text-xs sm:text-sm font-bold text-\[var\(--color-ink\)\]/);
   assert.match(opContent, /currentMachine\?\.serial_number/);
@@ -294,8 +294,8 @@ check("Query & Transport: 2-tier parallel resolution in getMachinePersonnelFresh
 });
 
 // 26. Supervisor RBAC for Operator Candidate Selection
-check("AssignOperatorToMachineDialog: candidate pool enforces supervisor RBAC (supervisors only see operators under their supervision)", () => {
-  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+check("AssignOperatorDrawer: candidate pool enforces supervisor RBAC (supervisors only see operators under their supervision)", () => {
+  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(dialogContent, /userId\?: string;/);
   assert.match(dialogContent, /isSupervisorRole && userId/);
   assert.match(dialogContent, /o\.supervisor_id !== userId/);
@@ -313,12 +313,12 @@ check("AssignOperatorToMachineDialog: candidate pool enforces supervisor RBAC (s
   assert.match(pageContent, /<MonitorSection/);
 
   const modalsContent = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorModals.tsx"), "utf8");
-  assert.match(modalsContent, /<AssignOperatorModal/);
+  assert.match(modalsContent, /<AssignOperatorDrawer/);
 });
 
 // 27. Preserve User-Selected Machine Without Automatic Default Reset
-check("AssignOperatorToMachineDialog: equipment selection preserves user-selected machine without automatic default reset", () => {
-  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+check("AssignOperatorDrawer: equipment selection preserves user-selected machine without automatic default reset", () => {
+  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(dialogContent, /userExplicitlySelectedMachineRef/);
   assert.match(dialogContent, /prevIsOpenRef/);
   assert.match(dialogContent, /userExplicitlySelectedMachineRef\.current\s*=\s*true/);
@@ -332,7 +332,7 @@ check("API Route /api/machines/[id]/operators: fast parallel GET and atomic POST
   const content = fs.readFileSync(routePath, "utf8");
   assert.match(content, /export async function GET/);
   assert.match(content, /export async function POST/);
-  assert.match(content, /getActiveOperatorsForUser/);
+  assert.match(content, /getActiveOperatorCandidatesForUser|getActiveOperatorsForUser/);
   assert.match(content, /getActiveOperatorMachineAssignments/);
   assert.match(content, /operator_machine_assignments/);
   assert.match(content, /client_shift_codes/);
@@ -344,7 +344,7 @@ check("AssignmentSelectionSummary: supports isLoading and renders loading skelet
   assert.match(summaryContent, /isLoading\?: boolean;/);
   assert.match(summaryContent, /animate-pulse/);
 
-  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(dialogContent, /isLoading=\{isLoadingMachinePersonnel\}/);
 });
 
@@ -365,13 +365,13 @@ check("MachineClientView & MobileMachineDetailView: guarantee 100% collision-fre
 });
 
 // 31. Operator Candidate Dropdown: Shows Already Assigned Shift Name
-check("AssignOperatorToMachineDialog & UserSelect: candidate operator items include assigned shift names and subtitle indicator", () => {
+check("AssignOperatorDrawer & UserSelect: candidate operator items include assigned shift names and subtitle indicator", () => {
   const userSelectContent = fs.readFileSync(path.join(webRoot, "components/ui/UserSelect.tsx"), "utf8");
   assert.match(userSelectContent, /subtitle\?: string \| null;/);
   assert.match(userSelectContent, /assigned_shift\?: string \| null;/);
   assert.match(userSelectContent, /u\.subtitle/);
 
-  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(dialogContent, /assignedShiftDescriptions/);
   assert.match(dialogContent, /subtitle\s*=\s*assignedShiftDescriptions\.length > 0/);
   assert.match(dialogContent, /Available \(No active shifts\)/);
@@ -379,13 +379,13 @@ check("AssignOperatorToMachineDialog & UserSelect: candidate operator items incl
 });
 
 // 32. Machine Shift Schedule Resolves Client-Specific Shift Codes & Timings
-check("AssignOperatorToMachineDialog: resolves client shift codes and timings dynamically from rented client", () => {
-  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorToMachineDialog.tsx"), "utf8");
+check("AssignOperatorDrawer: resolves client shift codes and timings dynamically from rented client", () => {
+  const dialogContent = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
   assert.match(dialogContent, /getCachedClientShifts\(clientId\)/);
   assert.match(dialogContent, /setCachedClientShifts/);
   // Date-aware atomic roster fetch: client scope + selected assignment date are sent as query params
   assert.match(dialogContent, /const targetUrl = `\/api\/machines\/\$\{selectedMachineId\}\/operators\$\{query \? `\?\$\{query\}` : ""\}`/);
-  assert.match(dialogContent, /params\.set\("client_id", clientId\)/);
+  assert.match(dialogContent, /params\.set\("client_id",/);
   assert.match(dialogContent, /params\.set\("date", assignmentDate\)/);
   assert.match(dialogContent, /selectedShiftCode/);
 

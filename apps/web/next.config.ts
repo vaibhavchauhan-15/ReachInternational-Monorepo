@@ -16,8 +16,37 @@ const scriptSrc = isDev
   ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com https://www.googletagmanager.com"
   : "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://www.googletagmanager.com";
 
+function resolveDevAgentationConnectSources(): string[] {
+  if (!isDev || process.env.NEXT_PUBLIC_ENABLE_AGENTATION === "false") {
+    return [];
+  }
+  const raw = process.env.NEXT_PUBLIC_AGENTATION_ENDPOINT?.trim();
+  const candidate = raw ? raw.replace(/\/+$/, "") : "http://localhost:4747";
+  const sources = new Set<string>();
+  try {
+    const parsed = new URL(candidate);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.origin &&
+      parsed.origin !== "null" &&
+      !/[\s;,'"]/.test(parsed.origin)
+    ) {
+      sources.add(parsed.origin);
+      if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+        const portPart = parsed.port ? `:${parsed.port}` : "";
+        sources.add(`${parsed.protocol}//localhost${portPart}`);
+        sources.add(`${parsed.protocol}//127.0.0.1${portPart}`);
+      }
+    }
+  } catch {
+    // Fail closed if NEXT_PUBLIC_AGENTATION_ENDPOINT is malformed
+  }
+  return Array.from(sources);
+}
+
+const devAgentationConnectSrc = resolveDevAgentationConnectSources().join(" ");
 const connectSrc = isDev
-  ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws: wss: https://va.vercel-scripts.com https://vitals.vercel-insights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com"
+  ? `connect-src 'self' https://*.supabase.co wss://*.supabase.co ws: wss:${devAgentationConnectSrc ? ` ${devAgentationConnectSrc}` : ""} https://va.vercel-scripts.com https://vitals.vercel-insights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com`
   : "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://va.vercel-scripts.com https://vitals.vercel-insights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com";
 
 const upgradeInsecure = isDev ? "" : "upgrade-insecure-requests;";

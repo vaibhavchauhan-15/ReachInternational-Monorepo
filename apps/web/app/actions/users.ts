@@ -838,6 +838,7 @@ export async function updateUserSupervisor(
     });
 
     revalidatePath("/users");
+    revalidatePath(`/users/${userId}`);
     revalidateUserDirectoryAndDashboardTags();
     return { message: `Supervisor assignment for ${targetUser.full_name} updated successfully.` };
   } catch (error) {
@@ -1149,6 +1150,7 @@ export async function editUser(userId: string, formData: FormData): Promise<User
     });
     
     revalidatePath("/users");
+    revalidatePath(`/users/${userId}`);
     revalidateUserDirectoryAndDashboardTags();
     return { message: `User ${fullName} has been updated successfully.` };
   } catch (error) {

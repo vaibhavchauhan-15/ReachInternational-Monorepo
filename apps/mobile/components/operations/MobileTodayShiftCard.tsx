@@ -1,42 +1,33 @@
 /**
  * Reach International Mobile — Today's Shift Roster Card Component
  * Pure memoized leaf component for rendering an individual shift roster record.
- * 
+ *
  * Strict Invariants:
  * - React.memo with custom shallow comparator preventing unnecessary re-renders
  * - 0 raw typography properties in StyleSheet (strictly uses <Text variant="..." weight="...">)
- * - 44px minimum touch targets on all interactive actions
+ * - 44px+ minimum touch targets on all interactive actions (hitSlopToMin48 on 3-dot trigger)
  * - Tactile haptics on user interaction
  * - 100% design and visual parity with Geist design tokens and web TodayShiftMonitorCard
  */
 
-import React, { useMemo, useCallback } from 'react';
-import { View, StyleSheet, Linking } from 'react-native';
+import React, { useCallback } from 'react';
+import { View, StyleSheet } from 'react-native';
 import { DARK_THEME, useThemeColors } from '../ui/ThemeProvider';
 import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { HighlightText } from '../ui/HighlightText';
-import { Pressable } from '../ui/touch/Pressable';
-import { useToast } from '../ui';
+import { ActionDrawerTrigger } from '../ui/ActionDrawer';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   UserCheck,
   AlertCircle,
   Wrench,
-  Edit2,
-  UserPlus,
-  Phone,
-  WhatsAppIcon,
 } from '../ui/icon';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import {
-  buildCallUrl,
-  buildWhatsAppUrl,
-  formatWhatsAppPhone,
-  buildShiftReminderMessage,
   isRosterRowBreakdown,
   isRosterRowMaintenance,
-  type ShiftReminderContext,
+  truncateOperatorName,
 } from '@reachinternational/utils';
 
 export interface MobileTodayShiftCardProps {
@@ -95,6 +86,7 @@ function areShiftCardPropsEqual(
   if (prevProps.canEnterLog !== nextProps.canEnterLog) return false;
   if (prevProps.isAdmin !== nextProps.isAdmin) return false;
   if (prevProps.selectedDate !== nextProps.selectedDate) return false;
+  if (prevProps.onOpenMenu !== nextProps.onOpenMenu) return false;
 
   const pr = prevProps.row;
   const nr = nextProps.row;
@@ -127,93 +119,32 @@ function areShiftCardPropsEqual(
 
 export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.memo(({
   row,
-  index,
   searchQuery,
-  canEnterLog,
-  isAdmin = false,
-  onInitiateAssign,
-  onEnterLog,
-  selectedDate,
+  onOpenMenu,
 }) => {
   const colors = useThemeColors();
   const isDark = colors === DARK_THEME.colors;
-  const { toast } = useToast();
 
   const isUnassigned = row.status === 'unassigned' || !row.operator_id;
   const isEntered = row.status === 'entered';
   const isBreakdown = isRosterRowBreakdown(row);
   const isMaintenance = isRosterRowMaintenance(row);
 
-  const operatorPhone = row.operator_phone || null;
+  const fullOperatorName = row.operator_name || 'Operator';
+  const displayOperatorName = truncateOperatorName(fullOperatorName);
+  const machineLabel = row.machine_model || row.machine_code || 'Machine';
+  const unassignedTitle = isBreakdown
+    ? 'Breakdown Machine'
+    : isMaintenance
+      ? 'Under Maintenance'
+      : 'Unassigned Machine';
+  const menuTargetLabel = isUnassigned
+    ? `${unassignedTitle} (${machineLabel})`
+    : fullOperatorName;
 
-  const reminderCtx = useMemo<ShiftReminderContext>(
-    () => ({
-      operatorName: row.operator_name,
-      operatorPhone: operatorPhone,
-      machineCode: row.machine_code,
-      machineModel: row.machine_model,
-      machineSerialNumber: row.machine_serial_number,
-      clientName: row.client_name,
-      siteName: row.client_city || row.site_name,
-      shiftCode: row.shift_code,
-      shiftName: row.shift_name,
-      shiftStart: row.shift_start,
-      shiftEnd: row.shift_end,
-      logDate: selectedDate || row.log_date,
-      currentMeter: row.current_meter,
-      startMeter: row.start_meter,
-      endMeter: row.end_meter,
-      runningHours: row.running_hours,
-      status: row.status,
-    }),
-    [row, operatorPhone, selectedDate]
-  );
-
-  const handleCallOperator = useCallback(() => {
-    if (!operatorPhone) {
-      toast(
-        'warning',
-        'No Phone Number',
-        `No contact number is registered for ${row.operator_name || 'this operator'}.`
-      );
-      return;
-    }
-    const callUrl = buildCallUrl(operatorPhone);
-    if (callUrl) {
-      Linking.openURL(callUrl).catch(() => {
-        toast('error', 'Dialer Error', 'Could not open phone dialer on this device.');
-      });
-    }
-  }, [operatorPhone, row.operator_name, toast]);
-
-  const handleWhatsAppOperator = useCallback(async () => {
-    if (!operatorPhone) {
-      toast(
-        'warning',
-        'No Phone Number',
-        `No contact number is registered for ${row.operator_name || 'this operator'}.`
-      );
-      return;
-    }
-    const waUrl = buildWhatsAppUrl(reminderCtx);
-    const deepLink = `whatsapp://send?phone=${formatWhatsAppPhone(operatorPhone)}&text=${encodeURIComponent(
-      buildShiftReminderMessage(reminderCtx)
-    )}`;
-    try {
-      const supported = await Linking.canOpenURL(deepLink);
-      if (supported) {
-        await Linking.openURL(deepLink);
-      } else {
-        await Linking.openURL(waUrl);
-      }
-    } catch {
-      Linking.openURL(waUrl).catch(() => {
-        toast('error', 'WhatsApp Error', 'Could not open WhatsApp on this device.');
-      });
-    }
-  }, [operatorPhone, reminderCtx, row.operator_name, toast]);
-
-  const enteredAuthorName = row.entered_by_name || (row.operator_name || 'Operator');
+  const handleOpenMenu = useCallback(() => {
+    onOpenMenu?.(row);
+  }, [onOpenMenu, row]);
 
   const authorRoleBadge =
     row.entry_source && row.entry_source !== 'operator'
@@ -236,38 +167,38 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           backgroundColor: colors.canvasElevated,
           borderColor: colors.hairline,
           borderLeftColor: isEntered
-            ? isDark ? '#38bdf8' : '#0284c7'
+            ? row.is_standby
+              ? isDark ? '#fbbf24' : '#f59e0b'
+              : isDark ? '#34d399' : '#10b981'
             : isBreakdown
             ? isDark ? '#fb7185' : '#e11d48'
-            : isMaintenance || isUnassigned
-            ? isDark ? '#fbbf24' : '#d97706'
-            : colors.hairline,
+            : isDark ? '#fbbf24' : '#f59e0b',
         },
       ]}
       accessibilityLabel={`${row.operator_name || 'Unassigned Machine'}, ${row.shift_name || row.shift_code}, Status: ${row.status}`}
     >
-      {/* 1. CARD HEADER: Operator Name / Alert Heading (Left) + Status Badge (Right) */}
+      {/* 1. CARD HEADER: Truncated Operator Name / Alert Heading (Left) + Status Badge & 3-Dot Menu (Right) */}
       <View style={styles.cardHeader}>
         <View style={styles.headerLeftCol}>
           {isUnassigned ? (
             isBreakdown ? (
               <View style={styles.unassignedHeaderGroup}>
                 <AlertCircle size={15} color={isDark ? '#f87171' : '#dc2626'} />
-                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#f87171' : '#dc2626' }}>
+                <Text variant="subheading" weight="bold" numberOfLines={1} style={[styles.unassignedTitleText, { color: isDark ? '#f87171' : '#dc2626' }]}>
                   Breakdown Machine
                 </Text>
               </View>
             ) : isMaintenance ? (
               <View style={styles.unassignedHeaderGroup}>
                 <Wrench size={15} color={isDark ? '#fbbf24' : '#ab570a'} />
-                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#ab570a' }}>
+                <Text variant="subheading" weight="bold" numberOfLines={1} style={[styles.unassignedTitleText, { color: isDark ? '#fbbf24' : '#ab570a' }]}>
                   Under Maintenance
                 </Text>
               </View>
             ) : (
               <View style={styles.unassignedHeaderGroup}>
                 <AlertCircle size={15} color={isDark ? '#fbbf24' : '#ab570a'} />
-                <Text variant="subheading" weight="bold" style={{ color: isDark ? '#fbbf24' : '#ab570a' }}>
+                <Text variant="subheading" weight="bold" numberOfLines={1} style={[styles.unassignedTitleText, { color: isDark ? '#fbbf24' : '#ab570a' }]}>
                   Unassigned Machine
                 </Text>
               </View>
@@ -276,15 +207,15 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             <HighlightText
               variant="subheading"
               weight="bold"
-              text={row.operator_name || 'Operator'}
+              text={displayOperatorName}
               query={searchQuery}
-              style={{ color: colors.ink }}
+              style={{ color: colors.ink, flexShrink: 1 }}
               numberOfLines={1}
             />
           )}
         </View>
 
-        {/* Right Header: Shift Log Status Badge */}
+        {/* Right Header: Shift Log Status Badge + 3-Dot More Actions Menu */}
         <View style={styles.cardHeaderRight}>
           {row.is_flagged_for_review && (
             <Badge
@@ -319,6 +250,12 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             }
             size="md"
           />
+          {onOpenMenu ? (
+            <ActionDrawerTrigger
+              accessibilityLabel={`More actions for ${menuTargetLabel}`}
+              onPress={handleOpenMenu}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -408,7 +345,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           </View>
         </View>
 
-        {/* Row 4: HMR (Hours) */}
+        {/* Row 3: HMR (Hours) */}
         <View style={styles.detailRow}>
           <View style={styles.labelCol}>
             <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
@@ -422,7 +359,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           </View>
         </View>
 
-        {/* Row 5: Client */}
+        {/* Row 4: Client */}
         <View style={styles.detailRow}>
           <View style={styles.labelCol}>
             <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
@@ -441,7 +378,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           </View>
         </View>
 
-        {/* Row 6: Site */}
+        {/* Row 5: Site */}
         <View style={styles.detailRow}>
           <View style={styles.labelCol}>
             <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
@@ -481,126 +418,6 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
           ) : null}
         </View>
       ) : null}
-
-      {/* 5. ACTION BUTTONS: Call, WhatsApp & Enter/Edit Shift */}
-      {!isUnassigned ? (
-        <View style={styles.actionButtonGroup}>
-          {/* Call Button */}
-          <Pressable
-            variant="buttonSecondary"
-            haptic="select"
-            hitSlopToMin48
-            disabled={!operatorPhone}
-            onPress={handleCallOperator}
-            style={[
-              styles.contactActionBtn,
-              {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
-                opacity: operatorPhone ? 1 : 0.4,
-              },
-            ]}
-            accessibilityLabel={`Call ${row.operator_name || 'Operator'}`}
-          >
-            <Phone size={14} color={isDark ? '#34d399' : '#059669'} />
-            <Text
-              variant="caption"
-              weight="semibold"
-              style={{ color: isDark ? '#34d399' : '#059669' }}
-            >
-              Call
-            </Text>
-          </Pressable>
-
-          {/* WhatsApp Button */}
-          <Pressable
-            variant="buttonSecondary"
-            haptic="select"
-            hitSlopToMin48
-            disabled={!operatorPhone}
-            onPress={handleWhatsAppOperator}
-            style={[
-              styles.contactActionBtn,
-              {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
-                opacity: operatorPhone ? 1 : 0.4,
-              },
-            ]}
-            accessibilityLabel={`WhatsApp ${row.operator_name || 'Operator'}`}
-          >
-            <WhatsAppIcon size={14} color={isDark ? '#34d399' : '#059669'} />
-            <Text
-              variant="caption"
-              weight="semibold"
-              style={{ color: isDark ? '#34d399' : '#059669' }}
-            >
-              WhatsApp
-            </Text>
-          </Pressable>
-
-          {/* Enter / Edit Shift Button */}
-          {canEnterLog ? (
-            <Pressable
-              variant={isEntered ? 'buttonSecondary' : 'buttonPrimary'}
-              haptic="tap"
-              hitSlopToMin48
-              onPress={() => onEnterLog(row)}
-              style={[
-                styles.enterShiftActionBtn,
-                {
-                  backgroundColor: isEntered
-                    ? isDark
-                      ? 'rgba(14, 165, 233, 0.16)'
-                      : 'rgba(2, 132, 199, 0.10)'
-                    : colors.primary,
-                },
-              ]}
-            >
-              <Edit2
-                size={14}
-                color={isEntered ? colors.link : colors.onPrimary}
-              />
-              <Text
-                variant="caption"
-                weight="semibold"
-                numberOfLines={1}
-                style={{
-                  color: isEntered ? colors.link : colors.onPrimary,
-                }}
-              >
-                {isEntered ? (isAdmin ? 'Edit Shift' : 'Add Shift') : 'Enter Shift'}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : isUnassigned ? (
-        <Pressable
-          variant="buttonPrimary"
-          haptic="tap"
-          hitSlopToMin48
-          onPress={() => onInitiateAssign(row)}
-          style={[
-            styles.actionRowBtn,
-            {
-              backgroundColor: isBreakdown
-                ? colors.error
-                : isMaintenance
-                ? '#d97706'
-                : colors.primary,
-            },
-          ]}
-        >
-          {isBreakdown || isMaintenance ? (
-            <Wrench size={14} color="#ffffff" />
-          ) : (
-            <UserPlus size={14} color="#ffffff" />
-          )}
-          <Text variant="caption" weight="semibold" style={{ color: '#ffffff' }}>
-            {isBreakdown || isMaintenance
-              ? `Activate & Assign ${row.machine_model || row.machine_code}`
-              : `Assign Operator to ${row.machine_model || row.machine_code}`}
-          </Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }, areShiftCardPropsEqual);
@@ -634,6 +451,9 @@ const styles = StyleSheet.create({
     gap: 6,
     flex: 1,
     minWidth: 0,
+  },
+  unassignedTitleText: {
+    flexShrink: 1,
   },
   headerLeftCol: {
     flex: 1,
@@ -679,45 +499,5 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 2,
     paddingHorizontal: 2,
-  },
-  actionButtonGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-    width: '100%',
-  },
-  contactActionBtn: {
-    height: 44,
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-  },
-  enterShiftActionBtn: {
-    flex: 1,
-    height: 44,
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-  },
-  actionRowBtn: {
-    height: 44,
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    marginTop: 4,
   },
 });

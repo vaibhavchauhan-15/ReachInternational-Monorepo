@@ -11,7 +11,7 @@ import {
   getUserRunningLogs,
   getUserAssignments,
   getUserAuditLogs,
-  getSupervisorSelectOptions,
+  getActiveSupervisorsCached,
 } from "@/lib/data/users";
 import { getAuthorizedUserDocumentsData, getDocumentTypesData } from "@/lib/data/documents";
 import type { User } from "@/lib/types/database";
@@ -130,9 +130,20 @@ async function UserDetailContent({
       role: currentUser.role,
     }).catch(() => []),
     getDocumentTypesData().catch(() => []),
-    getSupervisorSelectOptions().catch(() => []),
+    getActiveSupervisorsCached().catch(() => []),
     isSupervisor ? getUserSupervisedOperators(userId).catch(() => []) : Promise.resolve([]),
   ]);
+
+  const supervisorOptions = (Array.isArray(supervisors) ? supervisors : []).map((s) => ({
+    value: s.id,
+    label: s.full_name,
+    description: s.role
+      ? s.role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : undefined,
+    email: s.email ?? null,
+    phone: s.phone ?? null,
+    role: s.role ?? null,
+  }));
 
   const isSuperAdmin = currentUser.role === "super_admin";
   const canManage = isSuperAdmin || (currentUser.role === "admin" && user.role !== "super_admin");
@@ -150,7 +161,7 @@ async function UserDetailContent({
       auditLogs={auditLogs}
       documents={documents}
       documentTypes={docTypes}
-      supervisors={Array.isArray(supervisors) ? supervisors : []}
+      supervisors={supervisorOptions}
       operators={Array.isArray(operators) ? operators : []}
     />
   );

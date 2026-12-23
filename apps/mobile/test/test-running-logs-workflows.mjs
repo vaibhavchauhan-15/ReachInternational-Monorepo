@@ -25,6 +25,11 @@ assert(
   'running-logs.tsx applies constrained width to SegmentedToggle on wide viewports'
 );
 assert(
+  runningLogsContent.includes('<MotionDirectionalContent') &&
+    runningLogsContent.includes('handleLogsViewModeChange'),
+  'running-logs.tsx applies directional tab animation and memoized view mode switcher'
+);
+assert(
   runningLogsContent.includes('resultsCountRow'),
   'running-logs.tsx renders resultsCountRow for clear results count feedback'
 );

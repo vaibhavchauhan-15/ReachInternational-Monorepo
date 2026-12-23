@@ -345,6 +345,7 @@ export const HRDashboardCard: React.FC<HRDashboardCardProps> = React.memo(({ dat
                 items={hiringPipeline}
                 byTimeframe={hiringByTf}
                 unit="apps"
+                scrollAriaLabel="Hiring pipeline and applications"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>

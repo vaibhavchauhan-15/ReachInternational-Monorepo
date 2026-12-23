@@ -153,8 +153,8 @@ async function run() {
 
   checkSync("Web & Mobile assignment modals and server endpoints support OPERATOR_OTHER_CLIENT_ASSIGNED warning & unassign", () => {
     const sharedConflictHelperModals = [
-      "apps/web/components/assignments/AssignOperatorToMachineDialog.tsx",
-      "apps/mobile/components/operations/MobileAssignPersonnelModal.tsx",
+      "apps/web/components/assignments/AssignOperatorDrawer.tsx",
+      "apps/mobile/components/assignments/AssignOperatorDrawer.tsx",
       "apps/mobile/components/machines/MachineModal.tsx",
     ];
     for (const rel of sharedConflictHelperModals) {

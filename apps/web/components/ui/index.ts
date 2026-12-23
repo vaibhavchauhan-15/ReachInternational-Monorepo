@@ -114,6 +114,12 @@ export { ConfirmationDialog } from "./ConfirmationDialog";
 export { Alert, type AlertProps, type AlertVariant } from "./Alert";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";
 export { Drawer, type DrawerProps } from "./Drawer";
+export {
+  ActionDrawer,
+  ActionDrawerTrigger,
+  type ActionDrawerProps,
+  type ActionDrawerTriggerProps,
+} from "./ActionDrawer";
 export { ToastProvider, useToast } from "./Toast";
 export { Spinner, FullPageSpinner } from "./Spinner";
 export {
@@ -205,6 +211,9 @@ export {
   AnimatedBadge,
   AnimatedProgress,
   AnimatePresence,
+  MotionTabGroup,
+  MotionTabPanel,
+  MotionDirectionalContent,
 } from "./Motion";
 export { AnimateIcon, AnimatedIcon, createAnimatedIcon, InteractiveIcon, getIconInteractionClass } from "./AnimatedIcon";
 export type {

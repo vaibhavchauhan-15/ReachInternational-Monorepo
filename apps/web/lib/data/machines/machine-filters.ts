@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { chunkIds } from "@reachinternational/utils";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type { User, ActiveOperatorOtherAssignment } from "@/lib/types/database";
 import { getMachineScope } from "@reachinternational/permissions";
@@ -32,7 +33,7 @@ export const getActiveSupervisorsOnly = unstable_cache(
 
     if (error) {
       console.error("[machine-filters] Error fetching active supervisors only:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch active supervisors only: ${error.message || "Database error"}`);
     }
 
     return (usersData || []).map((u: any) => {
@@ -72,7 +73,7 @@ export const getActiveSupervisors = unstable_cache(
 
     if (error) {
       console.error("[machine-filters] Error fetching active supervisors:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch active supervisors: ${error.message || "Database error"}`);
     }
 
     return (usersData || []).map((u: any) => {
@@ -112,7 +113,7 @@ export const getActiveOperators = unstable_cache(
 
     if (error) {
       console.error("[machine-filters] Error fetching active operators:", error.message || error);
-      return [];
+      throw new Error(`Failed to fetch active operators: ${error.message || "Database error"}`);
     }
 
     return (usersData || []).map((u: any) => {
@@ -180,6 +181,11 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
 
       const operatorIdSet = new Set<string>();
 
+      if (directUsersRes.error) {
+        console.error("[machine-filters] Error fetching direct supervisor operators:", directUsersRes.error.message || directUsersRes.error);
+        throw new Error(`Failed to fetch supervisor operators: ${directUsersRes.error.message || "Database error"}`);
+      }
+
       // Collect from direct users
       (directUsersRes.data || []).forEach((u) => operatorIdSet.add(u.id));
 
@@ -197,16 +203,19 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
         }
       });
 
-      // Also collect active assignment operators on these machines
-      if (supervisedMachineIds.length > 0) {
-        const { data: assignments } = await supabase
+      // Also collect active assignment operators on these machines (chunked safely)
+      for (const machineBatch of chunkIds(supervisedMachineIds)) {
+        const { data: assignments, error: assignErr } = await supabase
           .from("operator_machine_assignments")
           .select("operator_id")
-          .in("machine_id", supervisedMachineIds)
+          .in("machine_id", machineBatch)
           .eq("is_active", true)
           .lte("valid_from", todayDate)
           .or(`valid_to.is.null,valid_to.gte.${todayDate}`);
 
+        if (assignErr) {
+          throw new Error(`Failed to fetch supervised machine assignments: ${assignErr.message}`);
+        }
         (assignments || []).forEach((a: any) => {
           if (a.operator_id) operatorIdSet.add(a.operator_id);
         });
@@ -214,13 +223,16 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
 
       // Collect from client supervised machines
       const clientIds = (clientSupervisedRes.data || []).map((c: any) => c.client_id).filter(Boolean);
-      if (clientIds.length > 0) {
-        const { data: clientMachines } = await supabase
+      const clientMachineIds: string[] = [];
+      for (const clientBatch of chunkIds(clientIds)) {
+        const { data: clientMachines, error: cmErr } = await supabase
           .from("machines")
           .select("id, current_operator_id, operator_ids")
-          .in("client_id", clientIds);
+          .in("client_id", clientBatch);
 
-        const clientMachineIds: string[] = [];
+        if (cmErr) {
+          throw new Error(`Failed to fetch client supervised machines: ${cmErr.message}`);
+        }
         (clientMachines || []).forEach((m: any) => {
           if (m.id) clientMachineIds.push(m.id);
           if (m.current_operator_id) operatorIdSet.add(m.current_operator_id);
@@ -228,41 +240,51 @@ export const getSupervisorScopedOperators = (supervisorId: string) =>
             m.operator_ids.forEach((id: string) => operatorIdSet.add(id));
           }
         });
+      }
 
-        if (clientMachineIds.length > 0) {
-          const { data: clientAssignments } = await supabase
-            .from("operator_machine_assignments")
-            .select("operator_id")
-            .in("machine_id", clientMachineIds)
-            .eq("is_active", true)
-            .lte("valid_from", todayDate)
-            .or(`valid_to.is.null,valid_to.gte.${todayDate}`);
+      for (const machineBatch of chunkIds(clientMachineIds)) {
+        const { data: clientAssignments, error: caErr } = await supabase
+          .from("operator_machine_assignments")
+          .select("operator_id")
+          .in("machine_id", machineBatch)
+          .eq("is_active", true)
+          .lte("valid_from", todayDate)
+          .or(`valid_to.is.null,valid_to.gte.${todayDate}`);
 
-          (clientAssignments || []).forEach((a: any) => {
-            if (a.operator_id) operatorIdSet.add(a.operator_id);
-          });
+        if (caErr) {
+          throw new Error(`Failed to fetch client supervised assignments: ${caErr.message}`);
         }
+        (clientAssignments || []).forEach((a: any) => {
+          if (a.operator_id) operatorIdSet.add(a.operator_id);
+        });
       }
 
       if (operatorIdSet.size === 0) {
         return [];
       }
 
-      // Fetch full operator user profiles for these IDs
-      const { data: operators, error: opError } = await supabase
-        .from("users")
-        .select("id, full_name, employee_id, phone, email, role, status, supervisor_id, shift_start_time, shift_end_time")
-        .in("id", Array.from(operatorIdSet))
-        .eq("role", "operator")
-        .eq("status", "active")
-        .order("full_name", { ascending: true });
+      // Fetch full operator user profiles for these IDs in safe PostgREST chunks
+      const operators: any[] = [];
+      for (const idBatch of chunkIds(Array.from(operatorIdSet))) {
+        const { data: batchOps, error: opError } = await supabase
+          .from("users")
+          .select("id, full_name, employee_id, phone, email, role, status, supervisor_id, shift_start_time, shift_end_time")
+          .in("id", idBatch)
+          .eq("role", "operator")
+          .eq("status", "active")
+          .order("full_name", { ascending: true });
 
-      if (opError) {
-        console.error("[machine-filters] Error fetching supervisor scoped operators:", opError);
-        return (directUsersRes.data as User[]) || [];
+        if (opError) {
+          console.error("[machine-filters] Error fetching supervisor scoped operators:", opError);
+          throw new Error(`Failed to fetch supervisor scoped operators: ${opError.message}`);
+        }
+        if (batchOps) {
+          operators.push(...batchOps);
+        }
       }
+      operators.sort((a, b) => String(a.full_name || "").localeCompare(String(b.full_name || "")));
 
-      return (operators || []).map((u: any) => {
+      return operators.map((u: any) => {
         const shiftTime =
           u.shift_start_time && u.shift_end_time
             ? `${String(u.shift_start_time).slice(0, 5)} - ${String(u.shift_end_time).slice(0, 5)}`
@@ -298,6 +320,55 @@ export async function getActiveOperatorsForUser(userId?: string, userRole?: stri
     return getSupervisorScopedOperators(userId);
   }
   return getActiveOperators();
+}
+
+const getCachedActiveOperatorCandidates = unstable_cache(
+  async (): Promise<Array<Pick<User, "id" | "full_name" | "employee_id" | "role" | "status" | "supervisor_id">>> => {
+    const supabase = createSupabaseAdminClient();
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, full_name, employee_id, role, status, supervisor_id")
+      .eq("role", "operator")
+      .eq("status", "active")
+      .order("full_name", { ascending: true });
+
+    if (error) {
+      throw new Error(`Failed to fetch active operator candidates: ${error.message}`);
+    }
+
+    return (data || []).map((u: any) => ({
+      id: u.id,
+      full_name: u.full_name || "Operator",
+      employee_id: u.employee_id || null,
+      role: "operator",
+      status: u.status || "active",
+      supervisor_id: u.supervisor_id || null,
+    }));
+  },
+  ["active-operator-candidates-v1"],
+  { revalidate: CACHE_TIERS.CLASS_B_DIRECTORY, tags: [TAGS.machinesMeta, TAGS.users] }
+);
+
+/**
+ * Minimal-column PII-free candidate pool (id, full_name, employee_id, role, status, supervisor_id)
+ * strictly scoped by caller RBAC — excludes phone, email, and shift timing bloat.
+ */
+export async function getActiveOperatorCandidatesForUser(
+  userId?: string,
+  userRole?: string
+): Promise<Array<Pick<User, "id" | "full_name" | "employee_id" | "role" | "status" | "supervisor_id">>> {
+  if (userRole === "supervisor" && userId) {
+    const ops = await getSupervisorScopedOperators(userId);
+    return ops.map((u) => ({
+      id: u.id,
+      full_name: u.full_name || "Operator",
+      employee_id: u.employee_id || null,
+      role: "operator",
+      status: u.status || "active",
+      supervisor_id: u.supervisor_id || null,
+    }));
+  }
+  return getCachedActiveOperatorCandidates();
 }
 
 export const getActiveOperatorMachineAssignments = unstable_cache(
@@ -426,7 +497,9 @@ export const getMachineOptions = unstable_cache(
       .select("id, machine_id, model")
       .order("machine_id", { ascending: true });
 
-    if (error || !data) return [];
+    if (error || !data) {
+      throw new Error(`Failed to fetch machine options: ${error?.message || "Database error"}`);
+    }
 
     return data.map((m: any) => {
       const code = m.machine_id || m.id;

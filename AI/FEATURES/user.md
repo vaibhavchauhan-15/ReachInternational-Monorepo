@@ -204,15 +204,16 @@ Name / email / supervisor cells are width-capped so no horizontal scrollbar appe
 
 ### Page anatomy (top → bottom)
 1. **Breadcrumb** (desktop only): `Back to Users` + `Home › Users › {name}`.
-2. **Hero** (`<section>`): status-dot avatar, mono `EMPLOYEE PROFILE` eyebrow, name, chip row (employee ID copy · role · machine category · status), meta row (location · shift · joined · reports to), desktop quick-contact cluster (mail / call / WhatsApp) + `Edit Profile` + 3-dot menu. The hero is stacked until `xl` — at tablet widths the actions drop below the identity block instead of squeezing it.
+2. **Hero** (`<section>`): status-dot avatar, mono `EMPLOYEE PROFILE` eyebrow, name, chip row (employee ID copy · role · machine category · status), meta row (location · shift · joined · reports to), desktop quick-contact cluster (mail / call / WhatsApp) + `Edit Profile` + desktop/tablet-only 3-dot menu (`hidden md:block`, omitted on `<768px` mobile where actions live exclusively in `MobilePageHeader`'s top 3-dot driven by `useRegisterPageActions`, exposing operator-only `Assign Equipment` & `Assign Supervisor` backed by `AssignSupervisorToOperatorDialog`). The hero is stacked until `xl` — at tablet widths the actions drop below the identity block instead of squeezing it.
 3. **Profile Details** (one card, four hairline-divided groups): Contact (email truncate + copy, phone copy, WhatsApp), Employment (employee ID copy, joining date, supervisor/category or supervised operators), Shift & Pay (shift hours, PL quota, salary when `canManage`), Location (city/district, state, street). Long values truncate with a `title` tooltip and always keep their copy button.
 4. **Operational snapshot**: 1px-gap metric cells — Fleet/Machines · Operators or Running Hours · Days Worked · Documents (pending count in the hint, rose tone when pending).
-5. **Sticky tab strip**: `sticky top-12 md:top-0`, wraps at every breakpoint (never clips a pill), active pill = ink fill. Contextual search renders only for row tables — **never** for `documents` or `attendance`.
+5. **Sticky tab strip**: `sticky top-12 md:top-0`, single-row horizontally scrollable strip on mobile (`flex-nowrap overflow-x-auto` with hidden scrollbar, `min-h-[44px]`, `touch-manipulation`, active chip auto-centering, matching `UserDetailView.tsx` horizontal strip with `hitSlopToMin48` and Geist `ink`/`canvas` tokens) and wraps cleanly on `md+`. Contextual search renders only for row tables — **never** for `documents` or `attendance`.
 6. **Panels**: every tab is a shared `Panel` (tinted icon tile, title + subtitle, right-side actions, optional footer note). Tables at `lg+`, touch cards below.
 
 ### KYC & Documents rules
 - There are **no separate statutory value cards**. Aadhaar / licence / bank numbers live inside the card of their own document (`getTypedValueForDoc()` / native equivalent), masked by default, with an audit-logged reveal (`logSensitiveRevealAction`) and copy action.
-- Each card shows a 3:4 thumbnail (`thumb_signed_url || signed_url`, `object-cover`, PDF/IMG fallback) — **clicking the thumbnail or "View document" opens the full viewer** (`DocumentViewerModal` / `MobileDocumentViewerModal`).
+- The `Identity & KYC Documents` panel omits `"X verified"` / pending / rejected count pills in the header actions, and KYC cards omit the `"View document"` button across both Web and Native Mobile.
+- Each card shows a 3:4 thumbnail (`thumb_signed_url || signed_url`, `object-cover`, PDF/IMG fallback) — **clicking the thumbnail opens the full viewer** (`DocumentViewerModal` / `MobileDocumentViewerModal`).
 - Registered numbers whose scan is missing render a dashed **"No scan"** card so the value is never hidden.
 - File meta uses `formatFileSize()` (B / KB / MB, `Size n/a` when the row has no stored size). Document search must not be added back.
 

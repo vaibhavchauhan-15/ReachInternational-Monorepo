@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function MachinesError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function MachinesError({
         title="Unable to load machine fleet"
         description="We couldn't retrieve the fleet directory. Please check your connection and try again."
         error={error}
+        retry={retry}
         reset={reset}
       />
     </div>

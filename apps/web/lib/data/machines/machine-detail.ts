@@ -289,11 +289,16 @@ export async function resolveMachineId(idOrCode: string): Promise<string | null>
   if (isValidUuid(trimmed)) return trimmed;
 
   const supabase = createSupabaseAdminClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("machines")
     .select("id")
     .or(`machine_id.ilike.${trimmed}`)
     .maybeSingle();
+
+  if (error) {
+    console.error("[resolveMachineId] Database error:", error.message || error);
+    throw new Error(`Failed to resolve machine: ${error.message || "Database error"}`);
+  }
 
   return data?.id || null;
 }
@@ -332,8 +337,11 @@ export const getMachineById = cache(async (
         .eq("id", targetId)
         .maybeSingle();
 
-      if (error || !data) {
-        if (error) console.error("Error fetching machine by id:", error.message || error);
+      if (error) {
+        console.error("Error fetching machine by id:", error.message || error);
+        throw new Error(`Failed to fetch machine: ${error.message || "Database error"}`);
+      }
+      if (!data) {
         return null;
       }
 
@@ -386,7 +394,7 @@ export const getMachineAssignments = cache(async (machineId: string): Promise<Op
 
       if (error) {
         console.error("Error fetching machine assignments:", error.message || error);
-        return [];
+        throw new Error(`Failed to fetch machine assignments: ${error.message || "Database error"}`);
       }
 
       return (data || []) as unknown as OperatorMachineAssignment[];
@@ -449,7 +457,11 @@ export const getOperatorAssignedMachine = cache(async (operatorId: string): Prom
         .eq("id", targetMachineId)
         .maybeSingle();
 
-      if (mError || !machineData) return null;
+      if (mError) {
+        console.error("Error fetching operator assigned machine:", mError.message || mError);
+        throw new Error(`Failed to fetch operator assigned machine: ${mError.message || "Database error"}`);
+      }
+      if (!machineData) return null;
 
       const hydrated = await hydrateMachinePersonnelSingle(machineData, supabase);
       return hydrated as unknown as Machine;

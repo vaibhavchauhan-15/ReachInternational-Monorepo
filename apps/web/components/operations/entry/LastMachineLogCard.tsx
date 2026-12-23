@@ -13,7 +13,7 @@ interface LastMachineLogCardProps {
 export function LastMachineLogCard({ lastLog }: LastMachineLogCardProps) {
   if (!lastLog) {
     return (
-      <div className="p-3 sm:p-3.5 rounded-xl bg-emerald-500/[0.08] flex items-center justify-between gap-2 text-[11px] sm:text-xs text-emerald-800/80 dark:text-emerald-300/80">
+      <div className="p-3 sm:p-3.5 rounded-xl bg-emerald-500/[0.08] flex items-center justify-between gap-2 text-[11px] sm:text-xs text-emerald-900 dark:text-emerald-200">
         <span>No previous shift log recorded for this machine yet.</span>
         <span className="font-mono text-[10px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 px-2 py-0.5 rounded-full shrink-0">
           First Entry
@@ -42,7 +42,7 @@ export function LastMachineLogCard({ lastLog }: LastMachineLogCardProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 divide-y sm:divide-y-0 divide-emerald-500/15">
         {/* 1. Last Recorded Date */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between pt-1 sm:pt-0">
-          <span className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 font-medium">Last Recorded Date</span>
+          <span className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">Last Recorded Date</span>
           <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950 dark:text-emerald-100 sm:mt-0.5">
             {dateFormatted}
           </span>
@@ -50,7 +50,7 @@ export function LastMachineLogCard({ lastLog }: LastMachineLogCardProps) {
 
         {/* 2. Shift End Time */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between pt-2 sm:pt-0">
-          <span className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 font-medium">Shift End Time</span>
+          <span className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">Shift End Time</span>
           <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-emerald-950 dark:text-emerald-100 sm:mt-0.5">
             {endFormatted}
           </span>
@@ -58,7 +58,7 @@ export function LastMachineLogCard({ lastLog }: LastMachineLogCardProps) {
 
         {/* 3. Last Entry By */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between pt-2 sm:pt-0">
-          <span className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 font-medium">Last Entry By</span>
+          <span className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">Last Entry By</span>
           <span className="font-mono text-xs sm:text-sm font-bold text-emerald-950 dark:text-emerald-100 truncate sm:mt-0.5">
             {submittedUserName}
           </span>

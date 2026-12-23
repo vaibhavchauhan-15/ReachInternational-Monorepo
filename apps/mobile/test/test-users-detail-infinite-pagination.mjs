@@ -170,8 +170,39 @@ try {
     'Pagination footer styles are defined in StyleSheet.create'
   );
 
-  // --- 6. Typography Invariant ---
-  console.log('\n--- 6. Typography Invariant ---');
+  // --- 6. Web Parity: Header 3-Dot, Chip Strip, and Clean KYC Cards ---
+  console.log('\n--- 6. Web Parity: Header 3-Dot, Chip Strip, and Clean KYC Cards ---');
+  assert(
+    userDetailCode.includes("canAssignSupervisorUsers = canManageUsers && user?.role === 'operator' && !isSelf"),
+    'UserDetailView: Assign Supervisor header 3-dot action is strictly scoped to operator accounts'
+  );
+  assert(
+    userDetailCode.includes('nestedScrollEnabled') &&
+      userDetailCode.includes('keyboardShouldPersistTaps="handled"') &&
+      userDetailCode.includes('tabStripScrollRef.current.scrollTo') &&
+      !userDetailCode.includes('maxHeight: 48'),
+    'UserDetailView: Tab chip strip uses single scrollable row without height clipping and centers active chips smoothly'
+  );
+  assert(
+    userDetailCode.includes('theme.colors.ink') &&
+      userDetailCode.includes('styles.tabCountBadge') &&
+      userDetailCode.includes('hitSlopToMin48'),
+    'UserDetailView: Tab chips match Web Geist ink/canvas pill styling with 48px touch hitSlop'
+  );
+  assert(
+    !userDetailCode.includes('docStatusCounts') &&
+      !userDetailCode.includes('verified}`') &&
+      !userDetailCode.includes('View document'),
+    'UserDetailView: Removes redundant verified header chip and "View document" button from all KYC cards'
+  );
+  assert(
+    userDetailCode.includes('openingDocId === doc.id') &&
+      userDetailCode.includes('styles.docThumbBox'),
+    'UserDetailView: Keeps thumbnail tap-to-open viewer with inline loading indicator'
+  );
+
+  // --- 7. Typography Invariant ---
+  console.log('\n--- 7. Typography Invariant ---');
   const typographyProps = ['fontSize:', 'fontWeight:', 'lineHeight:', 'letterSpacing:'];
   let violationCount = 0;
   for (const prop of typographyProps) {

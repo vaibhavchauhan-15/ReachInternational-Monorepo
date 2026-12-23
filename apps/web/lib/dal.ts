@@ -4,6 +4,8 @@ import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
+import { hasSupabaseConfig } from "@/lib/env/client";
+import { hasSupabaseSecretKey } from "@/lib/env/server";
 import { CACHE_TAGS } from "@/lib/cache";
 import type { User, UserRole } from "@/lib/types/database";
 import { roleHasPermission, getRoleHomeRoute } from "@reachinternational/permissions";
@@ -63,13 +65,19 @@ export const verifySession = cache(async () => {
 // Cache the profile-row lookup across requests (keyed by userId), tagged `users`
 // so every app/actions/users.ts mutation + refresh.ts already invalidates it.
 // auth.getUser() above still validates the token on every request.
+// Throws on transient database errors so Next.js unstable_cache never caches `null`.
+const USER_PROFILE_COLUMNS =
+  "id, full_name, phone, role, status, city, district, state, state_id, aadhaar_number, license_number, bank_account_number, bank_ifsc_code, street, shift_start_time, shift_end_time, machine_category, complete_profile, email, daily_rate, ot_hourly_rate, monthly_salary, supervisor_id, created_at, updated_at";
+
 const getCachedUserRow = unstable_cache(
   async (userId: string) => {
     const supabase = tryCreateSupabaseAdminClient();
-    if (!supabase) return null;
+    if (!supabase) {
+      throw new Error("[DAL] Admin client unavailable for cached user lookup.");
+    }
     const { data, error } = await supabase
       .from("users")
-      .select("id, full_name, phone, role, status, city, district, state, state_id, aadhaar_number, license_number, bank_account_number, bank_ifsc_code, street, shift_start_time, shift_end_time, machine_category, complete_profile, email, daily_rate, ot_hourly_rate, monthly_salary, supervisor_id, created_at, updated_at")
+      .select(USER_PROFILE_COLUMNS)
       .eq("id", userId)
       .single();
 
@@ -82,7 +90,7 @@ const getCachedUserRow = unstable_cache(
       }
 
       console.error("[DAL] Error fetching user row for userId " + userId + ":", error.message || error.code || error);
-      return null;
+      throw new Error(`Failed to fetch user profile: ${error.message || error.code || "Database error"}`);
     }
 
     if (!data) {
@@ -95,7 +103,7 @@ const getCachedUserRow = unstable_cache(
       address: data.street || null,
     };
   },
-  ["dal-user-row-v11"],
+  ["dal-user-row-v12"],
   { revalidate: 60, tags: [CACHE_TAGS.users] }
 );
 
@@ -111,30 +119,38 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   if (!session?.userId) return null;
 
   let data = null;
-  try {
-    data = await getCachedUserRow(session.userId);
-  } catch (err) {
-    console.warn("[DAL] getCachedUserRow error, falling back to direct server client:", err);
+  let cacheErrored = false;
+  if (hasSupabaseSecretKey()) {
+    try {
+      data = await getCachedUserRow(session.userId);
+    } catch (err) {
+      cacheErrored = true;
+      console.warn("[DAL] getCachedUserRow error, falling back to direct server client:", err);
+    }
   }
 
   // Fallback to per-request authenticated Supabase client (operates via RLS: auth.uid() = id)
-  if (!data) {
-    try {
-      const serverClient = await createSupabaseServerClient();
-      const { data: rowData, error: rowError } = await serverClient
-        .from("users")
-        .select("id, full_name, phone, role, status, city, district, state, state_id, aadhaar_number, license_number, bank_account_number, bank_ifsc_code, street, shift_start_time, shift_end_time, machine_category, complete_profile, email, daily_rate, ot_hourly_rate, monthly_salary, supervisor_id, created_at, updated_at")
-        .eq("id", session.userId)
-        .single();
+  if (!data && (!hasSupabaseSecretKey() || cacheErrored)) {
+    const serverClient = await createSupabaseServerClient();
+    const { data: rowData, error: rowError } = await serverClient
+      .from("users")
+      .select(USER_PROFILE_COLUMNS)
+      .eq("id", session.userId)
+      .single();
 
-      if (!rowError && rowData) {
-        data = {
-          ...rowData,
-          address: rowData.street || null,
-        };
+    if (rowError) {
+      if (rowError.code === "PGRST116") {
+        return null;
       }
-    } catch (fallbackErr) {
-      console.error("[DAL] Direct server client fallback failed:", fallbackErr);
+      console.error("[DAL] Direct server client fallback failed:", rowError.message || rowError);
+      throw new Error(`Failed to load user profile: ${rowError.message || "Database error"}`);
+    }
+
+    if (rowData) {
+      data = {
+        ...rowData,
+        address: rowData.street || null,
+      };
     }
   }
 
@@ -244,17 +260,31 @@ export const getCurrentUserOrNull = cache(async (): Promise<User | null> => {
     if (edgeUserId && edgeUserSig) {
       const isValid = await verifyInternalUser(edgeUserId, edgeUserEmail, edgeUserSig);
       if (isValid) {
-        const data = await getCachedUserRow(edgeUserId);
+        let data = null;
+        if (hasSupabaseSecretKey()) {
+          data = await getCachedUserRow(edgeUserId);
+        } else {
+          const serverClient = await createSupabaseServerClient();
+          const { data: rowData } = await serverClient
+            .from("users")
+            .select(USER_PROFILE_COLUMNS)
+            .eq("id", edgeUserId)
+            .maybeSingle();
+          if (rowData) {
+            data = { ...rowData, address: rowData.street || null };
+          }
+        }
         if (data) {
           return { ...data, email: edgeUserEmail || data.email || "" } as User;
         }
       }
     }
   } catch {
-    // Fall through to direct Supabase auth verification if headers() is unavailable
+    // Fall through to direct Supabase auth verification if headers() is unavailable or cache lookup failed
   }
 
   // 2. Direct Supabase auth verification fallback
+  if (!hasSupabaseConfig()) return null;
   const supabase = await createSupabaseServerClient();
   let user = null;
   try {
@@ -271,7 +301,24 @@ export const getCurrentUserOrNull = cache(async (): Promise<User | null> => {
 
   if (!user) return null;
 
-  const data = await getCachedUserRow(user.id);
+  let data = null;
+  if (hasSupabaseSecretKey()) {
+    try {
+      data = await getCachedUserRow(user.id);
+    } catch {
+      // Fallback below
+    }
+  }
+  if (!data) {
+    const { data: rowData } = await supabase
+      .from("users")
+      .select(USER_PROFILE_COLUMNS)
+      .eq("id", user.id)
+      .maybeSingle();
+    if (rowData) {
+      data = { ...rowData, address: rowData.street || null };
+    }
+  }
   if (!data) return null;
 
   return { ...data, email: user.email || data.email || "" } as User;

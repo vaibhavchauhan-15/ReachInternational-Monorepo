@@ -1,7 +1,14 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createResilientSupabaseFetch } from "@reachinternational/utils";
 import { getSupabaseUrl } from "../env/client.ts";
 import { getSupabaseSecretKey, hasSupabaseSecretKey } from "../env/server.ts";
+
+const adminResilientFetch = createResilientSupabaseFetch({
+  timeoutMs: 15_000,
+  maxRetries: 2,
+  logPrefix: "[SupabaseAdmin]",
+});
 
 /**
  * Admin Supabase client using the service role key.
@@ -17,6 +24,9 @@ export function createSupabaseAdminClient(): SupabaseClient {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    global: {
+      fetch: adminResilientFetch,
     },
   });
 }

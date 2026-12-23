@@ -95,7 +95,7 @@ export default function AppInfoScreen() {
           icon={<Tag size={18} color={isDark ? '#38bdf8' : '#0284c7'} />}
           iconBg={isDark ? 'rgba(2, 132, 199, 0.15)' : '#e0f2fe'}
           label="Version"
-          value={`v${Constants.expoConfig?.version || '1.6.0'} (Build ${Constants.expoConfig?.android?.versionCode ?? Constants.platform?.ios?.buildNumber ?? 30})`}
+          value={`v${Constants.expoConfig?.version || '1.6.1'} (Build ${Constants.expoConfig?.android?.versionCode ?? Constants.platform?.ios?.buildNumber ?? 31})`}
         />
 
         <SpecRow

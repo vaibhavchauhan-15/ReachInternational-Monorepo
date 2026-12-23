@@ -7,9 +7,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function MarketingError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -22,6 +24,7 @@ export default function MarketingError({
         title="Unable to load page"
         description="A temporary issue occurred while loading this page. Please try again or return to the homepage."
         error={error}
+        retry={retry}
         reset={reset}
         action={
           <Link

@@ -349,6 +349,7 @@ export async function HRDashboardView({
               byTimeframe={hiringByTf}
               unit="apps"
               height={180}
+              scrollAriaLabel="Hiring pipeline and applications"
             />
           </ChartCard>
         </div>

@@ -57,15 +57,24 @@ try {
   const appJsonContent = JSON.parse(fs.readFileSync(path.join(__dirname, 'app.json'), 'utf8'));
   const currentVersion = appJsonContent.expo?.version;
 
-  assert(currentVersion === '1.6.0', 'app.json version is 1.6.0');
-  assert(manifestContent.includes("releaseId: 'v1.6.0-native-release'"), 'Manifest indexes latest release v1.6.0-native-release');
+  assert(currentVersion === '1.6.1', 'app.json version is 1.6.1');
+  assert(manifestContent.includes("releaseId: 'v1.6.1-native-release'"), 'Manifest indexes latest release v1.6.1-native-release');
+  assert(
+    manifestContent.indexOf("'v1.6.1-native-release'") < manifestContent.indexOf("'v1.6.0-native-release'"),
+    'v1.6.1-native-release is listed first in RELEASE_MANIFEST'
+  );
   assert(
     manifestContent.indexOf("'v1.6.0-native-release'") < manifestContent.indexOf("'v1.5.0-native-release'"),
-    'v1.6.0-native-release is listed first in RELEASE_MANIFEST'
+    'v1.6.0-native-release precedes v1.5.0-native-release in RELEASE_MANIFEST'
   );
+  assert(manifestContent.includes('v1.6.0-native-release'), 'Manifest preserves release v1.6.0-native-release');
   assert(manifestContent.includes('v1.5.0-native-release'), 'Manifest preserves release v1.5.0-native-release');
   assert(manifestContent.includes('v1.4.0-native-release'), 'Manifest preserves release v1.4.0-native-release');
   assert(manifestContent.includes('v1.3.0-native-launch'), 'Manifest preserves release v1.3.0-native-launch');
+  assert(manifestContent.includes('motion-tab-transitions-161'), 'Manifest includes v1.6.1 UI-thread tab motion highlight');
+  assert(manifestContent.includes('clients-hours-chart-scroll-161'), 'Manifest includes v1.6.1 scrollable client hours chart highlight');
+  assert(manifestContent.includes('android-ui-stability-161'), 'Manifest includes v1.6.1 Android controls & stability highlight');
+  assert(manifestContent.includes('ota-playstore-compliance-161'), 'Manifest includes v1.6.1 OTA & permission hygiene highlight');
   assert(manifestContent.includes('dashboard-analytics-160'), 'Manifest includes v1.6.0 dashboard analytics highlight');
   assert(manifestContent.includes('operations-shift-parity-160'), 'Manifest includes v1.6.0 operations parity highlight');
   assert(manifestContent.includes('push-coldstart-routing-160'), 'Manifest includes v1.6.0 push routing highlight');
@@ -75,12 +84,25 @@ try {
 
   // Test 1b: Play Store & Docs Release Notes Files
   const playNotesPath = path.join(__dirname, 'store-assets', 'release-notes-en-US.txt');
-  const docsNotesPath = path.join(__dirname, 'docs', 'release-notes', 'RELEASE_NOTES_v1.6.0.md');
+  const docsNotesPath = path.join(__dirname, 'docs', 'release-notes', 'RELEASE_NOTES_v1.6.1.md');
+  const listingDetailsPath = path.join(__dirname, 'store-assets', 'listing-details.json');
   assert(fs.existsSync(playNotesPath), 'store-assets/release-notes-en-US.txt exists');
-  assert(fs.existsSync(docsNotesPath), 'docs/release-notes/RELEASE_NOTES_v1.6.0.md exists');
+  assert(fs.existsSync(docsNotesPath), 'docs/release-notes/RELEASE_NOTES_v1.6.1.md exists');
+  assert(fs.existsSync(listingDetailsPath), 'store-assets/listing-details.json exists');
   const playNotesText = fs.readFileSync(playNotesPath, 'utf8').trim();
-  assert(playNotesText.includes('1.6.0'), 'Play Store release notes specify v1.6.0');
+  const listingDetails = JSON.parse(fs.readFileSync(listingDetailsPath, 'utf8'));
+  assert(playNotesText.includes('1.6.1'), 'Play Store release notes specify v1.6.1');
   assert(playNotesText.length > 0 && playNotesText.length <= 500, `Play Store release notes within 500 chars (${playNotesText.length}/500)`);
+  assert(
+    listingDetails.versionName === '1.6.1' && listingDetails.versionCode === 31,
+    'store-assets/listing-details.json matches versionName 1.6.1 and versionCode 31'
+  );
+  assert(
+    typeof listingDetails.shortDescription === 'string' &&
+      listingDetails.shortDescription.length > 0 &&
+      listingDetails.shortDescription.length <= 80,
+    `Play Store shortDescription within 80 chars (${listingDetails.shortDescription?.length ?? 0}/80)`
+  );
 
   // Test 2: Component Architecture
   const badgeCompPath = path.join(__dirname, 'components', 'whats-new', 'ReleaseBadge.tsx');
@@ -193,6 +215,14 @@ try {
     return true;
   }
 
+  const prodNative161 = {
+    releaseId: 'v1.6.1-native-release',
+    version: '1.6.1',
+    versionCode: 31,
+    type: 'native',
+    targetEnv: 'all',
+  };
+
   const prodNative160 = {
     releaseId: 'v1.6.0-native-release',
     version: '1.6.0',
@@ -211,38 +241,39 @@ try {
 
   const previewOtaRelease = {
     releaseId: 'ota-preview-pilot-patch',
-    version: '1.6.0',
+    version: '1.6.1',
     type: 'ota',
     targetEnv: 'preview',
   };
 
   assert(
-    simulateApplicability(prodNative160, 'production', '1.6.0', 30) === true,
-    'Native v1.6.0 release is applicable to production v1.6.0 (versionCode 30) binary'
+    simulateApplicability(prodNative161, 'production', '1.6.1', 31) === true,
+    'Native v1.6.1 release is applicable to production v1.6.1 (versionCode 31) binary'
   );
 
   assert(
-    simulateApplicability(prodNative160, 'production', '1.6.0', undefined) === true,
-    'Native v1.6.0 release remains applicable on EAS remote/iOS builds without android.versionCode in app.json'
+    simulateApplicability(prodNative161, 'production', '1.6.1', undefined) === true,
+    'Native v1.6.1 release remains applicable on EAS remote/iOS builds without android.versionCode in app.json'
   );
 
   assert(
-    simulateApplicability(prodNative150, 'production', '1.6.0', 30) === false,
-    'Prior v1.5.0 release notes are NOT displayed when running v1.6.0 binary'
+    simulateApplicability(prodNative160, 'production', '1.6.1', 31) === false &&
+      simulateApplicability(prodNative150, 'production', '1.6.1', 31) === false,
+    'Prior v1.6.0 & v1.5.0 release notes are NOT displayed when running v1.6.1 binary'
   );
 
   assert(
-    simulateApplicability(prodNative160, 'production', '1.5.0', 6) === false,
-    'v1.6.0 release notes are NOT displayed if running older v1.5.0 binary'
+    simulateApplicability(prodNative161, 'production', '1.6.0', 30) === false,
+    'v1.6.1 release notes are NOT displayed if running older v1.6.0 binary'
   );
 
   assert(
-    simulateApplicability(previewOtaRelease, 'production', '1.6.0', 30) === false,
+    simulateApplicability(previewOtaRelease, 'production', '1.6.1', 31) === false,
     'Preview OTA release is safely BLOCKED in production environment'
   );
 
   assert(
-    simulateApplicability(previewOtaRelease, 'preview', '1.6.0', 30) === true,
+    simulateApplicability(previewOtaRelease, 'preview', '1.6.1', 31) === true,
     'Preview OTA release IS applicable in preview environment'
   );
 

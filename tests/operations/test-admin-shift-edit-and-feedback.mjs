@@ -158,23 +158,81 @@ async function run() {
       assert(mobileToolbar.includes('collapsibleChildren'), 'Mobile FilterToolbar must support smooth collapsibleChildren');
     });
 
-    await test('1.2 "Edit Shift" replaces "Add Shift" after shift entry for Admins only (Web & Mobile)', () => {
+    await test('1.2 Universal Reusable ActionDrawer ("Edit Entry" for Admins, no duplicate unassigned subtitle, "Client", soft blue/red CTAs) across Web & Mobile', () => {
       const webRowMenu = fs.readFileSync(path.resolve('apps/web/components/operations/monitor/MonitorRowMenu.tsx'), 'utf8');
       assert(
         webRowMenu.includes('isEntered ? (isAdmin ? "Edit Shift" : "Add Shift") : "Enter Shift"'),
-        'Web MonitorRowMenu must render Edit Shift for Admin and Add Shift for non-Admin when entered'
+        'Web MonitorRowMenu desktop table must render Edit Shift for Admin and Add Shift for non-Admin when entered'
+      );
+      assert(
+        webRowMenu.includes('layout === "card-menu"') &&
+          webRowMenu.includes('buildShiftActionDrawerConfig(') &&
+          webRowMenu.includes('<ActionDrawerTrigger') &&
+          webRowMenu.includes('<ActionDrawer'),
+        'Web MonitorRowMenu card-menu must reuse universal ActionDrawer & ActionDrawerTrigger with buildShiftActionDrawerConfig'
+      );
+
+      const webDrawer = fs.readFileSync(path.resolve('apps/web/components/ui/ActionDrawer.tsx'), 'utf8');
+      assert(
+        webDrawer.includes('role="dialog"') &&
+          webDrawer.includes('data-action-drawer-scrim="true"') &&
+          webDrawer.includes('data-action-drawer-primary-cta="true"') &&
+          !/backdrop-blur-[a-z0-9]*/.test(webDrawer.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')) &&
+          webDrawer.includes('bg-blue-50') &&
+          webDrawer.includes('dark:bg-blue-500/15') &&
+          webDrawer.includes('bg-rose-50') &&
+          webDrawer.includes('dark:bg-rose-500/15'),
+        'Web universal ActionDrawer must provide role="dialog", soft blue-shaded CTA, soft red-shaded Cancel, and zero backdrop-blur'
+      );
+
+      const webCard = fs.readFileSync(path.resolve('apps/web/components/operations/TodayShiftMonitorCard.tsx'), 'utf8');
+      assert(
+        webCard.includes('truncateOperatorName(') && webCard.includes('layout="card-menu"'),
+        'Web TodayShiftMonitorCard must truncate long operator names and place 3-dot menu right of status chip for all cards'
+      );
+      assert(
+        !webCard.includes('layout="card"'),
+        'Web TodayShiftMonitorCard must remove bottom action buttons on both assigned and unassigned cards'
       );
 
       const mobileCard = fs.readFileSync(path.resolve('apps/mobile/components/operations/MobileTodayShiftCard.tsx'), 'utf8');
       assert(
-        mobileCard.includes("isEntered ? (isAdmin ? 'Edit Shift' : 'Add Shift') : 'Enter Shift'"),
-        'MobileTodayShiftCard must render Edit Shift for Admin and Add Shift for non-Admin when entered'
+        mobileCard.includes('truncateOperatorName(') && mobileCard.includes('<ActionDrawerTrigger') && !mobileCard.includes('!isUnassigned && onOpenMenu'),
+        'MobileTodayShiftCard must truncate long operator names and render canonical ActionDrawerTrigger on both assigned and unassigned cards'
+      );
+      assert(
+        !mobileCard.includes('actionButtonGroup') && !mobileCard.includes('WhatsAppIcon') && !mobileCard.includes('actionRowBtn'),
+        'MobileTodayShiftCard must remove bottom Call, WhatsApp, Enter/Edit Shift, and Assign buttons'
       );
 
       const mobileMonitor = fs.readFileSync(path.resolve('apps/mobile/components/operations/MobileTodayShiftMonitorTab.tsx'), 'utf8');
       assert(
-        mobileMonitor.includes("isAdmin ? 'Edit Shift' : 'Add Shift'"),
-        'MobileTodayShiftMonitorTab 3-dot sheet must render Edit Shift for Admin'
+        mobileMonitor.includes('<ActionDrawer') && mobileMonitor.includes('buildShiftActionDrawerConfig('),
+        'MobileTodayShiftMonitorTab must reuse universal ActionDrawer with buildShiftActionDrawerConfig'
+      );
+
+      const mobileDrawer = fs.readFileSync(path.resolve('apps/mobile/components/ui/ActionDrawer.tsx'), 'utf8');
+      assert(
+        mobileDrawer.includes('<Sheet') &&
+          mobileDrawer.includes('export const ActionDrawerTrigger') &&
+          mobileDrawer.includes("'#eff6ff'") &&
+          mobileDrawer.includes("'rgba(59, 130, 246, 0.15)'") &&
+          mobileDrawer.includes("'#fff1f2'") &&
+          mobileDrawer.includes("'rgba(244, 63, 94, 0.15)'"),
+        'Mobile universal ActionDrawer must wrap Sheet, export ActionDrawerTrigger, and render soft blue/red CTAs'
+      );
+
+      const rosterUtils = fs.readFileSync(path.resolve('packages/utils/src/operations-roster.ts'), 'utf8');
+      assert(
+        rosterUtils.includes("title: 'Contact Operator'") &&
+          rosterUtils.includes("label: 'Client'") &&
+          !rosterUtils.includes("label: 'Asset ID'") &&
+          rosterUtils.includes("label: 'Edit Entry'") &&
+          rosterUtils.includes("label: 'Enter Shift'") &&
+          rosterUtils.includes("label: 'Assign Operator'") &&
+          rosterUtils.includes("label: 'Activate & Assign'") &&
+          rosterUtils.includes("label: 'Add Shift'"),
+        'Shared operations-roster config adapter must define Contact Operator, Client, Edit Entry, Enter Shift, Assign Operator, Activate & Assign, and RBAC-safe Add Shift labels'
       );
     });
 

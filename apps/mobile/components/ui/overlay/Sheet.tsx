@@ -52,12 +52,13 @@ export interface SheetProps {
   maxHeightRatio?: number;
   showHandle?: boolean;
   persistent?: boolean;
+  suspended?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
-const CLOSE_EASING = Easing.bezier(0.3, 0, 0.8, 0.15);
+const SHEET_EASE = Easing.bezier(0.32, 0.72, 0, 1);
 
 export const Sheet: React.FC<SheetProps> = ({
   visible,
@@ -66,6 +67,7 @@ export const Sheet: React.FC<SheetProps> = ({
   maxHeightRatio = 0.92,
   showHandle = true,
   persistent = false,
+  suspended = false,
   style,
   contentStyle,
   testID,
@@ -83,7 +85,6 @@ export const Sheet: React.FC<SheetProps> = ({
 
   const translateY = useSharedValue(visible ? 0 : screenHeight);
   const contextY = useSharedValue(0);
-  const sheetScale = useSharedValue(visible ? 1 : 0.98);
   const sheetHeightSV = useSharedValue(maxSheetHeight);
 
   const isVisibleRef = useRef(visible);
@@ -145,52 +146,35 @@ export const Sheet: React.FC<SheetProps> = ({
     setMounted(false);
   }, []);
 
-  // Animate open / close transitions on UI thread
+  // Animate open / close transitions on a single lightweight UI-thread translateY layer
   useEffect(() => {
     cancelAnimation(translateY);
-    cancelAnimation(sheetScale);
 
     if (visible) {
       setMounted(true);
       if (isReduced) {
         translateY.set(0);
-        sheetScale.set(1);
       } else {
         translateY.set(maxSheetHeight);
-        sheetScale.set(0.98);
-        const raf = requestAnimationFrame(() => {
-          if (!isVisibleRef.current) return;
-          translateY.set(
-            withSpring(0, {
-              stiffness: 360,
-              damping: 32,
-              mass: 0.85,
-              reduceMotion: ReduceMotion.System,
-            })
-          );
-          sheetScale.set(
-            withSpring(1, {
-              stiffness: 360,
-              damping: 32,
-              mass: 0.85,
-              reduceMotion: ReduceMotion.System,
-            })
-          );
-        });
-        return () => cancelAnimationFrame(raf);
+        translateY.set(
+          withTiming(0, {
+            duration: 220,
+            easing: SHEET_EASE,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
       }
     } else if (mounted) {
       if (isReduced) {
         translateY.set(maxSheetHeight);
-        sheetScale.set(0.98);
         setMounted(false);
       } else {
         translateY.set(
           withTiming(
             maxSheetHeight,
             {
-              duration: 190,
-              easing: CLOSE_EASING,
+              duration: 170,
+              easing: SHEET_EASE,
               reduceMotion: ReduceMotion.System,
             },
             (finished) => {
@@ -201,16 +185,9 @@ export const Sheet: React.FC<SheetProps> = ({
             }
           )
         );
-        sheetScale.set(
-          withTiming(0.98, {
-            duration: 180,
-            easing: CLOSE_EASING,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
       }
     }
-  }, [visible, mounted, isReduced, maxSheetHeight, translateY, sheetScale, handleDismissComplete]);
+  }, [visible, mounted, isReduced, maxSheetHeight, translateY, handleDismissComplete]);
 
   // Synchronize backdrop scrim opacity 1:1 with sheet Y position
   const scrimOpacity = useDerivedValue(() => {
@@ -218,7 +195,7 @@ export const Sheet: React.FC<SheetProps> = ({
     const h = Math.max(1, sheetHeightSV.get());
     const y = Math.max(0, translateY.get());
     const norm = Math.max(0, Math.min(1, 1 - y / h));
-    return norm * 0.48;
+    return norm * 0.45;
   });
 
   // UI-thread Pan gesture for smooth 120fps dragging
@@ -249,8 +226,8 @@ export const Sheet: React.FC<SheetProps> = ({
             withTiming(
               currentH,
               {
-                duration: 170,
-                easing: CLOSE_EASING,
+                duration: 165,
+                easing: SHEET_EASE,
                 reduceMotion: ReduceMotion.System,
               },
               (finished) => {
@@ -286,14 +263,11 @@ export const Sheet: React.FC<SheetProps> = ({
   const sheetAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
     return {
-      transform: [
-        { translateY: translateY.get() },
-        { scale: sheetScale.get() },
-      ],
+      transform: [{ translateY: translateY.get() }],
     };
   });
 
-  if (!mounted) return null;
+  if (!mounted || suspended) return null;
 
   return (
     <Portal name={`sheet-${instanceId}`}>
@@ -385,21 +359,21 @@ const styles = StyleSheet.create({
     maxWidth: 640,
     minHeight: 220,
     alignSelf: 'center',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderWidth: 1,
     borderBottomWidth: 0,
     overflow: 'hidden',
     ...Platform.select({
       web: {
-        boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.22)',
+        boxShadow: '0 -6px 20px rgba(0, 0, 0, 0.14)',
       } as any,
       default: {
         shadowColor: '#000000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.18,
-        shadowRadius: 16,
-        elevation: 18,
+        shadowOffset: { width: 0, height: -3 },
+        shadowOpacity: 0.14,
+        shadowRadius: 12,
+        elevation: 10,
       },
     }),
   },

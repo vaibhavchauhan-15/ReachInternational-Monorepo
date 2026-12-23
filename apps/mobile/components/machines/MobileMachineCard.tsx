@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Badge, DARK_THEME, useThemeColors, HighlightText, Text, Touchable, showToast } from '../ui';
+import { ActionDrawerTrigger } from '../ui/ActionDrawer';
 import { Pressable } from '../ui/touch/Pressable';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { haptics } from '../../lib/haptics';
@@ -13,11 +14,8 @@ import { PRESS } from '../../lib/motion/tokens';
 import {
   Copy,
   Check,
-  History,
   Shield,
   User,
-  UserPlus,
-  Timer,
 } from '../ui/icon';
 
 export interface MobileMachineCardProps {
@@ -31,11 +29,12 @@ export interface MobileMachineCardProps {
   isSupervisor?: boolean;
   /** Capability `machine.assign_operator` (manager tier + supervisor). */
   canAssignOperator?: boolean;
-  /** Capability `machine.status_update`/operator shift entry → shows the Log Entry CTA. */
+  /** Capability `machine.status_update`/operator shift entry → enables Log Entry in drawer. */
   canLogEntry?: boolean;
   /** Operator assigned-machine view: worksite + site supervisor, no crew list. */
   operatorView?: boolean;
   searchTerm?: string;
+  onOpenMenu?: (machine: any) => void;
   onEdit?: (machine: any) => void;
   onDelete?: (machine: any) => void;
   onLogMeter?: (machine: any) => void;
@@ -52,12 +51,8 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
   canLogEntry = false,
   operatorView = false,
   searchTerm,
-  onEdit,
-  onDelete,
-  onLogMeter,
-  onViewHistory,
+  onOpenMenu,
   onViewDetails,
-  onAssignOperator,
 }) => {
   const colors = useThemeColors();
   const isDark = colors === DARK_THEME.colors;
@@ -78,6 +73,14 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
     showToast('success', 'Copied to clipboard', `Machine ID "${machine.machine_id}" copied.`);
     setTimeout(() => setCopied(false), 1800);
   };
+
+  const handleOpenMenu = useCallback(
+    (e?: any) => {
+      e?.stopPropagation?.();
+      onOpenMenu?.(machine);
+    },
+    [onOpenMenu, machine]
+  );
 
   const getAccentBorderColor = () => {
     if (machine.health_status === 'breakdown') return '#ef4444';
@@ -108,7 +111,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
     : [];
   const opSeen = new Set<string>();
   const operators = rawOperators.filter((o: any, idx: number) => {
-    const key = `${o?.id || idx}:${String(o?.shift_code || "").trim().toUpperCase()}`;
+    const key = `${o?.id || idx}:${String(o?.shift_code || '').trim().toUpperCase()}`;
     if (opSeen.has(key)) return false;
     opSeen.add(key);
     return true;
@@ -117,14 +120,15 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
   const clientName = machine.client?.company_name || machine.customer_name || '—';
   const worksiteLabel = machine.worksite_name || clientName;
   const worksiteRegion = [machine.worksite_city, machine.worksite_state].filter(Boolean).join(', ');
+  const menuTargetLabel = machine.model
+    ? `${machine.machine_id || machine.id} (${machine.model})`
+    : `${machine.machine_id || machine.id}`;
 
-  // Capability resolution: explicit capability prop wins, legacy booleans keep old callers working.
-  const assignAllowed =
-    canAssignOperator !== undefined
-      ? canAssignOperator
-      : isAdmin || isSupervisor || Boolean(onAssignOperator);
-
-  const showLogEntryCta = canLogEntry && Boolean(onLogMeter);
+  // Preserve capability markers in comparator/types while all actions live inside the 3-dot drawer
+  void isAdmin;
+  void isSupervisor;
+  void canAssignOperator;
+  void canLogEntry;
 
   return (
     <Touchable
@@ -143,75 +147,83 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
         },
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`Machine ${machine.machine_id}: ${machine.model || "Asset"}`}
+      accessibilityLabel={`Machine ${machine.machine_id}: ${machine.model || 'Asset'}`}
     >
-      {/* Top Header Row: M/C ID chip on left (thin padding matching status chips), Badges on right */}
+      {/* Top Header Row: M/C ID chip on left, Health + Rental Badges + pinned top-right 3-dot menu */}
       <View style={styles.headerRow}>
-        <View style={styles.headerLeft}>
-          {/* Machine ID Reusable Badge Chip */}
-          <Pressable
-            variant="plain"
-            activeOpacity={1.0}
-            hitSlopToMin48={false}
-            onPress={handleCopyId}
-            style={styles.codeBtn}
-            accessibilityLabel={`Copy machine ID ${machine.machine_id}`}
-            accessibilityHint="Copies machine ID to clipboard and shows toast"
-          >
-            <Badge
-              variant="outline"
-              size="sm"
-              style={[
-                styles.codeBadge,
-                {
-                  backgroundColor: colors.canvasElevated,
-                  borderColor: colors.hairline,
-                  opacity: 1,
-                  paddingVertical: 2,
-                  paddingHorizontal: 8,
-                  borderRadius: radiusNumeric.pill,
-                },
-              ]}
-            >
-              <View style={styles.codeBadgeContent}>
-                <HighlightText
-                  text={machine.machine_id}
-                  query={searchTerm}
-                  variant="mono"
-                  style={{ color: colors.ink }}
-                  matchStyle={{ color: isDark ? '#3291ff' : '#0070f3' }}
-                />
-                {copied ? (
-                  <Check size={12} color={colors.success} strokeWidth={2.5} />
-                ) : (
-                  <Copy size={12} color={colors.mute} />
-                )}
-              </View>
-            </Badge>
-          </Pressable>
-        </View>
-
-        {/* Badges Column: Active / Health + Rented / Available */}
-        <View style={styles.badgeWrap}>
-          {machine.health_status === 'breakdown' && (
-            <Badge status="breakdown" dot solid customLabel="Breakdown" size="md" />
-          )}
-          {machine.health_status === 'under_maintenance' && (
-            <Badge status="under_maintenance" dot solid customLabel="Maintenance" size="md" />
-          )}
-          {machine.health_status === 'spare' && (
-            <Badge status="spare" dot solid customLabel="Spare" size="md" />
-          )}
-          {(!machine.health_status || machine.health_status === 'active') && (
-            <Badge status="active" dot solid customLabel="Active" size="md" />
-          )}
-
+        <Pressable
+          variant="plain"
+          activeOpacity={1.0}
+          hitSlopToMin48={false}
+          onPress={handleCopyId}
+          style={styles.codeBtn}
+          accessibilityLabel={`Copy machine ID ${machine.machine_id}`}
+          accessibilityHint="Copies machine ID to clipboard and shows toast"
+        >
           <Badge
-            status={machine.status === 'rented' ? 'rented' : 'available'}
-            solid
-            customLabel={machine.status === 'rented' ? 'Rented' : 'Available'}
-            size="md"
-          />
+            variant="outline"
+            size="sm"
+            style={[
+              styles.codeBadge,
+              {
+                backgroundColor: colors.canvasElevated,
+                borderColor: colors.hairline,
+                opacity: 1,
+                paddingVertical: 2,
+                paddingHorizontal: 8,
+                borderRadius: radiusNumeric.pill,
+              },
+            ]}
+          >
+            <View style={styles.codeBadgeContent}>
+              <HighlightText
+                text={machine.machine_id}
+                query={searchTerm}
+                variant="mono"
+                style={{ color: colors.ink }}
+                matchStyle={{ color: isDark ? '#3291ff' : '#0070f3' }}
+              />
+              {copied ? (
+                <Check size={12} color={colors.success} strokeWidth={2.5} />
+              ) : (
+                <Copy size={12} color={colors.mute} />
+              )}
+            </View>
+          </Badge>
+        </Pressable>
+
+        {/* Right Header: Health & Rental badges + top-right 3-dot trigger */}
+        <View style={styles.headerRight}>
+          <View style={styles.badgeWrap}>
+            {machine.health_status === 'breakdown' && (
+              <Badge status="breakdown" dot solid customLabel="Breakdown" size="md" />
+            )}
+            {machine.health_status === 'under_maintenance' && (
+              <Badge status="under_maintenance" dot solid customLabel="Maintenance" size="md" />
+            )}
+            {machine.health_status === 'spare' && (
+              <Badge status="spare" dot solid customLabel="Spare" size="md" />
+            )}
+            {(!machine.health_status || machine.health_status === 'active') && (
+              <Badge status="active" dot solid customLabel="Active" size="md" />
+            )}
+
+            <Badge
+              status={machine.status === 'rented' ? 'rented' : 'available'}
+              solid
+              customLabel={machine.status === 'rented' ? 'Rented' : 'Available'}
+              size="md"
+            />
+          </View>
+
+          {onOpenMenu ? (
+            <View style={styles.triggerWrap}>
+              <ActionDrawerTrigger
+                accessibilityLabel={`More actions for ${menuTargetLabel}`}
+                onPress={handleOpenMenu}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
 
@@ -383,7 +395,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
                         <Text
                           variant="caption"
                           weight="semibold"
-                          style={[{ color: colors.ink, flexShrink: 1 }]}
+                          style={{ color: colors.ink, flexShrink: 1 }}
                           numberOfLines={1}
                         >
                           {s.full_name}
@@ -421,7 +433,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
                         <Text
                           variant="caption"
                           weight="semibold"
-                          style={[{ color: colors.ink, flexShrink: 1 }]}
+                          style={{ color: colors.ink, flexShrink: 1 }}
                           numberOfLines={1}
                         >
                           {o.full_name}
@@ -440,85 +452,6 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
           </>
         )}
       </View>
-
-      {/* Action Buttons Footer: History on the left, capability-gated primary action on the right */}
-      <View style={[styles.cardFooter, { borderTopColor: colors.hairline }]}>
-        <View style={styles.footerLeftBtns}>
-          <Touchable
-            preset="icon"
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              if (onViewHistory) {
-                onViewHistory(machine);
-              } else if (onLogMeter) {
-                onLogMeter(machine);
-              } else {
-                onViewDetails?.(machine);
-              }
-            }}
-            style={[
-              styles.iconActionBtn,
-              {
-                backgroundColor: colors.canvas,
-                borderColor: colors.hairline,
-              },
-            ]}
-            accessibilityLabel="View Machine Running Logs"
-          >
-            <History size={16} color={colors.link} />
-          </Touchable>
-        </View>
-
-        {showLogEntryCta ? (
-          <Touchable
-            preset="button"
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              onLogMeter?.(machine);
-            }}
-            style={[
-              styles.assignOperatorBtn,
-              {
-                backgroundColor: '#0284c7',
-                borderColor: '#0284c7',
-              },
-            ]}
-            accessibilityLabel="Log machine hour meter entry"
-          >
-            <Timer size={14} color="#ffffff" strokeWidth={2.5} />
-            <Text variant="caption" weight="semibold" style={{ color: '#ffffff' }}>
-              Log Entry
-            </Text>
-          </Touchable>
-        ) : assignAllowed ? (
-          <Touchable
-            preset="button"
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              if (onAssignOperator) {
-                onAssignOperator(machine);
-              } else if (onEdit) {
-                onEdit(machine);
-              } else {
-                onViewDetails?.(machine);
-              }
-            }}
-            style={[
-              styles.assignOperatorBtn,
-              {
-                backgroundColor: '#0284c7',
-                borderColor: '#0284c7',
-              },
-            ]}
-            accessibilityLabel="Assign Operator to Machine"
-          >
-            <UserPlus size={14} color="#ffffff" strokeWidth={2.5} />
-            <Text variant="caption" weight="semibold" style={{ color: '#ffffff' }}>
-              Assign Operator
-            </Text>
-          </Touchable>
-        ) : null}
-      </View>
     </Touchable>
   );
 }, (prevProps, nextProps) => {
@@ -528,6 +461,7 @@ export const MobileMachineCard: React.FC<MobileMachineCardProps> = React.memo(({
   if (prevProps.canLogEntry !== nextProps.canLogEntry) return false;
   if (prevProps.operatorView !== nextProps.operatorView) return false;
   if (prevProps.searchTerm !== nextProps.searchTerm) return false;
+  if (prevProps.onOpenMenu !== nextProps.onOpenMenu) return false;
 
   const p = prevProps.machine;
   const n = nextProps.machine;
@@ -586,15 +520,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacingNumeric.xs,
   },
-  headerLeft: {
-    flex: 1,
+  headerRight: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'flex-end',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
   },
   codeBtn: {
     alignSelf: 'flex-start',
+    flexShrink: 0,
   },
   codeBadge: {
     paddingHorizontal: 8,
@@ -616,7 +552,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
     flexShrink: 1,
-    maxWidth: '58%',
+  },
+  triggerWrap: {
+    marginTop: -2,
+    flexShrink: 0,
   },
   metaRow: {
     flexDirection: 'row',
@@ -667,44 +606,5 @@ const styles = StyleSheet.create({
   },
   unassignedText: {
     fontStyle: 'italic',
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 8,
-    borderTopWidth: 1,
-    gap: spacingNumeric.xs,
-  },
-  footerLeftBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  iconActionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Platform.select({
-      web: { cursor: 'pointer' },
-      default: {},
-    }),
-  },
-  assignOperatorBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    minHeight: 44,
-    borderRadius: radiusNumeric.md,
-    borderWidth: 1,
-    ...Platform.select({
-      web: { cursor: 'pointer' },
-      default: {},
-    }),
   },
 });

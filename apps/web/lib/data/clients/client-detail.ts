@@ -216,10 +216,14 @@ export const getClientDetailOverview = cache(
           supabase.from("machines").select("id", { count: "exact", head: true }).eq("client_id", id),
         ]);
 
-        if (clientRes.error || !clientRes.data) {
-          if (clientRes.error) {
-            console.error("Error in getClientDetailOverview:", clientRes.error.message);
+        if (clientRes.error) {
+          if (clientRes.error.code === "PGRST116") {
+            return null;
           }
+          console.error("Error in getClientDetailOverview:", clientRes.error.message);
+          throw new Error(`Failed to fetch client overview: ${clientRes.error.message}`);
+        }
+        if (!clientRes.data) {
           return null;
         }
 
@@ -357,7 +361,7 @@ export function getCachedClientMachines(id: string) {
 
       if (error) {
         console.error("Error in getClientMachines:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client machines: ${error.message}`);
       }
 
       return (data || []).map((m) => ({
@@ -404,7 +408,7 @@ export function getCachedClientRunningLogs(id: string, limit = 20) {
 
       if (error) {
         console.error("Error in getClientRunningLogs:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client running logs: ${error.message}`);
       }
 
       return (data || []).map((log) => {
@@ -466,7 +470,7 @@ export function getCachedClientAssignments(id: string) {
 
       if (error) {
         console.error("Error in getClientAssignments:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client assignments: ${error.message}`);
       }
 
       return (data || []).map((a) => {
@@ -594,7 +598,7 @@ export function getCachedClientAuditLogs(id: string, limit = 30) {
 
       if (error) {
         console.error("Error in getClientAuditLogs:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client audit logs: ${error.message}`);
       }
 
       return (data || []).map((a) => ({
@@ -640,7 +644,7 @@ export function getCachedClientShiftCodes(id: string) {
 
       if (error) {
         console.error("Error in getClientShiftCodes:", error.message);
-        return [];
+        throw new Error(`Failed to fetch client shift codes: ${error.message}`);
       }
 
       return (data || []) as ClientShiftCode[];
@@ -713,9 +717,19 @@ function getCachedClientDetailById(id: string, includeMachines: boolean = true) 
 
       const [clientRes, machinesRes] = await Promise.all([clientPromise, machinesPromise]);
 
-      if (clientRes.error || !clientRes.data) {
+      if (clientRes.error) {
+        if (clientRes.error.code === "PGRST116") {
+          return { client: null, assignedMachines: [], totalMachines: 0 };
+        }
         console.error("Error in getClientById:", clientRes.error?.message || clientRes.error);
+        throw new Error(`Failed to fetch client detail: ${clientRes.error?.message || "Database error"}`);
+      }
+      if (!clientRes.data) {
         return { client: null, assignedMachines: [], totalMachines: 0 };
+      }
+      if (machinesRes.error) {
+        console.error("Error in getClientById machines query:", machinesRes.error.message || machinesRes.error);
+        throw new Error(`Failed to fetch client assigned machines: ${machinesRes.error.message || "Database error"}`);
       }
 
       const raw = clientRes.data;

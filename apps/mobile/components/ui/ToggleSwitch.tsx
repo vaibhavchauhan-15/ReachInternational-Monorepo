@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
+  useWindowDimensions,
   type GestureResponderEvent,
   type LayoutChangeEvent,
   type StyleProp,
@@ -24,11 +25,12 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { DARK_THEME, useThemeColors } from './ThemeProvider';
+import { useIsDark, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { haptics } from '../../lib/haptics';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
+import { TAB_PILL_SPRING } from './MotionTabStage';
 
 export interface ToggleSwitchOption<T extends string = string> {
   id: T;
@@ -82,8 +84,8 @@ const SIZE_CONFIGS = {
     optionRadius: radiusNumeric.sm, // 6
     minHeight: 40,
     textVariant: 'label' as const,
-    badgeTextVariant: 'caption' as const,
-    paddingHorizontal: spacingNumeric.sm, // 12
+    badgeTextVariant: 'micro' as const,
+    paddingHorizontal: 10,
     gap: spacingNumeric.xxs, // 4
   },
   md: {
@@ -92,9 +94,9 @@ const SIZE_CONFIGS = {
     optionRadius: radiusNumeric.sm + 2, // 8
     minHeight: 46, // Strictly >= 44dp minimum hit area
     textVariant: 'label' as const,
-    badgeTextVariant: 'caption' as const,
-    paddingHorizontal: spacingNumeric.sm, // 12
-    gap: spacingNumeric.xs, // 8
+    badgeTextVariant: 'micro' as const,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   lg: {
     containerPadding: spacingNumeric.xxs, // 4
@@ -102,18 +104,14 @@ const SIZE_CONFIGS = {
     optionRadius: radiusNumeric.md, // 12
     minHeight: 52,
     textVariant: 'subheading' as const,
-    badgeTextVariant: 'label' as const,
-    paddingHorizontal: spacingNumeric.md, // 16
+    badgeTextVariant: 'caption' as const,
+    paddingHorizontal: 14,
     gap: spacingNumeric.xs, // 8
   },
 } as const;
 
-// Matches Web Framer Motion { stiffness: 450, damping: 32 } crisp spring feel
-const PILL_SPRING = {
-  stiffness: 420,
-  damping: 32,
-  mass: 0.78,
-};
+// Unified critically-damped sliding pill spring synchronized with MotionTabStage
+const PILL_SPRING = TAB_PILL_SPRING;
 
 interface MeasuredSegment {
   x: number;
@@ -139,10 +137,15 @@ function BaseToggleSwitch<T extends string = string>({
   accessibilityLabel = 'Toggle switch',
 }: ToggleSwitchProps<T>) {
   const colors = useThemeColors();
-  const isDark = colors === DARK_THEME.colors;
+  const isDark = useIsDark();
   const prefersReducedMotion = useReducedMotion();
+  const { width: windowWidth } = useWindowDimensions();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const options = useMemo(() => rawOptions || rawItems || [], [rawOptions, rawItems]);
   const config = SIZE_CONFIGS[size] || SIZE_CONFIGS.md;
+  const isEqualTrack = !scrollable && fullWidth;
+  const isCompactViewport =
+    windowWidth < 360 || (isEqualTrack && options.length >= 3 && windowWidth < 390);
 
   const activeIndex = useMemo(() => {
     const idx = options.findIndex((o) => o.id === value);
@@ -164,54 +167,67 @@ function BaseToggleSwitch<T extends string = string>({
     return '#ffffff';
   }, [activeTextColor, tone, colors.canvas, colors.ink]);
 
-  const resolvedInactiveText = inactiveTextColor || colors.mute;
+  // Use colors.body (>7:1 contrast on #f4f4f5 / #141414) for WCAG 2.2 AA compliance
+  const resolvedInactiveText = inactiveTextColor || colors.body;
 
-  // Geometry measurement for fluid UI-thread sliding pill
-  const [trackWidth, setTrackWidth] = useState(0);
+  // Geometry measurement inside the borderless inner stage (zero border-box offset drift)
+  const stageWidthRef = useRef(0);
+  const [stageWidth, setStageWidth] = useState(0);
   const segmentsRef = useRef<Record<number, MeasuredSegment>>({});
   const [segmentLayoutVersion, setSegmentLayoutVersion] = useState(0);
+  const [pillReady, setPillReady] = useState(false);
   const pillX = useSharedValue(0);
   const pillW = useSharedValue(0);
   const hasInitialized = useRef(false);
+  const lastCommittedIndexRef = useRef(activeIndex);
+  const lastTargetRectRef = useRef<MeasuredSegment | null>(null);
+  const lastSpringStartAtRef = useRef(0);
+  const lastLayoutSignatureRef = useRef('');
 
   const resolveSegmentRect = useCallback(
     (index: number): MeasuredSegment | null => {
       if (index < 0 || index >= options.length) return null;
       const measured = segmentsRef.current[index];
-      if (!fullWidth && measured && measured.width > 0) {
-        return measured;
-      }
-      if (trackWidth > 0 && options.length > 0) {
-        const innerWidth = Math.max(0, trackWidth - config.containerPadding * 2);
-        const segW = innerWidth / options.length;
-        return {
-          x: config.containerPadding + index * segW,
-          width: segW,
-        };
-      }
       if (measured && measured.width > 0) {
         return measured;
       }
+      const w = stageWidthRef.current;
+      if (isEqualTrack && w > 0 && options.length > 0) {
+        const segW = w / options.length;
+        return {
+          x: index * segW,
+          width: segW,
+        };
+      }
       return null;
     },
-    [options.length, fullWidth, trackWidth, config.containerPadding]
+    [options.length, isEqualTrack]
   );
 
-  const movePillToIndex = useCallback(
-    (index: number, animate: boolean) => {
-      const rect = resolveSegmentRect(index);
-      if (!rect || rect.width <= 0) return;
+  const commitPillRect = useCallback(
+    (rect: MeasuredSegment, animate: boolean) => {
+      const prevTarget = lastTargetRectRef.current;
+      if (
+        hasInitialized.current &&
+        prevTarget &&
+        Math.abs(prevTarget.x - rect.x) < 0.5 &&
+        Math.abs(prevTarget.width - rect.width) < 0.5
+      ) {
+        return;
+      }
 
-      cancelAnimation(pillX);
-      cancelAnimation(pillW);
+      lastTargetRectRef.current = rect;
 
       if (!animate || !hasInitialized.current || prefersReducedMotion) {
+        cancelAnimation(pillX);
+        cancelAnimation(pillW);
         pillX.set(rect.x);
         pillW.set(rect.width);
         hasInitialized.current = true;
         return;
       }
 
+      lastSpringStartAtRef.current = Date.now();
       pillX.set(
         withSpring(rect.x, {
           ...PILL_SPRING,
@@ -225,31 +241,97 @@ function BaseToggleSwitch<T extends string = string>({
         })
       );
     },
-    [resolveSegmentRect, prefersReducedMotion, pillX, pillW]
+    [prefersReducedMotion, pillX, pillW]
+  );
+
+  const movePillToIndex = useCallback(
+    (index: number, animate: boolean): boolean => {
+      const rect = resolveSegmentRect(index);
+      if (!rect || rect.width <= 0) return false;
+      commitPillRect(rect, animate);
+      return true;
+    },
+    [resolveSegmentRect, commitPillRect]
   );
 
   useEffect(() => {
-    movePillToIndex(activeIndex, hasInitialized.current);
-  }, [activeIndex, trackWidth, segmentLayoutVersion, movePillToIndex]);
+    // Only reset cached segments when layout mode flips between equal-flex and intrinsic sizing
+    const modeSignature = `${isEqualTrack}`;
+    if (lastLayoutSignatureRef.current && lastLayoutSignatureRef.current !== modeSignature) {
+      segmentsRef.current = {};
+      hasInitialized.current = false;
+      lastTargetRectRef.current = null;
+    }
+    lastLayoutSignatureRef.current = modeSignature;
 
-  const handleTrackLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const nextW = e.nativeEvent.layout.width;
-      if (nextW > 0 && Math.abs(nextW - trackWidth) > 0.5) {
-        setTrackWidth(nextW);
+    Object.keys(segmentsRef.current).forEach((k) => {
+      const idx = Number(k);
+      if (Number.isNaN(idx) || idx >= options.length) {
+        delete segmentsRef.current[idx];
       }
-    },
-    [trackWidth]
-  );
+    });
 
-  const handleSegmentLayout = useCallback((index: number, e: LayoutChangeEvent) => {
-    const { x, width } = e.nativeEvent.layout;
-    const prev = segmentsRef.current[index];
-    if (!prev || Math.abs(prev.x - x) > 0.5 || Math.abs(prev.width - width) > 0.5) {
-      segmentsRef.current[index] = { x, width };
-      setSegmentLayoutVersion((v) => v + 1);
+    const rect = resolveSegmentRect(activeIndex);
+    if (!rect || rect.width <= 0) return;
+
+    const didActiveIndexChange = lastCommittedIndexRef.current !== activeIndex;
+    lastCommittedIndexRef.current = activeIndex;
+
+    const isMidSpringRetarget =
+      hasInitialized.current && Date.now() - lastSpringStartAtRef.current < 320;
+    const shouldAnimate =
+      hasInitialized.current && (didActiveIndexChange || isMidSpringRetarget);
+
+    commitPillRect(rect, shouldAnimate);
+    setPillReady(true);
+
+    if (scrollable && scrollViewRef.current) {
+      scrollViewRef.current.scrollTo({
+        x: Math.max(0, rect.x - 12),
+        animated: !prefersReducedMotion && didActiveIndexChange,
+      });
+    }
+  }, [
+    activeIndex,
+    stageWidth,
+    segmentLayoutVersion,
+    options.length,
+    isEqualTrack,
+    size,
+    isCompactViewport,
+    scrollable,
+    prefersReducedMotion,
+    resolveSegmentRect,
+    commitPillRect,
+  ]);
+
+  const handleStageLayout = useCallback((e: LayoutChangeEvent) => {
+    const nextW = e.nativeEvent.layout.width;
+    if (nextW > 0 && Math.abs(nextW - stageWidthRef.current) > 0.5) {
+      stageWidthRef.current = nextW;
+      setStageWidth(nextW);
     }
   }, []);
+
+  const handleSegmentLayout = useCallback(
+    (index: number, e: LayoutChangeEvent) => {
+      const { x, width } = e.nativeEvent.layout;
+      if (width <= 0) return;
+      const prev = segmentsRef.current[index];
+      if (!prev || Math.abs(prev.x - x) > 0.5 || Math.abs(prev.width - width) > 0.5) {
+        segmentsRef.current[index] = { x, width };
+        if (!hasInitialized.current && index === activeIndex) {
+          lastTargetRectRef.current = { x, width };
+          pillX.set(x);
+          pillW.set(width);
+          hasInitialized.current = true;
+          setPillReady(true);
+        }
+        setSegmentLayoutVersion((v) => v + 1);
+      }
+    },
+    [activeIndex, pillX, pillW]
+  );
 
   const handleSelect = useCallback(
     (optionId: T, index: number, disabled?: boolean, event?: GestureResponderEvent) => {
@@ -261,7 +343,8 @@ function BaseToggleSwitch<T extends string = string>({
         // Safe fallback for platforms without haptics
       }
 
-      // Trigger UI-thread spring immediately before parent re-render completes
+      // Trigger UI-thread spring immediately without restarting it on the subsequent parent re-render
+      lastCommittedIndexRef.current = index;
       movePillToIndex(index, true);
 
       onChange?.(optionId, event);
@@ -282,13 +365,20 @@ function BaseToggleSwitch<T extends string = string>({
 
   if (!options || options.length === 0) return null;
 
-  const isPillReady = (resolveSegmentRect(activeIndex)?.width ?? 0) > 0;
+  const isPillReady = pillReady && (resolveSegmentRect(activeIndex)?.width ?? 0) > 0;
+  const effectivePaddingH = isCompactViewport ? spacingNumeric.xs : config.paddingHorizontal;
+  const effectiveGap = isCompactViewport ? spacingNumeric.xxs : config.gap;
+  const effectiveTextVariant =
+    isCompactViewport && (size === 'md' || size === 'sm') ? 'caption' : config.textVariant;
+  const innerMinHeight = Math.max(28, config.minHeight - config.containerPadding * 2 - 2);
+  const verticalTouchSlop = Math.max(0, Math.ceil((44 - innerMinHeight) / 2));
+  const segmentHitSlop =
+    verticalTouchSlop > 0 ? { top: verticalTouchSlop, bottom: verticalTouchSlop, left: 0, right: 0 } : undefined;
 
   const trackNode = (
     <View
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
-      onLayout={handleTrackLayout}
       style={[
         styles.container,
         {
@@ -298,138 +388,158 @@ function BaseToggleSwitch<T extends string = string>({
           backgroundColor: isDark ? '#141414' : '#f4f4f5',
           borderColor: colors.hairline,
         },
-        !scrollable && fullWidth ? styles.fullWidth : styles.inline,
+        isEqualTrack ? styles.fullWidth : styles.inline,
         style,
       ]}
     >
-      {/* 60fps UI-Thread Sliding Active Pill */}
-      <Animated.View
-        pointerEvents="none"
+      {/* Borderless, paddingless inner stage keeps pill coordinates 100% identical across Android, iOS & Web */}
+      <View
+        onLayout={handleStageLayout}
         style={[
-          styles.slidingPill,
-          {
-            top: config.containerPadding,
-            bottom: config.containerPadding,
-            borderRadius: config.optionRadius,
-            backgroundColor: resolvedPillBg,
-          },
-          tone === 'surface' && (isDark ? styles.surfacePillDark : styles.surfacePillLight),
-          pillAnimatedStyle,
+          styles.trackStage,
+          isEqualTrack ? styles.trackStageFull : styles.trackStageInline,
         ]}
-      />
+      >
+        {/* 60fps UI-Thread Sliding Active Pill (zero Android elevation so labels always render above) */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingPill,
+            {
+              borderRadius: config.optionRadius,
+              backgroundColor: resolvedPillBg,
+            },
+            tone === 'surface' && (isDark ? styles.surfacePillDark : styles.surfacePillLight),
+            pillAnimatedStyle,
+          ]}
+        />
 
-      {options.map((option, idx) => {
-        const isActive = option.id === value;
-        const rawCount = typeof option.count === 'string' ? parseInt(option.count, 10) : option.count;
-        const hasCount = typeof rawCount === 'number' && !isNaN(rawCount) && rawCount > 0 && !option.loading;
-        const displayCount = hasCount ? (rawCount > 99 ? '99+' : String(rawCount)) : null;
+        {options.map((option, idx) => {
+          const isActive = option.id === value;
+          const rawCount = typeof option.count === 'string' ? parseInt(option.count, 10) : option.count;
+          const hasCount = typeof rawCount === 'number' && !isNaN(rawCount) && rawCount > 0 && !option.loading;
+          const displayCount = hasCount ? (rawCount > 99 ? '99+' : String(rawCount)) : null;
 
-        // Instant fallback background only on the rare frame before onLayout resolves
-        const fallbackActiveBg = !isPillReady && isActive ? resolvedPillBg : 'transparent';
+          // Instant fallback background only before first stage/segment measurement commits
+          const fallbackActiveBg = !isPillReady && isActive ? resolvedPillBg : 'transparent';
 
-        return (
-          <View
-            key={option.id}
-            onLayout={(e) => handleSegmentLayout(idx, e)}
-            style={!scrollable && fullWidth ? styles.optionWrapperFull : styles.optionWrapperInline}
-          >
-            <Pressable
-              variant="segmentedOption"
-              haptic={false}
-              hitSlopToMin48={config.minHeight < 44}
-              onPress={(e) => handleSelect(option.id, idx, option.disabled, e)}
-              disabled={option.disabled}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive, disabled: Boolean(option.disabled) }}
-              accessibilityLabel={
-                option.accessibilityLabel || (typeof option.label === 'string' ? option.label : undefined)
-              }
-              style={[
-                styles.option,
-                !scrollable && fullWidth ? styles.optionFullWidth : styles.optionInline,
-                {
-                  minHeight: config.minHeight - config.containerPadding * 2,
-                  borderRadius: config.optionRadius,
-                  paddingHorizontal: config.paddingHorizontal,
-                  gap: config.gap,
-                  backgroundColor: fallbackActiveBg,
-                  opacity: option.disabled ? 0.38 : 1,
-                },
-                optionStyle || itemStyle,
-              ]}
+          return (
+            <View
+              key={option.id}
+              onLayout={(e) => handleSegmentLayout(idx, e)}
+              style={isEqualTrack ? styles.optionWrapperFull : styles.optionWrapperInline}
             >
-              {option.icon && <View style={styles.iconWrap}>{option.icon}</View>}
+              <Pressable
+                variant="segmentedOption"
+                haptic={false}
+                hitSlopToMin48={false}
+                hitSlop={segmentHitSlop}
+                pressScale={isActive ? 1 : undefined}
+                activeOpacity={isActive ? 1 : undefined}
+                onPress={(e) => handleSelect(option.id, idx, option.disabled, e)}
+                disabled={option.disabled}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive, disabled: Boolean(option.disabled) }}
+                accessibilityLabel={
+                  option.accessibilityLabel || (typeof option.label === 'string' ? option.label : undefined)
+                }
+                style={[
+                  styles.option,
+                  isEqualTrack ? styles.optionFullWidth : styles.optionInline,
+                  {
+                    minHeight: innerMinHeight,
+                    borderRadius: config.optionRadius,
+                    paddingHorizontal: effectivePaddingH,
+                    gap: effectiveGap,
+                    backgroundColor: fallbackActiveBg,
+                  },
+                  optionStyle || itemStyle,
+                ]}
+              >
+                {option.icon && <View style={styles.iconWrap}>{option.icon}</View>}
 
-              {typeof option.label === 'string' ? (
-                <Text
-                  variant={config.textVariant}
-                  weight={isActive ? 'semibold' : 'medium'}
-                  style={[
-                    styles.optionText,
-                    {
-                      color: isActive ? resolvedActiveText : resolvedInactiveText,
-                    },
-                  ]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {option.label}
-                </Text>
-              ) : (
-                option.label
-              )}
-
-              {option.badge}
-
-              {hasCount && displayCount && (
-                <View
-                  style={[
-                    styles.countBadge,
-                    {
-                      backgroundColor: isActive
-                        ? tone === 'ink'
-                          ? isDark
-                            ? 'rgba(23, 23, 23, 0.14)'
-                            : 'rgba(255, 255, 255, 0.20)'
-                          : tone === 'surface'
-                          ? isDark
-                            ? 'rgba(255, 255, 255, 0.12)'
-                            : 'rgba(0, 0, 0, 0.07)'
-                          : 'rgba(255, 255, 255, 0.24)'
-                        : isDark
-                        ? 'rgba(255, 255, 255, 0.08)'
-                        : 'rgba(0, 0, 0, 0.06)',
-                    },
-                  ]}
-                >
+                {typeof option.label === 'string' ? (
                   <Text
-                    variant={config.badgeTextVariant}
+                    variant={effectiveTextVariant}
                     weight={isActive ? 'semibold' : 'medium'}
                     style={[
-                      styles.countText,
+                      styles.optionText,
                       {
-                        color: isActive ? resolvedActiveText : colors.ink,
+                        color: isActive ? resolvedActiveText : resolvedInactiveText,
                       },
                     ]}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                   >
-                    {displayCount}
+                    {option.label}
                   </Text>
-                </View>
-              )}
-            </Pressable>
-          </View>
-        );
-      })}
+                ) : (
+                  option.label
+                )}
+
+                {option.badge}
+
+                {hasCount && displayCount && (
+                  <View
+                    style={[
+                      styles.countBadge,
+                      {
+                        backgroundColor: isActive
+                          ? tone === 'ink'
+                            ? isDark
+                              ? 'rgba(23, 23, 23, 0.14)'
+                              : 'rgba(255, 255, 255, 0.22)'
+                            : tone === 'surface'
+                            ? isDark
+                              ? 'rgba(255, 255, 255, 0.12)'
+                              : 'rgba(0, 0, 0, 0.07)'
+                            : 'rgba(255, 255, 255, 0.24)'
+                          : isDark
+                          ? 'rgba(255, 255, 255, 0.08)'
+                          : 'rgba(0, 0, 0, 0.06)',
+                        borderColor: isActive
+                          ? tone === 'ink'
+                            ? isDark
+                              ? 'rgba(23, 23, 23, 0.22)'
+                              : 'rgba(255, 255, 255, 0.30)'
+                            : tone === 'surface'
+                            ? colors.hairline
+                            : 'rgba(255, 255, 255, 0.32)'
+                          : colors.hairline,
+                      },
+                    ]}
+                  >
+                    <Text
+                      variant={config.badgeTextVariant}
+                      weight={isActive ? 'semibold' : 'medium'}
+                      style={[
+                        styles.countText,
+                        {
+                          color: isActive ? resolvedActiveText : colors.body,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {displayCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 
   if (scrollable) {
     return (
       <ScrollView
+        ref={scrollViewRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         bounces={false}
+        style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
       >
         {trackNode}
@@ -474,7 +584,8 @@ export function areToggleSwitchPropsEqual<T extends string = string>(
       p.disabled !== n.disabled ||
       p.loading !== n.loading ||
       p.icon !== n.icon ||
-      p.badge !== n.badge
+      p.badge !== n.badge ||
+      p.accessibilityLabel !== n.accessibilityLabel
     ) {
       return false;
     }
@@ -491,8 +602,7 @@ export const ToggleSwitch = React.memo(
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
+    alignItems: 'stretch',
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -502,10 +612,25 @@ const styles = StyleSheet.create({
   inline: {
     alignSelf: 'flex-start',
   },
+  trackStage: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    position: 'relative',
+  },
+  trackStageFull: {
+    flex: 1,
+    width: '100%',
+  },
+  trackStageInline: {
+    flexGrow: 0,
+  },
   slidingPill: {
     position: 'absolute',
     left: 0,
+    top: 0,
+    bottom: 0,
     zIndex: 0,
+    // Android elevation is intentionally omitted: elevation > 0 lifts the solid pill above elevation=0 labels
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -513,14 +638,14 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.1,
         shadowRadius: 2,
       },
-      android: {
-        elevation: 1,
-      },
       web: {
         boxShadow: '0 1px 2px rgba(0, 0, 0, 0.08)',
-      } as any,
+      } as ViewStyle,
       default: {},
     }),
+  },
+  scrollView: {
+    flexGrow: 0,
   },
   scrollContent: {
     flexGrow: 0,
@@ -528,11 +653,11 @@ const styles = StyleSheet.create({
   },
   surfacePillLight: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(0, 0, 0, 0.06)',
+    borderColor: 'rgba(0, 0, 0, 0.08)',
   },
   surfacePillDark: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.10)',
   },
   optionWrapperFull: {
     flex: 1,
@@ -544,6 +669,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   option: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -567,10 +693,11 @@ const styles = StyleSheet.create({
   },
   countBadge: {
     borderRadius: 9999,
-    paddingHorizontal: spacingNumeric.xs,
-    paddingVertical: 0,
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
     minWidth: 20,
-    height: 20,
+    minHeight: 18,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,

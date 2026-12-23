@@ -1,23 +1,19 @@
 /**
- * ReachInternational Mobile — Canonical Assign Machine Operator Dialog Box
- * 
- * 1. Modal Header: "Assign Machine Operator", Machine ID badge, Model & S/N subtitle, close (X).
- * 2. Section 1: "SELECT MACHINERY EQUIPMENT *" with canonical Badge count, pill trigger,
- *    and clean search dropdown popover (Model, Code pill, S/N, selected checkmark).
- * 3. Section 2: "ASSIGNED SUPERVISORS" with multi-select chips, Clear button,
- *    and clean search popover showing strictly SUPERVISOR role employees with full_name & employee_id.
- * 4. Section 3: "ASSIGNED OPERATORS (24H)" with "{count}/3 Shifts Assigned" Badge,
- *    operator cards (amber index, name, employee_id, shift badge, trash button,
- *    and S1/S2/S3 shift selector buttons), plus "+ Assign Operator" accordion search.
- * 5. Action Footer: "Cancel" & "Save Assignments" buttons with 44px min touch targets.
- * 6. Performance, Animations & UX:
- *    - Skeleton loading for smooth upward slide
- *    - Smooth LayoutAnimation transitions on dropdown expansion & contraction
- *    - Keyboard awareness with dynamic viewport sizing preventing menu clipping
- *    - Contained scroll containers with dedicated gutter padding preventing scrollbar overlap
- *    - Optimistic UI: instant haptic, toast, callback and downward slide on save
- *    - Lazy loading: Queries execute when selectors open with 30-60s cache TTL
- *    - 100% Geist Design System typography & zero raw typography properties
+ * ReachInternational Mobile — Canonical Assign Operator Drawer
+ *
+ * Reuses the canonical UI-thread overlay primitives directly (zero centered AppModal):
+ * - Mobile (< 640px): `Sheet` (smooth translateY bottom sheet with drag-to-dismiss)
+ * - Tablet/Desktop (>= 640px): `Drawer` (smooth translateX right slide-over drawer)
+ *
+ * Maintains 100% Web parity across:
+ * - Date-based assignment (`today - 7 .. today + 1`, IST)
+ * - Fixed vs variable client shift schedules (zero duplicate shift names)
+ * - Machine operational status guards (breakdown/maintenance/spare/inactive/decommissioned) + Mark Active
+ * - Supervisor RBAC scoping + active-only operators + minimal PII projections
+ * - Single-client reassignment conflict confirmation (`Proceed & Unassign`)
+ * - Synchronous `savingRef` mutex, 3-shift fleet cap, disjoint shifts, overlap check
+ * - Atomic `save_machine_roster_on_date_atomic` RPC + realtime broadcast + TanStack invalidations
+ * - Zero raw typography properties in StyleSheet.create
  */
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -35,7 +31,7 @@ import {
   type LayoutChangeEvent,
   type ListRenderItem,
 } from 'react-native';
-import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useTheme,
   ShiftCardSelector,
@@ -43,7 +39,8 @@ import {
   Text,
   Badge,
   Skeleton,
-  AppModal,
+  Sheet,
+  Drawer,
   CustomDatePicker,
   ConfirmDialog,
   showToast,
@@ -72,9 +69,7 @@ import {
   Plus,
   Search,
   Shield,
-  ShieldCheck,
   Lock,
-  Calendar,
 } from '../ui/icon';
 import {
   formatTo12Hour,
@@ -98,15 +93,6 @@ import {
   DEFAULT_MODAL_SHIFTS,
   ClientShiftOption,
 } from '../../lib/hooks/useAssignPersonnelModalData';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  interpolate,
-  runOnJS,
-  Easing,
-  useReducedMotion,
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -114,144 +100,21 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 const EMPTY_ARRAY: any[] = Object.freeze([]) as any;
+const MODAL_BODY_SPACERS: ReadonlyArray<{ id: string }> = Object.freeze([]);
+const renderModalBodySpacer = () => null;
+const keyExtractorByItemId = (item: { id: string }) => item.id;
 
-/**
- * Windowing configuration for the three dropdown panels. Rows are uniform and cheap, so a
- * small initial window keeps panel open time flat while 50ms batching absorbs fast scrolling.
- */
 const DROPDOWN_INITIAL_NUM_TO_RENDER = 10;
 const DROPDOWN_MAX_TO_RENDER_PER_BATCH = 10;
 const DROPDOWN_WINDOW_SIZE = 5;
 const DROPDOWN_UPDATE_CELLS_BATCHING_PERIOD = 50;
 
-/** Fixed-identity key extractors: every dropdown row is identified by its record id. */
-const keyExtractorByItemId = (item: { id: string }) => item.id;
-
-/**
- * The dialog body is a single non-scrolling block inside a windowed container. Keeping the
- * container virtualized stops React Native from warning about nested VirtualizedLists and
- * keeps the inner dropdown FlatLists able to window on Android.
- */
-const MODAL_BODY_SPACERS: ReadonlyArray<{ id: string }> = Object.freeze([]);
-const renderModalBodySpacer = () => null;
-
-/**
- * 60fps Reanimated Collapsible Dropdown for Butter-Smooth Mobile Expansion & Contraction
- */
-interface DropdownCollapsibleProps {
-  isOpen: boolean;
-  maxHeight?: number;
-  duration?: number;
-  children: React.ReactNode;
-}
-
-const DropdownCollapsible: React.FC<DropdownCollapsibleProps> = ({
-  isOpen,
-  maxHeight = 360,
-  duration = 220,
-  children,
-}) => {
-  const reduceMotion = useReducedMotion();
-  const [mounted, setMounted] = useState(isOpen);
-  const progress = useSharedValue(isOpen ? 1 : 0);
-
-  useEffect(() => {
-    if (isOpen) {
-      setMounted(true);
-      if (reduceMotion) {
-        progress.value = 1;
-      } else {
-        progress.value = withTiming(1, {
-          duration,
-          easing: Easing.bezier(0.2, 0, 0, 1),
-        });
-      }
-    } else {
-      if (reduceMotion) {
-        progress.value = 0;
-        setMounted(false);
-      } else {
-        progress.value = withTiming(
-          0,
-          {
-            duration: Math.max(150, duration - 50),
-            easing: Easing.bezier(0.3, 0, 0.8, 0.15),
-          },
-          (finished) => {
-            if (finished) {
-              runOnJS(setMounted)(false);
-            }
-          }
-        );
-      }
-    }
-  }, [isOpen, duration, reduceMotion]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      maxHeight: interpolate(progress.value, [0, 1], [0, maxHeight]),
-      opacity: interpolate(progress.value, [0, 0.3, 1], [0, 0.6, 1]),
-      transform: [
-        {
-          translateY: interpolate(progress.value, [0, 1], [-6, 0]),
-        },
-      ],
-      overflow: 'hidden',
-    };
-  });
-
-  if (!mounted) return null;
-
-  return (
-    <Animated.View style={animatedStyle}>
-      {children}
-    </Animated.View>
-  );
-};
-
-interface AnimatedChevronProps {
-  isOpen: boolean;
-  color?: string;
-  size?: number;
-}
-
-const AnimatedChevron: React.FC<AnimatedChevronProps> = ({
-  isOpen,
-  color,
-  size = 16,
-}) => {
-  const reduceMotion = useReducedMotion();
-  const rotation = useSharedValue(isOpen ? 1 : 0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      rotation.value = isOpen ? 1 : 0;
-    } else {
-      rotation.value = withTiming(isOpen ? 1 : 0, {
-        duration: 200,
-        easing: Easing.bezier(0.2, 0, 0, 1),
-      });
-    }
-  }, [isOpen, reduceMotion]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const deg = interpolate(rotation.value, [0, 1], [0, 180]);
-    return {
-      transform: [{ rotate: `${deg}deg` }],
-    };
-  });
-
-  return (
-    <Animated.View style={animatedStyle}>
-      <ChevronDown size={size} color={color} />
-    </Animated.View>
-  );
-};
-
-export interface MobileAssignPersonnelModalProps {
+export interface AssignOperatorDrawerProps {
   visible: boolean;
   onClose: () => void;
   initialMachineId?: string;
+  machines?: MachineOptionItem[];
+  lockMachinesToProp?: boolean;
   initialOperatorId?: string;
   initialSupervisorId?: string;
   targetUser?: {
@@ -264,10 +127,8 @@ export interface MobileAssignPersonnelModalProps {
   } | null;
   userRole?: string;
   /**
-   * Preferred assignment date when the sheet opens (YYYY-MM-DD, IST).
+   * Preferred assignment date when the drawer opens (YYYY-MM-DD, IST).
    * Clamped into the canonical window [today - 7 .. today + 1]; defaults to today.
-   * The shift monitor passes the date it is displaying so editing a historical or
-   * next-day roster row opens on that same date (Web parity).
    */
   initialAssignmentDate?: string | null;
   onSuccess?: (assignedOperators?: OperatorAssignmentRow[], assignmentDate?: string) => void;
@@ -292,18 +153,14 @@ function shiftToMinuteRanges(startStr?: string | null, endStr?: string | null): 
   const s = parseTimeToMinutes(startStr);
   const e = parseTimeToMinutes(endStr);
   if (s === null || e === null || s === e) return [];
-  if (e <= s) {
-    return [[s, 1440], [0, e]];
-  }
+  if (e <= s) return [[s, 1440], [0, e]];
   return [[s, e]];
 }
 
 function doRangesOverlap(rangesA: Array<[number, number]>, rangesB: Array<[number, number]>): boolean {
   for (const [sA, eA] of rangesA) {
     for (const [sB, eB] of rangesB) {
-      if (Math.max(sA, sB) < Math.min(eA, eB)) {
-        return true;
-      }
+      if (Math.max(sA, sB) < Math.min(eA, eB)) return true;
     }
   }
   return false;
@@ -327,67 +184,42 @@ function to24HourTime(str?: string | null, fallback = '08:00:00'): string {
   return `${h}:${m}:00`;
 }
 
-/**
- * High-fidelity Skeleton loader matching exact modal layout and height
- * Ensures the bottom sheet slides up smoothly to its final height without layout shift.
- */
-const AssignPersonnelModalSkeleton: React.FC = () => {
+const AssignOperatorDrawerSkeleton: React.FC = () => {
   const { theme } = useTheme();
-
   return (
     <View style={styles.scrollContent}>
-      {/* Section 1 Skeleton */}
       <View
         style={[
           styles.sectionCard,
-          {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
-          },
+          { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
         ]}
       >
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionLabelWithIcon}>
             <Skeleton width={14} height={14} borderRadius={3} />
-            <Skeleton width={160} height={12} borderRadius={4} />
+            <Skeleton width={140} height={12} borderRadius={4} />
           </View>
-          <Skeleton width={52} height={20} borderRadius={9999} />
+          <Skeleton width={48} height={20} borderRadius={9999} />
         </View>
-        <Skeleton
-          width="100%"
-          height={44}
-          borderRadius={radiusNumeric.md}
-          style={{ marginTop: 8 }}
-        />
+        <Skeleton width="100%" height={44} borderRadius={radiusNumeric.md} style={{ marginTop: 8 }} />
       </View>
 
-      {/* Section 2 Skeleton */}
       <View
         style={[
           styles.sectionCard,
-          {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
-          },
+          { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
         ]}
       >
         <View style={styles.sectionHeaderRow}>
-          <Skeleton width={140} height={12} borderRadius={4} />
+          <Skeleton width={130} height={12} borderRadius={4} />
         </View>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
-          <Skeleton width={110} height={32} borderRadius={6} />
-          <Skeleton width={90} height={32} borderRadius={6} />
-        </View>
+        <Skeleton width="100%" height={44} borderRadius={radiusNumeric.md} style={{ marginTop: 8 }} />
       </View>
 
-      {/* Section 3 Skeleton */}
       <View
         style={[
           styles.sectionCard,
-          {
-            backgroundColor: theme.colors.canvas,
-            borderColor: theme.colors.hairline,
-          },
+          { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
         ]}
       >
         <View style={styles.sectionHeaderRow}>
@@ -406,21 +238,13 @@ const AssignPersonnelModalSkeleton: React.FC = () => {
         >
           <View style={styles.operatorCardHeader}>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-              <Skeleton width={22} height={22} borderRadius={6} />
+              <Skeleton width={28} height={28} borderRadius={14} />
               <View style={{ gap: 4 }}>
                 <Skeleton width={120} height={14} borderRadius={4} />
                 <Skeleton width={80} height={10} borderRadius={4} />
               </View>
             </View>
-            <Skeleton width={60} height={18} borderRadius={9999} />
-          </View>
-          <View style={{ marginTop: 12, gap: 6 }}>
-            <Skeleton width={110} height={10} borderRadius={4} />
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <Skeleton width="31%" height={46} borderRadius={8} />
-              <Skeleton width="31%" height={46} borderRadius={8} />
-              <Skeleton width="31%" height={46} borderRadius={8} />
-            </View>
+            <Skeleton width={56} height={18} borderRadius={9999} />
           </View>
         </View>
       </View>
@@ -428,10 +252,12 @@ const AssignPersonnelModalSkeleton: React.FC = () => {
   );
 };
 
-const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> = ({
+const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
   visible,
   onClose,
   initialMachineId,
+  machines: propMachines,
+  lockMachinesToProp = false,
   initialOperatorId,
   initialSupervisorId,
   targetUser,
@@ -443,46 +269,39 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   const queryClient = useQueryClient();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isDesktop = windowWidth >= 640;
+  const isSideDrawer = windowWidth >= 640;
   const { user: authUser, role: authRole } = useAuth();
   const effectiveRole = (userRole || authRole || '').toLowerCase();
   const isSupervisorRole = effectiveRole === 'supervisor';
   const canEditSupervisor = (!effectiveRole || isManagerOrAbove(effectiveRole as any)) && !isSupervisorRole;
 
-  // Active form state
   const [selectedMachineId, setSelectedMachineId] = useState<string>(initialMachineId || '');
   const [selectedSupervisorIds, setSelectedSupervisorIds] = useState<string[]>([]);
   const [machineOperators, setMachineOperators] = useState<OperatorAssignmentRow[]>([]);
-  const [initialDbAssignments, setInitialDbAssignments] = useState<any[]>([]);
 
-  // Date-based assignment target — 7 past days + today + tomorrow (IST).
   const [assignmentDate, setAssignmentDate] = useState<string>(() =>
-    resolveAssignmentDate(initialAssignmentDate),
+    resolveAssignmentDate(initialAssignmentDate)
   );
   const todayIst = useMemo(() => getISTDateString(), []);
   const isTodayAssignment = assignmentDate === todayIst;
   const isPastAssignment = assignmentDate < todayIst;
   const isFuturePlan = assignmentDate > todayIst;
 
-  // Dropdown open states
   const [isMachineDropdownOpen, setIsMachineDropdownOpen] = useState(false);
+  const [hasOpenedMachineDropdown, setHasOpenedMachineDropdown] = useState(false);
   const [isSupervisorDropdownOpen, setIsSupervisorDropdownOpen] = useState(false);
   const [isAddOperatorOpen, setIsAddOperatorOpen] = useState(false);
 
-  // Search queries
   const [machineSearchQuery, setMachineSearchQuery] = useState('');
   const [supervisorSearchQuery, setSupervisorSearchQuery] = useState('');
   const [operatorSearchQuery, setOperatorSearchQuery] = useState('');
 
-  // Debounced search queries for smooth typing & zero stutter
   const [debouncedMachineSearch, setDebouncedMachineSearch] = useState('');
   const [debouncedSupervisorSearch, setDebouncedSupervisorSearch] = useState('');
   const [debouncedOperatorSearch, setDebouncedOperatorSearch] = useState('');
 
-  // Keyboard height awareness for dynamic dropdown positioning
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  // Sliced display limits for lazy rendering of large rosters
   const [visibleMachineLimit, setVisibleMachineLimit] = useState(25);
   const [visibleSupervisorLimit, setVisibleSupervisorLimit] = useState(25);
   const [visibleOperatorLimit, setVisibleOperatorLimit] = useState(25);
@@ -502,19 +321,20 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     existingClientName: string;
   } | null>(null);
 
-  // Keyboard listeners for dynamic height calculation
+  const [initialDbAssignments, setInitialDbAssignments] = useState<any[]>([]);
+  const initializedSupervisorMachineIdRef = useRef<string | null>(null);
+  const hasInitializedRosterMachineIdRef = useRef<string | null>(null);
+  const savingRef = useRef(false);
+
+  // Keyboard listeners for dynamic dropdown height
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
+      (e) => setKeyboardHeight(e.endCoordinates.height)
     );
     const hideSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
+      () => setKeyboardHeight(0)
     );
     return () => {
       showSub.remove();
@@ -522,7 +342,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     };
   }, []);
 
-  // Compute dynamic max height for dropdown scroll containers
   const maxDropdownListHeight = useMemo(() => {
     if (keyboardHeight > 0) {
       return Math.max(130, Math.min(190, windowHeight - keyboardHeight - 280));
@@ -530,7 +349,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     return 230;
   }, [windowHeight, keyboardHeight]);
 
-  // Smooth layout animation helper
   const animateLayout = useCallback(() => {
     if (Platform.OS !== 'web') {
       try {
@@ -539,53 +357,50 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     }
   }, []);
 
-  // Initialization tracking refs to prevent re-entrant loops and preserve user edits
-  const initializedSupervisorMachineIdRef = useRef<string | null>(null);
-  const hasInitializedRosterMachineIdRef = useRef<string | null>(null);
-
-  // Reset initialization tracking when modal visibility closes
   useEffect(() => {
     if (!visible) {
       initializedSupervisorMachineIdRef.current = null;
       hasInitializedRosterMachineIdRef.current = null;
       setActivatedOverrideIds({});
       setSubmitError(null);
+      setIsMachineDropdownOpen(false);
+      setHasOpenedMachineDropdown(false);
+      setIsSupervisorDropdownOpen(false);
+      setIsAddOperatorOpen(false);
       setUnassignOtherClientsConfirmed(false);
       setRelievedClientIds(new Set());
       setPendingCandidateConflict(null);
       setPendingSaveConflict(null);
     } else {
-      // Opening the modal always starts from the caller's preferred (in-window) date
       initializedSupervisorMachineIdRef.current = null;
       hasInitializedRosterMachineIdRef.current = null;
       setActivatedOverrideIds({});
       setSubmitError(null);
+      setIsMachineDropdownOpen(false);
+      setHasOpenedMachineDropdown(false);
+      setIsSupervisorDropdownOpen(false);
+      setIsAddOperatorOpen(false);
       setAssignmentDate(resolveAssignmentDate(initialAssignmentDate));
     }
   }, [visible, initialAssignmentDate]);
 
-  // Derive relevant operator IDs on the active equipment to eagerly resolve metadata
-  const relevantOperatorIdsKey = useMemo(() => {
-    if (!selectedMachineId || !initialDbAssignments.length) return '';
-    const ids = initialDbAssignments
-      .filter((a) => a.machine_id === selectedMachineId && a.is_active !== false)
-      .map((a) => a.operator_id);
-    const effectiveOpId = targetUser?.role === 'operator' ? targetUser.id : initialOperatorId;
-    if (effectiveOpId && !ids.includes(effectiveOpId)) {
-      ids.push(effectiveOpId);
-    }
-    return [...ids].sort().join(',');
-  }, [selectedMachineId, initialDbAssignments, targetUser?.role, targetUser?.id, initialOperatorId]);
-
+  // Only fetch specific operator user records when an initial target operator isn't already in joined roster
   const relevantOperatorIds = useMemo(() => {
-    return relevantOperatorIdsKey ? relevantOperatorIdsKey.split(',') : (EMPTY_ARRAY as string[]);
-  }, [relevantOperatorIdsKey]);
+    const effectiveOpId = targetUser?.role === 'operator' ? targetUser.id : initialOperatorId;
+    if (!effectiveOpId || targetUser?.id === effectiveOpId) return EMPTY_ARRAY as string[];
+    return [effectiveOpId];
+  }, [targetUser?.role, targetUser?.id, initialOperatorId]);
 
-  // 1. TanStack Query: Lazy data loading on modal open with 30-60s cache TTL
   const {
     data: modalData,
     isLoading: loadingData,
+    isLoadingRoster,
     isFetching: isFetchingModalData,
+    isLoadingMachines: isLoadingMachinesDropdown,
+    isLoadingSupervisors,
+    isLoadingOperators: isLoadingOperatorsDropdown,
+    bootstrapShifts,
+    bootstrapShiftType,
   } = useAssignPersonnelModalData({
     visible,
     isSupervisorRole,
@@ -593,22 +408,27 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     isMachineDropdownOpen,
     isSupervisorDropdownOpen,
     isAddOperatorOpen,
+    hasOpenedMachineDropdown,
     machineSearch: debouncedMachineSearch,
     supervisorSearch: debouncedSupervisorSearch,
     operatorSearch: debouncedOperatorSearch,
     relevantSupervisorIds: selectedSupervisorIds,
     relevantOperatorIds,
     initialMachineId,
+    selectedMachineId,
+    seedMachines: propMachines,
+    lockMachinesToProp,
     assignmentDate,
   });
 
   const machines = modalData?.machines ?? EMPTY_ARRAY;
+  const machineRoster = modalData?.machineRoster ?? EMPTY_ARRAY;
+  const machineTotalCount = modalData?.machineTotalCount ?? machines.length;
   const allSupervisors = modalData?.supervisors ?? EMPTY_ARRAY;
   const allOperators = modalData?.operators ?? EMPTY_ARRAY;
   const fleetAssignments = modalData?.fleetAssignments ?? EMPTY_ARRAY;
   const clientAssignments = modalData?.clientAssignments ?? EMPTY_ARRAY;
 
-  // Active Machine resolution (applying optimistic local activation override when user taps Mark Active)
   const activeMachine = useMemo((): MachineOptionItem | null => {
     if (!machines.length) return null;
     const found = machines.find((m) => m.id === selectedMachineId) || machines[0] || null;
@@ -680,20 +500,26 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   }, [activeMachine]);
 
   const clientShiftType =
+    bootstrapShiftType ||
     activeMachine?.client?.shift_type ||
     (activeMachine as any)?.client_shift_type ||
     'fixed';
   const isVariableClient = clientShiftType === 'variable';
 
-  // 2. Fetch client shift codes cached per client_id with 60s TTL
-  const { data: clientShiftsData } = useClientShiftCodes(activeMachine?.client_id, visible);
-  const clientShifts = useMemo(() => (isVariableClient ? [] : (clientShiftsData || [])), [isVariableClient, clientShiftsData]);
+  const hasBootstrapShifts = Array.isArray(bootstrapShifts) && bootstrapShifts.length > 0;
+  const { data: fallbackClientShiftsData } = useClientShiftCodes(
+    activeMachine?.client_id,
+    visible && !isVariableClient && Boolean(activeMachine?.client_id) && !hasBootstrapShifts && bootstrapShifts === null,
+    clientShiftType === 'variable' ? 'variable' : clientShiftType === 'fixed' ? 'fixed' : null
+  );
+  const clientShifts = useMemo(
+    () => (isVariableClient ? [] : (bootstrapShifts ?? fallbackClientShiftsData) || []),
+    [isVariableClient, bootstrapShifts, fallbackClientShiftsData]
+  );
   const hasConfiguredShifts = !isVariableClient && Boolean(activeMachine?.client_id) && clientShifts.length > 0;
 
-  // Resolve initial target machine
   useEffect(() => {
     if (!visible || !machines.length) return;
-
     let targetMachId = initialMachineId;
     if (!targetMachId && targetUser?.id) {
       const targetAss = fleetAssignments.find((a) => a.operator_id === targetUser.id);
@@ -709,121 +535,75 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     }
   }, [visible, initialMachineId, targetUser?.id, machines, fleetAssignments, selectedMachineId]);
 
-  // Debounced search queries
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const t = setTimeout(() => {
       setDebouncedMachineSearch(machineSearchQuery);
       setVisibleMachineLimit(25);
     }, 150);
-    return () => clearTimeout(timer);
+    return () => clearTimeout(t);
   }, [machineSearchQuery]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const t = setTimeout(() => {
       setDebouncedSupervisorSearch(supervisorSearchQuery);
       setVisibleSupervisorLimit(25);
     }, 150);
-    return () => clearTimeout(timer);
+    return () => clearTimeout(t);
   }, [supervisorSearchQuery]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const t = setTimeout(() => {
       setDebouncedOperatorSearch(operatorSearchQuery);
       setVisibleOperatorLimit(25);
     }, 150);
-    return () => clearTimeout(timer);
+    return () => clearTimeout(t);
   }, [operatorSearchQuery]);
 
-  // Haptic feedback trigger helper
-  const triggerHaptic = useCallback((type: 'selection' | 'impact' | 'success' | 'warning' | 'error' = 'selection') => {
-    if (type === 'selection') haptics.select();
-    else if (type === 'impact') haptics.tap();
-    else if (type === 'success') haptics.confirm();
-    else if (type === 'warning') haptics.warning();
-    else if (type === 'error') haptics.reject();
-  }, []);
+  const triggerHaptic = useCallback(
+    (type: 'selection' | 'impact' | 'success' | 'warning' | 'error' = 'selection') => {
+      if (type === 'selection') haptics.select();
+      else if (type === 'impact') haptics.tap();
+      else if (type === 'success') haptics.confirm();
+      else if (type === 'warning') haptics.warning();
+      else haptics.reject();
+    },
+    []
+  );
 
-  // Web outside-click dismissal
-  useEffect(() => {
-    if (Platform.OS !== 'web' || (!isMachineDropdownOpen && !isSupervisorDropdownOpen)) return;
-
-    const handleWebClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      if (target.closest?.('[data-dropdown-container]')) {
-        return;
-      }
-      setIsMachineDropdownOpen(false);
-      setIsSupervisorDropdownOpen(false);
-    };
-
-    const handleWebKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsMachineDropdownOpen(false);
-        setIsSupervisorDropdownOpen(false);
-        setIsAddOperatorOpen(false);
-      }
-    };
-
-    document.addEventListener('click', handleWebClick);
-    document.addEventListener('keydown', handleWebKeyDown);
-
-    return () => {
-      document.removeEventListener('click', handleWebClick);
-      document.removeEventListener('keydown', handleWebKeyDown);
-    };
-  }, [isMachineDropdownOpen, isSupervisorDropdownOpen]);
-
-  // Synchronize supervisors and operator roster when activeMachine changes
+  // Sync supervisors & roster on activeMachine / date change
   useEffect(() => {
     if (!visible || !activeMachine) return;
 
-    // 1. Sync supervisor IDs only when initializing for a new active machine
     if (initializedSupervisorMachineIdRef.current !== activeMachine.id) {
       initializedSupervisorMachineIdRef.current = activeMachine.id;
       const supIds: string[] = Array.isArray(activeMachine.supervisor_ids)
         ? [...activeMachine.supervisor_ids]
         : activeMachine.current_supervisor_id
-        ? [activeMachine.current_supervisor_id]
-        : [];
+          ? [activeMachine.current_supervisor_id]
+          : [];
       const effectiveSupId = targetUser?.role === 'supervisor' ? targetUser.id : initialSupervisorId;
-      if (effectiveSupId && !supIds.includes(effectiveSupId)) {
-        supIds.push(effectiveSupId);
-      }
-      setSelectedSupervisorIds((prev) => {
-        if (
-          prev.length === supIds.length &&
-          prev.every((id, idx) => id === supIds[idx])
-        ) {
-          return prev;
-        }
-        return supIds;
-      });
+      if (effectiveSupId && !supIds.includes(effectiveSupId)) supIds.push(effectiveSupId);
+      setSelectedSupervisorIds((prev) =>
+        prev.length === supIds.length && prev.every((id, idx) => id === supIds[idx]) ? prev : supIds
+      );
     }
 
-    // 2. Derive active operator assignments for this machine from fleet assignments (Zero extra network call)
-    const activeOnThisMachine = fleetAssignments.filter(
-      (a) => a.machine_id === activeMachine.id && a.is_active !== false
+    const activeOnThisMachine = machineRoster;
+    setInitialDbAssignments((prev) =>
+      prev.length === activeOnThisMachine.length &&
+      prev.every((item, idx) => item.id === activeOnThisMachine[idx]?.id)
+        ? prev
+        : activeOnThisMachine
     );
-    setInitialDbAssignments((prev) => {
-      if (
-        prev.length === activeOnThisMachine.length &&
-        prev.every((item, idx) => item.id === activeOnThisMachine[idx]?.id)
-      ) {
-        return prev;
-      }
-      return activeOnThisMachine;
-    });
 
-    const isNewMachineForRoster = hasInitializedRosterMachineIdRef.current !== `${activeMachine.id}:${assignmentDate}`;
-    if (isNewMachineForRoster) {
-      // Wait until the date-scoped fleet assignments have actually arrived so the roster
-      // is never seeded from the previously selected date's placeholder data.
+    const rosterKey = `${activeMachine.id}:${assignmentDate}`;
+    if (hasInitializedRosterMachineIdRef.current !== rosterKey) {
       if (isFetchingModalData) return;
-      hasInitializedRosterMachineIdRef.current = `${activeMachine.id}:${assignmentDate}`;
+      hasInitializedRosterMachineIdRef.current = rosterKey;
 
       const mapped: OperatorAssignmentRow[] = activeOnThisMachine.map((r) => {
-        const opInfo = allOperators.find((o) => o.id === r.operator_id);
+        const joinedOp = Array.isArray(r.operator) ? r.operator[0] : r.operator;
+        const opInfo = joinedOp || allOperators.find((o) => o.id === r.operator_id);
         return {
           assignmentId: r.id,
           operatorId: r.operator_id,
@@ -832,18 +612,26 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           phone: null,
           email: null,
           shiftCode: isVariableClient ? '' : (r.shift_code || 'S1').toUpperCase(),
-          shiftStartTime: isVariableClient ? '' : (formatTo12Hour(r.shift_start_time) || r.shift_start_time || '06:00 AM'),
-          shiftEndTime: isVariableClient ? '' : (formatTo12Hour(r.shift_end_time) || r.shift_end_time || '02:00 PM'),
+          shiftStartTime: isVariableClient
+            ? ''
+            : formatTo12Hour(r.shift_start_time) || r.shift_start_time || '06:00 AM',
+          shiftEndTime: isVariableClient
+            ? ''
+            : formatTo12Hour(r.shift_end_time) || r.shift_end_time || '02:00 PM',
         };
       });
 
-      // If targetUser or initialOperatorId was passed, pre-add if capacity permits
       const effectiveOpId = targetUser?.role === 'operator' ? targetUser.id : initialOperatorId;
       if (effectiveOpId && !mapped.some((m) => m.operatorId === effectiveOpId) && mapped.length < 3) {
-        const opObj = allOperators.find((u) => u.id === effectiveOpId) || (targetUser?.id === effectiveOpId ? targetUser : null);
+        const opObj =
+          allOperators.find((u) => u.id === effectiveOpId) ||
+          (targetUser?.id === effectiveOpId ? targetUser : null);
         if (opObj) {
           const usedCodes = new Set(mapped.map((m) => m.shiftCode.toUpperCase()));
-          const nextShift = clientShifts.find((s) => !usedCodes.has(s.code.toUpperCase())) || clientShifts[0] || DEFAULT_MODAL_SHIFTS[0];
+          const nextShift =
+            clientShifts.find((s) => !usedCodes.has(s.code.toUpperCase())) ||
+            clientShifts[0] ||
+            DEFAULT_MODAL_SHIFTS[0];
           mapped.push({
             operatorId: opObj.id,
             operatorName: opObj.full_name || 'Operator',
@@ -858,35 +646,30 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       }
 
       setMachineOperators(mapped);
-    } else {
-      // Machine is same, but allOperators metadata might have resolved: hydrate missing operatorName/employeeId
-      if (allOperators.length > 0) {
-        setMachineOperators((prev) => {
-          let hasDiff = false;
-          const updated = prev.map((row) => {
-            if (row.operatorName === 'Operator' || !row.employeeId) {
-              const op = allOperators.find((o) => o.id === row.operatorId);
-              if (op && (op.full_name !== row.operatorName || op.employee_id !== row.employeeId)) {
-                hasDiff = true;
-                return {
-                  ...row,
-                  operatorName: op.full_name || row.operatorName,
-                  employeeId: op.employee_id ?? row.employeeId,
-                };
-              }
+    } else if (allOperators.length > 0) {
+      setMachineOperators((prev) => {
+        let hasDiff = false;
+        const updated = prev.map((row) => {
+          if (row.operatorName === 'Operator' || !row.employeeId) {
+            const op = allOperators.find((o) => o.id === row.operatorId);
+            if (op && (op.full_name !== row.operatorName || op.employee_id !== row.employeeId)) {
+              hasDiff = true;
+              return {
+                ...row,
+                operatorName: op.full_name || row.operatorName,
+                employeeId: op.employee_id ?? row.employeeId,
+              };
             }
-            return row;
-          });
-          return hasDiff ? updated : prev;
+          }
+          return row;
         });
-      }
+        return hasDiff ? updated : prev;
+      });
     }
   }, [
     visible,
-    activeMachine?.id,
-    activeMachine?.current_supervisor_id,
-    activeMachine?.supervisor_ids,
-    fleetAssignments,
+    activeMachine,
+    machineRoster,
     allOperators,
     initialOperatorId,
     initialSupervisorId,
@@ -894,45 +677,50 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     clientShifts,
     assignmentDate,
     isFetchingModalData,
+    isVariableClient,
   ]);
 
-  // Compute next available shift code
   const nextAvailableShift = useMemo((): ClientShiftItem => {
     const assignedCodes = new Set(machineOperators.map((o) => o.shiftCode.toUpperCase()));
-    return clientShifts.find((s) => !assignedCodes.has(s.code.toUpperCase())) || clientShifts[0] || DEFAULT_MODAL_SHIFTS[0];
+    return (
+      clientShifts.find((s) => !assignedCodes.has(s.code.toUpperCase())) ||
+      clientShifts[0] ||
+      DEFAULT_MODAL_SHIFTS[0]
+    );
   }, [machineOperators, clientShifts]);
 
-  // Filtered Machines for Machinery Dropdown
   const filteredMachines = useMemo(() => {
     const q = debouncedMachineSearch.trim().toLowerCase();
     if (!q) return machines;
     return machines.filter((m) => {
-      const codeMatch = (m.machine_id || '').toLowerCase().includes(q);
-      const modelMatch = (m.model || '').toLowerCase().includes(q);
-      const serialMatch = (m.serial_number || '').toLowerCase().includes(q);
-      const clientMatch = (m.client?.company_name || '').toLowerCase().includes(q);
-      return codeMatch || modelMatch || serialMatch || clientMatch;
+      return (
+        (m.machine_id || '').toLowerCase().includes(q) ||
+        (m.model || '').toLowerCase().includes(q) ||
+        (m.serial_number || '').toLowerCase().includes(q) ||
+        (m.client?.company_name || '').toLowerCase().includes(q)
+      );
     });
   }, [machines, debouncedMachineSearch]);
 
-  const displayedMachines = useMemo(() => {
-    return filteredMachines.slice(0, visibleMachineLimit);
-  }, [filteredMachines, visibleMachineLimit]);
+  const displayedMachines = useMemo(
+    () => filteredMachines.slice(0, visibleMachineLimit),
+    [filteredMachines, visibleMachineLimit]
+  );
 
-  // Filtered Supervisors for Supervisor Dropdown (Strictly role = 'supervisor', show only name & employee_id)
   const filteredSupervisors = useMemo(() => {
     const q = debouncedSupervisorSearch.trim().toLowerCase();
     if (!q) return allSupervisors;
-    return allSupervisors.filter((s) => {
-      const nameMatch = (s.full_name || '').toLowerCase().includes(q);
-      const idMatch = (s.employee_id || '').toLowerCase().includes(q);
-      return nameMatch || idMatch;
-    });
+    return allSupervisors.filter(
+      (s) =>
+        (s.full_name || '').toLowerCase().includes(q) ||
+        (s.employee_id || '').toLowerCase().includes(q)
+    );
   }, [allSupervisors, debouncedSupervisorSearch]);
 
-  const displayedSupervisors = useMemo(() => {
-    return filteredSupervisors.slice(0, visibleSupervisorLimit);
-  }, [filteredSupervisors, visibleSupervisorLimit]);
+  const displayedSupervisors = useMemo(
+    () => filteredSupervisors.slice(0, visibleSupervisorLimit),
+    [filteredSupervisors, visibleSupervisorLimit]
+  );
 
   const combinedClientRefs = useMemo<OperatorClientAssignmentRef[]>(() => {
     const refs: OperatorClientAssignmentRef[] = [];
@@ -965,16 +753,14 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     return refs;
   }, [fleetAssignments, clientAssignments, relievedClientIds]);
 
-  // Filtered Operators for "+ Assign Operator" list (strictly role = 'operator' && status = 'active')
   const availableOperators = useMemo(() => {
     const q = debouncedOperatorSearch.trim().toLowerCase();
-    const activeMachId = selectedMachineId;
     const activeClientId = activeMachine?.client_id || null;
     return allOperators.filter((op) => {
       if (op.role && op.role !== 'operator') return false;
       if (op.status !== 'active') return false;
       const otherSameClient = fleetAssignments.filter((a) => {
-        if (a.operator_id !== op.id || a.machine_id === activeMachId) return false;
+        if (a.operator_id !== op.id || a.machine_id === selectedMachineId) return false;
         const mClientRaw = a.machine?.client;
         const mClient = Array.isArray(mClientRaw) ? mClientRaw[0] : mClientRaw;
         const cId = a.machine?.client_id ?? mClient?.id ?? null;
@@ -984,23 +770,35 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       const isAlreadyOnThisMach = machineOperators.filter((a) => a.operatorId === op.id).length;
       if (isVariableClient && isAlreadyOnThisMach >= 1) return false;
       if (isAlreadyOnThisMach >= 3 || isAlreadyOnThisMach + otherSameClient.length >= 3) return false;
-
       if (!q) return true;
-      const nameMatch = (op.full_name || '').toLowerCase().includes(q);
-      const idMatch = (op.employee_id || '').toLowerCase().includes(q);
-      return nameMatch || idMatch;
+      return (
+        (op.full_name || '').toLowerCase().includes(q) ||
+        (op.employee_id || '').toLowerCase().includes(q)
+      );
     });
-  }, [allOperators, fleetAssignments, machineOperators, debouncedOperatorSearch, selectedMachineId, activeMachine?.client_id, isVariableClient]);
+  }, [
+    allOperators,
+    fleetAssignments,
+    machineOperators,
+    debouncedOperatorSearch,
+    selectedMachineId,
+    activeMachine?.client_id,
+    isVariableClient,
+  ]);
 
-  const displayedOperators = useMemo(() => {
-    return availableOperators.slice(0, visibleOperatorLimit);
-  }, [availableOperators, visibleOperatorLimit]);
+  const displayedOperators = useMemo(
+    () => availableOperators.slice(0, visibleOperatorLimit),
+    [availableOperators, visibleOperatorLimit]
+  );
 
-  // Dropdown toggle handlers with smooth LayoutAnimation
   const toggleMachineDropdown = () => {
     triggerHaptic('selection');
     animateLayout();
-    setIsMachineDropdownOpen((prev) => !prev);
+    setIsMachineDropdownOpen((prev) => {
+      const next = !prev;
+      if (next) setHasOpenedMachineDropdown(true);
+      return next;
+    });
     setIsSupervisorDropdownOpen(false);
     setMachineSearchQuery('');
   };
@@ -1037,9 +835,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         p_machine_id: activeMachine.id,
         p_actor_id: authUser?.id || null,
       });
-      if (rpcErr) {
-        throw new Error(rpcErr.message || 'Failed to activate equipment.');
-      }
+      if (rpcErr) throw new Error(rpcErr.message || 'Failed to activate equipment.');
       if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
         throw new Error((rpcRes as any).error || 'Failed to activate equipment.');
       }
@@ -1067,14 +863,13 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     }
   };
 
-  // Handlers for Supervisor Selection
-  const toggleSupervisor = (supId: string) => {
+  const toggleSupervisor = useCallback((supId: string) => {
     triggerHaptic('selection');
     setSubmitError(null);
     setSelectedSupervisorIds((prev) =>
       prev.includes(supId) ? prev.filter((id) => id !== supId) : [...prev, supId]
     );
-  };
+  }, [triggerHaptic]);
 
   const removeSupervisor = (supId: string) => {
     triggerHaptic('impact');
@@ -1090,14 +885,28 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     setSelectedSupervisorIds([]);
   };
 
-  const deselectAllSupervisors = () => {
-    triggerHaptic('selection');
-    setSubmitError(null);
-    setSelectedSupervisorIds([]);
-  };
+  const appendOperatorRow = useCallback((op: any) => {
+    const shift = nextAvailableShift;
+    const newRow: OperatorAssignmentRow = {
+      operatorId: op.id,
+      operatorName: op.full_name,
+      employeeId: op.employee_id || null,
+      phone: null,
+      email: null,
+      shiftCode: isVariableClient ? '' : shift.code.toUpperCase(),
+      shiftStartTime: isVariableClient ? '' : shift.start_time,
+      shiftEndTime: isVariableClient ? '' : shift.end_time,
+    };
 
-  // Handlers for Operator Roster
-  const handleAddOperator = (op: any) => {
+    setMachineOperators((prev) => {
+      const next = [...prev, newRow];
+      if (next.length >= 3) setIsAddOperatorOpen(false);
+      return next;
+    });
+    setOperatorSearchQuery('');
+  }, [nextAvailableShift, isVariableClient]);
+
+  const handleAddOperator = useCallback((op: any) => {
     if (machineRestriction && !isPastAssignment) {
       triggerHaptic('error');
       setSubmitError(machineRestriction.message);
@@ -1116,17 +925,17 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     setSubmitError(null);
     if (machineOperators.length >= 3) return;
 
-    const activeMachId = selectedMachineId;
     const activeClientId = activeMachine?.client_id || null;
     const isAlreadyOnThisMach = machineOperators.filter((a) => a.operatorId === op.id).length;
     const otherSameClient = fleetAssignments.filter((a) => {
-      if (a.operator_id !== op.id || a.machine_id === activeMachId) return false;
+      if (a.operator_id !== op.id || a.machine_id === selectedMachineId) return false;
       const mClientRaw = a.machine?.client;
       const mClient = Array.isArray(mClientRaw) ? mClientRaw[0] : mClientRaw;
       const cId = a.machine?.client_id ?? mClient?.id ?? null;
       if (!activeClientId || !cId) return true;
       return cId === activeClientId;
     });
+
     if (isVariableClient && isAlreadyOnThisMach >= 1) {
       showToast('warning', 'Already Assigned', `${op.full_name} is already assigned to this machine.`);
       return;
@@ -1137,7 +946,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         operatorIds: [op.id],
         targetClientId: activeClientId,
         activeAssignments: combinedClientRefs,
-        excludeMachineIds: activeMachId ? [activeMachId] : [],
+        excludeMachineIds: selectedMachineId ? [selectedMachineId] : [],
       })[0];
 
       if (clientConflict) {
@@ -1159,28 +968,19 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     }
 
     appendOperatorRow(op);
-  };
-
-  const appendOperatorRow = (op: any) => {
-    const shift = nextAvailableShift;
-    const newRow: OperatorAssignmentRow = {
-      operatorId: op.id,
-      operatorName: op.full_name,
-      employeeId: op.employee_id || null,
-      phone: null,
-      email: null,
-      shiftCode: isVariableClient ? '' : shift.code.toUpperCase(),
-      shiftStartTime: isVariableClient ? '' : shift.start_time,
-      shiftEndTime: isVariableClient ? '' : shift.end_time,
-    };
-
-    setMachineOperators((prev) => [...prev, newRow]);
-    setOperatorSearchQuery('');
-
-    if (machineOperators.length + 1 >= 3) {
-      setIsAddOperatorOpen(false);
-    }
-  };
+  }, [
+    machineRestriction,
+    isPastAssignment,
+    triggerHaptic,
+    animateLayout,
+    machineOperators,
+    activeMachine?.client_id,
+    fleetAssignments,
+    selectedMachineId,
+    isVariableClient,
+    combinedClientRefs,
+    appendOperatorRow,
+  ]);
 
   const handleRemoveOperator = (index: number) => {
     triggerHaptic('impact');
@@ -1207,15 +1007,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     });
   };
 
-  // ═════════════════════════════════════════════════════════════════════════
-  // Optimistic UI Save Handler
-  // 1. Performs instant client-side validation
-  // 2. Immediately triggers success haptic, fires toast, invokes onSuccess,
-  //    and smoothly closes the modal downward (0ms lag, zero blocking spinner)
-  // 3. Executes database mutations and RPCs asynchronously in the background
-  // 4. In case of background error: alerts with toast and rolls back cache
-  // ═════════════════════════════════════════════════════════════════════════
-  const savingRef = useRef(false);
   const handleSaveAssignments = async (overrideUnassignOtherClients?: boolean) => {
     if (!activeMachine?.id) return;
     if (savingRef.current) return;
@@ -1239,18 +1030,18 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         seenOps.add(o.operatorId);
       }
     } else {
-      // 1. Local validation: Duplicate shifts on the same equipment (fixed clients only)
       const shiftCodes = machineOperators.map((o) => (o.shiftCode || 'S1').trim().toUpperCase());
       const duplicateShifts = shiftCodes.filter((item, index) => shiftCodes.indexOf(item) !== index);
       if (duplicateShifts.length > 0) {
         triggerHaptic('error');
-        setSubmitError(`Shift ${duplicateShifts[0]} is assigned to multiple operators on this equipment. Each operator must have a distinct shift.`);
+        setSubmitError(
+          `Shift ${duplicateShifts[0]} is assigned to multiple operators on this equipment. Each operator must have a distinct shift.`
+        );
         savingRef.current = false;
         return;
       }
     }
 
-    // 2. Local validation: Operator shift overlap & 3-shift (24h) cap across same-client fleet
     const activeClientId = activeMachine?.client_id || null;
     for (const op of machineOperators) {
       const otherActive = fleetAssignments.filter((a) => {
@@ -1259,18 +1050,22 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         const otherClientRaw = (a as any).machine?.client;
         const otherClient = Array.isArray(otherClientRaw) ? otherClientRaw[0] : otherClientRaw;
         const otherClientId = (a as any).machine?.client_id ?? otherClient?.id ?? null;
-        if (activeClientId && otherClientId && otherClientId !== activeClientId) {
-          return false;
-        }
+        if (activeClientId && otherClientId && otherClientId !== activeClientId) return false;
         return true;
       });
       if (otherActive.length >= 3) {
         triggerHaptic('error');
-        setSubmitError(`${op.operatorName} has already reached the maximum limit of 3 active shifts (24h) across the fleet.`);
+        setSubmitError(
+          `${op.operatorName} has already reached the maximum limit of 3 active shifts (24h) across the fleet.`
+        );
         savingRef.current = false;
         return;
       }
-      if (op.shiftStartTime === 'Flexible' || !hasConfiguredShifts || (activeMachine as any)?.client?.shift_type === 'variable') {
+      if (
+        op.shiftStartTime === 'Flexible' ||
+        !hasConfiguredShifts ||
+        (activeMachine as any)?.client?.shift_type === 'variable'
+      ) {
         continue;
       }
       const opRanges = shiftToMinuteRanges(op.shiftStartTime, op.shiftEndTime);
@@ -1291,14 +1086,15 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           const otherMachCode = other.machine?.machine_id || 'another equipment';
           const opTimes = `${formatTo12Hour(op.shiftStartTime) || op.shiftStartTime} – ${formatTo12Hour(op.shiftEndTime) || op.shiftEndTime}`;
           const otherTimes = `${formatTo12Hour(other.shift_start_time) || other.shift_start_time} – ${formatTo12Hour(other.shift_end_time) || other.shift_end_time}`;
-          setSubmitError(`${op.operatorName}'s Shift ${op.shiftCode} (${opTimes}) collides with active shift on ${otherMachCode} (${otherTimes}). An operator cannot work overlapping shifts.`);
+          setSubmitError(
+            `${op.operatorName}'s Shift ${op.shiftCode} (${opTimes}) collides with active shift on ${otherMachCode} (${otherTimes}). An operator cannot work overlapping shifts.`
+          );
           savingRef.current = false;
           return;
         }
       }
     }
 
-    // Guard against assigning operators onto restricted machinery (Breakdown, Maintenance, Spare, Inactive, Decommissioned)
     if (machineRestriction && !isPastAssignment && machineOperators.length > 0) {
       triggerHaptic('error');
       setSubmitError(machineRestriction.message);
@@ -1307,13 +1103,9 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       return;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // ATOMIC SERVER VALIDATION & SAVE (Zero phantom success on DB rejection)
-    // ═══════════════════════════════════════════════════════════════════════
     const currentRosterSnapshot = [...machineOperators];
     const targetMachineSnapshot = { ...activeMachine };
     const selectedSupervisorsSnapshot = [...selectedSupervisorIds];
-
     setIsSavingRoster(true);
 
     try {
@@ -1325,7 +1117,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         shiftCode: isVariableClient ? null : opItem.shiftCode,
         shiftStartTime: isVariableClient ? '08:00:00' : to24HourTime(opItem.shiftStartTime),
         shiftEndTime: isVariableClient ? '16:00:00' : to24HourTime(opItem.shiftEndTime),
-        notes: isVariableClient ? 'Variable shift assignment' : 'Assigned via mobile personnel dialog',
+        notes: isVariableClient ? 'Variable shift assignment' : 'Assigned via operator drawer',
       }));
 
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('save_machine_roster_on_date_atomic', {
@@ -1353,9 +1145,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           'Date-based assignment is not available on this deployment yet. Please run the latest database migration.'
         );
       }
-      if (rpcErr) {
-        throw rpcErr;
-      }
+      if (rpcErr) throw rpcErr;
       if (rpcRes && typeof rpcRes === 'object' && (rpcRes as any).success === false) {
         const err = new Error((rpcRes as any).error || 'Failed to save machine roster') as Error & {
           code?: string;
@@ -1366,7 +1156,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         throw err;
       }
 
-      // Real-time broadcast for instant synchronization across all connected clients
       broadcastMobileAssignmentChanged({
         action: 'assigned',
         machineId: targetMachineSnapshot.id,
@@ -1374,7 +1163,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         shiftCode: currentRosterSnapshot[0]?.shiftCode || '',
       });
 
-      // Targeted cache invalidation with canonical matching query keys
       queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
       queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
       queryClient.invalidateQueries({ queryKey: ['machines'] });
@@ -1389,14 +1177,18 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       triggerHaptic('success');
       showToast(
         'success',
-        isTodayAssignment ? 'Assignment Saved' : isPastAssignment ? 'Past Roster Updated' : 'Roster Planned',
+        isTodayAssignment
+          ? 'Assignment Saved'
+          : isPastAssignment
+            ? 'Past Roster Updated'
+            : 'Roster Planned',
         isTodayAssignment
           ? 'Operator assignment saved for today.'
           : isPastAssignment
-          ? `Corrected the roster for ${assignmentDate}. Today's assignments are untouched.`
-          : `Operator assignment planned for ${assignmentDate}.`
+            ? `Corrected the roster for ${assignmentDate}. Today's assignments are untouched.`
+            : `Operator assignment planned for ${assignmentDate}.`
       );
-      if (onSuccess) onSuccess(currentRosterSnapshot, assignmentDate);
+      onSuccess?.(currentRosterSnapshot, assignmentDate);
       onClose();
     } catch (err: any) {
       if (err?.code === 'OPERATOR_OTHER_CLIENT_ASSIGNED' && !effectiveUnassignOtherClients) {
@@ -1408,7 +1200,12 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       }
       triggerHaptic('error');
       let msg = err?.message || 'Failed to save assignments to server.';
-      if (err?.code === 'P0002' || err?.code === 'OPERATOR_CAPACITY_EXCEEDED' || msg.includes('MAX_OPERATOR_SHIFTS_REACHED') || msg.includes('3 active shifts')) {
+      if (
+        err?.code === 'P0002' ||
+        err?.code === 'OPERATOR_CAPACITY_EXCEEDED' ||
+        msg.includes('MAX_OPERATOR_SHIFTS_REACHED') ||
+        msg.includes('3 active shifts')
+      ) {
         msg = 'Operator is already assigned to the maximum limit of 3 active shifts (24h) across the fleet.';
       } else if (err?.code === 'SHIFT_OVERLAP_CONFLICT' || msg.includes('OVERLAPPING_SHIFT_FOR_OPERATOR')) {
         msg = msg || 'Shift schedule conflicts with another active assignment for this operator.';
@@ -1421,12 +1218,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
     }
   };
 
-  // ── Virtualized dropdown lists ─────────────────────────────────────────────
-  // Rows were previously rendered with ScrollView + .map(): every match mounted at once and
-  // the whole panel re-rendered on each keystroke. The three panels are now windowed
-  // FlatLists; row styles are precomputed once per theme (never allocated per row) and the
-  // row height is measured from the first laid-out row because the design system scales
-  // <Text> with the accessibility type scale — a hardcoded pixel height would clip text.
+  // Virtualized dropdown layout measurement
   const [machineRowHeight, setMachineRowHeight] = useState(0);
   const [supervisorRowHeight, setSupervisorRowHeight] = useState(0);
 
@@ -1482,49 +1274,31 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         { backgroundColor: theme.colors.canvas, borderColor: '#0284c7' },
       ],
       supervisorName: { flexShrink: 1, color: theme.colors.ink },
-      radioIdle: [
-        styles.radioCircle,
-        { borderColor: theme.colors.hairline, backgroundColor: 'transparent' },
-      ],
-      radioSelected: [
-        styles.radioCircle,
-        { borderColor: '#0284c7', backgroundColor: '#0284c7' },
-      ],
-      operatorRow: [
-        styles.operatorCandidateItem,
-        { borderBottomColor: theme.colors.hairline },
-      ],
+      radioIdle: [styles.radioCircle, { borderColor: theme.colors.hairline, backgroundColor: 'transparent' }],
+      radioSelected: [styles.radioCircle, { borderColor: '#0284c7', backgroundColor: '#0284c7' }],
+      operatorRow: [styles.operatorCandidateItem, { borderBottomColor: theme.colors.hairline }],
       operatorName: { color: theme.colors.ink },
       emptyIcon: { opacity: 0.6 },
       emptyText: { color: theme.colors.mute },
       accentText: { color: '#0284c7' },
       clearSearchButton: { marginTop: 4, paddingVertical: 4, paddingHorizontal: 8 },
     };
-  }, [
-    isDark,
-    theme.colors.canvas,
-    theme.colors.hairline,
-    theme.colors.ink,
-    theme.colors.mute,
-  ]);
+  }, [isDark, theme.colors.canvas, theme.colors.hairline, theme.colors.ink, theme.colors.mute]);
 
-  // Per-operator counters are derived once per fleet change instead of scanning the
-  // assignment arrays inside every row render.
   const machineOperatorCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const assignment of machineOperators) {
-      counts.set(assignment.operatorId, (counts.get(assignment.operatorId) || 0) + 1);
-    }
+    for (const a of machineOperators) counts.set(a.operatorId, (counts.get(a.operatorId) || 0) + 1);
     return counts;
   }, [machineOperators]);
 
-  const fleetOperatorCounts = useMemo(() => {
+  const fleetOtherOperatorCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const assignment of fleetAssignments) {
-      counts.set(assignment.operator_id, (counts.get(assignment.operator_id) || 0) + 1);
+    for (const a of fleetAssignments) {
+      if (a.machine_id === selectedMachineId) continue;
+      counts.set(a.operator_id, (counts.get(a.operator_id) || 0) + 1);
     }
     return counts;
-  }, [fleetAssignments]);
+  }, [fleetAssignments, selectedMachineId]);
 
   const activeMachineId = activeMachine?.id;
 
@@ -1538,12 +1312,12 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         mStatus === 'inactive'
           ? ({ label: 'Inactive', variant: 'error' } as const)
           : mHealth === 'breakdown'
-          ? ({ label: 'Breakdown', variant: 'error' } as const)
-          : mHealth === 'under_maintenance' || mStatus === 'under_maintenance'
-          ? ({ label: 'Maintenance', variant: 'warning' } as const)
-          : mHealth === 'spare'
-          ? ({ label: 'Spare', variant: 'info' } as const)
-          : null;
+            ? ({ label: 'Breakdown', variant: 'error' } as const)
+            : mHealth === 'under_maintenance' || mStatus === 'under_maintenance'
+              ? ({ label: 'Maintenance', variant: 'warning' } as const)
+              : mHealth === 'spare'
+                ? ({ label: 'Spare', variant: 'info' } as const)
+                : null;
 
       return (
         <Pressable
@@ -1568,16 +1342,34 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
               >
                 {m.model || 'Equipment'}
               </Text>
-              <Badge variant="info" size="sm" label={m.machine_id} />
+              <Text variant="caption" style={{ color: theme.colors.mute }}>
+                ·
+              </Text>
+              <Text variant="caption" style={[dropdownStyles.machineSerial, { flexShrink: 1 }]} numberOfLines={1}>
+                {m.serial_number || '—'}
+              </Text>
               {itemStatusBadge && (
                 <Badge variant={itemStatusBadge.variant} size="sm" label={itemStatusBadge.label} />
               )}
             </View>
-            <Text variant="caption" style={dropdownStyles.machineSerial} numberOfLines={1}>
-              S/N: {m.serial_number || 'N/A'}
-            </Text>
+            <View
+              style={[
+                styles.machineIdChip,
+                {
+                  backgroundColor: theme.colors.hairlineSoft,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+            >
+              <Text
+                variant="micro"
+                weight="medium"
+                style={{ color: isDark ? 'rgba(212, 212, 212, 0.75)' : 'rgba(82, 82, 82, 0.8)' }}
+              >
+                {m.machine_id}
+              </Text>
+            </View>
           </View>
-
           {isSelected && (
             <View style={styles.checkIconWrap}>
               <Check size={13} color="#ffffff" />
@@ -1586,19 +1378,12 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         </Pressable>
       );
     },
-    [
-      activeMachineId,
-      activatedOverrideIds,
-      dropdownStyles,
-      handleMachineRowLayout,
-      setSubmitError,
-    ]
+    [activeMachineId, activatedOverrideIds, dropdownStyles, handleMachineRowLayout]
   );
 
   const renderSupervisorRow = useCallback<ListRenderItem<SupervisorItem>>(
     ({ item: staff, index }) => {
       const isSelected = selectedSupervisorIds.includes(staff.id);
-
       return (
         <Pressable
           variant="listRow"
@@ -1618,7 +1403,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
               )}
             </View>
           </View>
-
           <View style={isSelected ? dropdownStyles.radioSelected : dropdownStyles.radioIdle}>
             {isSelected && <Check size={12} color="#ffffff" />}
           </View>
@@ -1631,7 +1415,8 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
   const renderOperatorRow = useCallback<ListRenderItem<OperatorOptionItem>>(
     ({ item: op }) => {
       const alreadyOnMach = machineOperatorCounts.get(op.id) || 0;
-      const fleetCount = fleetOperatorCounts.get(op.id) || 0;
+      const otherFleetCount = fleetOtherOperatorCounts.get(op.id) || 0;
+      const totalAssignedCount = Math.min(alreadyOnMach + otherFleetCount, 3);
       const activeClientId = activeMachine?.client_id || null;
       const clientConflict = activeClientId
         ? findOperatorOtherClientConflicts({
@@ -1649,32 +1434,50 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           pressScale={PRESS.scale}
           onPress={() => handleAddOperator(op)}
           style={dropdownStyles.operatorRow}
+          accessibilityHint={
+            clientConflict
+              ? `Currently assigned to ${clientConflict.existingClientName}`
+              : totalAssignedCount > 0
+                ? `${totalAssignedCount}/3 active assignments`
+                : undefined
+          }
         >
           <View style={styles.operatorRowInner}>
             <View style={styles.candidateNameRow}>
-              <Text variant="label" style={dropdownStyles.operatorName} numberOfLines={1}>
+              <Text variant="label" style={[dropdownStyles.operatorName, { flexShrink: 1 }]} numberOfLines={1}>
                 {op.full_name}
               </Text>
               {Boolean(op.employee_id) && (
-                <Badge variant="outline" size="sm" label={op.employee_id || ''} />
+                <>
+                  <Text variant="caption" style={{ color: theme.colors.mute }}>
+                    ·
+                  </Text>
+                  <Text variant="caption" style={{ color: theme.colors.mute }}>
+                    {op.employee_id}
+                  </Text>
+                </>
               )}
-              {alreadyOnMach > 0 ? (
-                <Badge variant="info" size="sm" label={'Already on machine (' + alreadyOnMach + '/3)'} />
-              ) : clientConflict ? (
-                <Badge variant="warning" size="sm" label={'On ' + clientConflict.existingClientName} />
-              ) : fleetCount > 0 ? (
-                <Badge variant="warning" size="sm" label={fleetCount + '/3 Shifts'} />
-              ) : (
-                <Badge variant="success" size="sm" label="Available" />
+              {totalAssignedCount > 0 && (
+                <>
+                  <Text variant="caption" style={{ color: theme.colors.mute }}>
+                    ·
+                  </Text>
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{
+                      color:
+                        totalAssignedCount >= 3
+                          ? isDark ? '#fbbf24' : '#b45309'
+                          : theme.colors.mute,
+                    }}
+                  >
+                    {`${totalAssignedCount}/3`}
+                  </Text>
+                </>
               )}
             </View>
           </View>
-
-          <Badge
-            variant="info"
-            size="sm"
-            label={hasConfiguredShifts ? '+ Shift ' + nextAvailableShift.code : '+ Assign'}
-          />
         </Pressable>
       );
     },
@@ -1682,22 +1485,28 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
       activeMachine?.client_id,
       combinedClientRefs,
       dropdownStyles,
-      fleetOperatorCounts,
+      fleetOtherOperatorCounts,
       handleAddOperator,
-      hasConfiguredShifts,
+      isDark,
       machineOperatorCounts,
-      nextAvailableShift,
       selectedMachineId,
+      theme.colors.mute,
     ]
   );
 
   const renderMachineEmpty = useCallback(
-    () => (
+    () =>
+      isLoadingMachinesDropdown ? (
+        <View style={{ paddingVertical: 8, gap: 8 }}>
+          <Skeleton width="100%" height={44} borderRadius={8} />
+          <Skeleton width="100%" height={44} borderRadius={8} />
+        </View>
+      ) : (
       <View style={styles.dropdownEmptyRow}>
         <Search size={16} color={theme.colors.mute} style={dropdownStyles.emptyIcon} />
         <Text variant="caption" style={dropdownStyles.emptyText}>
           {machineSearchQuery
-            ? 'No equipment matching "' + machineSearchQuery + '"'
+            ? `No equipment matching "${machineSearchQuery}"`
             : 'No equipment available'}
         </Text>
         {Boolean(machineSearchQuery) && (
@@ -1711,22 +1520,23 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           </Pressable>
         )}
       </View>
-    ),
-    [
-      dropdownStyles,
-      machineSearchQuery,
-      setMachineSearchQuery,
-      theme.colors.mute,
-    ]
+      ),
+    [dropdownStyles, isLoadingMachinesDropdown, machineSearchQuery, theme.colors.mute]
   );
 
   const renderSupervisorEmpty = useCallback(
-    () => (
+    () =>
+      isLoadingSupervisors ? (
+        <View style={{ paddingVertical: 8, gap: 8 }}>
+          <Skeleton width="100%" height={40} borderRadius={8} />
+          <Skeleton width="100%" height={40} borderRadius={8} />
+        </View>
+      ) : (
       <View style={styles.dropdownEmptyRow}>
         <Search size={16} color={theme.colors.mute} style={dropdownStyles.emptyIcon} />
         <Text variant="caption" style={dropdownStyles.emptyText}>
           {supervisorSearchQuery
-            ? 'No supervisors matching "' + supervisorSearchQuery + '"'
+            ? `No supervisors matching "${supervisorSearchQuery}"`
             : 'No supervisors available'}
         </Text>
         {Boolean(supervisorSearchQuery) && (
@@ -1740,22 +1550,24 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           </Pressable>
         )}
       </View>
-    ),
-    [
-      dropdownStyles,
-      setSupervisorSearchQuery,
-      supervisorSearchQuery,
-      theme.colors.mute,
-    ]
+      ),
+    [dropdownStyles, isLoadingSupervisors, supervisorSearchQuery, theme.colors.mute]
   );
 
   const renderOperatorEmpty = useCallback(
-    () => (
+    () =>
+      isLoadingOperatorsDropdown ? (
+        <View style={{ paddingVertical: 8, gap: 8 }}>
+          <Skeleton width="100%" height={40} borderRadius={8} />
+          <Skeleton width="100%" height={40} borderRadius={8} />
+          <Skeleton width="100%" height={40} borderRadius={8} />
+        </View>
+      ) : (
       <View style={styles.dropdownEmptyRow}>
         <Search size={16} color={theme.colors.mute} style={dropdownStyles.emptyIcon} />
         <Text variant="caption" style={dropdownStyles.emptyText}>
           {operatorSearchQuery
-            ? 'No operators matching "' + operatorSearchQuery + '"'
+            ? `No operators matching "${operatorSearchQuery}"`
             : 'All operators currently assigned'}
         </Text>
         {Boolean(operatorSearchQuery) && (
@@ -1769,13 +1581,8 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
           </Pressable>
         )}
       </View>
-    ),
-    [
-      dropdownStyles,
-      operatorSearchQuery,
-      setOperatorSearchQuery,
-      theme.colors.mute,
-    ]
+      ),
+    [dropdownStyles, isLoadingOperatorsDropdown, operatorSearchQuery, theme.colors.mute]
   );
 
   const renderMachineFooter = useCallback(() => {
@@ -1792,7 +1599,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         </Text>
       </Pressable>
     );
-  }, [dropdownStyles.accentText, filteredMachines.length, setVisibleMachineLimit, visibleMachineLimit]);
+  }, [dropdownStyles.accentText, filteredMachines.length, visibleMachineLimit]);
 
   const renderSupervisorFooter = useCallback(() => {
     if (filteredSupervisors.length <= visibleSupervisorLimit) return null;
@@ -1808,12 +1615,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         </Text>
       </Pressable>
     );
-  }, [
-    dropdownStyles.accentText,
-    filteredSupervisors.length,
-    setVisibleSupervisorLimit,
-    visibleSupervisorLimit,
-  ]);
+  }, [dropdownStyles.accentText, filteredSupervisors.length, visibleSupervisorLimit]);
 
   const renderOperatorFooter = useCallback(() => {
     if (availableOperators.length <= visibleOperatorLimit) return null;
@@ -1829,122 +1631,72 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         </Text>
       </Pressable>
     );
-  }, [
-    availableOperators.length,
-    dropdownStyles.accentText,
-    setVisibleOperatorLimit,
-    visibleOperatorLimit,
-  ]);
+  }, [availableOperators.length, dropdownStyles.accentText, visibleOperatorLimit]);
 
-  return (
-    <AppModal
-      visible={visible}
-      onClose={onClose}
-      variant={isDesktop ? 'center' : 'bottom'}
-      panelStyle={
-        isDesktop
-          ? {
-              maxWidth: 580,
-              width: '100%',
-              alignSelf: 'center',
-              borderRadius: radiusNumeric.lg,
-              overflow: 'hidden',
-            }
-          : {
-              height: '88%',
-              maxHeight: '92%',
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              overflow: 'hidden',
-            }
-      }
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ width: '100%', flex: 1 }}
-      >
-        <View
+  const drawerTitle = targetUser
+    ? targetUser.role === 'operator'
+      ? 'Assign Machine Operator'
+      : 'Assign Machinery'
+    : hasConfiguredShifts
+      ? 'Assign Operator to Shift'
+      : 'Assign Operator to Machinery';
+
+  const drawerSubtitle = targetUser?.full_name
+    ? `${targetUser.full_name} • ${(targetUser.role || 'operator').toUpperCase()}`
+    : 'Configure equipment shifts and operators';
+
+  const drawerBody = (
+    <View style={[styles.drawerContainer, { backgroundColor: theme.colors.canvasElevated }]}>
+      {/* Pinned Header */}
+      <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
+        <View style={styles.headerTitleWrap}>
+          <Text variant="heading" weight="bold" style={{ color: theme.colors.ink }} numberOfLines={1}>
+            {drawerTitle}
+          </Text>
+          <Text
+            variant="caption"
+            style={[styles.headerSubtitle, { color: theme.colors.mute }]}
+            numberOfLines={1}
+          >
+            {drawerSubtitle}
+          </Text>
+        </View>
+
+        <Pressable
+          variant="iconButton"
+          haptic="tap"
+          hitSlopToMin48
+          onPress={onClose}
+          disabled={isSavingRoster}
           style={[
-            styles.drawerContainer,
+            styles.closeBtn,
             {
-              backgroundColor: theme.colors.canvasElevated,
-            },
-            isDesktop && {
-              borderRadius: radiusNumeric.lg,
-              borderWidth: 1,
+              backgroundColor: theme.colors.canvas,
               borderColor: theme.colors.hairline,
-              maxWidth: 580,
-              width: '100%',
-              alignSelf: 'center',
-              overflow: 'hidden',
             },
           ]}
+          accessibilityRole="button"
+          accessibilityLabel="Close drawer"
         >
-          {/* ═══════════════════════════════════════════════════════ */}
-          {/* HEADER (Clean & Compact)                                */}
-          {/* ═══════════════════════════════════════════════════════ */}
-          <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
-            <View style={styles.headerTitleWrap}>
-              <Text variant="heading" style={{ color: theme.colors.ink }}>
-                {targetUser
-                  ? targetUser.role === 'operator'
-                    ? 'Assign Machine Operator'
-                    : 'Assign Machinery'
-                  : hasConfiguredShifts
-                  ? 'Assign Operator to Shift'
-                  : 'Assign Operator to Machinery'}
-              </Text>
-              <Text
-                variant="caption"
-                style={[styles.headerSubtitle, { color: theme.colors.mute }]}
-                numberOfLines={1}
-              >
-                {targetUser?.full_name
-                  ? `${targetUser.full_name} • ${(targetUser.role || 'operator').toUpperCase()}`
-                  : 'Configure equipment shifts and operators'}
-              </Text>
-            </View>
+          <X size={15} color={theme.colors.body} />
+        </Pressable>
+      </View>
 
-            <Pressable
-              variant="iconButton"
-              haptic="tap"
-              hitSlopToMin48
-              onPress={onClose}
-              style={[
-                styles.closeBtn,
-                {
-                  backgroundColor: theme.colors.canvas,
-                  borderColor: theme.colors.hairline,
-                  borderWidth: 1,
-                },
-              ]}
-              accessibilityLabel="Close dialog"
-            >
-              <X size={16} color={theme.colors.mute} />
-            </Pressable>
-          </View>
-
-          {loadingData ? (
-            <ScrollView
-              style={styles.scrollArea}
-              contentContainerStyle={styles.scrollContent}
-            >
-              <AssignPersonnelModalSkeleton />
-            </ScrollView>
-          ) : (
-            /* The dialog body is a single virtualized item: FlatList supplies the list
-               context that keeps the three nested dropdown FlatLists windowing on Android
-               and avoids the nested-VirtualizedList dev warning a plain ScrollView causes. */
-            <FlatList
-              style={styles.scrollArea}
-              data={MODAL_BODY_SPACERS}
-              renderItem={renderModalBodySpacer}
-              keyExtractor={keyExtractorByItemId}
-              keyboardShouldPersistTaps="handled"
-              removeClippedSubviews={false}
-              ListHeaderComponent={
-                <View style={styles.scrollContent}>
-              {/* Error Alert */}
+      {/* Scrollable Body */}
+      {loadingData ? (
+        <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
+          <AssignOperatorDrawerSkeleton />
+        </ScrollView>
+      ) : (
+        <FlatList
+          style={styles.scrollArea}
+          data={MODAL_BODY_SPACERS}
+          renderItem={renderModalBodySpacer}
+          keyExtractor={keyExtractorByItemId}
+          keyboardShouldPersistTaps="handled"
+          removeClippedSubviews={false}
+          ListHeaderComponent={
+            <View style={styles.scrollContent}>
               {Boolean(submitError) && (
                 <View
                   style={[
@@ -1960,35 +1712,25 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                 </View>
               )}
 
-              {/* ═══════════════════════════════════════════════════════ */}
-              {/* SECTION 1: SELECT MACHINERY EQUIPMENT                   */}
-              {/* ═══════════════════════════════════════════════════════ */}
+              {/* SECTION 1: EQUIPMENT */}
               <View
                 style={[
                   styles.sectionCard,
-                  {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
-                  },
+                  { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
                 ]}
                 {...({ 'data-dropdown-container': 'true' } as any)}
               >
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionLabelWithIcon}>
                     <Truck size={13} color="#0284c7" />
-                    <Text variant="micro" style={{ color: theme.colors.mute }}>
+                    <Text variant="micro" weight="semibold" style={{ color: theme.colors.mute }}>
                       SELECT MACHINERY EQUIPMENT
                     </Text>
                     <Text variant="micro" style={{ color: '#ef4444' }}>*</Text>
                   </View>
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    label={`${machines.length} Total`}
-                  />
+                  <Badge variant="outline" size="sm" label={`${machineTotalCount} Total`} />
                 </View>
 
-                {/* Trigger Button */}
                 <Pressable
                   variant="card"
                   haptic="select"
@@ -2004,50 +1746,61 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   accessibilityRole="button"
                   accessibilityLabel="Select machine"
                 >
-                  <View style={styles.triggerValueRow}>
-                    <Badge
-                      variant="info"
-                      size="sm"
-                      label={activeMachine?.machine_id || 'M/C-0001'}
-                    />
-                    {activeMachine?.model && (
-                      <Text variant="body" style={{ color: theme.colors.ink, flexShrink: 1 }} numberOfLines={1}>
-                        {activeMachine.model}
+                  <View style={styles.triggerValueCol}>
+                    <View style={styles.machineItemTopRow}>
+                      {activeMachine?.model && (
+                        <Text variant="body" weight="semibold" style={{ color: theme.colors.ink, flexShrink: 1 }} numberOfLines={1}>
+                          {activeMachine.model}
+                        </Text>
+                      )}
+                      {activeMachine?.model && (
+                        <Text variant="caption" style={{ color: theme.colors.mute }}>
+                          ·
+                        </Text>
+                      )}
+                      <Text
+                        variant="caption"
+                        style={{ color: theme.colors.mute, flexShrink: 1 }}
+                        numberOfLines={1}
+                      >
+                        {activeMachine?.serial_number || '—'}
                       </Text>
-                    )}
-                    {machineRestriction && (
-                      <Badge
-                        variant={machineRestriction.badgeVariant}
-                        size="sm"
-                        label={machineRestriction.label}
-                      />
-                    )}
-                    <Text
-                      variant="caption"
-                      style={{ color: theme.colors.mute, flexShrink: 1 }}
-                      numberOfLines={1}
-                    >
-                      (S/N: {activeMachine?.serial_number || 'N/A'})
-                    </Text>
+                      {machineRestriction && (
+                        <Badge variant={machineRestriction.badgeVariant} size="sm" label={machineRestriction.label} />
+                      )}
+                    </View>
+                    {activeMachine?.machine_id ? (
+                      <View
+                        style={[
+                          styles.machineIdChip,
+                          {
+                            backgroundColor: theme.colors.hairlineSoft,
+                            borderColor: theme.colors.hairline,
+                          },
+                        ]}
+                      >
+                        <Text
+                          variant="micro"
+                          weight="medium"
+                          style={{ color: isDark ? 'rgba(212, 212, 212, 0.75)' : 'rgba(82, 82, 82, 0.8)' }}
+                        >
+                          {activeMachine.machine_id}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                   <ChevronDown
                     size={15}
                     color={isMachineDropdownOpen ? '#0284c7' : theme.colors.mute}
-                    style={{
-                      transform: [{ rotate: isMachineDropdownOpen ? '180deg' : '0deg' }],
-                    }}
+                    style={{ transform: [{ rotate: isMachineDropdownOpen ? '180deg' : '0deg' }] }}
                   />
                 </Pressable>
 
-                {/* Machinery Dropdown Inline Panel */}
                 {isMachineDropdownOpen && (
                   <View
                     style={[
                       styles.dropdownInlinePanel,
-                      {
-                        backgroundColor: theme.colors.canvasElevated,
-                        borderColor: theme.colors.hairline,
-                      },
+                      { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                     ]}
                   >
                     <SearchInput
@@ -2057,8 +1810,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       autoFocus
                       containerStyle={styles.searchBoxOverride}
                     />
-
-                    {/* Machine List — virtualized; row height measured once, then getItemLayout */}
                     <FlatList
                       style={[styles.dropdownListScroll, { maxHeight: maxDropdownListHeight }]}
                       contentContainerStyle={styles.dropdownListScrollContent}
@@ -2080,27 +1831,21 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                 )}
               </View>
 
-              {/* ═══════════════════════════════════════════════════════ */}
-              {/* SECTION 1b: ASSIGNMENT DATE (7 past days + today + tomorrow) */}
-              {/* ═══════════════════════════════════════════════════════ */}
+              {/* SECTION 2: ASSIGNMENT DATE */}
               <View
                 style={[
                   styles.sectionCard,
-                  {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
-                  },
+                  { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
                 ]}
               >
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionLabelWithIcon}>
-                    <Calendar size={13} color="#0284c7" />
-                    <Text variant="micro" style={{ color: theme.colors.mute }}>
+                    <Text variant="micro" weight="semibold" style={{ color: theme.colors.mute }}>
                       ASSIGNMENT DATE
                     </Text>
                     <Text variant="micro" style={{ color: '#ef4444' }}>*</Text>
                   </View>
-                  {isFuturePlan && (
+                  {!isTodayAssignment && (
                     <Pressable
                       variant="ghost"
                       haptic="tap"
@@ -2110,8 +1855,8 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       }}
                       style={{ paddingVertical: 4, paddingHorizontal: 8 }}
                     >
-                      <Text variant="caption" style={{ color: '#0284c7' }}>
-                        Back to today
+                      <Text variant="caption" weight="semibold" style={{ color: '#0284c7' }}>
+                        Today
                       </Text>
                     </Pressable>
                   )}
@@ -2130,19 +1875,11 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   maxDaysOld={ASSIGNMENT_DATE_WINDOW_PAST_DAYS}
                   allowFutureDays={ASSIGNMENT_DATE_WINDOW_FUTURE_DAYS}
                   showRelativeBadge
-                  disabled={savingRef.current}
+                  disabled={savingRef.current || isSavingRoster}
                 />
-
-                <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 6 }}>
-                  {isPastAssignment
-                    ? `Correcting the roster for ${assignmentDate}. Today's and tomorrow's assignments stay untouched.`
-                    : isFuturePlan
-                    ? `Planning tomorrow's roster (${assignmentDate}). Today's assignments stay untouched.`
-                    : 'Applies from today and carries forward until changed.'}
-                </Text>
               </View>
 
-              {/* Breakdown / Under Maintenance / Spare / Inactive Warning Banner */}
+              {/* MACHINE RESTRICTION BANNER */}
               {machineRestriction && !isPastAssignment && (
                 <View
                   style={[
@@ -2152,14 +1889,14 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                         machineRestriction.kind === 'under_maintenance'
                           ? isDark ? '#451a03' : '#fffbeb'
                           : machineRestriction.kind === 'spare'
-                          ? isDark ? '#083344' : '#ecfeff'
-                          : isDark ? '#450a0a' : '#fef2f2',
+                            ? isDark ? '#083344' : '#ecfeff'
+                            : isDark ? '#450a0a' : '#fef2f2',
                       borderColor:
                         machineRestriction.kind === 'under_maintenance'
                           ? isDark ? '#92400e' : '#fcd34d'
                           : machineRestriction.kind === 'spare'
-                          ? isDark ? '#155e75' : '#a5f3fc'
-                          : isDark ? '#991b1b' : '#fca5a5',
+                            ? isDark ? '#155e75' : '#a5f3fc'
+                            : isDark ? '#991b1b' : '#fca5a5',
                     },
                   ]}
                 >
@@ -2171,7 +1908,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                     <AlertTriangle size={16} color={isDark ? '#f87171' : '#dc2626'} style={{ marginTop: 2 }} />
                   )}
                   <View style={{ flex: 1, gap: 6 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                    <View style={styles.restrictionTitleRow}>
                       <Text
                         variant="label"
                         style={{
@@ -2179,18 +1916,14 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                             machineRestriction.kind === 'under_maintenance'
                               ? isDark ? '#fcd34d' : '#92400e'
                               : machineRestriction.kind === 'spare'
-                              ? isDark ? '#a5f3fc' : '#155e75'
-                              : isDark ? '#fca5a5' : '#991b1b',
+                                ? isDark ? '#a5f3fc' : '#155e75'
+                                : isDark ? '#fca5a5' : '#991b1b',
                           flexShrink: 1,
                         }}
                       >
                         {machineRestriction.title}
                       </Text>
-                      <Badge
-                        variant={machineRestriction.badgeVariant}
-                        size="sm"
-                        label={machineRestriction.label}
-                      />
+                      <Badge variant={machineRestriction.badgeVariant} size="sm" label={machineRestriction.label} />
                     </View>
                     <Text
                       variant="caption"
@@ -2199,8 +1932,8 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                           machineRestriction.kind === 'under_maintenance'
                             ? isDark ? '#fde68a' : '#b45309'
                             : machineRestriction.kind === 'spare'
-                            ? isDark ? '#cffafe' : '#0e7490'
-                            : isDark ? '#fecaca' : '#b91c1c',
+                              ? isDark ? '#cffafe' : '#0e7490'
+                              : isDark ? '#fecaca' : '#b91c1c',
                       }}
                     >
                       {machineRestriction.message}
@@ -2211,17 +1944,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                         haptic="select"
                         disabled={isActivatingMachine || isSavingRoster}
                         onPress={handleActivateCurrentMachine}
-                        style={{
-                          alignSelf: 'flex-start',
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                          minHeight: 36,
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 8,
-                          backgroundColor: '#0284c7',
-                        }}
+                        style={styles.activateBtn}
                       >
                         <CheckCircle2 size={14} color="#ffffff" />
                         <Text variant="caption" weight="semibold" style={{ color: '#ffffff' }}>
@@ -2233,36 +1956,26 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                 </View>
               )}
 
-              {/* ═══════════════════════════════════════════════════════ */}
-              {/* SECTION 2: ASSIGNED SUPERVISORS (Role = Supervisor Only) */}
-              {/* Shows only supervisor name and employee ID               */}
-              {/* ═══════════════════════════════════════════════════════ */}
+              {/* SECTION 3: ASSIGNED SUPERVISORS (Name & Employee ID only — zero PII) */}
               <View
                 style={[
                   styles.sectionCard,
-                  {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
-                  },
+                  { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
                 ]}
                 {...({ 'data-dropdown-container': 'true' } as any)}
               >
                 <View style={styles.sectionHeaderRow}>
-                  <Text variant="micro" style={{ color: theme.colors.mute }}>
+                  <Text variant="micro" weight="semibold" style={{ color: theme.colors.mute }}>
                     ASSIGNED SUPERVISORS
                   </Text>
-                  {!canEditSupervisor && (
-                    <Badge variant="outline" size="sm" label="Read Only" />
-                  )}
+                  {!canEditSupervisor && <Badge variant="outline" size="sm" label="Read Only" />}
                 </View>
 
                 {!canEditSupervisor && (
                   <View
                     style={[
                       styles.supervisorReadOnlyBanner,
-                      {
-                        backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#f3f4f6',
-                      },
+                      { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#f3f4f6' },
                     ]}
                   >
                     <Shield size={12} color={theme.colors.mute} />
@@ -2271,7 +1984,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                     </Text>
                   </View>
                 )}
-                {/* Supervisor Multi-Select Trigger */}
+
                 <Pressable
                   variant="card"
                   haptic="select"
@@ -2292,11 +2005,7 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   <View style={styles.supervisorChipsContainer}>
                     {selectedSupervisorIds.length === 0 ? (
                       <Text variant="caption" style={{ color: theme.colors.mute }}>
-                        {canEditSupervisor
-
-
-                          ? 'Search & assign supervisors...'
-                          : 'No supervisors assigned'}
+                        {canEditSupervisor ? 'Search & assign supervisors...' : 'No supervisors assigned'}
                       </Text>
                     ) : (
                       selectedSupervisorIds.map((sId) => {
@@ -2307,15 +2016,10 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                             key={sId}
                             style={[
                               styles.supervisorChip,
-                              {
-                                backgroundColor: theme.colors.canvas,
-                                borderColor: theme.colors.hairline,
-                              },
+                              { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
                             ]}
                           >
-                            <Text variant="label" style={{ color: theme.colors.ink }}>
-                              {name}
-                            </Text>
+                            <Text variant="label" style={{ color: theme.colors.ink }}>{name}</Text>
                             {Boolean(sup?.employee_id) && (
                               <Badge variant="outline" size="sm" label={sup?.employee_id || ''} />
                             )}
@@ -2353,18 +2057,14 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                           clearAllSupervisors();
                         }}
                       >
-                        <Text variant="caption" style={{ color: theme.colors.mute }}>
-                          Clear
-                        </Text>
+                        <Text variant="caption" style={{ color: theme.colors.mute }}>Clear</Text>
                       </Pressable>
                     )}
                     {canEditSupervisor ? (
                       <ChevronDown
                         size={15}
                         color={isSupervisorDropdownOpen ? '#0284c7' : theme.colors.mute}
-                        style={{
-                          transform: [{ rotate: isSupervisorDropdownOpen ? '180deg' : '0deg' }],
-                        }}
+                        style={{ transform: [{ rotate: isSupervisorDropdownOpen ? '180deg' : '0deg' }] }}
                       />
                     ) : (
                       <Lock size={13} color={theme.colors.mute} />
@@ -2372,15 +2072,11 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   </View>
                 </Pressable>
 
-                {/* Supervisor Inline Dropdown Panel (Only role = supervisor, name & employee_id) */}
                 {isSupervisorDropdownOpen && (
                   <View
                     style={[
                       styles.dropdownInlinePanel,
-                      {
-                        backgroundColor: theme.colors.canvasElevated,
-                        borderColor: theme.colors.hairline,
-                      },
+                      { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                     ]}
                   >
                     <SearchInput
@@ -2390,25 +2086,16 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       autoFocus
                       containerStyle={styles.searchBoxOverride}
                     />
-
-                    {/* Subheader: Selected Count + Deselect All */}
-                    <View
-                      style={[
-                        styles.supervisorSubHeader,
-                        { borderBottomColor: theme.colors.hairline },
-                      ]}
-                    >
+                    <View style={[styles.supervisorSubHeader, { borderBottomColor: theme.colors.hairline }]}>
                       <Text variant="caption" style={{ color: theme.colors.mute }}>
                         {selectedSupervisorIds.length} of {allSupervisors.length} selected
                       </Text>
-                      <Pressable variant="ghost" haptic="tap" hitSlopToMin48 onPress={deselectAllSupervisors}>
+                      <Pressable variant="ghost" haptic="tap" hitSlopToMin48 onPress={clearAllSupervisors}>
                         <Text variant="caption" style={{ color: '#0284c7' }}>
                           {selectedSupervisorIds.length > 0 ? 'Deselect All' : 'Select'}
                         </Text>
                       </Pressable>
                     </View>
-
-                    {/* Staff List with contained scrollbar padding — virtualized */}
                     <FlatList
                       style={[styles.dropdownListScroll, { maxHeight: maxDropdownListHeight }]}
                       contentContainerStyle={styles.dropdownListScrollContent}
@@ -2430,204 +2117,157 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                 )}
               </View>
 
-              {/* ═══════════════════════════════════════════════════════ */}
-              {/* SECTION 3: ASSIGNED OPERATORS (24H)                      */}
-              {/* Shows only operator name and employee ID                 */}
-              {/* ═══════════════════════════════════════════════════════ */}
+              {/* SECTION 4: ASSIGNED OPERATORS */}
               <View
                 style={[
                   styles.sectionCard,
-                  {
-                    backgroundColor: theme.colors.canvas,
-                    borderColor: theme.colors.hairline,
-                  },
+                  { backgroundColor: theme.colors.canvas, borderColor: theme.colors.hairline },
                 ]}
               >
                 <View style={styles.sectionHeaderRow}>
-                  <Text variant="micro" style={{ color: theme.colors.mute }}>
+                  <Text variant="micro" weight="semibold" style={{ color: theme.colors.mute }}>
                     {hasConfiguredShifts
-                      ? (!isTodayAssignment
-                        ? `ASSIGNED OPERATORS · ${assignmentDate}`
-                        : 'ASSIGNED OPERATORS (24H)')
-                      : 'ASSIGNED EQUIPMENT OPERATORS'}
+                      ? isTodayAssignment
+                        ? 'ASSIGNED OPERATORS (24H)'
+                        : `ASSIGNED OPERATORS · ${assignmentDate}`
+                      : isTodayAssignment
+                        ? 'ASSIGNED EQUIPMENT OPERATORS'
+                        : `ASSIGNED EQUIPMENT OPERATORS · ${assignmentDate}`}
                   </Text>
                   <Badge
                     variant={machineOperators.length > 0 ? 'success' : 'outline'}
                     size="sm"
                     label={
                       hasConfiguredShifts
-                        ? `${machineOperators.length}/3 Shifts Assigned`
-                        : `${machineOperators.length} Assigned`
+                        ? `${machineOperators.length}/3 Shifts`
+                        : `${machineOperators.length}/3 Assigned`
                     }
                   />
                 </View>
 
-                {/* Operator Cards List */}
                 <View style={styles.operatorsListContainer}>
-                  {machineOperators.length === 0 ? (
+                  {isLoadingRoster ? (
+                    <View style={{ gap: 8 }}>
+                      <Skeleton width="100%" height={56} borderRadius={radiusNumeric.md} />
+                    </View>
+                  ) : machineOperators.length === 0 ? (
                     <View
                       style={[
                         styles.emptyOperatorsWell,
-                        {
-                          backgroundColor: theme.colors.canvasElevated,
-                          borderColor: theme.colors.hairline,
-                        },
+                        { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                       ]}
                     >
                       <Users size={22} color={theme.colors.mute} style={{ opacity: 0.6 }} />
-                      <Text variant="label" style={{ color: theme.colors.ink, marginTop: 4 }}>
-                        {!isTodayAssignment ? 'No Operators Assigned on this Date' : 'No Operators Assigned'}
+                      <Text variant="label" weight="semibold" style={{ color: theme.colors.ink, marginTop: 4 }}>
+                        {isPastAssignment
+                          ? 'No Operators Assigned on that Date'
+                          : isFuturePlan
+                            ? 'No Operators Planned for Tomorrow'
+                            : 'No Operators Assigned to this Machine'}
                       </Text>
                       <Text variant="caption" style={{ color: theme.colors.mute, textAlign: 'center' }}>
                         {hasConfiguredShifts
-                          ? 'Assign operators below to designate 24h equipment coverage.'
-                          : 'Assign operators below to assign to this machinery.'}
+                          ? 'Tap below to assign a shift operator.'
+                          : 'Tap below to assign an operator.'}
                       </Text>
                     </View>
                   ) : (
-                    machineOperators.map((item, idx) => {
-                      return (
-                        <View
-                          key={`${item.operatorId}-${item.shiftCode}-${idx}`}
-                          style={[
-                            styles.operatorCard,
-                            {
-                              backgroundColor: theme.colors.canvasElevated,
-                              borderColor: theme.colors.hairline,
-                            },
-                          ]}
-                        >
-                          {/* Card Top Row: Number badge, Name, Employee ID, Shift badge, Trash button */}
-                          <View style={styles.operatorCardHeader}>
-                            <View style={styles.operatorCardLeftInfo}>
-                              {/* Amber index badge */}
-                              <View
-                                style={[
-                                  styles.operatorIndexCircle,
-                                  {
-                                    backgroundColor: isDark ? '#451a03' : '#fef3c7',
-                                  },
-                                ]}
-                              >
-                                <Text variant="caption" style={{ color: '#d97706' }}>
-                                  {idx + 1}
-                                </Text>
-                              </View>
-
-                              {/* Monochromatic Initials Avatar Token */}
-                              <View
-                                style={{
-                                  width: 28,
-                                  height: 28,
-                                  borderRadius: 14,
-                                  backgroundColor: isDark ? '#ffffff' : '#171717',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  marginRight: 4,
-                                }}
-                              >
-                                <Text
-                                  variant="micro"
-                                  weight="bold"
-                                  style={{ color: isDark ? '#171717' : '#ffffff' }}
-                                >
-                                  {getUserInitials(item.operatorName)}
-                                </Text>
-                              </View>
-
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <View style={styles.operatorNameAndBadgeRow}>
-                                  <Text
-                                    variant="label"
-                                    style={{ color: theme.colors.ink, flexShrink: 1 }}
-                                    numberOfLines={1}
-                                  >
-                                    {item.operatorName}
-                                  </Text>
-                                  {hasConfiguredShifts && (
-                                    <Badge
-                                      variant="info"
-                                      size="sm"
-                                      label={`SHIFT ${item.shiftCode}`}
-                                    />
-                                  )}
-                                </View>
-
-                                {/* Employee ID and Shift Timings (duplicate shift name omitted when badge shown) */}
-                                {(Boolean(item.employeeId) || (hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime))) && (
-                                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                                    {Boolean(item.employeeId) && (
-                                      <Text
-                                        variant="caption"
-                                        style={{ color: theme.colors.mute }}
-                                        numberOfLines={1}
-                                      >
-                                        {item.employeeId}
-                                      </Text>
-                                    )}
-                                    {hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime) && (
-                                      <Text
-                                        variant="caption"
-                                        style={{ color: theme.colors.ink }}
-                                        numberOfLines={1}
-                                      >
-                                        {item.employeeId ? '• ' : ''}{item.shiftStartTime} – {item.shiftEndTime}
-                                      </Text>
-                                    )}
-                                  </View>
-                                )}
-                              </View>
-                            </View>
-
-                            {/* Trash Relieve Button */}
-                            <Pressable
-                              variant="iconButton"
-                              haptic="tap"
-                              hitSlopToMin48
-                              onPress={() => handleRemoveOperator(idx)}
-                              style={styles.trashBtn}
-                              accessibilityLabel={`Remove ${item.operatorName}`}
-                            >
-                              <Trash2 size={16} color="#ef4444" />
-                            </Pressable>
-                          </View>
-
-                          {/* Shift Selection Section - Only for fixed shift clients with configured shifts */}
-                          {hasConfiguredShifts && (
+                    machineOperators.map((item, idx) => (
+                      <View
+                        key={`${item.operatorId}-${item.shiftCode}-${idx}`}
+                        style={[
+                          styles.operatorCard,
+                          { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
+                        ]}
+                      >
+                        <View style={styles.operatorCardHeader}>
+                          <View style={styles.operatorCardLeftInfo}>
                             <View
                               style={[
-                                styles.shiftSelectorSection,
-                                { borderTopColor: theme.colors.hairline },
+                                styles.avatarCircle,
+                                { backgroundColor: isDark ? '#ffffff' : '#171717' },
                               ]}
                             >
-                              <View style={styles.shiftSelectorLabelRow}>
-                                <Clock size={11} color="#0284c7" />
-                                <Text variant="micro" style={{ color: theme.colors.mute }}>
-                                  SELECT ASSIGNED SHIFT:
-                                </Text>
-                              </View>
-
-                              {/* Shift Cards Grow & Shrink Selector */}
-                              <ShiftCardSelector
-                                shiftCodes={clientShifts}
-                                selectedCode={item.shiftCode}
-                                onSelect={(sc) =>
-                                  handleChangeOperatorShift(idx, {
-                                    ...sc,
-                                    start_time: sc.start_time || '06:00 AM',
-                                    end_time: sc.end_time || '02:00 PM',
-                                  })
-                                }
-                              />
+                              <Text
+                                variant="micro"
+                                weight="bold"
+                                style={{ color: isDark ? '#171717' : '#ffffff' }}
+                              >
+                                {getUserInitials(item.operatorName)}
+                              </Text>
                             </View>
-                          )}
+
+                            <View style={styles.flexMinWidthZero}>
+                              <View style={styles.operatorNameAndBadgeRow}>
+                                <Text
+                                  variant="label"
+                                  weight="semibold"
+                                  style={{ color: theme.colors.ink, flexShrink: 1 }}
+                                  numberOfLines={1}
+                                >
+                                  {item.operatorName}
+                                </Text>
+                                {hasConfiguredShifts && (
+                                  <Badge variant="info" size="sm" label={`SHIFT ${item.shiftCode}`} />
+                                )}
+                              </View>
+                              {(Boolean(item.employeeId) ||
+                                (hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime))) && (
+                                <View style={styles.operatorMetaRow}>
+                                  {Boolean(item.employeeId) && (
+                                    <Text variant="caption" style={{ color: theme.colors.mute }} numberOfLines={1}>
+                                      {item.employeeId}
+                                    </Text>
+                                  )}
+                                  {hasConfiguredShifts && Boolean(item.shiftStartTime && item.shiftEndTime) && (
+                                    <Text variant="caption" style={{ color: theme.colors.ink }} numberOfLines={1}>
+                                      {item.employeeId ? '• ' : ''}
+                                      {item.shiftStartTime} – {item.shiftEndTime}
+                                    </Text>
+                                  )}
+                                </View>
+                              )}
+                            </View>
+                          </View>
+
+                          <Pressable
+                            variant="iconButton"
+                            haptic="tap"
+                            hitSlopToMin48
+                            onPress={() => handleRemoveOperator(idx)}
+                            style={styles.trashBtn}
+                            accessibilityLabel={`Remove ${item.operatorName}`}
+                          >
+                            <Trash2 size={16} color="#ef4444" />
+                          </Pressable>
                         </View>
-                      );
-                    })
+
+                        {hasConfiguredShifts && (
+                          <View style={[styles.shiftSelectorSection, { borderTopColor: theme.colors.hairline }]}>
+                            <View style={styles.shiftSelectorLabelRow}>
+                              <Clock size={11} color="#0284c7" />
+                              <Text variant="micro" style={{ color: theme.colors.mute }}>
+                                SELECT ASSIGNED SHIFT:
+                              </Text>
+                            </View>
+                            <ShiftCardSelector
+                              shiftCodes={clientShifts}
+                              selectedCode={item.shiftCode}
+                              onSelect={(sc) =>
+                                handleChangeOperatorShift(idx, {
+                                  ...sc,
+                                  start_time: sc.start_time || '06:00 AM',
+                                  end_time: sc.end_time || '02:00 PM',
+                                })
+                              }
+                            />
+                          </View>
+                        )}
+                      </View>
+                    ))
                   )}
                 </View>
 
-                {/* + Assign Operator Accordion / Search */}
                 {machineOperators.length < 3 ? (
                   <View style={styles.addOperatorSection}>
                     <Pressable
@@ -2637,42 +2277,30 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                       onPress={toggleAddOperator}
                       style={[
                         styles.addOperatorAccordionTrigger,
-                        {
-                          backgroundColor: theme.colors.canvasElevated,
-                          borderColor: theme.colors.hairline,
-                        },
+                        { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                       ]}
                       accessibilityRole="button"
                     >
                       <View style={styles.addOperatorTriggerLeft}>
                         <Plus size={14} color="#0284c7" />
-                        <Text
-                          variant="label"
-                          style={{ color: theme.colors.ink, flexShrink: 1 }}
-                        >
+                        <Text variant="label" weight="medium" style={{ color: theme.colors.ink, flexShrink: 1 }}>
                           {hasConfiguredShifts
-                            ? `Assign Operator (${machineOperators.length}/3) — Next Shift: ${nextAvailableShift.code}`
-                            : `Assign Operator (${machineOperators.length}/3)`}
+                            ? 'Assign Operator to Shift'
+                            : 'Assign Operator to Machinery'}
                         </Text>
                       </View>
                       <ChevronDown
                         size={14}
                         color={theme.colors.mute}
-                        style={{
-                          transform: [{ rotate: isAddOperatorOpen ? '180deg' : '0deg' }],
-                        }}
+                        style={{ transform: [{ rotate: isAddOperatorOpen ? '180deg' : '0deg' }] }}
                       />
                     </Pressable>
 
-                    {/* Expandable Operator Search & List */}
                     {isAddOperatorOpen && (
                       <View
                         style={[
                           styles.addOperatorExpandedPanel,
-                          {
-                            backgroundColor: theme.colors.canvasElevated,
-                            borderColor: theme.colors.hairline,
-                          },
+                          { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
                         ]}
                       >
                         <SearchInput
@@ -2682,8 +2310,6 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                           autoFocus
                           containerStyle={styles.searchBoxOverride}
                         />
-
-                        {/* Operators List with contained scrollbar padding — virtualized */}
                         <FlatList
                           style={[styles.addOperatorListScroll, { maxHeight: maxDropdownListHeight }]}
                           contentContainerStyle={styles.addOperatorListScrollContent}
@@ -2715,57 +2341,78 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
                   >
                     <Check size={14} color="#10b981" />
                     <Text variant="caption" style={{ color: '#10b981' }}>
-                      Full shift coverage roster (3/3 shifts assigned).
+                      Full coverage roster (3/3 assigned).
                     </Text>
                   </View>
                 )}
               </View>
-                </View>
-              }
-            />
-          )}
+            </View>
+          }
+        />
+      )}
 
-          {/* ═══════════════════════════════════════════════════════ */}
-          {/* FOOTER ACTIONS                                          */}
-          {/* ═══════════════════════════════════════════════════════ */}
-          <View style={[styles.footer, { borderTopColor: theme.colors.hairline, paddingBottom: Math.max(14, insets.bottom) }]}>
-            <Pressable
-              variant="outline"
-              haptic="tap"
-              onPress={onClose}
-              style={[
-                styles.cancelBtn,
-                {
-                  backgroundColor: theme.colors.canvas,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-            >
-              <Text variant="label" style={{ color: theme.colors.ink }}>
-                Cancel
-              </Text>
-            </Pressable>
+      {/* Sticky Footer */}
+      <View
+        style={[
+          styles.footer,
+          {
+            borderTopColor: theme.colors.hairline,
+            backgroundColor: theme.colors.canvas,
+            paddingBottom: Math.max(12, isSideDrawer ? insets.bottom : 12),
+          },
+        ]}
+      >
+        <Pressable
+          variant="outline"
+          haptic="tap"
+          onPress={onClose}
+          disabled={isSavingRoster}
+          style={[
+            styles.cancelBtn,
+            { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+        >
+          <Text variant="label" weight="semibold" style={{ color: theme.colors.ink }}>
+            Cancel
+          </Text>
+        </Pressable>
 
-            <Pressable
-              variant="primary"
-              haptic="none"
-              onPress={() => handleSaveAssignments()}
-              disabled={!activeMachine?.id || isSavingRoster || isActivatingMachine}
-              style={[
-                styles.saveAssignmentsBtn,
-                {
-                  backgroundColor: !activeMachine?.id || isSavingRoster || isActivatingMachine ? '#94a3b8' : '#0284c7',
-                },
-              ]}
-            >
-              <Text variant="label" style={{ color: '#ffffff' }}>
-                {isSavingRoster ? 'Saving...' : 'Save Assignments'}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+        <Pressable
+          variant="primary"
+          haptic="none"
+          onPress={() => handleSaveAssignments()}
+          disabled={!activeMachine?.id || isSavingRoster || isActivatingMachine}
+          style={[
+            styles.saveAssignmentsBtn,
+            {
+              backgroundColor:
+                !activeMachine?.id || isSavingRoster || isActivatingMachine ? '#94a3b8' : '#0284c7',
+            },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isTodayAssignment ? 'Save Shift Roster' : `Save Roster for ${assignmentDate}`
+          }
+        >
+          <Text variant="label" weight="semibold" style={{ color: '#ffffff' }}>
+            {isSavingRoster
+              ? 'Saving Roster...'
+              : isTodayAssignment
+                ? 'Save Shift Roster'
+                : `Save Roster for ${assignmentDate}`}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 
+  const isConflictDialogOpen = Boolean(pendingCandidateConflict || pendingSaveConflict);
+
+  const conflictDialogs = (
+    <>
+      {/* Conflict Confirmation Dialogs */}
       <ConfirmDialog
         visible={Boolean(pendingCandidateConflict)}
         onClose={() => setPendingCandidateConflict(null)}
@@ -2785,7 +2432,10 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         title="Reassign Operator From Current Client?"
         message={
           pendingCandidateConflict
-            ? formatOperatorClientConflictMessage(pendingCandidateConflict.conflict, activeMachine?.client?.company_name || null)
+            ? formatOperatorClientConflictMessage(
+                pendingCandidateConflict.conflict,
+                activeMachine?.client?.company_name || null
+              )
             : ''
         }
         confirmText="Proceed & Unassign"
@@ -2814,26 +2464,71 @@ const MobileAssignPersonnelModalBase: React.FC<MobileAssignPersonnelModalProps> 
         variant="warning"
         isLoading={isSavingRoster}
       />
-    </AppModal>
+    </>
+  );
+
+  // Reuse canonical Drawer on tablet/desktop (>= 640px) and canonical Sheet on mobile (< 640px)
+  if (isSideDrawer) {
+    return (
+      <>
+        <Drawer
+          visible={visible}
+          suspended={isConflictDialogOpen}
+          onClose={onClose}
+          persistent={isSavingRoster}
+          maxPixelWidth={520}
+          widthRatio={0.92}
+          testID="assign-operator-drawer"
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.flexOne}
+          >
+            {drawerBody}
+          </KeyboardAvoidingView>
+        </Drawer>
+        {conflictDialogs}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Sheet
+        visible={visible}
+        suspended={isConflictDialogOpen}
+        onClose={onClose}
+        persistent={isSavingRoster}
+        maxHeightRatio={0.92}
+        style={styles.sheetPanelOverride}
+        testID="assign-operator-drawer"
+      >
+        {drawerBody}
+      </Sheet>
+      {conflictDialogs}
+    </>
   );
 };
 
-/**
- * Memoized: this modal stays mounted while closed (so the shared Sheet keeps its exit
- * animation) — memo prevents the ~2.6k-line tree from re-rendering on every
- * Operations parent render.
- */
-export const MobileAssignPersonnelModal = React.memo(MobileAssignPersonnelModalBase);
+export const AssignOperatorDrawer = React.memo(AssignOperatorDrawerBase);
+AssignOperatorDrawer.displayName = 'AssignOperatorDrawer';
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
+  flexMinWidthZero: {
+    flex: 1,
+    minWidth: 0,
+  },
+  sheetPanelOverride: {
+    height: '90%',
+  },
   drawerContainer: {
     width: '100%',
     flex: 1,
-    display: 'flex',
     flexDirection: 'column',
   },
-
-  /* Header */
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2853,21 +2548,18 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  /* Scroll Area */
   scrollArea: {
     flex: 1,
   },
   scrollContent: {
     padding: spacingNumeric.md,
-    gap: spacingNumeric.md,
-    paddingBottom: 28,
+    gap: spacingNumeric.sm + 2,
+    paddingBottom: 24,
   },
-
-  /* Error Banner */
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -2880,8 +2572,6 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     flex: 1,
   },
-
-  /* Section Card */
   sectionCard: {
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
@@ -2899,26 +2589,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-
-  /* Triggers */
   selectTriggerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 44,
+    minHeight: 44,
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
     paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  triggerValueRow: {
+  triggerValueCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+    paddingRight: 8,
+  },
+  machineItemLeftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flex: 1,
     minWidth: 0,
   },
-
-  /* Supervisor Multi-Select Trigger */
+  machineIdChip: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 1.5,
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
   supervisorTriggerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2941,7 +2643,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 8,
-    paddingVertical: 3.5,
+    paddingVertical: 4,
     borderRadius: radiusNumeric.sm,
     borderWidth: 1,
   },
@@ -2963,8 +2665,6 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     marginBottom: 8,
   },
-
-  /* Anchored Popover Menus */
   dropdownInlinePanel: {
     marginTop: 10,
     borderRadius: radiusNumeric.lg,
@@ -3003,19 +2703,11 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     alignItems: 'center',
   },
-
-  /* Shared dropdown row content wrappers */
-  flexMinWidthZero: {
-    flex: 1,
-    minWidth: 0,
-  },
   operatorRowInner: {
     flex: 1,
     minWidth: 0,
     paddingRight: 8,
   },
-
-  /* Machine Items inside Popover */
   machineDropdownItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3030,10 +2722,9 @@ const styles = StyleSheet.create({
   machineItemTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
+    minWidth: 0,
   },
-
-  /* Supervisor Items inside Popover */
   supervisorSubHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3066,8 +2757,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 10,
   },
-
-  /* Section 3: Operator Roster */
   operatorsListContainer: {
     gap: 10,
   },
@@ -3075,12 +2764,10 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
     borderStyle: 'dashed',
-    padding: 24,
+    padding: 20,
     alignItems: 'center',
     gap: 4,
   },
-
-  /* Operator Card */
   operatorCard: {
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
@@ -3098,25 +2785,30 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  operatorIndexCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
+  avatarCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 1,
   },
   operatorNameAndBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexWrap: 'wrap',
+  },
+  operatorMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 2,
   },
   trashBtn: {
     padding: 4,
     marginLeft: 6,
   },
-
-  /* Shift Selection inside Operator Card */
   shiftSelectorSection: {
     marginTop: 10,
     paddingTop: 8,
@@ -3128,8 +2820,6 @@ const styles = StyleSheet.create({
     gap: 5,
     marginBottom: 6,
   },
-
-  /* Add Operator Accordion */
   addOperatorSection: {
     marginTop: 10,
   },
@@ -3137,7 +2827,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 42,
+    minHeight: 44,
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
     borderStyle: 'dashed',
@@ -3183,15 +2873,14 @@ const styles = StyleSheet.create({
   candidateNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
+    gap: 5,
+    minWidth: 0,
   },
   showMoreRow: {
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
   fullCoverageBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3208,21 +2897,36 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 10,
     borderWidth: 1,
-    marginBottom: 4,
   },
-
-  /* Footer */
+  restrictionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  activateBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#0284c7',
+  },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: spacingNumeric.md,
-    paddingVertical: 12,
+    paddingTop: 12,
     borderTopWidth: 1,
   },
   cancelBtn: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
     alignItems: 'center',
@@ -3230,21 +2934,9 @@ const styles = StyleSheet.create({
   },
   saveAssignmentsBtn: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
     borderRadius: radiusNumeric.md,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
-      },
-      default: {
-        shadowColor: '#0284c7',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
-        elevation: 3,
-      },
-    }),
   },
 });

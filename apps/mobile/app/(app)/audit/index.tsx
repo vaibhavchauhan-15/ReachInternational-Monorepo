@@ -279,6 +279,7 @@ export default function AuditIndexScreen() {
           }}
           options={tabOptions}
           size="sm"
+          fullWidth={false}
         />
       </ScrollView>
 

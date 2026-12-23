@@ -173,7 +173,7 @@ try {
   const userDetailModalPath = path.join(__dirname, 'components', 'users', 'UserDetailModal.tsx');
   const assignMachineModalPath = path.join(__dirname, 'components', 'users', 'AssignMachineModal.tsx');
   const assignSupervisorModalPath = path.join(__dirname, 'components', 'users', 'AssignSupervisorModal.tsx');
-  const assignPersonnelModalPath = path.join(__dirname, 'components', 'operations', 'MobileAssignPersonnelModal.tsx');
+  const assignPersonnelModalPath = path.join(__dirname, 'components', 'assignments', 'AssignOperatorDrawer.tsx');
   const deleteConfirmDialogPath = path.join(__dirname, 'components', 'users', 'DeleteUserConfirmDialog.tsx');
   const sheetPath = path.join(__dirname, 'components', 'ui', 'overlay', 'Sheet.tsx');
 
@@ -197,11 +197,11 @@ try {
   assert(usersContent.includes("normalizedRole === 'admin' && targetUser.role === 'super_admin'"), 'users.tsx prevents admin from modifying super_admin');
 
   // Assignment Invariants
-  assert(assignMachineContent.includes('MobileAssignPersonnelModal'), 'AssignMachineModal integrates canonical MobileAssignPersonnelModal');
-  assert(assignPersonnelContent.includes('savingRef = useRef(false);'), 'MobileAssignPersonnelModal implements synchronous savingRef mutex');
-  assert(assignPersonnelContent.includes('maximum limit of 3 active shifts (24h) across the fleet'), 'MobileAssignPersonnelModal enforces 3 active shifts fleet cap per operator');
-  assert(assignPersonnelContent.includes('duplicateShifts.length > 0'), 'MobileAssignPersonnelModal enforces distinct shifts per machine');
-  assert(assignPersonnelContent.includes('doRangesOverlap(opRanges, otherRanges)'), 'MobileAssignPersonnelModal validates multi-machine disjoint shift intervals');
+  assert(assignMachineContent.includes('AssignOperatorDrawer'), 'AssignMachineModal integrates canonical AssignOperatorDrawer');
+  assert(assignPersonnelContent.includes('savingRef = useRef(false);'), 'AssignOperatorDrawer implements synchronous savingRef mutex');
+  assert(assignPersonnelContent.includes('maximum limit of 3 active shifts (24h) across the fleet'), 'AssignOperatorDrawer enforces 3 active shifts fleet cap per operator');
+  assert(assignPersonnelContent.includes('duplicateShifts.length > 0'), 'AssignOperatorDrawer enforces distinct shifts per machine');
+  assert(assignPersonnelContent.includes('doRangesOverlap(opRanges, otherRanges)'), 'AssignOperatorDrawer validates multi-machine disjoint shift intervals');
   assert(assignSupervisorContent.includes('savingRef = React.useRef(false)'), 'AssignSupervisorModal implements synchronous savingRef mutex');
   assert(assignSupervisorContent.includes('s.id !== user.id') && assignSupervisorContent.includes('selectedId === user.id'), 'AssignSupervisorModal prevents self-supervisor assignment');
 
@@ -783,28 +783,79 @@ assert(
 
 const parsedAppJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'app.json'), 'utf8'));
 const gradleSrc = fs.readFileSync(path.join(__dirname, 'android', 'app', 'build.gradle'), 'utf8');
+const stringsXmlSrc = fs.readFileSync(
+  path.join(__dirname, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'),
+  'utf8'
+);
+const androidManifestSrc = fs.readFileSync(
+  path.join(__dirname, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+  'utf8'
+);
 const playNotesTxt = fs.readFileSync(path.join(__dirname, 'store-assets', 'release-notes-en-US.txt'), 'utf8');
+const listingJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'store-assets', 'listing-details.json'), 'utf8'));
 const manifestSrc = fs.readFileSync(path.join(__dirname, 'lib', 'whats-new', 'releaseManifest.ts'), 'utf8');
 const webNextConfigSrc = fs.readFileSync(path.resolve(__dirname, '..', 'web', 'next.config.ts'), 'utf8');
 
 assert(
-  parsedAppJson.expo?.version === '1.6.0' &&
-    parsedAppJson.expo?.runtimeVersion === '1.6.0' &&
+  parsedAppJson.expo?.version === '1.6.1' &&
+    parsedAppJson.expo?.runtimeVersion === '1.6.1' &&
     Boolean(parsedAppJson.expo?.ios?.infoPlist?.NSCameraUsageDescription) &&
-    Boolean(parsedAppJson.expo?.ios?.associatedDomains?.length),
-  'app.json synchronizes v1.6.0 version/runtimeVersion, iOS usage strings, and associatedDomains'
+    Array.isArray(parsedAppJson.expo?.ios?.associatedDomains) &&
+    parsedAppJson.expo.ios.associatedDomains.includes('applinks:dashboard-reachinternational.vercel.app') &&
+    !JSON.stringify(parsedAppJson.expo?.ios?.associatedDomains || []).includes('reachinternational.co.in') &&
+    Array.isArray(parsedAppJson.expo?.android?.intentFilters) &&
+    JSON.stringify(parsedAppJson.expo.android.intentFilters).includes('dashboard-reachinternational.vercel.app') &&
+    !JSON.stringify(parsedAppJson.expo.android.intentFilters).includes('reachinternational.co.in') &&
+    parsedAppJson.expo?.android?.blockedPermissions?.includes('android.permission.RECORD_AUDIO'),
+  'app.json synchronizes v1.6.1 version/runtimeVersion, RECORD_AUDIO block, iOS usage strings, and Vercel-only deep links'
 );
 assert(
-  gradleSrc.includes('versionCode 30') && gradleSrc.includes('versionName "1.6.0"'),
-  'android/app/build.gradle synchronizes versionName "1.6.0" and versionCode 30'
+  gradleSrc.includes('versionCode 31') &&
+    gradleSrc.includes('versionName "1.6.1"') &&
+    stringsXmlSrc.includes('>1.6.1</string>'),
+  'android/app/build.gradle and strings.xml synchronize versionName "1.6.1", versionCode 31, and expo_runtime_version 1.6.1'
 );
 assert(
-  playNotesTxt.length > 0 && playNotesTxt.length <= 500,
-  'store-assets/release-notes-en-US.txt stays within Google Play 500-character limit'
+  androidManifestSrc.includes('android.permission.RECORD_AUDIO" tools:node="remove"') &&
+    androidManifestSrc.includes('expo.modules.updates.ENABLED" android:value="true"') &&
+    androidManifestSrc.includes('expo.modules.updates.EXPO_UPDATE_URL" android:value="https://u.expo.dev/') &&
+    androidManifestSrc.includes('expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"') &&
+    androidManifestSrc.includes('android:host="dashboard-reachinternational.vercel.app"') &&
+    !androidManifestSrc.includes('reachinternational.co.in'),
+  'AndroidManifest.xml strips RECORD_AUDIO, enables EAS OTA updates, and binds App Links exclusively to dashboard-reachinternational.vercel.app'
 );
 assert(
-  manifestSrc.includes("'v1.6.0-native-release'") && manifestSrc.includes('versionCode: 30'),
-  'releaseManifest.ts declares detailed in-app v1.6.0-native-release notes (versionCode 30)'
+  playNotesTxt.length > 0 &&
+    playNotesTxt.length <= 500 &&
+    typeof listingJson.shortDescription === 'string' &&
+    listingJson.shortDescription.length > 0 &&
+    listingJson.shortDescription.length <= 80 &&
+    listingJson.contactWebsite === 'https://dashboard-reachinternational.vercel.app' &&
+    listingJson.privacyPolicyUrl === 'https://dashboard-reachinternational.vercel.app/privacy' &&
+    listingJson.accountDeletionUrl === 'https://dashboard-reachinternational.vercel.app/delete-account' &&
+    listingJson.termsOfServiceUrl === 'https://dashboard-reachinternational.vercel.app/terms' &&
+    listingJson.versionName === '1.6.1' &&
+    listingJson.versionCode === 31,
+  'store-assets release-notes-en-US.txt (<=500) and listing-details.json (Vercel URLs, shortDescription <=80, v1.6.1 build 31) stay within Play Store limits'
+);
+const webviewConfigSrc = fs.readFileSync(path.join(__dirname, 'shell', 'webview-config.ts'), 'utf8');
+const mobileBrandSrc = fs.readFileSync(path.join(__dirname, 'lib', 'brand.ts'), 'utf8');
+const mobileEnvSrc = fs.readFileSync(path.join(__dirname, 'lib', 'env.ts'), 'utf8');
+const linkPreviewSrc = fs.readFileSync(path.join(__dirname, 'components', 'ui', 'SharedLinkPreviewCard.tsx'), 'utf8');
+assert(
+  webviewConfigSrc.includes('"dashboard-reachinternational.vercel.app"') &&
+    !webviewConfigSrc.includes('reachinternational.co.in') &&
+    mobileBrandSrc.includes('https://dashboard-reachinternational.vercel.app') &&
+    !mobileEnvSrc.includes('reachinternational.co.in') &&
+    linkPreviewSrc.includes('dashboard-reachinternational.vercel.app') &&
+    !linkPreviewSrc.includes('reachinternational.co.in'),
+  'Native shell webview-config, lib/brand, lib/env, and SharedLinkPreviewCard exclude reachinternational.co.in website links in favor of dashboard-reachinternational.vercel.app'
+);
+assert(
+  manifestSrc.includes("'v1.6.1-native-release'") &&
+    manifestSrc.includes('versionCode: 31') &&
+    manifestSrc.includes("'v1.6.0-native-release'"),
+  'releaseManifest.ts declares detailed in-app v1.6.1-native-release notes (versionCode 31) while preserving v1.6.0 history'
 );
 assert(
   webNextConfigSrc.includes('/.well-known/apple-app-site-association') &&

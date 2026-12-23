@@ -27,7 +27,7 @@ import {
   getPaginatedUsersAction,
   exportUsersFilteredAction,
 } from "@/app/actions/users";
-import { DEFAULT_SEARCH_DEBOUNCE_MS, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
+import { DEFAULT_SEARCH_DEBOUNCE_MS, isAbortError, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
 import { getSupervisorsAction } from "@/app/actions/auth";
 
 import type { UserListAggregates, FilterOption } from "./users-helpers";
@@ -591,12 +591,10 @@ export function UsersPageClient({
             }
           }
         } catch (err: unknown) {
-          const isAbort =
-            controller.signal.aborted ||
-            (err instanceof Error && err.name === "AbortError");
-          if (!isAbort && seqId === searchSeqRef.current) {
+          if (!isAbortError(err, controller.signal) && seqId === searchSeqRef.current) {
             console.error("[Search] Server query error:", err);
             setIsSearchLoading(false);
+            toast("error", "Search failed", "Could not search the user directory. Please try again.");
           }
         }
       }, DEFAULT_SEARCH_DEBOUNCE_MS);
@@ -685,6 +683,7 @@ export function UsersPageClient({
     setLoading({ type: "edit", id: userId });
 
     const prevUsers = usersList;
+    const prevMobile = mobileUsersList;
     const prevSearch = searchResults;
     const userUpdater = (u: User) =>
       u.id === userId
@@ -709,6 +708,7 @@ export function UsersPageClient({
         : u;
 
     setUsersList((prev) => prev.map(userUpdater));
+    setMobileUsersList((prev) => prev.map(userUpdater));
     setSearchResults((prev) => (prev ? prev.map(userUpdater) : null));
 
     try {
@@ -716,6 +716,7 @@ export function UsersPageClient({
       setLoading(null);
       if (result.error) {
         setUsersList(prevUsers);
+        setMobileUsersList(prevMobile);
         setSearchResults(prevSearch);
         toast("error", result.error);
       } else {
@@ -726,6 +727,7 @@ export function UsersPageClient({
     } catch (err: any) {
       setLoading(null);
       setUsersList(prevUsers);
+      setMobileUsersList(prevMobile);
       setSearchResults(prevSearch);
       toast("error", err?.message || "Failed to update user.");
     }
@@ -778,6 +780,9 @@ export function UsersPageClient({
         setUsersList((prev) =>
           prev.map((u) => (u.id === userId ? { ...u, status: newStatus as any } : u))
         );
+        setMobileUsersList((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, status: newStatus as any } : u))
+        );
         setSearchResults((prev) =>
           prev ? prev.map((u) => (u.id === userId ? { ...u, status: newStatus as any } : u)) : null
         );
@@ -797,8 +802,10 @@ export function UsersPageClient({
   const handleRoleChange = useCallback(
     async (userId: string, newRole: UserRole) => {
       const prevUsers = usersList;
+      const prevMobile = mobileUsersList;
       const prevSearch = searchResults;
       setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+      setMobileUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
       setSearchResults((prev) =>
         prev ? prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)) : null
       );
@@ -809,6 +816,7 @@ export function UsersPageClient({
         setLoading(null);
         if (result.error) {
           setUsersList(prevUsers);
+          setMobileUsersList(prevMobile);
           setSearchResults(prevSearch);
           toast("error", result.error);
         } else {
@@ -818,22 +826,37 @@ export function UsersPageClient({
       } catch (err: any) {
         setLoading(null);
         setUsersList(prevUsers);
+        setMobileUsersList(prevMobile);
         setSearchResults(prevSearch);
         toast("error", err?.message || "Failed to update role.");
       }
     },
-    [usersList, searchResults, router, toast]
+    [usersList, mobileUsersList, searchResults, router, toast]
   );
 
   const handleSupervisorChange = useCallback(
     async (userId: string, supervisorIds: string[] | string | null) => {
       const prevUsers = usersList;
+      const prevMobile = mobileUsersList;
       const prevSearch = searchResults;
       const primaryId = Array.isArray(supervisorIds) ? supervisorIds[0] ?? null : supervisorIds;
-      setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, supervisor_id: primaryId } : u)));
-      setSearchResults((prev) =>
-        prev ? prev.map((u) => (u.id === userId ? { ...u, supervisor_id: primaryId } : u)) : null
-      );
+      const matchedSup = primaryId
+        ? availableSupervisors.find((s) => s.value === primaryId)
+        : undefined;
+      const supObj = matchedSup ? { id: matchedSup.value, full_name: matchedSup.label } : null;
+      const patchSupervisor = (u: User) =>
+        u.id === userId
+          ? {
+              ...u,
+              supervisor_id: primaryId,
+              supervisor_ids: primaryId ? [primaryId] : [],
+              supervisor: supObj,
+              supervisors: supObj ? [supObj] : [],
+            }
+          : u;
+      setUsersList((prev) => prev.map(patchSupervisor));
+      setMobileUsersList((prev) => prev.map(patchSupervisor));
+      setSearchResults((prev) => (prev ? prev.map(patchSupervisor) : null));
       setLoading({ type: "supervisor", id: userId });
 
       try {
@@ -841,6 +864,7 @@ export function UsersPageClient({
         setLoading(null);
         if (result.error) {
           setUsersList(prevUsers);
+          setMobileUsersList(prevMobile);
           setSearchResults(prevSearch);
           toast("error", result.error);
         } else {
@@ -850,11 +874,12 @@ export function UsersPageClient({
       } catch (err: any) {
         setLoading(null);
         setUsersList(prevUsers);
+        setMobileUsersList(prevMobile);
         setSearchResults(prevSearch);
         toast("error", err?.message || "Failed to update supervisor.");
       }
     },
-    [usersList, searchResults, router, toast]
+    [usersList, mobileUsersList, searchResults, availableSupervisors, router, toast]
   );
 
   const handleDeleteUser = useCallback(
@@ -868,6 +893,7 @@ export function UsersPageClient({
           toast("error", result.error);
         } else {
           setUsersList((prev) => prev.filter((u) => u.id !== user.id));
+          setMobileUsersList((prev) => prev.filter((u) => u.id !== user.id));
           setSearchResults((prev) => (prev ? prev.filter((u) => u.id !== user.id) : null));
           setSelectedUserIds((prev) => prev.filter((id) => id !== user.id));
           setUserToDelete(null);
@@ -921,10 +947,12 @@ export function UsersPageClient({
   const handleBulkDeleteConfirm = useCallback(async () => {
     if (selectedUserIds.length === 0) return;
     const prevUsers = usersList;
+    const prevMobile = mobileUsersList;
     const prevSearch = searchResults;
     const deletedCount = selectedUserIds.length;
 
     setUsersList((prev) => prev.filter((u) => !selectedUserIds.includes(u.id)));
+    setMobileUsersList((prev) => prev.filter((u) => !selectedUserIds.includes(u.id)));
     setSearchResults((prev) => (prev ? prev.filter((u) => !selectedUserIds.includes(u.id)) : null));
     setIsBulkDeleting(true);
 
@@ -934,6 +962,7 @@ export function UsersPageClient({
       setShowBulkDeleteModal(false);
       if (result.error) {
         setUsersList(prevUsers);
+        setMobileUsersList(prevMobile);
         setSearchResults(prevSearch);
         toast("error", result.error);
       } else {
@@ -945,10 +974,11 @@ export function UsersPageClient({
       setIsBulkDeleting(false);
       setShowBulkDeleteModal(false);
       setUsersList(prevUsers);
+      setMobileUsersList(prevMobile);
       setSearchResults(prevSearch);
       toast("error", err?.message || "Failed to delete selected users.");
     }
-  }, [selectedUserIds, usersList, searchResults, router, toast]);
+  }, [selectedUserIds, usersList, mobileUsersList, searchResults, router, toast]);
 
   // Export Implementations (Excel, CSV, PDF with 12 clean unified columns)
   const handleExportCurrentPage = useCallback(
@@ -1024,7 +1054,13 @@ export function UsersPageClient({
     async (format: "xlsx" | "csv" | "pdf") => {
       if (selectedUserIds.length === 0) return;
       try {
-        const selectedUsers = usersList.filter((u) => selectedUserIds.includes(u.id));
+        const poolMap = new Map<string, User>();
+        for (const u of [...usersList, ...mobileUsersList, ...(searchResults ?? []), ...seenUsersPool]) {
+          if (!poolMap.has(u.id)) poolMap.set(u.id, u);
+        }
+        const selectedUsers = selectedUserIds
+          .map((id) => poolMap.get(id))
+          .filter((u): u is User => Boolean(u));
         const { exportUsersToExcel, exportUsersToCSV, exportUsersToPDF } = await import("@/lib/utils/users-export");
         if (format === "xlsx") {
           exportUsersToExcel(selectedUsers, "Users-Selected", "Selected Users");
@@ -1038,7 +1074,7 @@ export function UsersPageClient({
         toast("error", err?.message || "Failed to export selected users.");
       }
     },
-    [selectedUserIds, usersList, toast]
+    [selectedUserIds, usersList, mobileUsersList, searchResults, seenUsersPool, toast]
   );
 
   useEffect(() => {
@@ -1182,6 +1218,15 @@ export function UsersPageClient({
     });
   }, [router]);
 
+  const findUserById = useCallback(
+    (userId: string) =>
+      searchResults?.find((x) => x.id === userId) ??
+      mobileUsersList.find((x) => x.id === userId) ??
+      usersList.find((x) => x.id === userId) ??
+      seenUsersPool.find((x) => x.id === userId),
+    [searchResults, mobileUsersList, usersList, seenUsersPool]
+  );
+
   return (
     <div className="flex flex-col gap-6 pb-28 md:pb-6">
       {/* 1. Header with Export Menu & KPI Cards */}
@@ -1296,20 +1341,17 @@ export function UsersPageClient({
         onLongPressSelect={handleLongPressSelect}
         onEditUser={(u) => setShowEditModal(u)}
         onResetPassword={(userId) => {
-          const source = searchResults ?? usersList;
-          const u = source.find((x: User) => x.id === userId);
+          const u = findUserById(userId);
           if (u) handleResetPassword(u);
         }}
         onToggleStatus={(userId) => {
-          const source = searchResults ?? usersList;
-          const u = source.find((x: User) => x.id === userId);
+          const u = findUserById(userId);
           if (u) setUserToToggleStatus(u);
         }}
         onRoleChange={handleRoleChange}
         onSupervisorChange={handleSupervisorChange}
         onDeleteUser={(userId) => {
-          const source = searchResults ?? usersList;
-          const u = source.find((x: User) => x.id === userId);
+          const u = findUserById(userId);
           if (u) setUserToDelete(u);
         }}
         supervisors={supervisorOptions}
@@ -1399,14 +1441,14 @@ export function UsersPageClient({
             transition={{ type: "spring", stiffness: 450, damping: 30 }}
             className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[96%] sm:w-auto sm:min-w-[430px] max-w-xl bg-[var(--color-ink)] text-white dark:bg-[#1a1a1a] dark:text-neutral-100 rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.35)] border border-neutral-700/60 p-1.5 px-2 flex items-center gap-1.5 backdrop-blur-md"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="flex items-center justify-center h-6 min-w-6 px-1.5 rounded-full bg-white/20 text-[11px] font-bold text-white tabular-nums">
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+              <span className="flex items-center justify-center h-7 min-w-7 px-1.5 rounded-full bg-white/20 text-[11px] font-bold text-white tabular-nums shrink-0">
                 {selectedUserIds.length}
               </span>
               <button
                 type="button"
                 onClick={handleSelectAllFiltered}
-                className="text-[11px] font-semibold text-neutral-200 hover:text-white whitespace-nowrap cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-neutral-200 hover:text-white hover:bg-white/10 whitespace-nowrap cursor-pointer touch-manipulation transition-colors flex items-center"
                 title={allFilteredSelected ? "Clear current selection" : "Select every user in this view"}
               >
                 {allFilteredSelected ? "Deselect" : "Select All"}
@@ -1414,7 +1456,7 @@ export function UsersPageClient({
               <button
                 type="button"
                 onClick={handleClearSelection}
-                className="text-[11px] text-neutral-400 hover:text-white underline cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-[11px] text-neutral-300 hover:text-white hover:bg-white/10 underline cursor-pointer whitespace-nowrap touch-manipulation transition-colors flex items-center"
               >
                 Clear
               </button>
@@ -1424,33 +1466,33 @@ export function UsersPageClient({
               <button
                 type="button"
                 onClick={() => handleExportSelected("xlsx")}
-                className="h-8 px-1.5 sm:px-3 rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+                className="h-11 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 sm:px-3 rounded-lg sm:rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation"
                 title="Export selected users to Excel (.xlsx)"
                 aria-label="Export selected users to Excel"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+                <FileSpreadsheet className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-emerald-400" />
                 <span className="hidden sm:inline">Excel</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleExportSelected("csv")}
-                className="h-8 px-2 sm:px-3 rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+                className="h-11 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 sm:px-3 rounded-lg sm:rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation"
                 title="Export selected users to CSV (.csv)"
                 aria-label="Export selected users to CSV"
               >
-                <Download className="h-3.5 w-3.5 text-sky-400" />
+                <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-sky-400" />
                 <span className="hidden sm:inline">CSV</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleExportSelected("pdf")}
-                className="h-8 px-2 sm:px-3 rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+                className="h-11 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 sm:px-3 rounded-lg sm:rounded-sm text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation"
                 title="Export selected users to PDF (.pdf)"
                 aria-label="Export selected users to PDF"
               >
-                <FileText className="h-3.5 w-3.5 text-rose-400" />
+                <FileText className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-rose-400" />
                 <span className="hidden sm:inline">PDF</span>
               </button>
 
@@ -1458,11 +1500,11 @@ export function UsersPageClient({
                 type="button"
                 onClick={() => setShowBulkDeleteModal(true)}
                 disabled={isBulkDeleting}
-                className="h-8 px-2 rounded-sm text-[11px] sm:text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50"
+                className="h-11 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 rounded-lg sm:rounded-sm text-[11px] sm:text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation disabled:opacity-50"
                 aria-label={`Delete ${selectedUserIds.length} selected users`}
               >
                 <AnimatedTrash2 size={14} />
-                <span>Delete</span>
+                <span className="hidden xs:inline sm:inline">Delete</span>
               </button>
             </div>
           </motion.div>

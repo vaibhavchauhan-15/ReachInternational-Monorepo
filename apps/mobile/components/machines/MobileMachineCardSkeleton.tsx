@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Skeleton, useTheme } from '../ui';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 
@@ -44,7 +44,7 @@ export const MobileMachineCardSkeleton: React.FC<MobileMachineCardSkeletonProps>
           />
         </View>
 
-        {/* Badges Column: Active & Rented Pills */}
+        {/* Badges Column: Active & Rented Pills + 3-dot trigger */}
         <View style={styles.badgeWrap}>
           <Skeleton
             width={64}
@@ -57,6 +57,13 @@ export const MobileMachineCardSkeleton: React.FC<MobileMachineCardSkeletonProps>
             width={64}
             height={22}
             borderRadius={9999}
+            animate={animate}
+            style={styles.noMargin}
+          />
+          <Skeleton
+            width={32}
+            height={32}
+            borderRadius={radiusNumeric.md}
             animate={animate}
             style={styles.noMargin}
           />
@@ -159,25 +166,6 @@ export const MobileMachineCardSkeleton: React.FC<MobileMachineCardSkeletonProps>
             />
           </View>
         </View>
-      </View>
-
-      {/* Card Action Footer: Left History squircle & Right Details pill */}
-      <View style={[styles.cardFooter, { borderTopColor: theme.colors.hairline }]}>
-        <Skeleton
-          width={36}
-          height={36}
-          borderRadius={radiusNumeric.md}
-          animate={animate}
-          style={styles.noMargin}
-        />
-
-        <Skeleton
-          width={84}
-          height={36}
-          borderRadius={radiusNumeric.pill}
-          animate={animate}
-          style={styles.noMargin}
-        />
       </View>
     </View>
   );

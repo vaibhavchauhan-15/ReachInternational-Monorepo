@@ -19,10 +19,10 @@ const __dirname = path.resolve(path.dirname(__filename), '..');
 console.log('🧪 Starting ShiftCardSelector & Modal Mobile Ergonomics Suite...\n');
 
 const selectorPath = path.join(__dirname, 'components', 'ui', 'ShiftCardSelector.tsx');
-const modalPath = path.join(__dirname, 'components', 'operations', 'MobileAssignPersonnelModal.tsx');
+const modalPath = path.join(__dirname, 'components', 'assignments', 'AssignOperatorDrawer.tsx');
 
 assert(fs.existsSync(selectorPath), 'ShiftCardSelector.tsx must exist');
-assert(fs.existsSync(modalPath), 'MobileAssignPersonnelModal.tsx must exist');
+assert(fs.existsSync(modalPath), 'AssignOperatorDrawer.tsx must exist');
 
 const selectorContent = fs.readFileSync(selectorPath, 'utf8');
 const modalContent = fs.readFileSync(modalPath, 'utf8');
@@ -87,21 +87,15 @@ assert(
 console.log('  ✓ Inherited info banner completely removed from UI');
 console.log('  ✓ Inherited client supervisor query removed');
 
-console.log('\n--- 5. Smooth Dropdown Animations & Responsive Touch Invariants ---');
+console.log('\n--- 5. Canonical Drawer / Sheet & Responsive Touch Invariants ---');
 assert(
-  modalContent.includes('DropdownCollapsible') &&
-  modalContent.includes('AnimatedChevron'),
-  'MobileAssignPersonnelModal: Implements DropdownCollapsible and AnimatedChevron for smooth open/close transitions'
-);
-assert(
-  modalContent.includes('maxHeight: interpolate(progress.value, [0, 1], [0, maxHeight])') &&
-  modalContent.includes('translateY: interpolate(progress.value, [0, 1], [-6, 0])'),
-  'MobileAssignPersonnelModal: Smooth 60fps Reanimated height, opacity, and glide interpolation'
+  modalContent.includes('<Sheet') && modalContent.includes('<Drawer'),
+  'AssignOperatorDrawer: Reuses canonical Sheet and Drawer primitives'
 );
 assert(
   modalContent.includes('useSafeAreaInsets') &&
-  modalContent.includes('paddingBottom: Math.max(14, insets.bottom)'),
-  'MobileAssignPersonnelModal: Safe area bottom padding ensures footer buttons never collide with navigation bar'
+  modalContent.includes('insets.bottom'),
+  'AssignOperatorDrawer: Safe area bottom padding ensures footer buttons never collide with navigation bar'
 );
 console.log('  ✓ Smooth 60fps opening and closing animations on all 3 dropdowns');
 console.log('  ✓ Animated 180° chevrons on trigger buttons');

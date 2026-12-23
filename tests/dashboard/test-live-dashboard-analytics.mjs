@@ -193,6 +193,13 @@ if (supabaseUrl && serviceKey) {
     assert.equal(bt.month.auditSeverity, undefined);
     assert.ok(Array.isArray(bt.month.fleetStatus));
     assert.ok(Array.isArray(bt.month.topClients));
+    for (const tf of ["1d", "week", "month", "year"]) {
+      assert.equal(
+        bt[tf].topClients.length,
+        data.totalClients,
+        `Expected super_admin ${tf}.topClients to include all ${data.totalClients} active clients`
+      );
+    }
     assert.ok(Array.isArray(bt.month.roleDistribution));
     assert.ok(Array.isArray(bt.month.auditCategories));
     assert.ok(Array.isArray(bt.month.approvalsBreakdown));
@@ -217,6 +224,13 @@ if (supabaseUrl && serviceKey) {
     assert.equal(bt.year.dailyTrend.length, 12);
     assert.equal(bt.month.shiftDurationHistogram.length, 5);
     assert.ok(bt.month.fleetStatus.length >= 1);
+    for (const tf of ["1d", "week", "month", "year"]) {
+      assert.equal(
+        bt[tf].topClients.length,
+        data.totalClients,
+        `Expected admin ${tf}.topClients to include all ${data.totalClients} active clients`
+      );
+    }
     assert.ok(Array.isArray(bt.month.approvalsBreakdown));
     assert.equal(typeof bt.month.summary.approvalsTotal, "number");
   });
@@ -234,6 +248,13 @@ if (supabaseUrl && serviceKey) {
     assert.equal(bt.month.meterAgeHistogram.length, 5);
     assert.equal(bt.month.shiftDurationHistogram.length, 5);
     assert.equal(bt.year.dailyTrend.length, 12);
+    for (const tf of ["1d", "week", "month", "year"]) {
+      assert.equal(
+        bt[tf].topClients.length,
+        data.totalClients,
+        `Expected manager ${tf}.topClients to include all ${data.totalClients} active clients`
+      );
+    }
     assert.equal(typeof bt.month.summary.highWearMachines, "number");
     assert.equal(typeof bt.month.summary.overtimeHours, "number");
   });

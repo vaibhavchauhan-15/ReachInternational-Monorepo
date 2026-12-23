@@ -355,7 +355,11 @@ export const TimeInput: React.FC<TimeInputProps> = ({
   const periodPillReady = useRef(false);
 
   const periodPadding = 3;
-  const periodSegmentW = periodTrackW > periodPadding * 2 ? (periodTrackW - periodPadding * 2) / 2 : 0;
+  const periodBorder = 1;
+  const periodSegmentW =
+    periodTrackW > (periodPadding + periodBorder) * 2
+      ? (periodTrackW - (periodPadding + periodBorder) * 2) / 2
+      : 0;
 
   useEffect(() => {
     if (periodSegmentW <= 0) return;
@@ -699,9 +703,6 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.12,
         shadowRadius: 2,
-      },
-      android: {
-        elevation: 1,
       },
       web: {
         boxShadow: '0 1px 2px rgba(0, 0, 0, 0.10)',

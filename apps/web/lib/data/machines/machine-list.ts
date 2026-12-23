@@ -4,7 +4,7 @@ import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/dal";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
-import { buildSmartSearchTokenClauses } from "@reachinternational/utils";
+import { buildSmartSearchTokenClauses, chunkIds } from "@reachinternational/utils";
 import type { Machine } from "@/lib/types/database";
 
 export interface MachineListParams {
@@ -90,18 +90,27 @@ async function hydrateMachinesPersonnel(machines: any[], supabase: any): Promise
     if (m.current_operator_id) allUserIds.add(m.current_operator_id);
   });
 
-  const usersRes =
-    allUserIds.size > 0
-      ? await supabase
+  const usersMap = new Map<string, any>();
+  if (allUserIds.size > 0) {
+    const batches = chunkIds(Array.from(allUserIds));
+    const batchResults = await Promise.all(
+      batches.map((idBatch) =>
+        supabase
           .from("users")
           .select("id, full_name, phone, email, shift_start_time, shift_end_time, role")
-          .in("id", Array.from(allUserIds))
-      : { data: [] };
-
-  const usersMap = new Map<string, any>();
-  (usersRes.data || []).forEach((u: any) => {
-    usersMap.set(u.id, u);
-  });
+          .in("id", idBatch)
+      )
+    );
+    for (const res of batchResults) {
+      if (res.error) {
+        console.error("[hydrateMachinesPersonnel] Error hydrating personnel:", res.error.message || res.error);
+        throw new Error(`Failed to hydrate machine personnel: ${res.error.message || "Database error"}`);
+      }
+      (res.data || []).forEach((u: any) => {
+        usersMap.set(u.id, u);
+      });
+    }
+  }
 
   return machines.map((m) => {
     const supIds =

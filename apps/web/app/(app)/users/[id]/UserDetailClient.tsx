@@ -48,12 +48,18 @@ import {
   AnimatedPlus,
 } from "@/components/ui/animated-icons";
 import { Breadcrumb, Button, EmptyState, useToast, ConfirmationDialog } from "@/components/ui";
+import { useRegisterPageActions } from "@/components/layout/PageActionContext";
+import { haptics } from "@/lib/haptics";
 import { isRouteAllowedForRole } from "@reachinternational/permissions";
 import { DocumentViewerModal, type ViewerDocument } from "@/components/documents/DocumentViewerModal";
 import { UserEditModal } from "../UserEditModal";
 import { PasswordResetModal } from "../PasswordResetModal";
 import { MobileMachineCard } from "@/components/machines";
-import { AssignPersonnelModal } from "@/components/machines/AssignPersonnelModal";
+import { AssignMachineToOperatorDialog } from "@/components/assignments/AssignMachineToOperatorDialog";
+import {
+  AssignSupervisorToOperatorDialog,
+  type SupervisorCandidateOption,
+} from "@/components/assignments";
 import {
   formatDate,
   formatTimeAgo,
@@ -108,7 +114,7 @@ export interface UserDetailClientProps {
   auditLogs: UserAuditItem[];
   documents: UserDocument[];
   documentTypes: DocumentType[];
-  supervisors?: Array<{ value: string; label: string; description?: string }>;
+  supervisors?: SupervisorCandidateOption[];
   operators?: SupervisedOperatorItem[];
 }
 
@@ -302,7 +308,7 @@ function DetailRow({
             onClick={onCopy}
             aria-label={`Copy ${label}`}
             title={`Copy ${label}`}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[var(--color-link)]/40 cursor-pointer"
+            className="inline-flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[var(--color-link)]/40 cursor-pointer"
           >
             {copied ? (
               <AnimatedCheck size={11} className="text-emerald-500" />
@@ -507,6 +513,7 @@ export function UserDetailClient({
   const [confirmToggleOpen, setConfirmToggleOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isAssignSupervisorModalOpen, setIsAssignSupervisorModalOpen] = useState(false);
   const [resetPasswordResult, setResetPasswordResult] = useState<{ userName: string; temporaryPassword: string } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
@@ -531,6 +538,138 @@ export function UserDetailClient({
       )}`
     : "";
 
+  const canAssignEquipmentUser = canManage && user.role === "operator";
+  const canAssignSupervisorUser = canManage && user.role === "operator" && user.id !== currentUser.id;
+
+  // Register contextual actions for MobilePageHeader 3-dot menu
+  useRegisterPageActions(
+    useMemo(
+      () => ({
+        customActions: [
+          ...(canManage
+            ? [
+                {
+                  id: "user-edit-profile",
+                  label: "Edit Profile",
+                  icon: <AnimatedEdit size={16} className="text-sky-500 shrink-0" />,
+                  run: () => setIsEditModalOpen(true),
+                },
+              ]
+            : []),
+          ...(canAssignEquipmentUser
+            ? [
+                {
+                  id: "user-assign-equipment",
+                  label: "Assign Equipment",
+                  icon: <AnimatedWrench size={16} className="text-amber-500 shrink-0" />,
+                  run: () => setIsAssignModalOpen(true),
+                },
+              ]
+            : []),
+          ...(canAssignSupervisorUser
+            ? [
+                {
+                  id: "user-assign-supervisor",
+                  label: "Assign Supervisor",
+                  icon: <Users size={16} className="text-teal-600 dark:text-teal-400 shrink-0" />,
+                  run: () => setIsAssignSupervisorModalOpen(true),
+                },
+              ]
+            : []),
+          ...(user.email
+            ? [
+                {
+                  id: "user-email",
+                  label: "Send Email",
+                  icon: <AnimatedMail size={16} className="text-sky-500 shrink-0" />,
+                  run: () => {
+                    window.location.href = `mailto:${user.email}`;
+                  },
+                },
+              ]
+            : []),
+          ...(whatsappUrl
+            ? [
+                {
+                  id: "user-whatsapp",
+                  label: "Chat on WhatsApp",
+                  icon: <ExternalLink size={16} className="text-emerald-500 shrink-0" />,
+                  run: () => {
+                    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+                  },
+                },
+              ]
+            : []),
+          ...(cleanPhone
+            ? [
+                {
+                  id: "user-call",
+                  label: "Call Phone",
+                  icon: (
+                    <AnimatedPhone
+                      size={16}
+                      className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                    />
+                  ),
+                  run: () => {
+                    window.location.href = `tel:${cleanPhone}`;
+                  },
+                },
+              ]
+            : []),
+          ...(canManage && user.id !== currentUser.id
+            ? [
+                {
+                  id: "user-reset-password",
+                  label: "Reset Password",
+                  icon: <AnimatedKey size={16} className="text-amber-500 shrink-0" />,
+                  run: () => setConfirmResetOpen(true),
+                },
+                {
+                  id: "user-toggle-status",
+                  label: user.status === "active" ? "Deactivate Account" : "Activate Account",
+                  icon: (
+                    <AnimatedPower
+                      size={16}
+                      className={
+                        user.status === "active"
+                          ? "text-amber-600 shrink-0"
+                          : "text-emerald-600 shrink-0"
+                      }
+                    />
+                  ),
+                  run: () => setConfirmToggleOpen(true),
+                },
+              ]
+            : []),
+          ...(isSuperAdmin && user.id !== currentUser.id
+            ? [
+                {
+                  id: "user-delete",
+                  label: "Delete Account",
+                  icon: <AnimatedTrash2 size={16} className="text-red-600 shrink-0" />,
+                  run: () => setConfirmDeleteOpen(true),
+                  variant: "danger" as const,
+                },
+              ]
+            : []),
+        ],
+      }),
+      [
+        canManage,
+        canAssignEquipmentUser,
+        canAssignSupervisorUser,
+        user.email,
+        user.id,
+        user.status,
+        currentUser.id,
+        whatsappUrl,
+        cleanPhone,
+        isSuperAdmin,
+      ]
+    )
+  );
+
   // Listen for mobile top header 3-dot contextual actions
   useEffect(() => {
     const handleEditProfile = () => {
@@ -546,6 +685,16 @@ export function UserDetailClient({
         setIsAssignModalOpen(true);
       } else {
         toast("info", "Equipment assignment is only applicable for operators");
+      }
+    };
+
+    const handleAssignSupervisor = () => {
+      if (canAssignSupervisorUser) {
+        setIsAssignSupervisorModalOpen(true);
+      } else if (user.role !== "operator") {
+        toast("info", "Supervisor assignment is only applicable for operators");
+      } else {
+        toast("error", "You do not have permission to assign supervisors");
       }
     };
 
@@ -601,6 +750,7 @@ export function UserDetailClient({
 
     window.addEventListener("reach:user-edit-profile", handleEditProfile);
     window.addEventListener("reach:user-assign-equipment", handleAssignEquipment);
+    window.addEventListener("reach:user-assign-supervisor", handleAssignSupervisor);
     window.addEventListener("reach:user-reset-password", handleResetPassword);
     window.addEventListener("reach:user-toggle-status", handleToggleStatus);
     window.addEventListener("reach:user-delete", handleDeleteUser);
@@ -611,6 +761,7 @@ export function UserDetailClient({
     return () => {
       window.removeEventListener("reach:user-edit-profile", handleEditProfile);
       window.removeEventListener("reach:user-assign-equipment", handleAssignEquipment);
+      window.removeEventListener("reach:user-assign-supervisor", handleAssignSupervisor);
       window.removeEventListener("reach:user-reset-password", handleResetPassword);
       window.removeEventListener("reach:user-toggle-status", handleToggleStatus);
       window.removeEventListener("reach:user-delete", handleDeleteUser);
@@ -618,7 +769,7 @@ export function UserDetailClient({
       window.removeEventListener("reach:user-whatsapp", handleWhatsapp);
       window.removeEventListener("reach:user-call", handleCall);
     };
-  }, [user.role, user.email, user.id, currentUser.id, canManage, isSuperAdmin, whatsappUrl, cleanPhone, toast]);
+  }, [user.role, user.email, user.id, currentUser.id, canManage, canAssignSupervisorUser, isSuperAdmin, whatsappUrl, cleanPhone, toast]);
 
   // Synchronize and refetch user data when assignments or personnel change across the platform
   useEffect(() => {
@@ -996,12 +1147,6 @@ export function UserDetailClient({
     []
   );
 
-  const docStats = useMemo(() => {
-    const verified = docList.filter((d) => d.verification_status === "verified").length;
-    const rejected = docList.filter((d) => d.verification_status === "rejected").length;
-    return { verified, rejected, pending: Math.max(docList.length - verified - rejected, 0) };
-  }, [docList]);
-
   /** Statutory numbers whose upload has not landed yet, so they stay visible beside the rest. */
   const missingTypedDocuments = useMemo(() => {
     const has = (code: string) => docList.some((d) => d.document_type_code === code);
@@ -1177,8 +1322,8 @@ export function UserDetailClient({
                 </div>
               )}
 
-              {/* 3-Dot Actions Menu (works seamlessly on mobile & desktop) */}
-              <div className="relative" ref={actionsMenuRef}>
+              {/* 3-Dot Actions Menu (Desktop/Tablet only; mobile uses MobilePageHeader 3-dot) */}
+              <div className="relative hidden md:block" ref={actionsMenuRef}>
                 <button
                   type="button"
                   onClick={() => setIsActionsMenuOpen((prev) => !prev)}
@@ -1214,7 +1359,7 @@ export function UserDetailClient({
                         </button>
                       )}
                       {/* Assign Equipment (Operators) */}
-                      {canManage && user.role === "operator" && (
+                      {canAssignEquipmentUser && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1225,6 +1370,20 @@ export function UserDetailClient({
                         >
                           <AnimatedWrench size={14} className="text-amber-500 shrink-0" />
                           <span>Assign Equipment</span>
+                        </button>
+                      )}
+                      {/* Assign Supervisor (Operators) */}
+                      {canAssignSupervisorUser && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionsMenuOpen(false);
+                            setIsAssignSupervisorModalOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer text-left"
+                        >
+                          <Users size={14} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span>Assign Supervisor</span>
                         </button>
                       )}
 
@@ -1381,7 +1540,7 @@ export function UserDetailClient({
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
             Profile Details
           </p>
-          <span className="hidden text-[10.5px] font-medium text-[var(--color-faint)] sm:inline">
+          <span className="hidden text-[10.5px] font-medium text-[var(--color-mute)] sm:inline">
             Directory record · read-only
           </span>
         </div>
@@ -1419,7 +1578,7 @@ export function UserDetailClient({
                       href={whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md px-1.5 -mx-1.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                     >
                       <span>Chat direct</span>
                       <ExternalLink className="h-3 w-3" />
@@ -1449,7 +1608,7 @@ export function UserDetailClient({
                   label="Monthly Salary"
                   value={`₹${Number(user.monthly_salary).toLocaleString("en-IN")}`}
                   mono
-                  valueClassName="text-emerald-600 dark:text-emerald-400"
+                  valueClassName="text-emerald-700 dark:text-emerald-400"
                 />
               ) : (
                 <DetailRow label="Compensation" value="Standard grade" />
@@ -1461,7 +1620,7 @@ export function UserDetailClient({
                     <button
                       type="button"
                       onClick={() => setActiveTab("operators")}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--color-link)] hover:underline cursor-pointer"
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md px-1.5 -mx-1.5 font-semibold text-[var(--color-link)] hover:underline cursor-pointer"
                     >
                       <span>
                         {operators.length} {operators.length === 1 ? "operator" : "operators"}
@@ -1499,11 +1658,11 @@ export function UserDetailClient({
         </div>
       </section>
 
-      {/* ─── 4. TAB STRIP (Search removed from profile view) ─── */}
+      {/* ─── 4. TAB STRIP (Single horizontally scrollable row on mobile; wrapped on md+) ─── */}
       <div className="sticky top-[var(--mobile-chrome-h,48px)] z-20 -mx-3 border-b border-[var(--color-hairline)] bg-[var(--color-canvas)]/92 px-3 py-2 backdrop-blur-md transition-[top] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none sm:-mx-6 sm:px-6 md:top-0">
         <nav
           aria-label="Profile sections"
-          className="-mx-1 flex min-w-0 flex-wrap items-center gap-1.5 px-1 py-0.5"
+          className="-mx-1 flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto px-1 py-0.5 touch-pan-x overscroll-x-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:gap-1.5 md:overflow-visible"
         >
           {availableTabs.map((tab) => {
             const isActive = activeTab === tab.key;
@@ -1511,9 +1670,17 @@ export function UserDetailClient({
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={(e) => {
+                  haptics.select();
+                  setActiveTab(tab.key);
+                  e.currentTarget.scrollIntoView({
+                    behavior: "smooth",
+                    inline: "center",
+                    block: "nearest",
+                  });
+                }}
                 aria-current={isActive ? "page" : undefined}
-                className={`flex min-h-[36px] shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex min-h-[44px] md:min-h-[36px] shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 md:px-3.5 md:py-1.5 text-xs font-semibold transition-[transform,background-color,color,border-color] duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/40 ${
                   isActive
                     ? "bg-[var(--color-ink)] text-[var(--color-canvas)] shadow-xs ring-1 ring-[var(--color-ink)]"
                     : "border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-mute)] hover:border-[var(--color-hairline)] hover:bg-[var(--color-hairline-soft-surface)] hover:text-[var(--color-ink)]"
@@ -1625,7 +1792,7 @@ export function UserDetailClient({
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[11px] italic text-[var(--color-faint)]">Unassigned</span>
+                              <span className="text-[11px] italic text-[var(--color-mute)]">Unassigned</span>
                             )}
                           </td>
                         )}
@@ -2037,7 +2204,7 @@ export function UserDetailClient({
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                        <p className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">
                           {Number(log.running_hours || 0).toFixed(1)} h
                         </p>
                         {log.overtime_hours != null && log.overtime_hours > 0 && (
@@ -2213,23 +2380,23 @@ export function UserDetailClient({
               <p className="mt-2 font-mono text-xl font-bold leading-none text-[var(--color-ink)]">
                 {kpis.totalDaysWorked}
               </p>
-              <p className="mt-1.5 text-[10.5px] text-[var(--color-faint)]">From verified daily machine logs</p>
+              <p className="mt-1.5 text-[10.5px] text-[var(--color-mute)]">From verified daily machine logs</p>
             </div>
             <div className="bg-[var(--color-canvas)] p-3.5">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-mute)]">
                 Running time
               </p>
-              <p className="mt-2 font-mono text-xl font-bold leading-none text-emerald-600 dark:text-emerald-400">
+              <p className="mt-2 font-mono text-xl font-bold leading-none text-emerald-700 dark:text-emerald-400">
                 {kpis.totalRunningHours} h
               </p>
-              <p className="mt-1.5 text-[10.5px] text-[var(--color-faint)]">Cumulative operating duration</p>
+              <p className="mt-1.5 text-[10.5px] text-[var(--color-mute)]">Cumulative operating duration</p>
             </div>
             <div className="bg-[var(--color-canvas)] p-3.5">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-mute)]">
                 Shift window
               </p>
               <p className="mt-2 text-sm font-bold leading-tight text-[var(--color-ink)]">{shiftDisplay}</p>
-              <p className="mt-1.5 text-[10.5px] text-[var(--color-faint)]">Standard operating window</p>
+              <p className="mt-1.5 text-[10.5px] text-[var(--color-mute)]">Standard operating window</p>
             </div>
           </div>
         </Panel>
@@ -2242,30 +2409,13 @@ export function UserDetailClient({
           tone="teal"
           title="Identity & KYC Documents"
           subtitle={`${docList.length} file${docList.length === 1 ? "" : "s"} · Aadhaar, licence, banking & compliance`}
-          actions={
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                {docStats.verified} verified
-              </span>
-              {docStats.pending > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                  {docStats.pending} pending
-                </span>
-              )}
-              {docStats.rejected > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                  {docStats.rejected} rejected
-                </span>
-              )}
-            </div>
-          }
           footer={
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
                 <Shield className="h-3 w-3" />
                 Complies with Aadhaar Act &amp; DPDP Act 2023
               </span>
-              <span className="text-[var(--color-faint)]">Sensitive reveals are audit-logged</span>
+              <span className="text-[var(--color-mute)]">Sensitive reveals are audit-logged</span>
             </div>
           }
         >
@@ -2362,7 +2512,7 @@ export function UserDetailClient({
                             </p>
                             <p className="truncate font-mono text-xs font-bold text-[var(--color-ink)]">{typed.value}</p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-0.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             {typed.revealable && (
                               <button
                                 type="button"
@@ -2372,7 +2522,7 @@ export function UserDetailClient({
                                     ? "Hide number"
                                     : "Reveal full number"
                                 }
-                                className="rounded p-1 text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer"
+                                className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer touch-manipulation"
                               >
                                 {(doc.document_type_code === "aadhaar" ? showFullAadhaar : showFullBankAccount) ? (
                                   <AnimatedEyeOff size={13} />
@@ -2386,7 +2536,7 @@ export function UserDetailClient({
                                 type="button"
                                 onClick={() => handleCopy(copyValue, copyLabel)}
                                 aria-label={`Copy ${copyLabel}`}
-                                className="rounded p-1 text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer"
+                                className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer touch-manipulation"
                               >
                                 {copiedKey === copyLabel ? (
                                   <AnimatedCheck size={13} className="text-emerald-500" />
@@ -2405,26 +2555,18 @@ export function UserDetailClient({
                         </p>
                       )}
 
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleViewDoc(doc)}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-2xs transition-colors hover:bg-[var(--color-hairline-soft-surface)] cursor-pointer"
-                        >
-                          <Maximize2 className="h-3 w-3 text-[var(--color-mute)]" />
-                          View document
-                        </button>
-                        {isPending && canVerifyReject && (
+                      {isPending && canVerifyReject && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => router.push(`/approvals?type=document_verify`)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--color-primary)] px-2.5 text-[11px] font-semibold text-white shadow-2xs transition-opacity hover:opacity-90 cursor-pointer"
+                            className="inline-flex h-8 min-h-[36px] sm:min-h-[32px] items-center gap-1 rounded-md bg-[var(--color-primary)] px-2.5 text-[11px] font-semibold text-white shadow-2xs transition-opacity hover:opacity-90 cursor-pointer touch-manipulation"
                           >
                             Review in approvals
                             <ChevronRight className="h-3 w-3" />
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
                       {/* Replacement document awaiting review */}
                       {doc.pending_replacement && (
@@ -2512,7 +2654,7 @@ export function UserDetailClient({
                     key={item.code}
                     className="flex flex-row gap-3 rounded-lg border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas)]/70 p-3"
                   >
-                    <div className="flex h-24 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-faint)] sm:h-28 sm:w-[88px]">
+                    <div className="flex h-24 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-mute)] sm:h-28 sm:w-[88px]">
                       <ImageIcon className="h-5 w-5" />
                       <span className="font-mono text-[8px] font-bold uppercase tracking-[0.08em]">No scan</span>
                     </div>
@@ -2537,13 +2679,13 @@ export function UserDetailClient({
                             </p>
                             <p className="truncate font-mono text-xs font-bold text-[var(--color-ink)]">{typed.value}</p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-0.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             {typed.revealable && (
                               <button
                                 type="button"
                                 onClick={() => toggleTypedReveal(item.code)}
                                 aria-label="Reveal full number"
-                                className="rounded p-1 text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer"
+                                className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer touch-manipulation"
                               >
                                 {(item.code === "aadhaar" ? showFullAadhaar : showFullBankAccount) ? (
                                   <AnimatedEyeOff size={13} />
@@ -2557,7 +2699,7 @@ export function UserDetailClient({
                                 type="button"
                                 onClick={() => handleCopy(copyValue, copyLabel)}
                                 aria-label={`Copy ${copyLabel}`}
-                                className="rounded p-1 text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer"
+                                className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-[var(--color-mute)] transition-colors hover:bg-[var(--color-hairline)] hover:text-[var(--color-ink)] cursor-pointer touch-manipulation"
                               >
                                 {copiedKey === copyLabel ? (
                                   <AnimatedCheck size={13} className="text-emerald-500" />
@@ -2570,7 +2712,7 @@ export function UserDetailClient({
                         </div>
                       )}
 
-                      <p className="mt-auto pt-2 text-[10.5px] text-[var(--color-faint)]">
+                      <p className="mt-auto pt-2 text-[10.5px] text-[var(--color-mute)]">
                         Ask the employee to upload a clear scan to complete verification.
                       </p>
                     </div>
@@ -2670,9 +2812,9 @@ export function UserDetailClient({
                             </span>
                             <span className="font-medium text-[var(--color-body)]">{log.actor_name || "System"}</span>
                           </span>
-                          <span className="text-[var(--color-faint)]">·</span>
+                          <span className="text-[var(--color-mute)]">·</span>
                           <span className="capitalize">{log.actor_role || "automated"}</span>
-                          <span className="hidden text-[var(--color-faint)] sm:inline">·</span>
+                          <span className="hidden text-[var(--color-mute)] sm:inline">·</span>
                           <span className="hidden font-mono sm:inline">{formatDate(log.created_at)}</span>
                           {hasDetails && (
                             <button
@@ -2850,13 +2992,29 @@ export function UserDetailClient({
 
       {/* Operator Shift & Equipment Assignment Modal */}
       {isAssignModalOpen && (
-        <AssignPersonnelModal
+        <AssignMachineToOperatorDialog
           isOpen={isAssignModalOpen}
           onClose={() => setIsAssignModalOpen(false)}
           operator={user as any}
-          operatorId={user.id}
           userRole={currentUser.role}
           onSuccess={handleRefreshUserData}
+        />
+      )}
+
+      {/* Operator Reporting Supervisor Assignment Modal */}
+      {isAssignSupervisorModalOpen && user.role === "operator" && (
+        <AssignSupervisorToOperatorDialog
+          isOpen={isAssignSupervisorModalOpen}
+          onClose={() => setIsAssignSupervisorModalOpen(false)}
+          user={user}
+          supervisors={supervisors}
+          onSuccess={(patch) => {
+            setUser((prev) => ({
+              ...prev,
+              ...patch,
+            }));
+            void handleRefreshUserData();
+          }}
         />
       )}
     </div>

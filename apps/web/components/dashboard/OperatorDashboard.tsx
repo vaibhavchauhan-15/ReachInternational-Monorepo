@@ -51,7 +51,20 @@ import {
   deleteOperatorHourLogAction,
   getOperationsExportLogsAction,
 } from "@/app/actions/operators";
-import { useToast, CustomTimePicker, CustomDatePicker, Modal, MachineSelect, ClientSelect, SegmentedToggle, Button, Pagination, FilterToolbar } from "@/components/ui";
+import {
+  useToast,
+  CustomTimePicker,
+  CustomDatePicker,
+  Modal,
+  MachineSelect,
+  ClientSelect,
+  SegmentedToggle,
+  MotionTabGroup,
+  MotionTabPanel,
+  Button,
+  Pagination,
+  FilterToolbar,
+} from "@/components/ui";
 import { mergeHybridSearchDisplay } from "@reachinternational/utils";
 import { ScrollArea } from "@/components/ui/scroll";
 import { cn } from "@/lib/utils";
@@ -155,6 +168,8 @@ export function OperatorDashboard({
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<"entry" | "history">(urlTab === "history" ? "history" : "entry");
+  const [hasVisitedHistory, setHasVisitedHistory] = useState<boolean>(urlTab === "history");
+  const [syncedUrlTab, setSyncedUrlTab] = useState(urlTab);
 
   // Local state for instant <1ms UI updates on create, edit, and delete mutations
   const [logsList, setLogsList] = useState<OperatorHourLog[]>(recentLogs);
@@ -171,17 +186,28 @@ export function OperatorDashboard({
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    if (urlTab === "history") {
-      setActiveTab("history");
-    } else if (urlTab === "entry") {
-      setActiveTab("entry");
+  if (urlTab !== syncedUrlTab) {
+    setSyncedUrlTab(urlTab);
+    if (urlTab === "history" || urlTab === "entry") {
+      if (urlTab !== activeTab) {
+        setActiveTab(urlTab);
+        if (urlTab === "history") {
+          setHasVisitedHistory(true);
+        }
+      }
     }
-  }, [urlTab]);
+  }
 
   const handleTabSwitch = (tab: "entry" | "history") => {
     setActiveTab(tab);
-    router.push(tab === "history" ? "/operations?tab=history" : "/operations?tab=entry", { scroll: false });
+    if (tab === "history") {
+      setHasVisitedHistory(true);
+    }
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.set("tab", tab);
+      window.history.replaceState(null, "", `/operations?${params.toString()}`);
+    }
   };
 
   // Search & Date Filter for Log History Table
@@ -1486,11 +1512,15 @@ export function OperatorDashboard({
       </div>
 
       {/* ============================================ */}
-      {/* 2. DAILY MACHINE LOG ENTRY FORM              */}
-      {/* (Rendered ONLY when activeTab === "entry")   */}
+      {/* 2 & 3. KEPT-ALIVE DIRECTIONAL TAB PANELS     */}
       {/* ============================================ */}
-      {activeTab === "entry" && (
-        <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3 sm:p-6 shadow-md space-y-3 sm:space-y-6 animate-in fade-in duration-200">
+      <MotionTabGroup activeIndex={activeTab === "history" ? 1 : 0}>
+        <MotionTabPanel
+          active={activeTab === "entry"}
+          index={0}
+          activeIndex={activeTab === "history" ? 1 : 0}
+          className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3 sm:p-6 shadow-md space-y-3 sm:space-y-6"
+        >
           {/* Form Header Context Bar */}
           <div className="flex items-center justify-between border-b border-[var(--color-hairline)] pb-2.5 sm:pb-4">
             <h2 className="text-sm sm:text-base font-extrabold text-[var(--color-ink)]">
@@ -1938,15 +1968,16 @@ export function OperatorDashboard({
               </div>
             </div>
           </form>
-        </div>
-      )}
+        </MotionTabPanel>
 
-      {/* ============================================ */}
-      {/* 3. SUBMITTED DAILY LOGS HISTORY TABLE         */}
-      {/* (Rendered ONLY when activeTab === "history") */}
-      {/* ============================================ */}
-      {activeTab === "history" && (
-        <div className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-md space-y-3.5 sm:space-y-4 animate-in fade-in duration-200">
+        {/* 3. SUBMITTED DAILY LOGS HISTORY TABLE (Lazy mounted, kept alive) */}
+        {hasVisitedHistory && (
+          <MotionTabPanel
+            active={activeTab === "history"}
+            index={1}
+            activeIndex={activeTab === "history" ? 1 : 0}
+            className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-md space-y-3.5 sm:space-y-4"
+          >
           {/* Section Header & Top Actions */}
           <div className="flex flex-row items-center justify-between gap-2 sm:gap-4 border-b border-[var(--color-hairline)] pb-3 sm:pb-4">
             <div>
@@ -2423,8 +2454,9 @@ export function OperatorDashboard({
               )}
             </>
           )}
-        </div>
-      )}
+          </MotionTabPanel>
+        )}
+      </MotionTabGroup>
 
       {/* ============================================ */}
       {/* 5. EDIT LOG MODAL FOR CORRECTIONS            */}

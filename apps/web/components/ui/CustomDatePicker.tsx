@@ -15,7 +15,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  RotateCcw,
   Lock,
 } from "lucide-react";
 import { formatDate } from "@reachinternational/utils";
@@ -477,22 +476,6 @@ export function CustomDatePicker({
     setIsCalendarOpen(nextState);
   };
 
-  const hoveredCell = useMemo(() => {
-    if (!hoveredDate) return null;
-    return calendarDays.find((c) => c.dateStr === hoveredDate) || null;
-  }, [hoveredDate, calendarDays]);
-
-  const hoveredTooltip = useMemo(() => {
-    if (!hoveredCell) return null;
-    return getDayTooltip(
-      hoveredCell,
-      maxDaysOld,
-      allowFutureDays,
-      allowAnyPast,
-      allowAnyFuture
-    );
-  }, [hoveredCell, maxDaysOld, allowFutureDays, allowAnyPast, allowAnyFuture]);
-
   const formattedDisplayValue = useMemo(() => {
     if (!value) return placeholder;
     try {
@@ -559,24 +542,26 @@ export function CustomDatePicker({
             <span className="truncate font-bold font-mono text-xs sm:text-sm text-[var(--color-ink)] leading-none shrink min-w-0">
               {formattedDisplayValue}
             </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
             {relativeBadge && (
               <span
                 className={cn(
-                  "px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-xs font-bold shrink-0 leading-none tracking-tight",
+                  "px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold shrink-0 leading-none tracking-tight",
                   relativeBadge.colorClass
                 )}
               >
                 {relativeBadge.label}
               </span>
             )}
+            <ChevronDown
+              size={14}
+              className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                isCalendarOpen ? "rotate-180 text-sky-500" : ""
+              }`}
+            />
           </div>
-
-          <ChevronDown
-            size={14}
-            className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ml-auto ${
-              isCalendarOpen ? "rotate-180 text-sky-500" : ""
-            }`}
-          />
         </button>
       </div>
 
@@ -595,6 +580,7 @@ export function CustomDatePicker({
             <motion.div
               ref={popoverRef}
               key="custom-datepicker-popover"
+              data-portal-dropdown="true"
               initial={{
                 opacity: 0,
                 scale: shouldReduceMotion ? 1 : 0.96,
@@ -729,10 +715,11 @@ export function CustomDatePicker({
                             setHoveredDate((curr) => (curr === cell.dateStr ? null : curr))
                           }
                           onTouchStart={() => setHoveredDate(cell.dateStr)}
-                          title={`${tooltip.label} · ${cell.date.toLocaleDateString("en-IN", {
+                          aria-label={`${cell.date.toLocaleDateString("en-IN", {
                             day: "numeric",
                             month: "short",
-                          })}`}
+                            year: "numeric",
+                          })}, ${tooltip.badge}`}
                           className={`relative h-9 sm:h-9.5 w-full rounded-xl text-xs flex flex-col items-center justify-center ${!isCellDisabled ? "motion-press-tight" : "transition-colors"} ${
                             isSelected
                               ? "bg-sky-600 text-white font-extrabold shadow-md ring-2 ring-sky-500/30 scale-105 z-10"
@@ -754,86 +741,21 @@ export function CustomDatePicker({
                           )}
                         </button>
 
-                        {/* Floating Tooltip */}
+                        {/* Floating Tooltip — Short, crisp, theme-optimized */}
                         {isHovered && (
                           <div
                             role="tooltip"
                             className={`absolute z-[80] pointer-events-none transition-[opacity,scale] duration-150 animate-in fade-in-0 zoom-in-95 ${
                               isTopRow ? "top-full mt-1.5" : "bottom-full mb-1.5"
-                            } ${horizontalClass} bg-neutral-900/95 dark:bg-neutral-100/95 text-white dark:text-neutral-900 border border-neutral-700/80 dark:border-neutral-300/80 px-2.5 py-1 rounded-lg shadow-2xl backdrop-blur-sm flex items-center gap-1.5 whitespace-nowrap select-none`}
+                            } ${horizontalClass} bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border border-neutral-800 dark:border-neutral-200 px-2 py-1 rounded-md shadow-lg whitespace-nowrap select-none text-[10.5px] font-semibold tracking-tight leading-none`}
                           >
-                            {tooltip.isLocked ? (
-                              <Lock size={11} className="text-rose-400 dark:text-rose-600 shrink-0" />
-                            ) : (
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                                  tooltip.type === "today"
-                                    ? "bg-emerald-400 dark:bg-emerald-600"
-                                    : tooltip.type === "tomorrow"
-                                    ? "bg-indigo-400 dark:bg-indigo-600"
-                                    : tooltip.type === "yesterday"
-                                    ? "bg-sky-400 dark:bg-sky-600"
-                                    : "bg-amber-400 dark:bg-amber-600"
-                                }`}
-                              />
-                            )}
-                            <span className="text-[11px] font-bold tracking-tight leading-none">
-                              {tooltip.label}
-                            </span>
-                            <span className="text-[10px] opacity-70 font-mono font-medium leading-none">
-                              · {cell.date.toLocaleDateString("en-IN", {
-                                day: "numeric",
-                                month: "short",
-                              })}
-                            </span>
+                            {tooltip.badge}
                           </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Calendar Footer Info & Reset */}
-              <div className="p-2.5 border-t border-[var(--color-hairline)] bg-[var(--color-canvas)]/60 flex items-center justify-between text-[10px] text-[var(--color-mute)] shrink-0 min-h-[38px]">
-                {hoveredCell ? (
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {hoveredTooltip?.isLocked ? (
-                      <Lock size={11} className="text-rose-500 shrink-0" />
-                    ) : (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          hoveredTooltip?.type === "today"
-                            ? "bg-emerald-500"
-                            : hoveredTooltip?.type === "tomorrow"
-                            ? "bg-indigo-500"
-                            : hoveredTooltip?.type === "yesterday"
-                            ? "bg-sky-500"
-                            : "bg-amber-500"
-                        }`}
-                      />
-                    )}
-                    <span className="font-bold text-[var(--color-ink)] truncate text-[11px]">
-                      {hoveredTooltip?.label}
-                    </span>
-                    <span className="text-[10px] text-[var(--color-mute)] truncate hidden sm:inline">
-                      · {hoveredTooltip?.reason}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="font-medium flex items-center gap-1">
-                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Green dot: Today
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => handleSelectDate(todayStr)}
-                  className="font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer flex items-center gap-1 shrink-0 ml-auto"
-                >
-                  <RotateCcw className="h-3 w-3" /> Select Today
-                </button>
               </div>
             </motion.div>
           )}

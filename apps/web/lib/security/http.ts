@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 /**
  * Strict HTTP cache-prevention headers for signed URLs, auth/session payloads,
@@ -29,6 +29,19 @@ export function noCacheJson(
       ...(init.headers || {}),
     },
   });
+}
+
+/**
+ * Fast-path check for whether an API request carries a Bearer token or any
+ * Supabase SSR session cookie (`sb-*`), allowing unauthenticated requests to fail
+ * closed with 401 before allocating privileged/SSR Supabase clients.
+ */
+export function hasRequestAuthCredentials(request: NextRequest): boolean {
+  const authHeader = request.headers.get("authorization");
+  if (authHeader && authHeader.startsWith("Bearer ") && authHeader.slice(7).trim().length > 0) {
+    return true;
+  }
+  return request.cookies.getAll().some((cookie) => cookie.name.startsWith("sb-"));
 }
 
 export function safeApiErrorResponse(

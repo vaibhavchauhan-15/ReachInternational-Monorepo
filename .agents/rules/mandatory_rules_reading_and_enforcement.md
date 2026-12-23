@@ -32,6 +32,7 @@ Before undertaking ANY action, planning, analysis, code creation, bug fixing, re
    - `external_ui_component_theming.md`
    - `find_the_selected_component_workflow.md`
    - `post_change_5_stage_ui_qa.md`
+   - `instabox_server_management.md`
 
 3. **Cross-Platform & Native Agent Skills**:
    `.agents/skills/`

@@ -199,12 +199,21 @@ check('machine detail gates audit, edit, delete and client assignment by capabil
   assert(machineDetail.includes('if (!machine.id || !canViewAudit) return;'), 'Audit query must be capability gated');
 });
 
-check('card actions are capability driven and touch sized', () => {
+check('card actions are capability driven, consolidated in reusable top-right ActionDrawer, and touch sized', () => {
+  const sharedDrawer = readMobile('components/ui/ActionDrawer.tsx');
   assert(machineCard.includes('canAssignOperator'), 'Card must receive the assign capability');
   assert(machineCard.includes('canLogEntry'), 'Card must receive the log-entry capability');
   assert(machineCard.includes('pressScale={PRESS.scale}'), 'Card must opt into the shared press scale');
-  assert(machineCard.includes('minHeight: 44'), 'Card CTA must keep a 44px touch target');
-  assert(machineCard.includes('width: 44'), 'Card icon action must keep a 44px touch target');
+  assert(machineCard.includes('onOpenMenu'), 'Card must expose the top-right 3-dot menu callback');
+  assert(machineCard.includes('<ActionDrawerTrigger'), 'Card must reuse canonical ActionDrawerTrigger');
+  assert(!machineCard.includes('cardFooter'), 'Card must not render bottom footer Logs / Assign Operator buttons');
+  assert(sharedDrawer.includes('hitSlopToMin48'), 'Reusable ActionDrawer trigger/tiles must expand to a 48dp hit target');
+  assert(sharedDrawer.includes('minHeight: 48'), 'Reusable ActionDrawer actions must keep >= 48px touch targets');
+  assert(sharedDrawer.includes('minHeight: 46'), 'Reusable ActionDrawer secondary/cancel buttons must keep >= 46px touch targets');
+  assert(machinesScreen.includes('<ActionDrawer') && machinesScreen.includes('buildMachineActionDrawerConfig('), 'machines.tsx must reuse universal ActionDrawer with buildMachineActionDrawerConfig');
+  assert(machinesScreen.includes('hasAuditHandler: canViewAudit'), 'Audit action must remain capability gated');
+  assert(machinesScreen.includes('hasDeleteHandler: canDelete'), 'Delete action must remain capability gated');
+  assert(!fs.existsSync(path.join(mobileRoot, 'components/machines/MachineCardActionSheet.tsx')), 'Per-page MachineCardActionSheet duplicate must be removed');
 });
 
 check('export/PDF native modules are loaded on demand', () => {

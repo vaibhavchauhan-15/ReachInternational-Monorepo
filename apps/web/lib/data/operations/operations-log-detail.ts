@@ -223,8 +223,11 @@ export function getCachedLogSummary(logId: string) {
         .eq("id", logId)
         .maybeSingle();
 
-      if (error || !data) {
-        if (error) console.error("Error in getLogSummary:", error.message);
+      if (error) {
+        console.error("Error in getLogSummary:", error.message);
+        throw new Error(`Failed to fetch log summary: ${error.message}`);
+      }
+      if (!data) {
         return null;
       }
 
@@ -256,8 +259,11 @@ export function getCachedLogDetails(logId: string) {
         .eq("id", logId)
         .maybeSingle();
 
-      if (error || !data) {
-        if (error) console.error("Error in getLogDetails:", error.message);
+      if (error) {
+        console.error("Error in getLogDetails:", error.message);
+        throw new Error(`Failed to fetch log details: ${error.message}`);
+      }
+      if (!data) {
         return null;
       }
 
@@ -302,8 +308,11 @@ export function getCachedLogHistory(logId: string, limit = 10) {
         .eq("id", logId)
         .maybeSingle();
 
-      if (targetError || !targetLog?.machine_id) {
-        if (targetError) console.error("Error in getLogHistory target lookup:", targetError.message);
+      if (targetError) {
+        console.error("Error in getLogHistory target lookup:", targetError.message);
+        throw new Error(`Failed to look up log target: ${targetError.message}`);
+      }
+      if (!targetLog?.machine_id) {
         return [];
       }
 
@@ -331,7 +340,7 @@ export function getCachedLogHistory(logId: string, limit = 10) {
 
       if (logsError) {
         console.error("Error in getLogHistory logs query:", logsError.message);
-        return [];
+        throw new Error(`Failed to fetch log history: ${logsError.message}`);
       }
 
       return (logs || []).map((l: any) => {
@@ -385,8 +394,11 @@ export function getCachedLogAssignments(logId: string) {
         .eq("id", logId)
         .maybeSingle();
 
-      if (targetError || !targetLog?.machine_id) {
-        if (targetError) console.error("Error in getLogAssignments target lookup:", targetError.message);
+      if (targetError) {
+        console.error("Error in getLogAssignments target lookup:", targetError.message);
+        throw new Error(`Failed to look up assignment target: ${targetError.message}`);
+      }
+      if (!targetLog?.machine_id) {
         return [];
       }
 
@@ -415,7 +427,7 @@ export function getCachedLogAssignments(logId: string) {
 
       if (assignmentsError) {
         console.error("Error in getLogAssignments query:", assignmentsError.message);
-        return [];
+        throw new Error(`Failed to fetch log assignments: ${assignmentsError.message}`);
       }
 
       return (assignments || []).map((a: any) => ({
@@ -472,14 +484,18 @@ export function getCachedLogAudit(logId: string, limit = 20) {
           .or(`details->>log_id.eq.${logId},details->>logId.eq.${logId}`)
           .order("created_at", { ascending: false })
           .limit(limit);
-        if (!fallbackRes.error && fallbackRes.data) {
+        if (fallbackRes.error) {
+          console.error("Error in getLogAudit fallback query:", fallbackRes.error.message);
+          throw new Error(`Failed to fetch log audit fallback: ${fallbackRes.error.message}`);
+        }
+        if (fallbackRes.data) {
           data = fallbackRes.data;
         }
       }
 
       if (error) {
         console.error("Error in getLogAudit query:", error.message);
-        return [];
+        throw new Error(`Failed to fetch log audit: ${error.message}`);
       }
 
       return (data || []).map((a: any) => ({

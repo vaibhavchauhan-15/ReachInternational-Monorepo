@@ -45,6 +45,7 @@ export * from './RefreshControl';
 export * from './SearchableSelect';
 export * from '../dashboard/shared';
 export * from './MotionCollapsible';
+export * from './MotionTabStage';
 export * from './FilterToolbar';
 export * from './ConfirmDialog';
 export * from './ToggleSwitch';
@@ -58,4 +59,10 @@ export * from './AppModal';
 export * from './Pagination';
 export * from './ScrollArea';
 export { useOverlayHost, OverlayHostProvider, Scrim, Sheet, Drawer, Toast, useToast, ToastProvider, showToast, dismissToast } from './overlay';
+export {
+  ActionDrawer,
+  ActionDrawerTrigger,
+  type ActionDrawerProps,
+  type ActionDrawerTriggerProps,
+} from './ActionDrawer';
 export * from '../settings';

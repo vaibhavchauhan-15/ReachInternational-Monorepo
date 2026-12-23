@@ -37,7 +37,7 @@ import { deleteMachine, getMachineExportDataAction, getMachineModalOptionsAction
 import { MachineRowActionsMenu } from "./MachineRowActionsMenu";
 import { MachineKPIStrip } from "./MachineKPIStrip";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
-import { DEFAULT_SEARCH_DEBOUNCE_MS, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
+import { DEFAULT_SEARCH_DEBOUNCE_MS, isAbortError, mergeHybridSearchDisplay, normalizeSearchQuery } from "@reachinternational/utils";
 import {
   MACHINE_CAPABILITIES,
   hasMachineCapability,
@@ -66,13 +66,8 @@ const MachineSupervisorModal = dynamic<React.ComponentProps<typeof import("./Mac
   { ssr: false }
 );
 
-const MachineOperatorModal = dynamic<React.ComponentProps<typeof import("./MachineEditModals").MachineOperatorModal>>(
-  () => import("./MachineEditModals").then((mod) => mod.MachineOperatorModal),
-  { ssr: false }
-);
-
-const MachinePersonnelModal = dynamic<React.ComponentProps<typeof import("./MachineEditModals").MachinePersonnelModal>>(
-  () => import("./MachineEditModals").then((mod) => mod.MachinePersonnelModal),
+const AssignOperatorDrawer = dynamic<React.ComponentProps<typeof import("@/components/assignments/AssignOperatorDrawer").AssignOperatorDrawer>>(
+  () => import("@/components/assignments/AssignOperatorDrawer").then((mod) => mod.AssignOperatorDrawer),
   { ssr: false }
 );
 
@@ -727,6 +722,7 @@ const MobileMachineCardSkeletonList = memo(function MobileMachineCardSkeletonLis
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="h-5 w-14 rounded-full bg-[var(--color-hairline)]" />
               <div className="h-5 w-14 rounded-full bg-[var(--color-hairline)]" />
+              <div className="h-8 w-8 rounded-lg bg-[var(--color-hairline)]" />
             </div>
           </div>
 
@@ -756,15 +752,6 @@ const MobileMachineCardSkeletonList = memo(function MobileMachineCardSkeletonLis
                 <div className="h-3 w-20 rounded bg-[var(--color-hairline)]" />
               </div>
             </div>
-          </div>
-
-          {/* Footer Row */}
-          <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <div className="h-7 w-8 rounded-lg bg-[var(--color-hairline)]" />
-              <div className="h-7 w-16 rounded-lg bg-[var(--color-hairline)]" />
-            </div>
-            <div className="h-7 w-28 rounded-lg bg-[var(--color-hairline)]" />
           </div>
         </div>
       ))}
@@ -921,9 +908,6 @@ export function MachineListClient({
   const [operatorModalOpen, setOperatorModalOpen] = useState(false);
   const [operatorMachine, setOperatorMachine] = useState<any | null>(null);
 
-  const [editPersonnelModalOpen, setEditPersonnelModalOpen] = useState(false);
-  const [editPersonnelMachine, setEditPersonnelMachine] = useState<any | null>(null);
-
   const [editClientModalOpen, setEditClientModalOpen] = useState(false);
   const [editClientMachine, setEditClientMachine] = useState<any | null>(null);
 
@@ -1014,10 +998,9 @@ export function MachineListClient({
   }, [ensureModalOptionsLoaded]);
 
   const handleOpenAssignOperator = useCallback((m: Machine) => {
-    ensureModalOptionsLoaded();
     setOperatorMachine(m);
     setOperatorModalOpen(true);
-  }, [ensureModalOptionsLoaded]);
+  }, []);
 
   const handleOpenEditPersonnel = useCallback((m: Machine) => {
     handleOpenAssignOperator(m);
@@ -1388,12 +1371,10 @@ export function MachineListClient({
             }
           }
         } catch (err: unknown) {
-          const isAbort =
-            controller.signal.aborted ||
-            (err instanceof Error && err.name === "AbortError");
-          if (!isAbort && seqId === searchSeqRef.current) {
+          if (!isAbortError(err, controller.signal) && seqId === searchSeqRef.current) {
             console.error("[Search] Machine server query error:", err);
             setIsSearchLoading(false);
+            toast("error", "Search failed", "Could not search the machine fleet. Please try again.");
           }
         }
       }, DEFAULT_SEARCH_DEBOUNCE_MS);
@@ -2535,10 +2516,12 @@ export function MachineListClient({
                         isAdmin={isAdmin}
                         isSupervisor={isSupervisor}
                         isOperatorView={isOperatorView}
+                        canEditSpecs={canEdit}
                         canAssignSupervisor={canAssignSupervisor}
                         canAssignOperator={canAssignOperator}
                         canAssignClient={canAssignClient}
                         canViewAudit={canViewAudit}
+                        canDelete={canDelete}
                         searchTerm={localSearchTerm}
                         onEditMachine={canEdit ? handleOpenEditMachine : undefined}
                         onAssignSupervisor={canAssignSupervisor ? handleOpenAssignSupervisor : undefined}
@@ -2636,33 +2619,15 @@ export function MachineListClient({
         />
       )}
 
-      {/* 2B. Dedicated Machine Operator Modal (24h Shift Roster) */}
+      {/* 2B. Dedicated Assign Operator Drawer (single canonical mount) */}
       {operatorModalOpen && operatorMachine && (
-        <MachineOperatorModal
+        <AssignOperatorDrawer
           isOpen={operatorModalOpen}
           onClose={() => {
             setOperatorModalOpen(false);
             setOperatorMachine(null);
           }}
           machine={operatorMachine}
-          operators={lazyOperators}
-          userRole={userRole}
-          userId={userId}
-          onMachineUpdated={handleMachineUpdatedFromModal}
-        />
-      )}
-
-      {/* 2C. Legacy Machine Personnel Modal Fallback */}
-      {editPersonnelModalOpen && editPersonnelMachine && (
-        <MachinePersonnelModal
-          isOpen={editPersonnelModalOpen}
-          onClose={() => {
-            setEditPersonnelModalOpen(false);
-            setEditPersonnelMachine(null);
-          }}
-          machine={editPersonnelMachine}
-          supervisors={lazySupervisors}
-          operators={lazyOperators}
           userRole={userRole}
           userId={userId}
           onMachineUpdated={handleMachineUpdatedFromModal}

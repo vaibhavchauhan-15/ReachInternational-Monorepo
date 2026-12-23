@@ -211,7 +211,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = R
 
           <AnalyticsGridItem desktopSpan={6} tabletSpan={1}>
             <AnalyticsCard
-              title="Top Clients by Running Hours"
+              title="Clients by Running Hours"
               kpiValue={byTf ? formatChartHours(topClientsTotalHours) : totalClients}
               kpiUnit={byTf ? undefined : 'Clients'}
               href="/clients"
@@ -235,6 +235,7 @@ export const SuperAdminDashboardCard: React.FC<SuperAdminDashboardCardProps> = R
                 byTimeframe={topClientsByTf}
                 unit="h"
                 secondaryLabel="machines"
+                scrollAriaLabel="Clients by running hours"
               />
             </AnalyticsCard>
           </AnalyticsGridItem>

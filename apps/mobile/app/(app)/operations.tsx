@@ -1,25 +1,19 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { startTransition, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   StyleSheet,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
-import Animated, {
-  Easing,
-  ReduceMotion,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import {
   useTheme,
   MobileHeader,
   HeaderActionItem,
   ConfirmDialog,
   SegmentedToggle,
+  MotionTabGroup,
+  MotionTabPane,
   ScrollArea,
   useToast,
 } from '../../components/ui';
@@ -41,7 +35,7 @@ import {
 import { MobileOperatorEntryCard } from '../../components/operations/MobileOperatorEntryCard';
 import { MobileOperatorHistoryTab } from '../../components/operations/MobileOperatorHistoryTab';
 import { MobileTodayShiftMonitorTab } from '../../components/operations/MobileTodayShiftMonitorTab';
-import { MobileAssignPersonnelModal } from '../../components/operations/MobileAssignPersonnelModal';
+import { AssignOperatorDrawer } from '../../components/assignments/AssignOperatorDrawer';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import { useAuth } from '../../lib/auth/useAuth';
 import { spacingNumeric } from '@reachinternational/design-tokens';
@@ -102,60 +96,10 @@ const ROSTER_REFRESH_KEYS = [
   ['dashboard'],
 ] as const;
 
-import type { StyleProp, ViewStyle } from 'react-native';
-
-const TAB_PANE_OPEN_EASING = Easing.bezier(0.16, 1, 0.3, 1);
-
-const AnimatedTabPane: React.FC<{
-  active: boolean;
-  style?: StyleProp<ViewStyle>;
-  children: React.ReactNode;
-}> = ({ active, style, children }) => {
-  const prefersReducedMotion = useReducedMotion();
-  const progress = useSharedValue(active ? 1 : 0);
-  const isFirstRender = useRef(true);
-
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      progress.value = active ? 1 : 0;
-      return;
-    }
-    if (prefersReducedMotion) {
-      progress.value = active ? 1 : 0;
-      return;
-    }
-    progress.value = withTiming(active ? 1 : 0, {
-      duration: active ? 180 : 120,
-      easing: TAB_PANE_OPEN_EASING,
-      reduceMotion: ReduceMotion.System,
-    });
-  }, [active, prefersReducedMotion, progress]);
-
-  const animStyle = useAnimatedStyle(() => {
-    'worklet';
-    const p = progress.value;
-    return {
-      opacity: p,
-      transform: [{ translateY: interpolate(p, [0, 1], [6, 0]) }],
-    };
-  });
-
-  return (
-    <Animated.View
-      collapsable={false}
-      pointerEvents={active ? 'auto' : 'none'}
-      style={[
-        StyleSheet.absoluteFill,
-        { zIndex: active ? 2 : 0 },
-        animStyle,
-      ]}
-      accessibilityElementsHidden={!active}
-      importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
-    >
-      <View style={style}>{children}</View>
-    </Animated.View>
-  );
+const TAB_INDEX: Record<OpsTab, number> = {
+  entry: 0,
+  history: 1,
+  today: 2,
 };
 
 export default function OperationsScreen() {
@@ -228,10 +172,12 @@ export default function OperationsScreen() {
   }, [activeTab, mountedTabs]);
 
   const isScreenFocused = useIsFocused();
+  const { width: windowWidth } = useWindowDimensions();
+  const isWide = windowWidth > 640;
   const showSegmentedToggle =
     (isOperator || activeTab === 'entry' || activeTab === 'history') && activeTab !== 'today';
   const chrome = useCollapsibleScrollChrome({
-    estimatedExtraHeight: showSegmentedToggle ? 54 : 0,
+    estimatedExtraHeight: showSegmentedToggle ? 67 : 0,
   });
 
   const {
@@ -279,6 +225,8 @@ export default function OperationsScreen() {
   // Assisted Shift Entry state for Supervisors/Managers/Admins
   const [assistedRow, setAssistedRow] = useState<TodayShiftMonitorRow | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [assignMachineId, setAssignMachineId] = useState<string | undefined>(undefined);
+  const [assignDate, setAssignDate] = useState<string | undefined>(undefined);
 
   // Refreshing State
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -436,8 +384,16 @@ export default function OperationsScreen() {
     [canFillShiftEntry]
   );
 
-  const handleOpenAssignModal = useCallback(() => setIsAssignModalOpen(true), []);
-  const handleCloseAssignModal = useCallback(() => setIsAssignModalOpen(false), []);
+  const handleOpenAssignModal = useCallback((machineId?: string, date?: string) => {
+    setAssignMachineId(machineId);
+    setAssignDate(date);
+    setIsAssignModalOpen(true);
+  }, []);
+  const handleCloseAssignModal = useCallback(() => {
+    setIsAssignModalOpen(false);
+    setAssignMachineId(undefined);
+    setAssignDate(undefined);
+  }, []);
 
   const headerActions = useMemo<HeaderActionItem[]>(() => {
     const list: HeaderActionItem[] = [];
@@ -447,7 +403,7 @@ export default function OperationsScreen() {
         id: 'assign-operator',
         label: 'Assign Operator',
         icon: <UserPlus size={16} color={theme.colors.link} />,
-        onPress: handleOpenAssignModal,
+        onPress: () => handleOpenAssignModal(),
       });
     }
 
@@ -474,18 +430,39 @@ export default function OperationsScreen() {
   );
   const segmentedItems = toggleOptions;
 
+  const pendingParamTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingParamTimerRef.current) {
+        clearTimeout(pendingParamTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleTabChange = useCallback(
     (tab: 'entry' | 'history') => {
       chrome.reset();
-      setActiveTab(tab);
-      if (tab === 'history') {
-        setHasLoadedHistory(true);
-      }
       lastParamTabRef.current = tab;
-      router.setParams({ tab });
+      startTransition(() => {
+        setActiveTab(tab);
+        if (tab === 'history') {
+          setHasLoadedHistory(true);
+        }
+      });
+      if (pendingParamTimerRef.current) {
+        clearTimeout(pendingParamTimerRef.current);
+      }
+      // Defer URL param synchronization until the pill & shared-axis slide settle cleanly
+      pendingParamTimerRef.current = setTimeout(() => {
+        pendingParamTimerRef.current = null;
+        router.setParams({ tab });
+      }, 280);
     },
     [router, chrome]
   );
+
+  const activeTabIndex = TAB_INDEX[activeTab] ?? 0;
 
   if (role && !isAuthorizedForScreen) {
     return null;
@@ -504,26 +481,43 @@ export default function OperationsScreen() {
         />
 
         {showSegmentedToggle && (
-          <View style={[styles.segmentedToggleWrapper, { backgroundColor: theme.colors.canvas }]}>
-            <SegmentedToggle
-              value={activeTab === 'history' ? 'history' : 'entry'}
-              onChange={(val) => handleTabChange(val as 'entry' | 'history')}
-              options={segmentedItems}
-              size="md"
-              fullWidth
-            />
+          <View
+            style={[
+              styles.segmentedToggleWrapper,
+              {
+                backgroundColor: theme.colors.canvas,
+                borderBottomColor: theme.colors.hairline,
+              },
+            ]}
+          >
+            <View style={styles.segmentedToggleOuter}>
+              <View style={[styles.segmentedToggleInner, isWide && styles.segmentedToggleInnerWide]}>
+                <SegmentedToggle<'entry' | 'history'>
+                  value={activeTab === 'history' ? 'history' : 'entry'}
+                  onChange={handleTabChange}
+                  options={segmentedItems}
+                  size="md"
+                  fullWidth
+                  accessibilityLabel="Operations mode switcher"
+                />
+              </View>
+            </View>
           </View>
         )}
       </CollapsibleTopChrome>
 
-      {/* 2. TAB PANES STAGE — Keep visited tabs alive with smooth 60fps UI-thread crossfade */}
+      {/* 2. TAB PANES STAGE — Keep visited tabs alive with smooth 60/120fps UI-thread directional glide */}
       <View style={styles.tabStage}>
-        {(isOperator || mountedTabs.has('entry')) && (
-          <AnimatedTabPane
-            key="entry-tab"
-            active={activeTab === 'entry'}
-            style={styles.tabContainer}
-          >
+        <MotionTabGroup activeIndex={activeTabIndex}>
+          {(isOperator || mountedTabs.has('entry')) && (
+            <MotionTabPane
+              key="entry-tab"
+              mode="fill"
+              active={activeTab === 'entry'}
+              index={TAB_INDEX.entry}
+              activeIndex={activeTabIndex}
+              style={styles.tabContainer}
+            >
             <ScrollArea
               chrome={activeTab === 'entry' ? chrome : undefined}
               style={styles.contentScroll}
@@ -554,14 +548,17 @@ export default function OperationsScreen() {
                 initialDate={typeof params.date === 'string' ? params.date : undefined}
               />
             </ScrollArea>
-          </AnimatedTabPane>
+          </MotionTabPane>
         )}
 
         {/* 2.5. TODAY'S SHIFT MONITOR (SUPERVISORS / MANAGERS / ADMINS) */}
         {!isOperator && mountedTabs.has('today') && (
-          <AnimatedTabPane
+          <MotionTabPane
             key="today-tab"
+            mode="fill"
             active={activeTab === 'today'}
+            index={TAB_INDEX.today}
+            activeIndex={activeTabIndex}
             style={styles.todayContainer}
           >
             <MobileTodayShiftMonitorTab
@@ -569,18 +566,22 @@ export default function OperationsScreen() {
               actorId={user?.id}
               userRole={role || userProfile?.role}
               onEnterLog={handleMonitorEnterLog}
+              onOpenAssignDrawer={handleOpenAssignModal}
               chrome={activeTab === 'today' ? chrome : undefined}
               refreshing={refreshing}
               onRefresh={onRefresh}
             />
-          </AnimatedTabPane>
+          </MotionTabPane>
         )}
 
         {/* 3. TAB: OPERATOR LOG HISTORY (Lazy loaded on first visit, kept alive for instant re-entry) */}
         {mountedTabs.has('history') && hasLoadedHistory && (
-          <AnimatedTabPane
+          <MotionTabPane
             key="history-tab"
+            mode="fill"
             active={activeTab === 'history'}
+            index={TAB_INDEX.history}
+            activeIndex={activeTabIndex}
             style={styles.historyContainer}
           >
             <MobileOperatorHistoryTab
@@ -596,8 +597,9 @@ export default function OperationsScreen() {
               onOpenConflictModal={handleOpenConflictModal}
               chrome={activeTab === 'history' ? chrome : undefined}
             />
-          </AnimatedTabPane>
-        )}
+          </MotionTabPane>
+          )}
+        </MotionTabGroup>
       </View>
 
       {/* Edit Machine Hour Log Modal (Admin Only) */}
@@ -704,10 +706,12 @@ export default function OperationsScreen() {
         />
       )}
 
-      {/* 5. GLOBAL ASSIGN PERSONNEL MODAL (ACCESSIBLE FROM 3-DOT MENU ACROSS ALL TABS) */}
-      <MobileAssignPersonnelModal
+      {/* 5. SINGLE CANONICAL ASSIGN OPERATOR DRAWER (ACCESSIBLE FROM HEADER & ROSTER CARDS) */}
+      <AssignOperatorDrawer
         visible={isAssignModalOpen}
         onClose={handleCloseAssignModal}
+        initialMachineId={assignMachineId}
+        initialAssignmentDate={assignDate}
         onSuccess={handleAssignModalSuccess}
       />
 
@@ -740,6 +744,7 @@ const styles = StyleSheet.create({
   tabStage: {
     flex: 1,
     position: 'relative',
+    overflow: 'hidden',
   },
   tabContainer: {
     flex: 1,
@@ -761,10 +766,21 @@ const styles = StyleSheet.create({
   },
   segmentedToggleWrapper: {
     paddingHorizontal: spacingNumeric.md,
-    paddingTop: 8,
-    paddingBottom: 6,
-    backgroundColor: 'transparent',
+    paddingTop: spacingNumeric.xs,
+    paddingBottom: spacingNumeric.sm,
+    borderBottomWidth: 1,
     width: '100%',
+  },
+  segmentedToggleOuter: {
+    width: '100%',
+    maxWidth: 1200,
+    alignSelf: 'center',
+  },
+  segmentedToggleInner: {
+    width: '100%',
+  },
+  segmentedToggleInnerWide: {
+    maxWidth: 420,
   },
   contentScroll: {
     flex: 1,

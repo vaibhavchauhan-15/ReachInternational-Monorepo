@@ -51,13 +51,57 @@ console.log('  ✓ Channel resolution verified: "assignment" & "assignment_alert
 // Test Identities
 const webSupervisorId = '13841eaa-c894-448f-b60f-093b341605e7'; // supervisor@reachinternational.co.in
 const mobileSupervisorId = '13841eaa-c894-448f-b60f-093b341605e7';
-const operatorId = '4cfe61cb-389d-41f9-86d3-f29b1f9c7c6a'; // Manoj Yadav (free operator)
 
 const runTag = Date.now().toString().slice(-5);
+const ephemeralEmail = `test-xp-${runTag}@example.invalid`;
+let operatorId = null;
 const createdMachineIds = [];
 const createdAssignmentIds = [];
 const registeredDeviceIds = [];
 const enqueuedNotificationIds = [];
+
+async function cleanupEphemeralUserById(uid) {
+  const { data: appReqs } = await admin.from('approval_requests').select('id').or(`subject_id.eq.${uid},requested_by.eq.${uid}`);
+  const appIds = (appReqs || []).map((r) => r.id);
+  if (appIds.length > 0) {
+    await admin.from('approval_decisions').delete().in('request_id', appIds);
+    await admin.from('approval_events').delete().in('request_id', appIds);
+    await admin.from('approval_outbox').delete().in('request_id', appIds);
+    await admin.from('approval_requests').delete().in('id', appIds);
+  }
+  const tablesByUserId = [
+    'push_devices',
+    'notifications',
+    'user_notification_preferences',
+  ];
+  for (const tbl of tablesByUserId) {
+    const { error } = await admin.from(tbl).delete().eq('user_id', uid);
+    assert.ifError(error);
+  }
+  const { error: omaErr } = await admin.from('operator_machine_assignments').delete().eq('operator_id', uid);
+  assert.ifError(omaErr);
+  const { error: auditErr } = await admin.from('audit_logs').delete().eq('user_id', uid);
+  assert.ifError(auditErr);
+  const { error: pubErr } = await admin.from('users').delete().eq('id', uid);
+  assert.ifError(pubErr);
+  const { error: authErr } = await admin.auth.admin.deleteUser(uid);
+  assert.ifError(authErr);
+}
+
+async function sweepStaleEphemeralUsers() {
+  const { data: stale } = await admin
+    .from('users')
+    .select('id, email')
+    .like('email', 'test-xp-%@example.invalid');
+  for (const row of stale || []) {
+    const { data: notifs } = await admin.from('notifications').select('id').eq('user_id', row.id);
+    const nIds = (notifs || []).map((n) => n.id);
+    if (nIds.length > 0) {
+      await admin.from('push_tickets').delete().in('notification_id', nIds);
+    }
+    await cleanupEphemeralUserById(row.id);
+  }
+}
 
 async function createTestMachine(suffix) {
   const code = `TEST-XP-${runTag}-${suffix}`;
@@ -80,9 +124,35 @@ async function createTestMachine(suffix) {
 }
 
 try {
+  // Pre-sweep any interrupted prior ephemeral run, then create an isolated operator
+  // so 5 scenarios never collide with the 5/day non-critical cap on seeded accounts.
+  await sweepStaleEphemeralUsers();
+  const ephemeralPhone = `+91${Math.floor(9000000000 + Math.random() * 999999999)}`;
+  const { data: authCreated, error: authCreateErr } = await admin.auth.admin.createUser({
+    email: ephemeralEmail,
+    password: `XpTest!${runTag}${Math.random().toString(36).slice(2, 10)}`,
+    email_confirm: true,
+    user_metadata: {
+      full_name: `Test XP Operator ${runTag}`,
+      role: 'operator',
+      phone: ephemeralPhone,
+      city: 'Delhi',
+      state: 'Delhi',
+      district: 'New Delhi',
+    },
+  });
+  assert.ifError(authCreateErr);
+  operatorId = authCreated.user.id;
+  const { error: pubUserErr } = await admin.from('users').update({
+    status: 'active',
+    complete_profile: true,
+    supervisor_id: webSupervisorId,
+  }).eq('id', operatorId);
+  assert.ifError(pubUserErr);
+
   // Step 2: Ensure operator preferences allow push and assignment alerts
   console.log('\n2. Ensuring operator notification preferences are active on Dev DB...');
-  await admin.from('user_notification_preferences').upsert({
+  const { error: prefErr } = await admin.from('user_notification_preferences').upsert({
     user_id: operatorId,
     push_enabled: true,
     assignment_alerts: true,
@@ -90,14 +160,8 @@ try {
     breakdown_alerts: true,
     quiet_hours_enabled: false,
   });
+  assert.ifError(prefErr);
   console.log('  ✓ Operator preferences active (push_enabled = true, assignment_alerts = true)');
-
-  // Clear any existing active assignments for test operator to prevent SHIFT_OVERLAP_CONFLICT
-  await admin
-    .from('operator_machine_assignments')
-    .update({ is_active: false, ended_at: new Date().toISOString(), end_reason: 'removed' })
-    .eq('operator_id', operatorId)
-    .eq('is_active', true);
 
   // ============================================================================
   // SCENARIO 1: Web Supervisor -> Native Mobile Operator
@@ -495,18 +559,50 @@ try {
   console.log('================================================================\n');
 } finally {
   console.log('Cleaning up test fixtures from Dev DB...');
+  const cleanupErrors = [];
+  const runClean = async (label, promise) => {
+    const res = await promise;
+    if (res?.error) cleanupErrors.push(`${label}: ${res.error.message}`);
+  };
   if (enqueuedNotificationIds.length > 0) {
-    await admin.from('push_tickets').delete().in('notification_id', enqueuedNotificationIds);
-    await admin.from('notifications').delete().in('id', enqueuedNotificationIds);
+    await runClean('push_tickets', admin.from('push_tickets').delete().in('notification_id', enqueuedNotificationIds));
+    await runClean('notifications', admin.from('notifications').delete().in('id', enqueuedNotificationIds));
   }
   if (createdAssignmentIds.length > 0) {
-    await admin.from('operator_machine_assignments').delete().in('id', createdAssignmentIds);
+    await runClean('operator_machine_assignments', admin.from('operator_machine_assignments').delete().in('id', createdAssignmentIds));
   }
   if (registeredDeviceIds.length > 0) {
-    await admin.from('push_devices').delete().in('id', registeredDeviceIds);
+    await runClean('push_devices', admin.from('push_devices').delete().in('id', registeredDeviceIds));
+  }
+  if (operatorId) {
+    const { data: opReqs } = await admin.from('approval_requests').select('id').or(`subject_id.eq.${operatorId},requested_by.eq.${operatorId}`);
+    const opAppIds = (opReqs || []).map((r) => r.id);
+    if (opAppIds.length > 0) {
+      await runClean('approval_decisions', admin.from('approval_decisions').delete().in('request_id', opAppIds));
+      await runClean('approval_events', admin.from('approval_events').delete().in('request_id', opAppIds));
+      await runClean('approval_outbox', admin.from('approval_outbox').delete().in('request_id', opAppIds));
+      await runClean('approval_requests', admin.from('approval_requests').delete().in('id', opAppIds));
+    }
+    const { data: opNotifs } = await admin.from('notifications').select('id').eq('user_id', operatorId);
+    const opNIds = (opNotifs || []).map((n) => n.id);
+    if (opNIds.length > 0) {
+      await runClean('ephemeral push_tickets', admin.from('push_tickets').delete().in('notification_id', opNIds));
+      await runClean('ephemeral notifications', admin.from('notifications').delete().in('id', opNIds));
+    }
+    await runClean('ephemeral push_devices', admin.from('push_devices').delete().eq('user_id', operatorId));
+    await runClean('ephemeral user_notification_preferences', admin.from('user_notification_preferences').delete().eq('user_id', operatorId));
+    await runClean('ephemeral operator_machine_assignments', admin.from('operator_machine_assignments').delete().eq('operator_id', operatorId));
+    await runClean('ephemeral audit_logs', admin.from('audit_logs').delete().eq('user_id', operatorId));
   }
   if (createdMachineIds.length > 0) {
-    await admin.from('machines').delete().in('id', createdMachineIds);
+    await runClean('machines', admin.from('machines').delete().in('id', createdMachineIds));
   }
-  console.log('  ✓ Cleaned up all test devices, notifications, assignments, and machines.');
+  if (operatorId) {
+    await runClean('public.users', admin.from('users').delete().eq('id', operatorId));
+    await runClean('auth.users', admin.auth.admin.deleteUser(operatorId));
+  }
+  if (cleanupErrors.length > 0) {
+    throw new Error(`Cleanup failed:\n${cleanupErrors.join('\n')}`);
+  }
+  console.log('  ✓ Cleaned up all test devices, notifications, assignments, machines, and ephemeral operator.');
 }

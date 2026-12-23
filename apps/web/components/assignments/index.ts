@@ -21,12 +21,19 @@ export {
   type AssignSupervisorToMachineDialogProps,
 } from "./AssignSupervisorToMachineDialog";
 export {
-  AssignOperatorToMachineDialog,
-  type AssignOperatorToMachineDialogProps,
+  AssignOperatorDrawer,
+  to24HourTimeString,
+  type AssignOperatorDrawerProps,
   type OperatorRosterItem,
-} from "./AssignOperatorToMachineDialog";
+  type AssignPersonnelSuccessResult,
+} from "./AssignOperatorDrawer";
 export {
   AssignMachineToOperatorDialog,
   type AssignMachineToOperatorDialogProps,
   type OperatorMachineRosterItem,
 } from "./AssignMachineToOperatorDialog";
+export {
+  AssignSupervisorToOperatorDialog,
+  type AssignSupervisorToOperatorDialogProps,
+  type SupervisorCandidateOption,
+} from "./AssignSupervisorToOperatorDialog";

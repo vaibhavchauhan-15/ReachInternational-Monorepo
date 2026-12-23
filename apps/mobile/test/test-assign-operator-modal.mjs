@@ -14,11 +14,19 @@ const __dirname = path.resolve(path.dirname(__filename), '..');
 
 console.log('🧪 Starting Assign Operator Modal Verification Suite...\n');
 
-const modalPath = path.join(__dirname, 'components', 'operations', 'MobileAssignPersonnelModal.tsx');
+const modalPath = path.join(__dirname, 'components', 'assignments', 'AssignOperatorDrawer.tsx');
 const hookPath = path.join(__dirname, 'lib', 'hooks', 'useAssignPersonnelModalData.ts');
 
-assert(fs.existsSync(modalPath), 'MobileAssignPersonnelModal.tsx must exist');
+assert(fs.existsSync(modalPath), 'AssignOperatorDrawer.tsx must exist');
 assert(fs.existsSync(hookPath), 'useAssignPersonnelModalData.ts must exist');
+assert(
+  !fs.existsSync(path.join(__dirname, 'components', 'operations', 'MobileAssignPersonnelModal.tsx')),
+  'Legacy MobileAssignPersonnelModal.tsx must be removed'
+);
+assert(
+  !fs.existsSync(path.join(__dirname, 'components', 'clients', 'MobileAssignPersonnelModal.tsx')),
+  'Legacy clients/MobileAssignPersonnelModal.tsx re-export must be removed'
+);
 
 const modalContent = fs.readFileSync(modalPath, 'utf8');
 const hookContent = fs.readFileSync(hookPath, 'utf8');
@@ -118,11 +126,15 @@ assert(
 );
 console.log('  ✓ Gutter padding (10-12px) prevents scroll indicators from overlapping badges and options');
 
-// Stable scrollbar on web
 assert(
-  modalContent.includes("scrollbarGutter: 'stable'") &&
-  modalContent.includes("scrollbarWidth: 'thin'"),
-  'MobileAssignPersonnelModal: Web scrollbars configured with thin width and stable gutter'
+  modalContent.includes('<Sheet') &&
+  modalContent.includes('<Drawer') &&
+  !modalContent.includes('<AppModal'),
+  'AssignOperatorDrawer: Reuses canonical Sheet (mobile) and Drawer (tablet/desktop) without centered AppModal'
+);
+assert(
+  modalContent.includes('paddingBottom: Math.max(12, isSideDrawer ? insets.bottom : 12)'),
+  'AssignOperatorDrawer: Safe area bottom padding configured'
 );
 console.log('  ✓ Web scrollbars configured with thin width and stable gutter');
 

@@ -5,9 +5,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function ApprovalsError({
   error,
+  retry,
   reset,
 }: {
   error: Error & { digest?: string };
+  retry?: () => void;
   reset: () => void;
 }) {
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function ApprovalsError({
         title="Unable to load approvals"
         description="We couldn't retrieve the approvals queue. Please try again."
         error={error}
+        retry={retry}
         reset={reset}
         showHomeLink
       />

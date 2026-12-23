@@ -593,126 +593,137 @@ export const MobilePageHeader = memo(function MobilePageHeader({
           {/* User Detail Dedicated Contextual Actions */}
           {isUserDetail && (
             <div className="py-0.5">
-              {canManageUserDetail && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    window.dispatchEvent(new CustomEvent("reach:user-edit-profile"));
-                  }}
-                  className={MENU_ROW_CLASS}
-                >
-                  <Edit size={16} className="text-sky-500 shrink-0" aria-hidden />
-                  <span>Edit Profile</span>
-                </button>
-              )}
+              {Array.isArray(actions?.customActions) ? (
+                actions.customActions.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={act.disabled}
+                    onClick={() => {
+                      haptics.select();
+                      setMoreOpen(false);
+                      void act.run();
+                    }}
+                    className={
+                      act.variant === "danger"
+                        ? "w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
+                        : MENU_ROW_CLASS
+                    }
+                  >
+                    {act.icon}
+                    <span>{act.label}</span>
+                  </button>
+                ))
+              ) : (
+                <>
+                  {canManageUserDetail && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        window.dispatchEvent(new CustomEvent("reach:user-edit-profile"));
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <Edit size={16} className="text-sky-500 shrink-0" aria-hidden />
+                      <span>Edit Profile</span>
+                    </button>
+                  )}
 
-              {canManageUserDetail && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    window.dispatchEvent(new CustomEvent("reach:user-assign-equipment"));
-                  }}
-                  className={MENU_ROW_CLASS}
-                >
-                  <Wrench size={16} className="text-amber-500 shrink-0" aria-hidden />
-                  <span>Assign Equipment</span>
-                </button>
-              )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      window.dispatchEvent(new CustomEvent("reach:user-email"));
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <Mail size={16} className="text-sky-500 shrink-0" aria-hidden />
+                    <span>Send Email</span>
+                  </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreOpen(false);
-                  window.dispatchEvent(new CustomEvent("reach:user-email"));
-                }}
-                className={MENU_ROW_CLASS}
-              >
-                <Mail size={16} className="text-sky-500 shrink-0" aria-hidden />
-                <span>Send Email</span>
-              </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      window.dispatchEvent(new CustomEvent("reach:user-whatsapp"));
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <MessageSquare
+                      size={16}
+                      className="text-emerald-500 shrink-0"
+                      aria-hidden
+                    />
+                    <span>Chat on WhatsApp</span>
+                  </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreOpen(false);
-                  window.dispatchEvent(new CustomEvent("reach:user-whatsapp"));
-                }}
-                className={MENU_ROW_CLASS}
-              >
-                <MessageSquare
-                  size={16}
-                  className="text-emerald-500 shrink-0"
-                  aria-hidden
-                />
-                <span>Chat on WhatsApp</span>
-              </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      window.dispatchEvent(new CustomEvent("reach:user-call"));
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <Phone
+                      size={16}
+                      className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                      aria-hidden
+                    />
+                    <span>Call Phone</span>
+                  </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreOpen(false);
-                  window.dispatchEvent(new CustomEvent("reach:user-call"));
-                }}
-                className={MENU_ROW_CLASS}
-              >
-                <Phone
-                  size={16}
-                  className="text-emerald-600 dark:text-emerald-400 shrink-0"
-                  aria-hidden
-                />
-                <span>Call Phone</span>
-              </button>
+                  {canManageUserDetail && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        window.dispatchEvent(new CustomEvent("reach:user-reset-password"));
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <Key size={16} className="text-amber-500 shrink-0" aria-hidden />
+                      <span>Reset Password</span>
+                    </button>
+                  )}
 
-              {canManageUserDetail && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    window.dispatchEvent(new CustomEvent("reach:user-reset-password"));
-                  }}
-                  className={MENU_ROW_CLASS}
-                >
-                  <Key size={16} className="text-amber-500 shrink-0" aria-hidden />
-                  <span>Reset Password</span>
-                </button>
-              )}
+                  {canManageUserDetail && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        window.dispatchEvent(new CustomEvent("reach:user-toggle-status"));
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <Power size={16} className="text-amber-600 shrink-0" aria-hidden />
+                      <span>Activate / Deactivate</span>
+                    </button>
+                  )}
 
-              {canManageUserDetail && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    window.dispatchEvent(new CustomEvent("reach:user-toggle-status"));
-                  }}
-                  className={MENU_ROW_CLASS}
-                >
-                  <Power size={16} className="text-amber-600 shrink-0" aria-hidden />
-                  <span>Activate / Deactivate</span>
-                </button>
-              )}
-
-              {userRole === "super_admin" && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    window.dispatchEvent(new CustomEvent("reach:user-delete"));
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
-                >
-                  <Trash2 size={16} className="text-red-600 shrink-0" aria-hidden />
-                  <span>Delete Account</span>
-                </button>
+                  {userRole === "super_admin" && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        window.dispatchEvent(new CustomEvent("reach:user-delete"));
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
+                    >
+                      <Trash2 size={16} className="text-red-600 shrink-0" aria-hidden />
+                      <span>Delete Account</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}

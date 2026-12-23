@@ -10,9 +10,9 @@ Use this authoritative reference when filling out the **Data Safety** section in
 |---|---|---|
 | **Does your app collect or share any of the required user data types?** | **Yes** | The app collects operator account details, shift logs, hour meter readings, and device diagnostics. |
 | **Is all of the user data collected by your app encrypted in transit?** | **Yes** | All network traffic between the mobile app, Supabase cloud APIs, and telemetry servers is encrypted via **TLS 1.3**. |
-| **Do you provide a way for users to request that their data be deleted?** | **Yes** | Users can request account deletion in-app (`Settings → My Account → Request Account Deletion`) and via our public web portal (`https://www.reachinternational.co.in/account-deletion`). |
+| **Do you provide a way for users to request that their data be deleted?** | **Yes** | Users can request account deletion in-app (`Settings → My Account → Request Account Deletion`) and via our public web portal (`https://dashboard-reachinternational.vercel.app/delete-account`). |
 | **Do users have to create an account to use the app?** | **Yes** | Reach International is an enterprise fleet platform requiring authenticated login. |
-| **Do you provide a link for users to request account deletion?** | **Yes** | Provide the URL: `https://www.reachinternational.co.in/account-deletion` |
+| **Do you provide a link for users to request account deletion?** | **Yes** | Provide live HTTP 200 URL: `https://dashboard-reachinternational.vercel.app/delete-account`. |
 
 ---
 
@@ -101,8 +101,8 @@ Use this authoritative reference when filling out the **Data Safety** section in
 - **Financial Info**: NO (No credit cards, bank accounts, or in-app purchases)
 - **Health and Fitness**: NO
 - **Messages / SMS**: NO (In-app operational alerts only)
-- **Photos and Videos**: NO (No camera permission requested in production manifest)
-- **Audio files**: NO (No microphone access)
+- **Photos and Videos**: YES (User-initiated KYC document scans, profile photos, and equipment inspection images captured/selected via `expo-image-picker` for App functionality & compliance; no background gallery scanning)
+- **Audio files**: NO (No microphone permission requested; `RECORD_AUDIO` explicitly stripped from merged manifest)
 - **Contacts**: NO (No contact address book access)
 - **Web Browsing History**: NO
 - **Calendar**: NO
@@ -111,9 +111,9 @@ Use this authoritative reference when filling out the **Data Safety** section in
 
 ## 4. Privacy Policy & Account Deletion URLs to Paste in Console
 
-- **Privacy Policy URL**:
-  `https://www.reachinternational.co.in/privacy`
-- **Account Deletion URL**:
-  `https://www.reachinternational.co.in/account-deletion`
+- **Privacy Policy URL (Live HTTP 200)**:
+  `https://dashboard-reachinternational.vercel.app/privacy`
+- **Account Deletion URL (Live HTTP 200)**:
+  `https://dashboard-reachinternational.vercel.app/delete-account` *(alias `/account-deletion-guide` also serves HTTP 200)*
 - **Support Contact Email**:
   `info@reachinternational.co.in`

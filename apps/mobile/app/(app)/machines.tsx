@@ -25,6 +25,7 @@ import {
   FilterSidebar,
   FilterCategoryCard,
   FilterOptionGroup,
+  ActionDrawer,
   type FilterOption,
 } from '../../components/ui';
 import {
@@ -48,7 +49,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth/useAuth';
 import { useScreenSync } from '../../lib/offline';
 import { haptics } from '../../lib/haptics';
-import { DEFAULT_SEARCH_DEBOUNCE_MS, sanitizeDatabaseError } from '@reachinternational/utils';
+import { buildMachineActionDrawerConfig, DEFAULT_SEARCH_DEBOUNCE_MS, sanitizeDatabaseError } from '@reachinternational/utils';
 import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 import {
   MACHINE_CAPABILITIES,
@@ -147,10 +148,12 @@ export default function MachinesScreen() {
   const canImport = hasMachineCapability(role, MACHINE_CAPABILITIES.IMPORT);
   const canExport = hasMachineCapability(role, MACHINE_CAPABILITIES.EXPORT);
   const canDelete = hasMachineCapability(role, MACHINE_CAPABILITIES.DELETE);
+  const canAssignSupervisor = hasMachineCapability(role, MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
   const canAssignOperator = hasMachineCapability(role, MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
   const canAssignClient = hasMachineCapability(role, MACHINE_CAPABILITIES.ASSIGN_CLIENT);
+  const canViewAudit = hasMachineCapability(role, MACHINE_CAPABILITIES.AUDIT_VIEW);
   const canOpenMachineEditor = canCreate || canEditSpecs || canUpdateStatus || canAssignClient;
-  const canManagePersonnel = canAssignOperator || hasMachineCapability(role, MACHINE_CAPABILITIES.ASSIGN_SUPERVISOR);
+  const canManagePersonnel = canAssignOperator || canAssignSupervisor;
   // Operator view CTAs: Log Entry + History. Editors get the Assign-Operator CTA instead.
   const canLogEntry = operatorView;
 
@@ -340,6 +343,10 @@ export default function MachinesScreen() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportModalMounted, setExportModalMounted] = useState(false);
   const [meterMachine, setMeterMachine] = useState<any | null>(null);
+  const [menuMachine, setMenuMachine] = useState<any | null>(null);
+  const lastMenuMachineRef = useRef<any | null>(null);
+  if (menuMachine) lastMenuMachineRef.current = menuMachine;
+  const activeSheetMachine = menuMachine ?? lastMenuMachineRef.current;
 
   const anyOverlayOpen =
     filterPanelOpen ||
@@ -347,7 +354,8 @@ export default function MachinesScreen() {
     Boolean(deleteMachineTarget) ||
     importModalOpen ||
     exportModalOpen ||
-    Boolean(meterMachine);
+    Boolean(meterMachine) ||
+    Boolean(menuMachine);
 
   // Dynamic Supervisor Options for Filter Sidebar
   const supervisorFilterOptions = useMemo<FilterOption[]>(() => {
@@ -578,7 +586,7 @@ export default function MachinesScreen() {
     }
   }, [hasNextPage, isFetchingNextPage, isLoading, fetchNextPage]);
 
-  const openDetail = useCallback((m: any, tab: 'overview' | 'running_hours' = 'overview') => {
+  const openDetail = useCallback((m: any, tab: 'overview' | 'running_hours' | 'audit_trail' = 'overview') => {
     // Debounce duplicate taps / double navigation
     const now = Date.now();
     if (now - detailNavigationLockRef.current < 350) return;
@@ -591,16 +599,34 @@ export default function MachinesScreen() {
   // Memoized Machine Action Handlers to prevent card re-renders
   const handleViewDetails = useCallback((m: any) => openDetail(m, 'overview'), [openDetail]);
   const handleViewHistory = useCallback((m: any) => openDetail(m, 'running_hours'), [openDetail]);
+  const handleViewAudit = useCallback(
+    (m: any) => {
+      if (!canViewAudit) return;
+      openDetail(m, 'audit_trail');
+    },
+    [canViewAudit, openDetail]
+  );
 
   const handleEdit = useCallback(
     (m: any) => {
       if (!canOpenMachineEditor) return;
       setMachineToEdit(m);
-      setEditSection('all');
+      setEditSection('info');
       setMachineModalMounted(true);
       setMachineModalOpen(true);
     },
     [canOpenMachineEditor]
+  );
+
+  const handleEditClient = useCallback(
+    (m: any) => {
+      if (!canAssignClient) return;
+      setMachineToEdit(m);
+      setEditSection('client');
+      setMachineModalMounted(true);
+      setMachineModalOpen(true);
+    },
+    [canAssignClient]
   );
 
   const handleDelete = useCallback(
@@ -631,6 +657,96 @@ export default function MachinesScreen() {
     [canAssignOperator, canManagePersonnel]
   );
 
+  const handleOpenMachineMenu = useCallback((m: any) => {
+    setMenuMachine(m);
+  }, []);
+
+  const activeMachineDrawerConfig = useMemo(
+    () =>
+      activeSheetMachine
+        ? buildMachineActionDrawerConfig(activeSheetMachine, {
+            isOperatorView: operatorView,
+            canEditSpecs,
+            canUpdateStatus,
+            canAssignSupervisor,
+            canAssignOperator,
+            canAssignClient,
+            canViewAudit,
+            canDelete,
+            canLogEntry,
+            hasEditHandler: canEditSpecs,
+            hasUpdateStatusHandler: !canEditSpecs && canUpdateStatus,
+            hasAssignSupervisorHandler: canAssignSupervisor,
+            hasAssignOperatorHandler: canAssignOperator,
+            hasAssignClientHandler: canAssignClient,
+            hasLogsHandler: true,
+            hasAuditHandler: canViewAudit,
+            hasDetailsHandler: true,
+            hasLogEntryHandler: canLogEntry,
+            hasDeleteHandler: canDelete,
+          })
+        : null,
+    [
+      activeSheetMachine,
+      operatorView,
+      canEditSpecs,
+      canUpdateStatus,
+      canAssignSupervisor,
+      canAssignOperator,
+      canAssignClient,
+      canViewAudit,
+      canDelete,
+      canLogEntry,
+    ]
+  );
+
+  const handleMachineDrawerAction = useCallback(
+    (actionId: string) => {
+      const target = activeSheetMachine;
+      if (!target) return;
+      switch (actionId) {
+        case 'update_status':
+        case 'edit_machine':
+          handleEdit(target);
+          break;
+        case 'assign_supervisor':
+        case 'assign_operator':
+          handleAssignOperator(target);
+          break;
+        case 'assign_client':
+        case 'change_client':
+          handleEditClient(target);
+          break;
+        case 'log_entry':
+          handleLogMeter(target);
+          break;
+        case 'view_logs':
+          handleViewHistory(target);
+          break;
+        case 'view_audit':
+          handleViewAudit(target);
+          break;
+        case 'view_details':
+          handleViewDetails(target);
+          break;
+        case 'delete_machine':
+          handleDelete(target);
+          break;
+      }
+    },
+    [
+      activeSheetMachine,
+      handleEdit,
+      handleAssignOperator,
+      handleEditClient,
+      handleLogMeter,
+      handleViewHistory,
+      handleViewAudit,
+      handleViewDetails,
+      handleDelete,
+    ]
+  );
+
   // Render machine card in virtualized list
   const renderMachineItem = useCallback(
     ({ item }: { item: any }) => (
@@ -641,6 +757,7 @@ export default function MachinesScreen() {
           canAssignOperator={operatorView ? false : (canAssignOperator || canManagePersonnel)}
           canLogEntry={canLogEntry}
           searchTerm={canViewFleet ? search : undefined}
+          onOpenMenu={handleOpenMachineMenu}
           onViewDetails={handleViewDetails}
           onViewHistory={handleViewHistory}
           onEdit={handleEdit}
@@ -657,6 +774,7 @@ export default function MachinesScreen() {
       canLogEntry,
       canViewFleet,
       search,
+      handleOpenMachineMenu,
       handleViewDetails,
       handleViewHistory,
       handleEdit,
@@ -1054,6 +1172,14 @@ export default function MachinesScreen() {
           />
         </>
       )}
+
+      {/* Universal Reusable Action Drawer (100% Web & Operations Parity) */}
+      <ActionDrawer
+        visible={Boolean(menuMachine)}
+        config={activeMachineDrawerConfig}
+        onClose={() => setMenuMachine(null)}
+        onAction={handleMachineDrawerAction}
+      />
 
       {/* Add / Edit / Status Machine Modal — mounted on first authorised open only */}
       {machineModalMounted && canOpenMachineEditor && (

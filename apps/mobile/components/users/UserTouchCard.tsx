@@ -196,7 +196,7 @@ function BaseUserTouchCard({
 
           {isSelectMode ? null : (
             <Pressable
-              variant="plain"
+              variant="iconButton"
               hitSlopToMin48
               onPress={handleOpenMore}
               accessibilityRole="button"
@@ -209,7 +209,7 @@ function BaseUserTouchCard({
                 },
               ]}
             >
-              <MoreVertical size={15} color={theme.colors.mute} />
+              <MoreVertical size={16} color={theme.colors.mute} />
             </Pressable>
           )}
         </View>
@@ -317,9 +317,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   moreBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: radiusNumeric.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

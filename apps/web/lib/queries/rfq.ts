@@ -2,7 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseAdminClient, tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
+import { hasSupabaseUrl } from "@/lib/env/client";
+import { hasSupabaseSecretKey } from "@/lib/env/server";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type {
   QuoteRequest,
@@ -37,7 +39,8 @@ export interface SlimEquipment {
 
 const getCachedSlimEquipmentList = unstable_cache(
   async (): Promise<SlimEquipment[]> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return [];
     const { data, error } = await supabase
       .from("equipment_models")
       .select(`
@@ -75,6 +78,7 @@ const getCachedSlimEquipmentList = unstable_cache(
 );
 
 export const getSlimEquipmentList = cache(async (): Promise<SlimEquipment[]> => {
+  if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return [];
   return getCachedSlimEquipmentList();
 });
 
@@ -84,7 +88,8 @@ export const getSlimEquipmentList = cache(async (): Promise<SlimEquipment[]> => 
 
 const getCachedBusinessProfile = unstable_cache(
   async (): Promise<BusinessProfile | null> => {
-    const supabase = createSupabaseAdminClient();
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) return null;
     const { data, error } = await supabase
       .from("business_profile")
       .select(
@@ -108,6 +113,7 @@ const getCachedBusinessProfile = unstable_cache(
 );
 
 export const getBusinessProfile = cache(async (): Promise<BusinessProfile | null> => {
+  if (!hasSupabaseUrl() || !hasSupabaseSecretKey()) return null;
   return getCachedBusinessProfile();
 });
 
@@ -301,7 +307,7 @@ export const getRfqList = cache(
 
     if (error) {
       console.error("[DAL:RFQ] Error fetching rfq_list:", error);
-      return { items: [], total: 0 };
+      throw new Error(`Failed to fetch quote requests: ${error.message || "Database error"}`);
     }
 
     return {
@@ -356,8 +362,12 @@ export const getRfqById = cache(async (id: string): Promise<RfqDetail | null> =>
     .eq("id", id)
     .single();
 
-  if (rfqError || !rfq) {
+  if (rfqError) {
+    if (rfqError.code === "PGRST116") return null;
     console.error("[DAL:RFQ] Error fetching quote request detail:", rfqError);
+    throw new Error(`Failed to load quote request: ${rfqError.message || "Database error"}`);
+  }
+  if (!rfq) {
     return null;
   }
 

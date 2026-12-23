@@ -9,6 +9,10 @@ import {
   TODAY_SHIFT_KPI_LABELS,
   TODAY_SHIFT_KPI_METRICS,
   EMPTY_TODAY_SHIFT_SUMMARY,
+  MONITOR_OPERATOR_NAME_MAX_LENGTH,
+  truncateOperatorName,
+  formatDrawerShiftLabel,
+  buildShiftDrawerViewModel,
   resolveNextMonitorStatus,
   toTodayShiftSummary,
   isRosterRowBreakdown,
@@ -857,4 +861,158 @@ test('toTodayShiftSummary normalizes partial and missing metrics to finite count
     toTodayShiftSummary({ total: 12, entered: 5, pending: 4 }),
     { total: 12, entered: 5, pending: 4, unassigned: 0, breakdown: 0, maintenance: 0 }
   );
+});
+
+test('truncateOperatorName enforces max threshold and appends ellipsis cleanly', () => {
+  assert.equal(MONITOR_OPERATOR_NAME_MAX_LENGTH, 20);
+  assert.equal(truncateOperatorName('Ramesh Kumar'), 'Ramesh Kumar');
+  assert.equal(truncateOperatorName('  Ramesh   Kumar  '), 'Ramesh Kumar');
+  assert.equal(truncateOperatorName('Abhishek Kumar Yadav'), 'Abhishek Kumar Yadav');
+  assert.equal(truncateOperatorName('Ramesh Kumar Vishwakarma'), 'Ramesh Kumar Vish...');
+  assert.equal(truncateOperatorName('Ramesh Kumar Vishwakarma').length, 20);
+  assert.equal(truncateOperatorName('Ramesh Kumar     Vishwakarma'), 'Ramesh Kumar Vish...');
+  assert.equal(truncateOperatorName('Abhishek Kumar   Sharma', 19), 'Abhishek Kumar S...');
+  assert.equal(truncateOperatorName('Ramesh Kumar Sharma', 16), 'Ramesh Kumar...');
+  assert.equal(truncateOperatorName(null), '');
+  assert.equal(truncateOperatorName('   '), '');
+});
+
+test('formatDrawerShiftLabel handles edge cases consistently', () => {
+  assert.equal(formatDrawerShiftLabel('A', 'fixed'), 'Shift A');
+  assert.equal(formatDrawerShiftLabel('S1', 'fixed'), 'Shift S1');
+  assert.equal(formatDrawerShiftLabel('SHIFT B', 'fixed'), 'Shift B');
+  assert.equal(formatDrawerShiftLabel('Shift S2', 'fixed'), 'Shift S2');
+  assert.equal(formatDrawerShiftLabel('S1', 'variable'), 'Variable Shift');
+  assert.equal(formatDrawerShiftLabel(null, 'variable'), 'Variable Shift');
+  assert.equal(formatDrawerShiftLabel(null, 'fixed'), '—');
+});
+
+test('buildShiftDrawerViewModel resolves all card drawer scenarios consistently', () => {
+  // 1. Assigned Pending
+  const pending = buildShiftDrawerViewModel(
+    makeRow({
+      operator_name: 'Ramesh Kumar',
+      operator_employee_id: 'EMP-0330',
+      shift_code: 'A',
+      client_name: 'Tata Projects Limited',
+      machine_model: 'Tata Hitachi EX200',
+      machine_serial_number: 'HIT200-2022-005',
+      status: 'pending',
+      log_id: null,
+    }),
+    { canEnterLog: true, isAdmin: true }
+  );
+  assert.equal(pending.avatarKind, 'operator');
+  assert.equal(pending.initials, 'RK');
+  assert.equal(pending.title, 'Ramesh Kumar');
+  assert.equal(pending.subtitle, 'EMP-0330');
+  assert.equal(pending.badgeLabel, 'Pending');
+  assert.equal(pending.badgeVariant, 'warning');
+  assert.equal(pending.shiftValue, 'Shift A');
+  assert.equal(pending.clientValue, 'Tata Projects Limited');
+  assert.equal(pending.equipmentModel, 'Tata Hitachi EX200');
+  assert.equal(pending.equipmentSerial, 'HIT200-2022-005');
+  assert.equal(pending.showContactActions, true);
+  assert.deepEqual(pending.primaryAction, { kind: 'enter', label: 'Enter Shift' });
+
+  // 2. Assigned Entered (Admin -> Edit Entry; Non-Admin -> Add Shift)
+  const enteredAdmin = buildShiftDrawerViewModel(
+    makeRow({ status: 'entered', log_id: 'log-1' }),
+    { canEnterLog: true, isAdmin: true }
+  );
+  assert.equal(enteredAdmin.badgeLabel, 'Entered');
+  assert.deepEqual(enteredAdmin.primaryAction, { kind: 'edit', label: 'Edit Entry' });
+
+  const enteredSupervisor = buildShiftDrawerViewModel(
+    makeRow({ status: 'entered', log_id: 'log-1' }),
+    { canEnterLog: true, isAdmin: false }
+  );
+  assert.deepEqual(enteredSupervisor.primaryAction, { kind: 'add', label: 'Add Shift' });
+
+  // 3. Assigned Standby
+  const standby = buildShiftDrawerViewModel(
+    makeRow({ status: 'entered', log_id: 'log-1', is_standby: true }),
+    { canEnterLog: true, isAdmin: true }
+  );
+  assert.equal(standby.badgeLabel, 'Standby');
+  assert.equal(standby.badgeVariant, 'warning');
+  assert.deepEqual(standby.primaryAction, { kind: 'edit', label: 'Edit Entry' });
+
+  // 4. Unassigned healthy machine -> no duplicate header subtitle (Shift / Model / Serial live in card below) + no contact section + Assign Operator
+  const unassigned = buildShiftDrawerViewModel(
+    makeRow({
+      operator_id: null,
+      operator_name: null,
+      operator_employee_id: null,
+      status: 'unassigned',
+      log_id: null,
+      shift_code: 'S1',
+      machine_model: 'CAT 320D2',
+      machine_serial_number: 'CAT320-2023-002',
+      client_name: 'Variable Client',
+      client_shift_type: 'fixed',
+    }),
+    { canEnterLog: true, isAdmin: true }
+  );
+  assert.equal(unassigned.isUnassigned, true);
+  assert.equal(unassigned.avatarKind, 'unassigned');
+  assert.equal(unassigned.title, 'Unassigned Machine');
+  assert.equal(unassigned.subtitle, null);
+  assert.equal(unassigned.shiftValue, 'Shift S1');
+  assert.equal(unassigned.equipmentModel, 'CAT 320D2');
+  assert.equal(unassigned.equipmentSerial, 'CAT320-2023-002');
+  assert.equal(unassigned.clientValue, 'Variable Client');
+  assert.equal(unassigned.showContactActions, false);
+  assert.deepEqual(unassigned.primaryAction, { kind: 'assign', label: 'Assign Operator' });
+
+  // 5. Unassigned Breakdown & Maintenance -> Activate & Assign
+  const breakdown = buildShiftDrawerViewModel(
+    makeRow({
+      operator_id: null,
+      status: 'unassigned',
+      log_id: null,
+      machine_health_status: 'breakdown',
+      shift_code: 'S2',
+      machine_model: 'Volvo EC210D',
+      machine_serial_number: 'VOL-004',
+    }),
+    { canEnterLog: true, isAdmin: false }
+  );
+  assert.equal(breakdown.avatarKind, 'breakdown');
+  assert.equal(breakdown.badgeLabel, 'Breakdown');
+  assert.equal(breakdown.subtitle, null);
+  assert.equal(breakdown.shiftValue, 'Shift S2');
+  assert.equal(breakdown.equipmentModel, 'Volvo EC210D');
+  assert.equal(breakdown.equipmentSerial, 'VOL-004');
+  assert.deepEqual(breakdown.primaryAction, { kind: 'activate_assign', label: 'Activate & Assign' });
+
+  const maintenance = buildShiftDrawerViewModel(
+    makeRow({
+      operator_id: null,
+      status: 'unassigned',
+      log_id: null,
+      machine_health_status: 'under_maintenance',
+      client_name: null,
+      shift_code: null,
+      client_shift_type: 'variable',
+      machine_model: 'CAT 320D2',
+      machine_serial_number: 'CAT 320D2',
+    }),
+    { canEnterLog: true, isAdmin: true }
+  );
+  assert.equal(maintenance.avatarKind, 'maintenance');
+  assert.equal(maintenance.badgeLabel, 'Maintenance');
+  assert.equal(maintenance.clientValue, 'Unassigned');
+  assert.equal(maintenance.equipmentSerial, null);
+  assert.equal(maintenance.subtitle, null);
+  assert.equal(maintenance.shiftValue, 'Variable Shift');
+  assert.deepEqual(maintenance.primaryAction, { kind: 'activate_assign', label: 'Activate & Assign' });
+
+  // 6. Read-only (canEnterLog = false) hides mutation CTA cleanly
+  const readOnly = buildShiftDrawerViewModel(
+    makeRow({ status: 'pending', log_id: null }),
+    { canEnterLog: false, isAdmin: false }
+  );
+  assert.equal(readOnly.primaryAction, null);
+  assert.equal(readOnly.showContactActions, true);
 });

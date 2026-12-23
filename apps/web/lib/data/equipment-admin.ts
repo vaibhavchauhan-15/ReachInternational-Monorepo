@@ -160,13 +160,7 @@ export const getEquipmentAdminList = cache(
 
     if (error) {
       console.error("[DAL] Error fetching admin equipment list:", error);
-      return {
-        items: [],
-        total: 0,
-        page,
-        pageSize,
-        totalPages: 1,
-      };
+      throw new Error(`Failed to load equipment list: ${error.message || "Database error"}`);
     }
 
     const items: EquipmentAdminListItem[] = (data || []).map((row: any) => ({
@@ -236,8 +230,12 @@ export const getEquipmentAdminDetail = cache(
       .eq("id", id)
       .single();
 
-    if (error || !model) {
+    if (error) {
+      if (error.code === "PGRST116") return null;
       console.error("[DAL] Error fetching admin equipment detail:", error);
+      throw new Error(`Failed to load equipment detail: ${error.message || "Database error"}`);
+    }
+    if (!model) {
       return null;
     }
 

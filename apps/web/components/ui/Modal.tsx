@@ -30,13 +30,15 @@ export interface ModalProps {
   onOpenAutoFocus?: (event: Event) => void;
   showCloseButton?: boolean;
   preventClose?: boolean;
+  zClassName?: string;
+  scrimClassName?: string;
 }
 
 const sizeClasses = {
-  sm: "sm:max-w-md",
-  md: "sm:max-w-lg",
-  lg: "sm:max-w-2xl",
-  xl: "sm:max-w-4xl",
+  sm: "max-w-[calc(100vw-1.5rem)] sm:max-w-md",
+  md: "max-w-[calc(100vw-1.5rem)] sm:max-w-lg",
+  lg: "max-w-[calc(100vw-1.5rem)] sm:max-w-2xl",
+  xl: "max-w-[calc(100vw-1.5rem)] sm:max-w-4xl",
 };
 
 export function Modal({
@@ -57,6 +59,8 @@ export function Modal({
   onOpenAutoFocus,
   showCloseButton = true,
   preventClose = false,
+  zClassName,
+  scrimClassName,
 }: ModalProps) {
   return (
     <Dialog
@@ -67,6 +71,8 @@ export function Modal({
     >
       <DialogContent
         from={from}
+        zClassName={zClassName}
+        scrimClassName={scrimClassName}
         showCloseButton={showCloseButton && !preventClose}
         className={cn(sizeClasses[size], className)}
         onPointerDownOutside={(e) => {

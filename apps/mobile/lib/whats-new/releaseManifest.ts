@@ -10,6 +10,49 @@ import type { ReleaseItem } from './types';
 
 export const RELEASE_MANIFEST: ReleaseItem[] = [
   {
+    releaseId: 'v1.6.1-native-release',
+    version: '1.6.1',
+    versionCode: 31,
+    runtimeVersion: '1.6.1',
+    releaseDate: '2026-12-18',
+    type: 'native',
+    title: "What's New in Reach Ops v1.6.1",
+    subtitle: 'UI-thread directional tab motion, scrollable full-fleet client running-hours charting, Android UI & stability fixes, and OTA / Play Store release hardening.',
+    isMajor: false,
+    targetEnv: 'all',
+    highlights: [
+      {
+        id: 'motion-tab-transitions-161',
+        title: 'Smooth UI-Thread Tab Motion',
+        description: 'Added directional slide-and-fade transitions across Operations, Machine Details, Audit Trail, Running Logs, Notifications, and History tabs while respecting system Reduce Motion.',
+        iconName: 'zap',
+        category: 'performance',
+      },
+      {
+        id: 'clients-hours-chart-scroll-161',
+        title: 'Full-Fleet Client Hours Chart',
+        description: 'Updated the Clients by Running Hours horizontal chart across Super Admin, Admin, Manager, and Supervisor dashboards to scroll smoothly so every active client is visible.',
+        iconName: 'gauge',
+        category: 'feature',
+        roles: ['super_admin', 'admin', 'manager', 'supervisor'],
+      },
+      {
+        id: 'android-ui-stability-161',
+        title: 'Android Controls & Stability Fixes',
+        description: 'Fixed ToggleSwitch Android elevation overlap, refined dial/keyboard TimeInput layout, and resolved React render-depth loops when switching filtered operational views.',
+        iconName: 'wrench',
+        category: 'fix',
+      },
+      {
+        id: 'ota-playstore-compliance-161',
+        title: 'OTA Updates & Permission Hygiene',
+        description: 'Enabled Android EAS OTA updates against u.expo.dev in native manifests, stripped unused microphone permission declarations, and aligned Play Store release metadata.',
+        iconName: 'shield-check',
+        category: 'improvement',
+      },
+    ],
+  },
+  {
     releaseId: 'v1.6.0-native-release',
     version: '1.6.0',
     versionCode: 30,

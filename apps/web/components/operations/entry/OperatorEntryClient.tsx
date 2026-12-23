@@ -4,8 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Send } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Breadcrumb, useToast, Button } from "@/components/ui";
+import { Breadcrumb, useToast, Button, MotionTabGroup, MotionTabPanel } from "@/components/ui";
 import {
   getISTDateString,
   computeBreakdownDuration,
@@ -94,25 +93,55 @@ export function OperatorEntryClient({
   const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const shouldReduceMotion = useReducedMotion();
   const urlTab = searchParams.get("tab");
 
-  const activeTab: "entry" | "history" =
-    urlTab === "history" || (initialTab === "history" && !urlTab) ? "history" : "entry";
+  const [activeTab, setActiveTab] = useState<"entry" | "history">(() =>
+    urlTab === "history" || (initialTab === "history" && !urlTab) ? "history" : "entry"
+  );
+  const [hasVisitedHistory, setHasVisitedHistory] = useState<boolean>(
+    () => activeTab === "history"
+  );
+  const [submissionVersion, setSubmissionVersion] = useState(0);
+  const [syncedUrlTab, setSyncedUrlTab] = useState(urlTab);
 
-  const handleTabChange = (tab: "entry" | "history") => {
-    router.push(tab === "history" ? "/operations?tab=history" : "/operations", { scroll: false });
-  };
+  if (urlTab !== syncedUrlTab) {
+    setSyncedUrlTab(urlTab);
+    const nextTab: "entry" | "history" =
+      urlTab === "history" || (initialTab === "history" && !urlTab) ? "history" : "entry";
+    if (nextTab !== activeTab) {
+      setActiveTab(nextTab);
+      if (nextTab === "history") {
+        setHasVisitedHistory(true);
+      }
+    }
+  }
+
+  const handleTabChange = useCallback((tab: "entry" | "history") => {
+    setActiveTab(tab);
+    if (tab === "history") {
+      setHasVisitedHistory(true);
+    }
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (tab === "history") {
+        params.set("tab", "history");
+      } else {
+        params.delete("tab");
+      }
+      const nextQuery = params.toString();
+      window.history.replaceState(null, "", nextQuery ? `/operations?${nextQuery}` : "/operations");
+    }
+  }, []);
 
   // Strip legacy tab=entry parameter to normalize URL to clean /operations
   useEffect(() => {
-    if (searchParams?.get("tab") === "entry") {
-      const params = new URLSearchParams(searchParams.toString());
+    if (searchParams?.get("tab") === "entry" && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
       params.delete("tab");
       const newQuery = params.toString();
-      router.replace(newQuery ? `/operations?${newQuery}` : "/operations", { scroll: false });
+      window.history.replaceState(null, "", newQuery ? `/operations?${newQuery}` : "/operations");
     }
-  }, [searchParams, router]);
+  }, [searchParams]);
 
   // Passive real-time broadcast listener for assisted shift logs dispatched on operator's behalf
   // (Zero extra unrendered DB queries on page mount)
@@ -960,6 +989,7 @@ export function OperatorEntryClient({
           operator_name: user.full_name || initialContext.operator?.name || "Operator",
           entered_by_name: user.full_name || "Operator",
         });
+        setSubmissionVersion((v) => v + 1);
         try {
           localStorage.removeItem(DRAFT_KEY);
         } catch {}
@@ -1005,17 +1035,14 @@ export function OperatorEntryClient({
           onTabChange={handleTabChange}
         />
 
-      {/* 2. Log Entry Tab & 3. Log History Tab with smooth reduced-motion transitions */}
-      <AnimatePresence mode="wait" initial={false}>
-        {activeTab === "entry" && (
-          <motion.div
-            key="entry-tab"
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
-            className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-xs space-y-4"
-          >
+      {/* 2. Log Entry Tab & 3. Log History Tab — Kept-alive directional slide transitions */}
+      <MotionTabGroup activeIndex={activeTab === "history" ? 1 : 0}>
+        <MotionTabPanel
+          active={activeTab === "entry"}
+          index={0}
+          activeIndex={activeTab === "history" ? 1 : 0}
+          className="rounded-xl sm:rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-6 shadow-xs space-y-4"
+        >
             <div className="border-b border-[var(--color-hairline)] pb-3">
               <h2 className="text-sm sm:text-base font-bold text-[var(--color-ink)]">
                 Daily Machine Log Entry
@@ -1130,20 +1157,18 @@ export function OperatorEntryClient({
                 </div>
               </div>
             </form>
-          </motion.div>
-        )}
+        </MotionTabPanel>
 
-        {/* 3. Log History Tab (Lazy Loaded on Demand) */}
-        {activeTab === "history" && (
-          <motion.div
-            key="history-tab"
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
+        {/* 3. Log History Tab (Lazy loaded on first visit, kept alive for smooth transitions) */}
+        {hasVisitedHistory && (
+          <MotionTabPanel
+            active={activeTab === "history"}
+            index={1}
+            activeIndex={activeTab === "history" ? 1 : 0}
           >
             <OperatorHistoryTab
               user={user}
+              refreshKey={submissionVersion}
               assignedMachine={
                 context.machine
                   ? ({
@@ -1155,9 +1180,9 @@ export function OperatorEntryClient({
                   : null
               }
             />
-          </motion.div>
+          </MotionTabPanel>
         )}
-      </AnimatePresence>
+      </MotionTabGroup>
       </div>
     </div>
   );
