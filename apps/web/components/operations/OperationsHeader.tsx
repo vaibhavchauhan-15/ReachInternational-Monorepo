@@ -2,10 +2,11 @@
 
 import React from "react";
 import { Breadcrumb, Button, type BreadcrumbItem } from "@/components/ui";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
 import { Download, UserPlus, FileSpreadsheet } from "lucide-react";
 
 export interface OperationsHeaderProps {
-  onOpenPrintModal?: () => void;
+  onOpenPrintModal?: (origin?: MorphOriginSource | null) => void;
   onAssignOperator?: () => void;
   onImportLogsheet?: () => void;
   title?: string;
@@ -50,6 +51,21 @@ export const OperationsHeader = React.memo(function OperationsHeader({
           <Button
             variant="primary"
             onClick={onAssignOperator}
+            onMouseEnter={() => {
+              void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                m.prefetchAssignDrawer()
+              );
+            }}
+            onFocus={() => {
+              void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                m.prefetchAssignDrawer()
+              );
+            }}
+            onTouchStart={() => {
+              void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                m.prefetchAssignDrawer()
+              );
+            }}
             icon={<UserPlus size={14} className="w-3.5 h-3.5 shrink-0" />}
             className="h-9 px-3.5 font-semibold inline-flex flex-row items-center justify-center gap-1.5 text-xs sm:text-sm whitespace-nowrap cursor-pointer shadow-xs"
             title="Assign Operator"
@@ -62,7 +78,7 @@ export const OperationsHeader = React.memo(function OperationsHeader({
         {onOpenPrintModal && (
           <Button
             variant="ghost"
-            onClick={onOpenPrintModal}
+            onClick={(e) => onOpenPrintModal(captureMorphOrigin(e))}
             icon={<Download size={14} className="w-3.5 h-3.5 shrink-0 text-sky-500" />}
             className="h-9 px-3.5 font-bold inline-flex flex-row items-center justify-center gap-1.5 text-xs sm:text-sm whitespace-nowrap cursor-pointer shadow-xs border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
             title="Export Report"

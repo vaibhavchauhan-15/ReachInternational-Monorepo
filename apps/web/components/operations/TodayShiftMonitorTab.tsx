@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { useToast } from "@/components/ui";
+import { useToast, MotionCollapse, useRetainedValue } from "@/components/ui";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import {
   classifyError,
   extractMonitorRowSearchFields,
@@ -135,7 +136,9 @@ export function TodayShiftMonitorTab({
   const [assignModalMounted, setAssignModalMounted] = useState(false);
   const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [assignMachineId, setAssignMachineId] = useState<string | undefined>();
+  const [exportModalMounted, setExportModalMounted] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<MorphOriginSource | null>(null);
   const [warningMachine, setWarningMachine] = useState<MonitorWarningMachine | null>(null);
   const [isWarningOpen, setIsWarningOpen] = useState(false);
 
@@ -208,6 +211,8 @@ export function TodayShiftMonitorTab({
       : (clientRecoveredPage?.hasMore ?? page.hasMore);
   const activeSummary = clientRecoveredPage?.summary ?? page.summary;
   const activeError = clientRecoveredPage ? clientRecoveredPage.error : page.error;
+  const inlineRosterError = activeError && rows.length > 0 ? activeError : null;
+  const retainedInlineRosterError = useRetainedValue(inlineRosterError);
 
   const isRosterCompleteLocally = Boolean(baseSnapshot && !baseSnapshot.hasMore);
 
@@ -339,6 +344,9 @@ export function TodayShiftMonitorTab({
     onDebouncedCommit: handleSearchUrlSync,
     filterKey: filterScopeKey,
   });
+
+  const inlineSearchError = hybrid.searchError && !activeError ? hybrid.searchError : null;
+  const retainedInlineSearchError = useRetainedValue(inlineSearchError);
 
   useEffect(() => {
     hybrid.syncExternalQuery(state.q);
@@ -514,19 +522,31 @@ export function TodayShiftMonitorTab({
     [warningMachine, toast, handleAssignOperator, router]
   );
 
-  useEffect(() => {
-    const openExport = (event: Event) => {
-      event.preventDefault();
+  const openExportModal = useCallback(
+    (origin?: MorphOriginSource | null) => {
       if (rows.length === 0) {
         toast("info", "No Data", "No shifts to export for this date.");
         return;
       }
+      setExportOrigin(origin ?? null);
+      setExportModalMounted(true);
       setIsExportOpen(true);
+    },
+    [rows.length, toast]
+  );
+
+  useEffect(() => {
+    const openExport = (event: Event) => {
+      event.preventDefault();
+      const origin =
+        (event as CustomEvent<{ origin?: MorphOriginSource | null }>).detail
+          ?.origin ?? null;
+      openExportModal(origin);
     };
     const events = ["reach:export-print", "reach:quick-print", "reach:quick-export-excel", "reach:quick-export"];
     events.forEach((name) => window.addEventListener(name, openExport));
     return () => events.forEach((name) => window.removeEventListener(name, openExport));
-  }, [rows.length, toast]);
+  }, [openExportModal]);
 
   useEffect(() => {
     const handleQuickAssign = (event: Event) => {
@@ -541,22 +561,11 @@ export function TodayShiftMonitorTab({
     useMemo(
       () => ({
         onQuickAssign: () => handleAssignOperator(undefined),
-        onPrint: () => {
-          if (rows.length === 0) {
-            toast("info", "No Data", "No shifts to export for this date.");
-            return;
-          }
-          setIsExportOpen(true);
-        },
-        onExportExcel: () => {
-          if (rows.length === 0) {
-            toast("info", "No Data", "No shifts to export for this date.");
-            return;
-          }
-          setIsExportOpen(true);
-        },
+        onPrint: (origin) => openExportModal(origin),
+        onExportExcel: (origin) => openExportModal(origin),
+        onExportCSV: (origin) => openExportModal(origin),
       }),
-      [rows.length, toast, handleAssignOperator]
+      [openExportModal, handleAssignOperator]
     )
   );
 
@@ -568,61 +577,73 @@ export function TodayShiftMonitorTab({
         onSelectStatus={handleStatusChange}
       />
 
-      <MonitorToolbar
-        state={effectiveWriterState}
-        searchQuery={hybrid.searchQuery}
-        statusOptions={statusOptions}
-        clientOptions={clientOptions}
-        shiftOptions={shiftOptions}
-        activeFilterCount={activeFilterCount}
-        isPending={isPending || hybrid.isSyncing || isRestoringUnfiltered}
-        searchStatusHint={
-          hybrid.isSearchActive && !hybrid.isAwaitingServerFirstHit
-            ? `${displayedTotalCount} match${displayedTotalCount === 1 ? "" : "es"}`
-            : undefined
-        }
-        onDateChange={handleDateChange}
-        onStatusChange={handleStatusChange}
-        onClientChange={handleClientChange}
-        onShiftChange={handleShiftChange}
-        onSearchChange={hybrid.setSearchQuery}
-        onSubmitSearch={() => hybrid.flushSearch()}
-        onResetFilters={handleResetFilters}
-      />
+      <div>
+        <MonitorToolbar
+          state={effectiveWriterState}
+          searchQuery={hybrid.searchQuery}
+          statusOptions={statusOptions}
+          clientOptions={clientOptions}
+          shiftOptions={shiftOptions}
+          activeFilterCount={activeFilterCount}
+          isPending={isPending || hybrid.isSyncing || isRestoringUnfiltered}
+          searchStatusHint={
+            hybrid.isSearchActive && !hybrid.isAwaitingServerFirstHit
+              ? `${displayedTotalCount} match${displayedTotalCount === 1 ? "" : "es"}`
+              : undefined
+          }
+          onDateChange={handleDateChange}
+          onStatusChange={handleStatusChange}
+          onClientChange={handleClientChange}
+          onShiftChange={handleShiftChange}
+          onSearchChange={hybrid.setSearchQuery}
+          onSubmitSearch={() => hybrid.flushSearch()}
+          onResetFilters={handleResetFilters}
+        />
 
-      {activeError && rows.length > 0 && (
-        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle size={14} className="shrink-0" />
-            <span className="truncate">{activeError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              void handleRetryRoster();
-            }}
-            className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+        <MotionCollapse open={Boolean(inlineRosterError)} innerClassName="pt-4">
+          {retainedInlineRosterError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle size={14} className="shrink-0" />
+                <span className="truncate">{retainedInlineRosterError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleRetryRoster();
+                }}
+                className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+        </MotionCollapse>
 
-      {hybrid.searchError && !activeError && (
-        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle size={14} className="shrink-0" />
-            <span className="truncate">{hybrid.searchError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={hybrid.retrySearch}
-            className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
-          >
-            Retry Search
-          </button>
-        </div>
-      )}
+        <MotionCollapse open={Boolean(inlineSearchError)} innerClassName="pt-4">
+          {retainedInlineSearchError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle size={14} className="shrink-0" />
+                <span className="truncate">{retainedInlineSearchError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={hybrid.retrySearch}
+                className="font-semibold underline hover:no-underline cursor-pointer text-xs shrink-0"
+              >
+                Retry Search
+              </button>
+            </div>
+          )}
+        </MotionCollapse>
+      </div>
 
       {activeError && rows.length === 0 ? (
         <MonitorErrorState error={activeError} onRetry={handleRetryRoster} />
@@ -712,7 +733,9 @@ export function TodayShiftMonitorTab({
           setWarningMachine(null);
         }}
         onConfirmActiveAndAssign={handleConfirmActiveAndAssign}
+        exportModalMounted={exportModalMounted}
         isExportOpen={isExportOpen}
+        exportOrigin={exportOrigin}
         onCloseExport={() => setIsExportOpen(false)}
       />
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback } from "react";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import { OperationsHeader } from "./OperationsHeader";
 
 /**
@@ -20,8 +21,10 @@ export function OperationsClient({ userRole, children }: OperationsClientProps) 
   const handleAssignOperator = useCallback(() => {
     window.dispatchEvent(new CustomEvent("reach:quick-assign"));
   }, []);
-  const handleOpenPrintModal = useCallback(() => {
-    window.dispatchEvent(new CustomEvent("reach:export-print"));
+  const handleOpenPrintModal = useCallback((origin?: MorphOriginSource | null) => {
+    window.dispatchEvent(
+      new CustomEvent("reach:export-print", { detail: { origin: origin ?? null } })
+    );
   }, []);
 
   return (

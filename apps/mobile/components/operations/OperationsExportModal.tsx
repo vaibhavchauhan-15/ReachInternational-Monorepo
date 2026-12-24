@@ -9,7 +9,7 @@ import { Text } from '../ui/Text';
 import { useTheme } from '../ui/ThemeProvider';
 import { Touchable } from '../ui/Touchable';
 import { AppModal } from '../ui/AppModal';
-import { showToast } from '../ui';
+import { showToast, type MorphOriginSource } from '../ui';
 import { haptics } from '@/lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { Printer, FileSpreadsheet, X } from '../ui/icon';
@@ -82,6 +82,7 @@ import {
 export interface OperationsExportModalProps {
   visible: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   logs?: HourLogRecord[];
   fetchParams?: MobileExportLogsParams;
   viewMode: 'all' | 'machine' | 'client' | 'operator';
@@ -173,6 +174,7 @@ const getShiftOrderWeight = (log: HourLogRecord): number => {
 export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   visible,
   onClose,
+  origin,
   logs: initialLogs = [],
   fetchParams,
   viewMode,
@@ -985,7 +987,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   };
 
   return (
-    <AppModal visible={visible} onClose={onClose} variant="center">
+    <AppModal visible={visible} onClose={onClose} origin={origin} variant="center">
       <View
         style={[
           styles.card,

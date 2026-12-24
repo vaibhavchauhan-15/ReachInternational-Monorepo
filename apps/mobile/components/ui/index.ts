@@ -45,6 +45,7 @@ export * from './RefreshControl';
 export * from './SearchableSelect';
 export * from '../dashboard/shared';
 export * from './MotionCollapsible';
+export * from './MorphSurface';
 export * from './MotionTabStage';
 export * from './FilterToolbar';
 export * from './ConfirmDialog';

@@ -55,7 +55,7 @@ import {
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
 } from '@reachinternational/utils';
-import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, MotionCollapsible, type SelectOption } from '../ui';
+import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, MorphExpandable, type SelectOption } from '../ui';
 import type { OperatorEntryContext, ClientShiftCode } from '@reachinternational/types';
 import { CreateHourLogSchema } from '@reachinternational/validation';
 import { supabase } from '../../lib/supabase';
@@ -1679,6 +1679,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             }
           }}
           onDropdownOpen={() => setHasOpenedMachineSelect(true)}
+          isLoading={isLoadingMachines}
           placeholder={isLoadingMachines ? 'Loading machinery...' : 'Select machine...'}
           leftIcon={<Truck size={16} color={colors.link} />}
           presentation="dropdown"
@@ -2261,129 +2262,127 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       {/* 5. MACHINE BREAKDOWN SECTION (Hidden in Standby mode) */}
       {!isStandby && (
-        <View
-          style={[
-            styles.breakdownCard,
-            styles.sectionSpacing,
-            {
-              backgroundColor: isBreakdown
-                ? isDark ? 'rgba(244, 63, 94, 0.09)' : 'rgba(244, 63, 94, 0.05)'
-                : isDark ? 'rgba(255,255,255,0.03)' : colors.canvas,
-              borderWidth: isBreakdown ? 1 : 0,
-              borderColor: isBreakdown
-                ? isDark ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.22)'
-                : 'transparent',
-            },
-          ]}
-        >
-          <View style={styles.breakdownHeaderRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : colors.mute} />
-              <Text variant="subheading" style={[styles.breakdownTitle, { color: colors.ink }]}>
-                Machine Breakdown
-              </Text>
-            </View>
+        <MorphExpandable
+          expanded={isBreakdown}
+          collapsedBackgroundColor={
+            isDark ? 'rgba(255,255,255,0.03)' : colors.canvas
+          }
+          expandedBackgroundColor={
+            isDark ? 'rgba(244, 63, 94, 0.09)' : 'rgba(244, 63, 94, 0.05)'
+          }
+          collapsedBorderColor="transparent"
+          expandedBorderColor={
+            isDark ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.22)'
+          }
+          maxHeight={460}
+          style={[styles.breakdownCard, styles.sectionSpacing]}
+          header={
+            <View style={styles.breakdownHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <AlertTriangle size={15} color={isBreakdown ? '#e11d48' : colors.mute} />
+                <Text variant="subheading" style={[styles.breakdownTitle, { color: colors.ink }]}>
+                  Machine Breakdown
+                </Text>
+              </View>
 
-            <Pressable
-              variant={isBreakdown ? 'buttonDanger' : 'buttonSecondary'}
-              haptic="toggle"
-              onPress={handleToggleBreakdown}
-              style={[
-                styles.breakdownToggleBtn,
-                {
-                  backgroundColor: isBreakdown
-                    ? colors.error
-                    : colors.canvasElevated,
-                  borderWidth: isBreakdown ? 0 : 1,
-                  borderColor: isBreakdown ? 'transparent' : colors.hairline,
-                },
-              ]}
-            >
-              <Text
-                variant="label"
-                style={{
-                  color: isBreakdown ? '#ffffff' : colors.mute,
-                }}
+              <Pressable
+                variant={isBreakdown ? 'buttonDanger' : 'buttonSecondary'}
+                haptic="toggle"
+                onPress={handleToggleBreakdown}
+                style={[
+                  styles.breakdownToggleBtn,
+                  {
+                    backgroundColor: isBreakdown
+                      ? colors.error
+                      : colors.canvasElevated,
+                    borderWidth: isBreakdown ? 0 : 1,
+                    borderColor: isBreakdown ? 'transparent' : colors.hairline,
+                  },
+                ]}
               >
-                {isBreakdown ? 'Remove' : '+ Add'}
-              </Text>
-            </Pressable>
-          </View>
+                <Text
+                  variant="label"
+                  style={{
+                    color: isBreakdown ? '#ffffff' : colors.mute,
+                  }}
+                >
+                  {isBreakdown ? 'Remove' : '+ Add'}
+                </Text>
+              </Pressable>
+            </View>
+          }
+        >
+          <View
+            style={[
+              styles.breakdownExpandedContent,
+              { borderTopColor: isDark ? 'rgba(244, 63, 94, 0.22)' : 'rgba(244, 63, 94, 0.18)' },
+            ]}
+          >
+            {/* Breakdown Start */}
+            <TimeInput
+              label="Breakdown Start"
+              value={breakdownStartTime}
+              onChangeText={setBreakdownStartTime}
+              toggleLayout="side-by-side"
+              required
+            />
 
-          {/* Expanded Breakdown Fields with Smooth UI-Thread MotionCollapsible */}
-          <MotionCollapsible expanded={isBreakdown} maxHeight={460}>
-            <View
-              style={[
-                styles.breakdownExpandedContent,
-                { borderTopColor: isDark ? 'rgba(244, 63, 94, 0.22)' : 'rgba(244, 63, 94, 0.18)' },
-              ]}
-            >
-              {/* Breakdown Start */}
+            {/* Breakdown End */}
+            <View style={{ marginTop: 8 }}>
               <TimeInput
-                label="Breakdown Start"
-                value={breakdownStartTime}
-                onChangeText={setBreakdownStartTime}
+                label="Breakdown End"
+                value={breakdownEndTime}
+                onChangeText={setBreakdownEndTime}
                 toggleLayout="side-by-side"
                 required
               />
+            </View>
 
-              {/* Breakdown End */}
-              <View style={{ marginTop: 8 }}>
-                <TimeInput
-                  label="Breakdown End"
-                  value={breakdownEndTime}
-                  onChangeText={setBreakdownEndTime}
-                  toggleLayout="side-by-side"
-                  required
-                />
-              </View>
-
-              {breakdownStats && (
-                <View
+            {breakdownStats && (
+              <View
+                style={[
+                  styles.durationWindowBadge,
+                  {
+                    backgroundColor: isDark ? 'rgba(244, 63, 94, 0.14)' : 'rgba(244, 63, 94, 0.08)',
+                  },
+                ]}
+              >
+                <Text
+                  variant="mono"
                   style={[
-                    styles.durationWindowBadge,
-                    {
-                      backgroundColor: isDark ? 'rgba(244, 63, 94, 0.14)' : 'rgba(244, 63, 94, 0.08)',
-                    },
+                    styles.tabularNums,
+                    { color: isDark ? '#fb7185' : '#e11d48' },
                   ]}
                 >
-                  <Text
-                    variant="mono"
-                    style={[
-                      styles.tabularNums,
-                      { color: isDark ? '#fb7185' : '#e11d48' },
-                    ]}
-                  >
-                    Duration: {breakdownStats.fullBreakdownString || `${breakdownStartTime} - ${breakdownEndTime} (${breakdownStats.durationDecimalHours} hrs)`}
-                  </Text>
-                </View>
-              )}
-
-              {/* Optional Remarks Textarea */}
-              <View style={{ marginTop: 8 }}>
-                <Text variant="label" style={[styles.inputLabel, { color: colors.ink, marginBottom: 4 }]}>
-                  Remarks (Optional)
+                  Duration: {breakdownStats.fullBreakdownString || `${breakdownStartTime} - ${breakdownEndTime} (${breakdownStats.durationDecimalHours} hrs)`}
                 </Text>
-                <Textarea
-                  numberOfLines={2}
-                  value={breakdownReason}
-                  onChangeText={setBreakdownReason}
-                  placeholder="Optional remark (leave empty if none)..."
-                  placeholderTextColor={colors.mute}
-                  style={[
-                    styles.reasonInput,
-                    microTypeStyle,
-                    {
-                      backgroundColor: colors.canvasElevated,
-                      borderColor: colors.hairline,
-                      color: colors.ink,
-                    },
-                  ]}
-                />
               </View>
+            )}
+
+            {/* Optional Remarks Textarea */}
+            <View style={{ marginTop: 8 }}>
+              <Text variant="label" style={[styles.inputLabel, { color: colors.ink, marginBottom: 4 }]}>
+                Remarks (Optional)
+              </Text>
+              <Textarea
+                numberOfLines={2}
+                value={breakdownReason}
+                onChangeText={setBreakdownReason}
+                placeholder="Optional remark (leave empty if none)..."
+                placeholderTextColor={colors.mute}
+                style={[
+                  styles.reasonInput,
+                  microTypeStyle,
+                  {
+                    backgroundColor: colors.canvasElevated,
+                    borderColor: colors.hairline,
+                    color: colors.ink,
+                  },
+                ]}
+              />
             </View>
-          </MotionCollapsible>
-        </View>
+          </View>
+        </MorphExpandable>
       )}
 
       {/* Footer Auto-save Notice & CTAs */}

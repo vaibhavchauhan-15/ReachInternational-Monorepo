@@ -212,7 +212,11 @@ check('MobileHeader uses lightweight Portal popover + scroll locks + circular ha
   assert(headerSrc.includes('useIsOfflineBannerVisible'), 'Reads compact offline banner store');
   assert(!headerSrc.includes('useOfflineQueue'), 'Avoids subscribing every header to offline queue array');
   assert(headerSrc.includes('lockScrollChrome') && headerSrc.includes('unlockScrollChrome'), 'Locks scroll chrome when search/menu open');
-  assert(headerSrc.includes('{menuOpen ? ('), 'Preserves lazy action menu mount gate');
+  assert(
+    headerSrc.includes('{menuOpen ? (') ||
+      (headerSrc.includes('useMorphPopoverMotion(menuOpen') && headerSrc.includes('{menuMounted ? (')),
+    'Preserves lazy action menu mount gate'
+  );
   assert(!/(fontSize|fontWeight|lineHeight|letterSpacing|fontFamily)\s*:/.test(headerSrc), 'Zero raw typography properties');
 });
 

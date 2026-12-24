@@ -116,6 +116,47 @@ export const deleteMotion = {
 
 export type DeleteMotionToken = typeof deleteMotion;
 
+/**
+ * Shared Origin-Morph / Container-Transform motion tokens consumed by both Web
+ * (`apps/web`) and Native Mobile (`apps/mobile`) for same-element expand/shrink
+ * transitions across dialogs, tablet/desktop drawers, popovers, menus, and inline cards.
+ */
+export const morphMotion = {
+  overlay: {
+    openDurationMs: 280,
+    closeDurationMs: 220,
+    openEasing: [0.32, 0.72, 0, 1] as const,
+    closeEasing: [0.4, 0, 0.2, 1] as const,
+    minScale: 0.36,
+    maxScale: 0.94,
+    initialOpacity: 0.2,
+    backdropOpenMs: 200,
+    backdropCloseMs: 180,
+  },
+  popover: {
+    openDurationMs: 200,
+    closeDurationMs: 150,
+    openEasing: [0.32, 0.72, 0, 1] as const,
+    closeEasing: [0.4, 0, 0.2, 1] as const,
+    scaleFrom: 0.84,
+    initialOpacity: 0,
+    offsetPx: 6,
+  },
+  inline: {
+    openDurationMs: 260,
+    closeDurationMs: 200,
+    openEasing: [0.32, 0.72, 0, 1] as const,
+    closeEasing: [0.4, 0, 0.2, 1] as const,
+    spring: { stiffness: 380, damping: 32, mass: 0.85 } as const,
+  },
+  reduced: {
+    durationMs: 110,
+    easing: [0, 0, 1, 1] as const,
+  },
+} as const;
+
+export type MorphMotionToken = typeof morphMotion;
+
 // ─── Constants ─────────────────────────────────────────────────────────────
 // The delete action zone reveal threshold: the card must move at least 4dp
 // before any delete colour becomes visible (zero red at rest).

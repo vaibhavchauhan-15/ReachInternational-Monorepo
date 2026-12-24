@@ -9,6 +9,7 @@ import type {
   AssignPersonnelSuccessResult,
 } from "@/components/assignments/AssignOperatorDrawer";
 import type { MonitorEntryPatch } from "@/lib/operations/monitor-optimistic";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 
 export type { MonitorEntryPatch };
 
@@ -60,7 +61,9 @@ export interface MonitorModalsProps {
   isWarningOpen: boolean;
   onCloseWarning: () => void;
   onConfirmActiveAndAssign: (machineId: string) => void;
+  exportModalMounted: boolean;
   isExportOpen: boolean;
+  exportOrigin?: MorphOriginSource | null;
   onCloseExport: () => void;
 }
 
@@ -89,7 +92,9 @@ export const MonitorModals = React.memo(function MonitorModals({
   isWarningOpen,
   onCloseWarning,
   onConfirmActiveAndAssign,
+  exportModalMounted,
   isExportOpen,
+  exportOrigin,
   onCloseExport,
 }: MonitorModalsProps) {
   // Pass only the 1 clicked seed machine when opening from a table row, or [] when
@@ -135,10 +140,11 @@ export const MonitorModals = React.memo(function MonitorModals({
         />
       )}
 
-      {isExportOpen && (
+      {exportModalMounted && (
         <TodayShiftExportModal
           open={isExportOpen}
           onClose={onCloseExport}
+          origin={exportOrigin}
           rows={rows}
           user={user}
           dateStr={selectedDate}

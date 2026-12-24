@@ -9,6 +9,7 @@ import { type StyleProp, type ViewStyle } from 'react-native';
 import { Sheet } from './overlay/Sheet';
 import { Dialog } from './overlay/Dialog';
 import { Drawer } from './overlay/Drawer';
+import type { MorphOriginSource } from './MorphSurface';
 
 export type AppModalVariant = 'center' | 'bottom' | 'right' | 'fullscreen';
 
@@ -16,6 +17,7 @@ export interface AppModalProps {
   visible: boolean;
   onClose: () => void;
   variant?: AppModalVariant;
+  origin?: MorphOriginSource | null;
   children: ReactNode;
   backdropColor?: string;
   style?: StyleProp<ViewStyle>;
@@ -29,6 +31,7 @@ export function AppModal({
   visible,
   onClose,
   variant = 'center',
+  origin,
   children,
   style,
   panelStyle,
@@ -72,6 +75,7 @@ export function AppModal({
     <Dialog
       visible={visible}
       onClose={onClose}
+      origin={variant === 'center' ? origin : undefined}
       persistent={persistent}
       style={style}
       contentStyle={[

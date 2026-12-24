@@ -209,7 +209,12 @@ const headerContent = fs.readFileSync(path.join(mobileDir, 'components/ui/Mobile
 const headerCodeOnly = headerContent.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 assert(!headerContent.includes('<MobileCommandPalette'), 'MobileHeader must not mount per-screen MobileCommandPalette');
 assert(headerContent.includes('openCommandPalette'), 'MobileHeader triggers global commandPaletteStore');
-assert(headerContent.includes('{menuOpen ? (') && headerContent.includes('<Portal'), 'MobileHeader lazily mounts 3-dot <Portal> popover only when open');
+assert(
+  (headerContent.includes('{menuOpen ? (') ||
+    (headerContent.includes('useMorphPopoverMotion(menuOpen') && headerContent.includes('{menuMounted ? ('))) &&
+    headerContent.includes('<Portal'),
+  'MobileHeader lazily mounts 3-dot <Portal> popover only when open'
+);
 assert(!/<Modal[\s>\/]/.test(headerCodeOnly), 'MobileHeader must not mount heavyweight React Native <Modal>');
 assert(headerContent.includes('useIsOfflineBannerVisible'), 'MobileHeader uses lightweight external offline banner store');
 assert(headerContent.includes('lockScrollChrome'), 'MobileHeader locks scroll chrome visible while search/popover is active');

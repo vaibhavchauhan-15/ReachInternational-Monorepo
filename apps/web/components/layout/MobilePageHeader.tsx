@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { AnimatePresence, motion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -25,6 +26,11 @@ import {
 } from "lucide-react";
 
 import { ScrollCloud } from "@/components/ui/ScrollCloud";
+import {
+  MorphPopoverSurface,
+  captureMorphOrigin,
+  type MorphOriginSource,
+} from "@/components/ui/MorphSurface";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { recordAppNavigation, popPreviousAppRoute } from "@/lib/navigation";
 import { haptics } from "@/lib/haptics";
@@ -143,6 +149,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const { showProgressBar } = useMobileNavState();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
   const { actions } = usePageActions();
   const title = actions?.pageTitle || resolveTitle(pathname);
   const showBack = !ROOT_PAGES.has(pathname);
@@ -274,44 +281,61 @@ export const MobilePageHeader = memo(function MobilePageHeader({
     window.dispatchEvent(new CustomEvent("reach:quick-add"));
   }, [actions]);
 
-  const handleAssign = useCallback(() => {
-    setMoreOpen(false);
-    if (actions?.onQuickAssign) {
-      actions.onQuickAssign();
-      return;
-    }
-    window.dispatchEvent(new CustomEvent("reach:quick-assign"));
-  }, [actions]);
+  const handleAssign = useCallback(
+    (e?: React.MouseEvent<HTMLButtonElement>) => {
+      const origin: MorphOriginSource | null = captureMorphOrigin(e, {
+        fallbackElement: moreTriggerRef.current,
+      });
+      setMoreOpen(false);
+      if (actions?.onQuickAssign) {
+        actions.onQuickAssign(origin);
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent("reach:quick-assign", { detail: { origin } })
+      );
+    },
+    [actions]
+  );
 
   const handleExport = useCallback(
-    (format: "excel" | "csv") => {
+    (format: "excel" | "csv", e?: React.MouseEvent<HTMLButtonElement>) => {
+      const origin: MorphOriginSource | null = captureMorphOrigin(e, {
+        fallbackElement: moreTriggerRef.current,
+      });
       setMoreOpen(false);
       if (format === "excel") {
         if (actions?.onExportExcel) {
-          actions.onExportExcel();
+          actions.onExportExcel(origin);
           return;
         }
         window.dispatchEvent(
-          new CustomEvent("reach:quick-export-excel", { cancelable: true })
+          new CustomEvent("reach:quick-export-excel", {
+            cancelable: true,
+            detail: { origin },
+          })
         );
         window.dispatchEvent(
           new CustomEvent("reach:quick-export", {
             cancelable: true,
-            detail: { format: "excel" },
+            detail: { format: "excel", origin },
           })
         );
       } else {
         if (actions?.onExportCSV) {
-          actions.onExportCSV();
+          actions.onExportCSV(origin);
           return;
         }
         window.dispatchEvent(
-          new CustomEvent("reach:quick-export-csv", { cancelable: true })
+          new CustomEvent("reach:quick-export-csv", {
+            cancelable: true,
+            detail: { origin },
+          })
         );
         window.dispatchEvent(
           new CustomEvent("reach:quick-export", {
             cancelable: true,
-            detail: { format: "csv" },
+            detail: { format: "csv", origin },
           })
         );
       }
@@ -319,18 +343,27 @@ export const MobilePageHeader = memo(function MobilePageHeader({
     [actions]
   );
 
-  const handlePrint = useCallback(() => {
-    setMoreOpen(false);
-    if (actions?.onPrint) {
-      actions.onPrint();
-      return;
-    }
-    const event = new CustomEvent("reach:quick-print", { cancelable: true });
-    window.dispatchEvent(event);
-    if (!event.defaultPrevented) {
-      window.print();
-    }
-  }, [actions]);
+  const handlePrint = useCallback(
+    (e?: React.MouseEvent<HTMLButtonElement>) => {
+      const origin: MorphOriginSource | null = captureMorphOrigin(e, {
+        fallbackElement: moreTriggerRef.current,
+      });
+      setMoreOpen(false);
+      if (actions?.onPrint) {
+        actions.onPrint(origin);
+        return;
+      }
+      const event = new CustomEvent("reach:quick-print", {
+        cancelable: true,
+        detail: { origin },
+      });
+      window.dispatchEvent(event);
+      if (!event.defaultPrevented) {
+        window.print();
+      }
+    },
+    [actions]
+  );
 
   return (
     <>
@@ -381,11 +414,26 @@ export const MobilePageHeader = memo(function MobilePageHeader({
 
           {showMoreMenu && (
             <button
+              ref={moreTriggerRef}
               type="button"
               aria-label="More options"
               title="More options"
               aria-expanded={moreOpen}
               aria-haspopup="menu"
+              onTouchStart={() => {
+                if (typeof window !== "undefined" && window.location.pathname.startsWith("/operations")) {
+                  void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                    m.prefetchAssignDrawer()
+                  );
+                }
+              }}
+              onFocus={() => {
+                if (typeof window !== "undefined" && window.location.pathname.startsWith("/operations")) {
+                  void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                    m.prefetchAssignDrawer()
+                  );
+                }
+              }}
               onClick={() => {
                 haptics.tap();
                 setMoreOpen((prev) => !prev);
@@ -420,21 +468,31 @@ export const MobilePageHeader = memo(function MobilePageHeader({
       </div>
 
       {/* 3-Dot More Menu Backdrop */}
-      {isMobileViewport && showMoreMenu && moreOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-50 bg-black/15 transition-opacity duration-150"
-          onClick={() => setMoreOpen(false)}
-          aria-hidden
-        />
-      )}
+      <AnimatePresence>
+        {isMobileViewport && showMoreMenu && moreOpen && (
+          <motion.div
+            key="mobile-more-menu-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14, ease: [0.32, 0.72, 0, 1] }}
+            className="md:hidden fixed inset-0 z-50 bg-black/15"
+            onClick={() => setMoreOpen(false)}
+            aria-hidden
+          />
+        )}
+      </AnimatePresence>
 
-      {/* 3-Dot More Menu Dropdown Card (GPU fade/scale entrance, >=44px rows) */}
-      {isMobileViewport && showMoreMenu && moreOpen && (
-        <div
-          role="menu"
-          data-mobile-more-menu="true"
-          className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)] animate-in fade-in-0 zoom-in-95 duration-150 origin-top-right"
-        >
+      {/* 3-Dot More Menu Dropdown Card (Origin-anchored GPU morph from ⋮ button, >=44px rows) */}
+      <AnimatePresence>
+        {isMobileViewport && showMoreMenu && moreOpen && (
+          <MorphPopoverSurface
+            key="mobile-more-menu-popover"
+            anchorRef={moreTriggerRef}
+            role="menu"
+            data-mobile-more-menu="true"
+            className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)]"
+          >
           {/* Contextual Action */}
           {(canAddMachine ||
             canAddClient ||
@@ -840,7 +898,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
             <button
               type="button"
               role="menuitem"
-              onClick={() => handleExport("excel")}
+              onClick={(e) => handleExport("excel", e)}
               className={MENU_ROW_CLASS}
             >
               <FileSpreadsheet
@@ -854,7 +912,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
             <button
               type="button"
               role="menuitem"
-              onClick={() => handleExport("csv")}
+              onClick={(e) => handleExport("csv", e)}
               className={MENU_ROW_CLASS}
             >
               <FileText
@@ -882,8 +940,9 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               <span>Print / PDF Report</span>
             </button>
           </div>
-        </div>
-      )}
+        </MorphPopoverSurface>
+        )}
+      </AnimatePresence>
 
       {/* Lazy Mobile Quick Access Search Modal */}
       {isMobileViewport && cmdOpen && (

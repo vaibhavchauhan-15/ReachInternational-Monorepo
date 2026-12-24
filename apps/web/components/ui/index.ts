@@ -211,10 +211,26 @@ export {
   AnimatedBadge,
   AnimatedProgress,
   AnimatePresence,
+  MotionCollapse,
+  useRetainedValue,
+  type MotionCollapseProps,
   MotionTabGroup,
   MotionTabPanel,
   MotionDirectionalContent,
 } from "./Motion";
+export {
+  captureMorphOrigin,
+  resolveMorphOriginRect,
+  useMorphOrigin,
+  MorphOverlaySurface,
+  MorphPopoverSurface,
+  MorphExpandable,
+  type MorphOriginHandle,
+  type MorphOriginSource,
+  type MorphOverlaySurfaceProps,
+  type MorphPopoverSurfaceProps,
+  type MorphExpandableProps,
+} from "./MorphSurface";
 export { AnimateIcon, AnimatedIcon, createAnimatedIcon, InteractiveIcon, getIconInteractionClass } from "./AnimatedIcon";
 export type {
   IconAnimationVariant,

@@ -33,6 +33,8 @@ import {
   FilterOptionGroup,
   Badge,
   ScrollAreaFlatList,
+  useMorphOrigin,
+  type MorphPressEvent,
   type ActiveFilterChip,
   type FilterOption,
 } from '../ui';
@@ -221,8 +223,19 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     const [conditionFilter, setConditionFilter] = useState<ConditionFilterPreset>('all');
     const [sortBy, setSortBy] = useState<SortPreset>('date_desc');
     const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+    const [hasMountedExportModal, setHasMountedExportModal] = useState(false);
     const [showExportModal, setShowExportModal] = useState(false);
+    const printMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
     const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+    const handleOpenPrintModal = useCallback(
+      (e?: MorphPressEvent) => {
+        printMorph.captureOrigin(e);
+        setHasMountedExportModal(true);
+        setShowExportModal(true);
+      },
+      [printMorph]
+    );
 
     // Debounced search input to eliminate per-keystroke querying and UI thread hitching
     const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -666,28 +679,34 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                   </Text>
                 </Pressable>
 
-                <Pressable
-                  variant="buttonSecondary"
-                  haptic="tap"
-                  hitSlopToMin48
-                  onPress={() => setShowExportModal(true)}
-                  style={[
-                    styles.actionPillBtn,
-                    {
-                      backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : 'rgba(2, 132, 199, 0.10)',
-                    },
-                  ]}
-                  accessibilityLabel="Print or Export Shift Logs to PDF"
+                <View
+                  ref={printMorph.triggerRef}
+                  collapsable={false}
+                  onLayout={() => printMorph.onPressIn()}
                 >
-                  <Printer size={15} color={theme.colors.link} />
-                  <Text
-                    variant="caption"
-                    weight="semibold"
-                    style={{ color: theme.colors.link }}
+                  <Pressable
+                    variant="buttonSecondary"
+                    haptic="tap"
+                    hitSlopToMin48
+                    onPress={handleOpenPrintModal}
+                    style={[
+                      styles.actionPillBtn,
+                      {
+                        backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : 'rgba(2, 132, 199, 0.10)',
+                      },
+                    ]}
+                    accessibilityLabel="Print or Export Shift Logs to PDF"
                   >
-                    Print
-                  </Text>
-                </Pressable>
+                    <Printer size={15} color={theme.colors.link} />
+                    <Text
+                      variant="caption"
+                      weight="semibold"
+                      style={{ color: theme.colors.link }}
+                    >
+                      Print
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
 
@@ -728,6 +747,9 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       theme.colors.canvas,
       handleExportExcel,
       isExportingExcel,
+      printMorph.triggerRef,
+      printMorph.onPressIn,
+      handleOpenPrintModal,
       search,
       hybridHistorySearch.isAwaitingServerFirstHit,
       activeFilterCount,
@@ -925,10 +947,11 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
       </FilterSidebar>
 
       {/* 4. Full-Featured Export & Print Modal (Web & Native Resilient) */}
-      {showExportModal && (
+      {hasMountedExportModal && (
         <OperationsExportModal
           visible={showExportModal}
           onClose={() => setShowExportModal(false)}
+          origin={printMorph.origin}
           viewMode="operator"
           selectedEntityName={user?.full_name || 'Operator'}
           selectedMonthLabel={

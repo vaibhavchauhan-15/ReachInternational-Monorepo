@@ -10,6 +10,7 @@ import {
   DialogFooter,
   type DialogFrom,
 } from "./Dialog";
+import type { MorphOriginSource } from "./MorphSurface";
 import { cn } from "@/lib/utils";
 
 export interface ModalProps {
@@ -22,6 +23,7 @@ export interface ModalProps {
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   from?: DialogFrom;
+  origin?: MorphOriginSource | null;
   className?: string;
   headerClassName?: string;
   bodyClassName?: string;
@@ -51,6 +53,7 @@ export function Modal({
   footer,
   size = "md",
   from = "center",
+  origin,
   className,
   headerClassName,
   bodyClassName,
@@ -65,12 +68,14 @@ export function Modal({
   return (
     <Dialog
       open={open}
+      origin={origin}
       onOpenChange={(val) => {
         if (!val && !preventClose) onClose();
       }}
     >
       <DialogContent
         from={from}
+        origin={origin}
         zClassName={zClassName}
         scrimClassName={scrimClassName}
         showCloseButton={showCloseButton && !preventClose}

@@ -22,19 +22,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  Easing,
-  ReduceMotion,
-  interpolate,
   interpolateColor,
   useAnimatedStyle,
-  useSharedValue,
-  withTiming,
 } from 'react-native-reanimated';
 import { LIGHT_THEME, DARK_THEME } from '../../lib/theming/palettes';
 import { Portal } from '@rn-primitives/portal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import type { MorphOriginRect } from '@reachinternational/utils';
 import { haptics } from '../../lib/haptics';
 import { openCommandPalette } from '../../lib/navigation/commandPaletteStore';
 import {
@@ -42,8 +38,14 @@ import {
   unlockScrollChrome,
   useIsOfflineBannerVisible,
 } from '../../lib/navigation/scrollChromeStore';
-import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { MobileNotificationBell } from '../notifications/MobileNotificationBell';
+import {
+  MorphPopoverSurface,
+  measureViewInWindow,
+  useMorphPopoverMotion,
+  type MeasurableMorphNode,
+  type MorphOriginHandle,
+} from './MorphSurface';
 import { Text, useTypeStyle } from './Text';
 import {
   useIsDark,
@@ -66,8 +68,6 @@ const IS_MAC_WEB =
   typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
-const MENU_OPEN_EASING = Easing.bezier(0.16, 1, 0.3, 1);
-
 const ChevronLeftGlyph = getIconDescriptor('chevron-left')!.Static;
 const SearchGlyph = getIconDescriptor('search')!.Static;
 const MoreVerticalGlyph = getIconDescriptor('more-vertical')!.Static;
@@ -76,11 +76,13 @@ const SunGlyph = getIconDescriptor('sun')!.Static;
 const MoonGlyph = getIconDescriptor('moon')!.Static;
 const ArrowLeftGlyph = getIconDescriptor('arrow-left')!.Static;
 
+export type HeaderActionOrigin = ThemeTransitionOrigin & MorphOriginHandle;
+
 export interface HeaderActionItem {
   id: string;
   label: string;
   icon?: React.ReactNode;
-  onPress: (origin?: ThemeTransitionOrigin) => void;
+  onPress: (origin?: HeaderActionOrigin) => void;
   destructive?: boolean;
   disabled?: boolean;
   badge?: string | number;
@@ -153,7 +155,6 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
-  const isReduced = useReducedMotion();
 
   const isWide = screenWidth >= 640;
 
@@ -163,15 +164,24 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<React.ElementRef<typeof View> | null>(null);
+  const menuItemRefs = useRef<Record<string, MeasurableMorphNode | null>>({});
   const [menuCoords, setMenuCoords] = useState<{ top: number; right: number }>({
     top: 56,
     right: 16,
   });
 
-  const menuAnimProgress = useSharedValue(0);
+  const {
+    mounted: menuMounted,
+    popoverRef: menuPopoverRef,
+    onPopoverLayout: handlePopoverLayout,
+    animatedStyle: popoverAnimStyle,
+    backdropAnimatedStyle,
+  } = useMorphPopoverMotion(menuOpen, {
+    anchorRef: menuTriggerRef,
+  });
 
   // Keep scroll chrome locked visible while action popover or search is active
-  const shouldLockChrome = menuOpen || isMobileSearchExpanded || isSearchFocused;
+  const shouldLockChrome = menuOpen || menuMounted || isMobileSearchExpanded || isSearchFocused;
   useEffect(() => {
     const lockKey = `header:${instanceId}`;
     if (shouldLockChrome) {
@@ -196,38 +206,6 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
     }
     return () => unregisterOverlay(overlayId);
   }, [menuOpen, instanceId, registerOverlay, unregisterOverlay, closeActionMenu]);
-
-  // Animate anchored 3-dot popover on mount
-  useEffect(() => {
-    if (!menuOpen) {
-      menuAnimProgress.set(0);
-      return;
-    }
-    if (isReduced) {
-      menuAnimProgress.set(1);
-    } else {
-      menuAnimProgress.set(0);
-      menuAnimProgress.set(
-        withTiming(1, {
-          duration: 135,
-          easing: MENU_OPEN_EASING,
-          reduceMotion: ReduceMotion.System,
-        })
-      );
-    }
-  }, [menuOpen, isReduced, menuAnimProgress]);
-
-  const popoverAnimStyle = useAnimatedStyle(() => {
-    'worklet';
-    const p = menuAnimProgress.get();
-    return {
-      opacity: p,
-      transform: [
-        { translateY: interpolate(p, [0, 1], [-6, 0]) },
-        { scale: interpolate(p, [0, 1], [0.96, 1]) },
-      ],
-    };
-  });
 
   // Close 3-Dot Menu on Escape or Scroll on Web
   useEffect(() => {
@@ -269,35 +247,74 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
       ? 6
       : safeTop + 5;
 
-  const handleActionPress = useCallback((action: HeaderActionItem, event?: unknown) => {
-    if (action.disabled) return;
-    haptics.select();
+  const handleActionPress = useCallback(
+    (action: HeaderActionItem, itemKey: string, event?: unknown) => {
+      if (action.disabled) return;
+      haptics.select();
 
-    let origin: ThemeTransitionOrigin | undefined;
-    const evt = event as {
-      nativeEvent?: { pageX?: number; pageY?: number };
-      clientX?: number;
-      clientY?: number;
-    } | null | undefined;
-    const pageX = evt?.nativeEvent?.pageX;
-    const pageY = evt?.nativeEvent?.pageY;
+      const evt = event as
+        | {
+            nativeEvent?: { pageX?: number; pageY?: number };
+            clientX?: number;
+            clientY?: number;
+          }
+        | null
+        | undefined;
+      const pageX = evt?.nativeEvent?.pageX;
+      const pageY = evt?.nativeEvent?.pageY;
 
-    if (typeof pageX === 'number' && typeof pageY === 'number' && (pageX > 0 || pageY > 0)) {
-      origin = { x: pageX, y: pageY };
-    } else if (typeof evt?.clientX === 'number' && typeof evt?.clientY === 'number' && (evt.clientX > 0 || evt.clientY > 0)) {
-      origin = { x: evt.clientX, y: evt.clientY };
-    } else {
-      origin = {
-        x: Math.max(0, screenWidth - menuCoords.right - 20),
-        y: menuCoords.top + 20,
+      let centerX = Math.max(0, screenWidth - menuCoords.right - 20);
+      let centerY = menuCoords.top + 20;
+
+      if (typeof pageX === 'number' && typeof pageY === 'number' && (pageX > 0 || pageY > 0)) {
+        centerX = pageX;
+        centerY = pageY;
+      } else if (
+        typeof evt?.clientX === 'number' &&
+        typeof evt?.clientY === 'number' &&
+        (evt.clientX > 0 || evt.clientY > 0)
+      ) {
+        centerX = evt.clientX;
+        centerY = evt.clientY;
+      }
+
+      const fallbackRect: MorphOriginRect = {
+        x: Math.max(0, centerX - 22),
+        y: Math.max(0, centerY - 22),
+        width: 44,
+        height: 44,
+        borderRadius: radiusNumeric.md,
       };
-    }
 
-    setMenuOpen(false);
-    requestAnimationFrame(() => {
-      action.onPress(origin);
-    });
-  }, [menuCoords.right, menuCoords.top, screenWidth]);
+      let didDispatch = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const dispatchOrigin = (measuredRect: MorphOriginRect | null) => {
+        if (didDispatch) return;
+        didDispatch = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        const rect = measuredRect ?? fallbackRect;
+        const resolvedOrigin: HeaderActionOrigin = {
+          x: rect.x + rect.width / 2,
+          y: rect.y + rect.height / 2,
+          rect,
+          fallbackRef: menuTriggerRef,
+        };
+        requestAnimationFrame(() => {
+          action.onPress(resolvedOrigin);
+        });
+      };
+
+      const itemNode = menuItemRefs.current[itemKey] ?? menuTriggerRef.current;
+      fallbackTimer = setTimeout(() => dispatchOrigin(null), 36);
+      measureViewInWindow(itemNode, dispatchOrigin, radiusNumeric.md);
+      setMenuOpen(false);
+    },
+    [menuCoords.right, menuCoords.top, screenWidth]
+  );
 
   const openActionMenu = useCallback(() => {
     haptics.select();
@@ -721,8 +738,8 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
         </View>
       )}
 
-      {/* ANCHORED 3-DOT ACTION MENU (LAZY PORTALED OVERLAY — ZERO NATIVE MODAL LAG) */}
-      {menuOpen ? (
+      {/* ANCHORED 3-DOT ACTION MENU (LAZY PORTALED OVERLAY — ORIGIN-ANCHORED MORPH) */}
+      {menuMounted ? (
         <Portal name={`mobile-header-menu-${instanceId}`}>
           <View style={styles.portalOverlayRoot} pointerEvents="box-none">
             <Pressable
@@ -734,10 +751,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               accessibilityRole="button"
               accessibilityLabel="Close action menu"
             >
-              <View style={styles.menuBackdrop} />
+              <Animated.View style={[styles.menuBackdrop, backdropAnimatedStyle]} />
             </Pressable>
 
-            <Animated.View
+            <MorphPopoverSurface
+              popoverRef={menuPopoverRef}
+              onLayout={handlePopoverLayout}
+              animatedStyle={popoverAnimStyle}
               style={[
                 styles.popoverMenu,
                 {
@@ -748,7 +768,6 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   backgroundColor: colors.canvasElevated,
                   borderColor: colors.hairline,
                 },
-                popoverAnimStyle,
               ]}
             >
               <View style={styles.menuHeader}>
@@ -758,45 +777,57 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               </View>
 
               <ScrollView style={styles.menuScrollView} bounces={false}>
-                {menuActions.map((action, idx) => (
-                  <Pressable
-                    key={action.id || idx}
-                    variant="listRow"
-                    haptic={false}
-                    disabled={action.disabled}
-                    onPress={(e) => handleActionPress(action, e)}
-                    style={[
-                      styles.menuItem,
-                      idx < menuActions.length - 1 && {
-                        borderBottomWidth: 1,
-                        borderBottomColor: colors.hairlineSoft,
-                      },
-                    ]}
-                  >
-                    {action.icon && <View style={styles.menuItemIcon}>{action.icon}</View>}
-
-                    <Text
-                      variant="label"
-                      style={[
-                        styles.menuItemLabel,
-                        { color: action.destructive ? colors.error : colors.ink },
-                      ]}
-                      numberOfLines={1}
+                {menuActions.map((action, idx) => {
+                  const itemKey = action.id || String(idx);
+                  return (
+                    <View
+                      key={itemKey}
+                      ref={(node) => {
+                        menuItemRefs.current[itemKey] = node;
+                      }}
+                      collapsable={false}
+                      style={
+                        idx < menuActions.length - 1
+                          ? {
+                              borderBottomWidth: 1,
+                              borderBottomColor: colors.hairlineSoft,
+                            }
+                          : undefined
+                      }
                     >
-                      {action.label}
-                    </Text>
+                      <Pressable
+                        variant="listRow"
+                        haptic={false}
+                        disabled={action.disabled}
+                        onPress={(e) => handleActionPress(action, itemKey, e)}
+                        style={styles.menuItem}
+                      >
+                        {action.icon && <View style={styles.menuItemIcon}>{action.icon}</View>}
 
-                    {action.badge !== undefined && (
-                      <View style={[styles.menuItemBadge, { backgroundColor: colors.hairline }]}>
-                        <Text variant="micro" style={{ color: colors.body }}>
-                          {action.badge}
+                        <Text
+                          variant="label"
+                          style={[
+                            styles.menuItemLabel,
+                            { color: action.destructive ? colors.error : colors.ink },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {action.label}
                         </Text>
-                      </View>
-                    )}
-                  </Pressable>
-                ))}
+
+                        {action.badge !== undefined && (
+                          <View style={[styles.menuItemBadge, { backgroundColor: colors.hairline }]}>
+                            <Text variant="micro" style={{ color: colors.body }}>
+                              {action.badge}
+                            </Text>
+                          </View>
+                        )}
+                      </Pressable>
+                    </View>
+                  );
+                })}
               </ScrollView>
-            </Animated.View>
+            </MorphPopoverSurface>
           </View>
         </Portal>
       ) : null}

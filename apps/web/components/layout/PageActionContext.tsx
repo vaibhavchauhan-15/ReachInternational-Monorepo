@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 
 export interface PageCustomAction {
   id: string;
@@ -16,20 +17,20 @@ export interface PageActions {
   pageTitle?: string;
 
   /** Primary Add (+) action */
-  onAdd?: () => void | Promise<void>;
+  onAdd?: (origin?: MorphOriginSource | null) => void | Promise<void>;
   addLabel?: string;
 
   /** Export Actions */
-  onExportExcel?: () => void | Promise<void>;
-  onExportCSV?: () => void | Promise<void>;
-  onExportPDF?: () => void | Promise<void>;
-  onPrint?: () => void | Promise<void>;
+  onExportExcel?: (origin?: MorphOriginSource | null) => void | Promise<void>;
+  onExportCSV?: (origin?: MorphOriginSource | null) => void | Promise<void>;
+  onExportPDF?: (origin?: MorphOriginSource | null) => void | Promise<void>;
+  onPrint?: (origin?: MorphOriginSource | null) => void | Promise<void>;
 
   /** Refresh Data */
   onRefresh?: () => void | Promise<void>;
 
   /** Quick Operations Action (e.g. Assign Operator) */
-  onQuickAssign?: () => void | Promise<void>;
+  onQuickAssign?: (origin?: MorphOriginSource | null) => void | Promise<void>;
 
   /** Additional Contextual Menu Actions */
   customActions?: PageCustomAction[];

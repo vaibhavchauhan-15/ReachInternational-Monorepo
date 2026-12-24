@@ -16,6 +16,7 @@ import {
   MotionTabPane,
   ScrollArea,
   useToast,
+  type MorphOriginSource,
 } from '../../components/ui';
 import {
   CollapsibleTopChrome,
@@ -224,6 +225,7 @@ export default function OperationsScreen() {
 
   // Assisted Shift Entry state for Supervisors/Managers/Admins
   const [assistedRow, setAssistedRow] = useState<TodayShiftMonitorRow | null>(null);
+  const [hasMountedAssignDrawer, setHasMountedAssignDrawer] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [assignMachineId, setAssignMachineId] = useState<string | undefined>(undefined);
   const [assignDate, setAssignDate] = useState<string | undefined>(undefined);
@@ -235,7 +237,9 @@ export default function OperationsScreen() {
   const [showConflictModal, setShowConflictModal] = useState<boolean>(false);
   const [selectedConflictLog, setSelectedConflictLog] = useState<HourLogRecord | null>(null);
   const [showAllConflicts, setShowAllConflicts] = useState<boolean>(false);
+  const [hasMountedExportModal, setHasMountedExportModal] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const [exportOrigin, setExportOrigin] = useState<MorphOriginSource | null>(null);
 
   // Deletion state
   const [logToDelete, setLogToDelete] = useState<HourLogRecord | null>(null);
@@ -364,6 +368,12 @@ export default function OperationsScreen() {
   // arrow here would re-render the whole modal tree on every Operations render.
   const handleCloseEditLog = useCallback(() => setEditingLogRecord(null), []);
   const handleCloseConflictModal = useCallback(() => setShowConflictModal(false), []);
+  const handleOpenExportModal = useCallback((origin?: MorphOriginSource | null) => {
+    setExportOrigin(origin ?? null);
+    setHasMountedExportModal(true);
+    setShowExportModal(true);
+  }, []);
+
   const handleCloseExportModal = useCallback(() => setShowExportModal(false), []);
   const handleCloseAssistedRow = useCallback(() => setAssistedRow(null), []);
   const handleCloseDeleteDialog = useCallback(() => setLogToDelete(null), []);
@@ -385,6 +395,7 @@ export default function OperationsScreen() {
   );
 
   const handleOpenAssignModal = useCallback((machineId?: string, date?: string) => {
+    setHasMountedAssignDrawer(true);
     setAssignMachineId(machineId);
     setAssignDate(date);
     setIsAssignModalOpen(true);
@@ -411,11 +422,11 @@ export default function OperationsScreen() {
       id: 'export-print',
       label: 'Export / Print Report',
       icon: <Printer size={16} color={theme.colors.ink} />,
-      onPress: () => setShowExportModal(true),
+      onPress: (origin) => handleOpenExportModal(origin),
     });
 
     return list;
-  }, [theme.colors.ink, theme.colors.link, isOperator, handleOpenAssignModal]);
+  }, [theme.colors.ink, theme.colors.link, isOperator, handleOpenAssignModal, handleOpenExportModal]);
 
   const toggleOptions = useMemo(
     () => [
@@ -635,10 +646,11 @@ export default function OperationsScreen() {
       ) : null}
 
       {/* Export / Print Modal (Loaded strictly on demand with server-side fetch) */}
-      {showExportModal && (
+      {hasMountedExportModal && (
         <OperationsExportModal
           visible={showExportModal}
           onClose={handleCloseExportModal}
+          origin={exportOrigin}
           fetchParams={{
             viewMode: isOperator ? 'operator' : 'machine',
             operatorId: isOperator ? user?.id : undefined,
@@ -706,14 +718,16 @@ export default function OperationsScreen() {
         />
       )}
 
-      {/* 5. SINGLE CANONICAL ASSIGN OPERATOR DRAWER (ACCESSIBLE FROM HEADER & ROSTER CARDS) */}
-      <AssignOperatorDrawer
-        visible={isAssignModalOpen}
-        onClose={handleCloseAssignModal}
-        initialMachineId={assignMachineId}
-        initialAssignmentDate={assignDate}
-        onSuccess={handleAssignModalSuccess}
-      />
+      {/* 5. SINGLE CANONICAL ASSIGN OPERATOR DRAWER (LAZY MOUNTED ON FIRST OPEN) */}
+      {hasMountedAssignDrawer && (
+        <AssignOperatorDrawer
+          visible={isAssignModalOpen}
+          onClose={handleCloseAssignModal}
+          initialMachineId={assignMachineId}
+          initialAssignmentDate={assignDate}
+          onSuccess={handleAssignModalSuccess}
+        />
+      )}
 
       {/* Delete Daily Running Hour Log Confirmation Dialog */}
       <ConfirmDialog

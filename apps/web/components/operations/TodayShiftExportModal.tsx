@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Modal, Button, useToast, Badge } from "@/components/ui";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import type { User } from "@/lib/types/database";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import {
@@ -31,6 +32,7 @@ const PREVIEW_ID = "printable-today-shifts-document-preview";
 export interface TodayShiftExportModalProps {
   open: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   rows: TodayShiftMonitorRow[];
   user?: User;
   dateStr?: string;
@@ -237,6 +239,7 @@ function TodayShiftsReportContent({
 export function TodayShiftExportModal({
   open,
   onClose,
+  origin,
   rows,
   user,
   dateStr: dateStrProp,
@@ -300,6 +303,7 @@ export function TodayShiftExportModal({
       <Modal
         open={open}
         onClose={onClose}
+        origin={origin}
         title={
           <div className="flex items-center gap-2 pr-6">
             <span className="text-base sm:text-lg font-extrabold text-[var(--color-ink)]">
@@ -350,7 +354,12 @@ export function TodayShiftExportModal({
       >
         <div className="max-w-full">
           {/* Document Preview Box */}
-          <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-2 sm:p-4 max-h-[50vh] overflow-y-auto overscroll-contain">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Shift log export preview"
+            className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-2 sm:p-4 max-h-[50vh] overflow-y-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40"
+          >
             <div id={PREVIEW_ID} className="w-full flex justify-center">
               <TodayShiftsReportContent rows={rows} dateStr={dateStr} userName={userName} />
             </div>

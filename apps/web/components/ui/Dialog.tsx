@@ -8,12 +8,14 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { AnimatedX } from "@/components/ui/animated-icons";
 import { cn } from "@/lib/utils";
 import { TooltipWrapper } from "@/components/ui/Tooltip";
+import { MorphOverlaySurface, type MorphOriginSource } from "./MorphSurface";
 
 export type DialogFrom = "top" | "bottom" | "left" | "right" | "center";
 
 export interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   from?: DialogFrom;
+  origin?: MorphOriginSource | null;
   showCloseButton?: boolean;
   zClassName?: string;
   scrimClassName?: string;
@@ -22,18 +24,23 @@ export interface DialogContentProps
 const DialogContext = React.createContext<{
   open: boolean;
   setOpen: (open: boolean) => void;
+  origin?: MorphOriginSource | null;
 }>({
   open: false,
   setOpen: () => {},
+  origin: null,
 });
 
 export const Dialog = ({
   open: controlledOpen,
   defaultOpen = false,
   onOpenChange,
+  origin,
   children,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) => {
+}: React.ComponentProps<typeof DialogPrimitive.Root> & {
+  origin?: MorphOriginSource | null;
+}) => {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : uncontrolledOpen;
@@ -49,7 +56,7 @@ export const Dialog = ({
   );
 
   return (
-    <DialogContext.Provider value={{ open, setOpen }}>
+    <DialogContext.Provider value={{ open, setOpen, origin }}>
       <DialogPrimitive.Root open={open} onOpenChange={setOpen} {...props}>
         {children}
       </DialogPrimitive.Root>
@@ -107,6 +114,7 @@ export const DialogContent = React.forwardRef<
       className,
       children,
       from = "center",
+      origin: originProp,
       showCloseButton = true,
       zClassName = "z-50",
       scrimClassName,
@@ -117,7 +125,8 @@ export const DialogContent = React.forwardRef<
     },
     ref
   ) => {
-    const { open } = React.useContext(DialogContext);
+    const { open, origin: contextOrigin } = React.useContext(DialogContext);
+    const resolvedOrigin = originProp !== undefined ? originProp : contextOrigin;
     const shouldReduceMotion = useReducedMotion();
     const variants = getAnimationVariants(from);
     /** Selector for interactive elements that live outside the dialog's scroll flow
@@ -140,7 +149,7 @@ export const DialogContent = React.forwardRef<
             </DialogPrimitive.Overlay>
 
             <div className={cn("fixed inset-0 flex items-center justify-center p-3 sm:p-5", zClassName)}>
-                            <DialogPrimitive.Content
+              <DialogPrimitive.Content
                 ref={ref}
                 asChild
                 forceMount
@@ -171,18 +180,20 @@ export const DialogContent = React.forwardRef<
                   }
                   onEscapeKeyDown?.(e);
                 }}
-                {...props}>
-                <motion.div
-                  initial={
+                {...props}
+              >
+                <MorphOverlaySurface
+                  origin={resolvedOrigin}
+                  fallbackInitial={
                     shouldReduceMotion ? { opacity: 0 } : variants.initial
                   }
-                  animate={
+                  fallbackAnimate={
                     shouldReduceMotion ? { opacity: 1 } : variants.animate
                   }
-                  exit={
+                  fallbackExit={
                     shouldReduceMotion ? { opacity: 0 } : variants.exit
                   }
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  fallbackTransition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   data-portal-container="true"
                   className={cn(
                     "relative z-10 w-full card-elevated flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] rounded-2xl focus:outline-none",
@@ -201,7 +212,7 @@ export const DialogContent = React.forwardRef<
                       </DialogPrimitive.Close>
                     </TooltipWrapper>
                   )}
-                </motion.div>
+                </MorphOverlaySurface>
               </DialogPrimitive.Content>
             </div>
           </DialogPrimitive.Portal>
