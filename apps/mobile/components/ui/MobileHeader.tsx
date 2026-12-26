@@ -42,6 +42,7 @@ import { MobileNotificationBell } from '../notifications/MobileNotificationBell'
 import {
   MorphPopoverSurface,
   measureViewInWindow,
+  useMorphOrigin,
   useMorphPopoverMotion,
   type MeasurableMorphNode,
   type MorphOriginHandle,
@@ -153,7 +154,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
   const router = useRouter();
   const searchTypeStyle = useTypeStyle('body');
   const insets = useSafeAreaInsets();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
 
   const isWide = screenWidth >= 640;
@@ -163,21 +164,32 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
   const searchInputRef = useRef<React.ElementRef<typeof TextInput> | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuTriggerRef = useRef<React.ElementRef<typeof View> | null>(null);
+  const menuOrigin = useMorphOrigin({ borderRadius: 17 });
   const menuItemRefs = useRef<Record<string, MeasurableMorphNode | null>>({});
-  const [menuCoords, setMenuCoords] = useState<{ top: number; right: number }>({
-    top: 56,
-    right: 16,
-  });
+
+  const popoverDesiredW = Math.min(248, Math.max(180, screenWidth - 16));
+  const estimatedActionRows = actions?.length ?? 2;
+  const popoverEstimatedH = Math.min(380, estimatedActionRows * 46 + 40);
 
   const {
     mounted: menuMounted,
+    portalRootRef,
     popoverRef: menuPopoverRef,
     onPopoverLayout: handlePopoverLayout,
-    animatedStyle: popoverAnimStyle,
+    containerAnimatedStyle,
+    contentAnimatedStyle,
+    ghostAnimatedStyle,
     backdropAnimatedStyle,
+    maxContentHeight,
   } = useMorphPopoverMotion(menuOpen, {
-    anchorRef: menuTriggerRef,
+    anchorAnimatedRef: menuOrigin.animatedRef,
+    anchorSourceOpacitySV: menuOrigin.sourceOpacitySV,
+    desiredWidth: popoverDesiredW,
+    estimatedHeight: popoverEstimatedH,
+    preferredPlacement: 'bottom-right',
+    offsetPx: 6,
+    backgroundColor: colors.canvasElevated,
+    borderColor: colors.hairline,
   });
 
   // Keep scroll chrome locked visible while action popover or search is active
@@ -263,8 +275,8 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
       const pageX = evt?.nativeEvent?.pageX;
       const pageY = evt?.nativeEvent?.pageY;
 
-      let centerX = Math.max(0, screenWidth - menuCoords.right - 20);
-      let centerY = menuCoords.top + 20;
+      let centerX = Math.max(0, screenWidth - 40);
+      let centerY = topPadding + 68;
 
       if (typeof pageX === 'number' && typeof pageY === 'number' && (pageX > 0 || pageY > 0)) {
         centerX = pageX;
@@ -284,6 +296,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
         width: 44,
         height: 44,
         borderRadius: radiusNumeric.md,
+        ghostLabel: action.label,
       };
 
       let didDispatch = false;
@@ -296,65 +309,34 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
           clearTimeout(fallbackTimer);
           fallbackTimer = null;
         }
-        const rect = measuredRect ?? fallbackRect;
+        const rect = measuredRect
+          ? { ...measuredRect, ghostLabel: action.label }
+          : fallbackRect;
         const resolvedOrigin: HeaderActionOrigin = {
           x: rect.x + rect.width / 2,
           y: rect.y + rect.height / 2,
           rect,
-          fallbackRef: menuTriggerRef,
+          fallbackAnimatedRef: menuOrigin.animatedRef,
         };
         requestAnimationFrame(() => {
           action.onPress(resolvedOrigin);
         });
       };
 
-      const itemNode = menuItemRefs.current[itemKey] ?? menuTriggerRef.current;
-      fallbackTimer = setTimeout(() => dispatchOrigin(null), 36);
+      const itemNode =
+        menuItemRefs.current[itemKey] ??
+        (menuOrigin.animatedRef.current as unknown as MeasurableMorphNode | null);
+      fallbackTimer = setTimeout(() => dispatchOrigin(null), 32);
       measureViewInWindow(itemNode, dispatchOrigin, radiusNumeric.md);
       setMenuOpen(false);
     },
-    [menuCoords.right, menuCoords.top, screenWidth]
+    [menuOrigin.animatedRef, screenWidth, topPadding]
   );
 
   const openActionMenu = useCallback(() => {
     haptics.select();
-    if (menuOpen) {
-      setMenuOpen(false);
-      return;
-    }
-
-    const windowWidth = screenWidth;
-    const trigger = menuTriggerRef.current as any;
-
-    if (
-      Platform.OS === 'web' &&
-      trigger &&
-      typeof trigger.getBoundingClientRect === 'function'
-    ) {
-      const rect = trigger.getBoundingClientRect();
-      if (rect && typeof rect.bottom === 'number' && rect.bottom > 0) {
-        setMenuCoords({
-          top: Math.max(44, Math.round(rect.bottom + 6)),
-          right: Math.max(12, Math.round(windowWidth - rect.right)),
-        });
-        setMenuOpen(true);
-        return;
-      }
-    }
-
-    if (trigger && typeof trigger.measureInWindow === 'function') {
-      trigger.measureInWindow((x: number, y: number, width: number, height: number) => {
-        setMenuCoords({
-          top: Math.max(44, Math.round(y + height + 6)),
-          right: Math.max(12, Math.round(windowWidth - (x + width))),
-        });
-        setMenuOpen(true);
-      });
-    } else {
-      setMenuCoords({ top: topPadding + 46, right: 16 });
-      setMenuOpen(true);
-    }
-  }, [menuOpen, screenWidth, topPadding]);
+    setMenuOpen((prev) => !prev);
+  }, []);
 
   const handleQuickAccessPress = useCallback(() => {
     if (onQuickAccessPress) {
@@ -502,10 +484,15 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
           </View>
 
           {showMoreMenu !== false && (
-            <View ref={menuTriggerRef} collapsable={false}>
+            <Animated.View
+              ref={menuOrigin.animatedRef}
+              collapsable={false}
+              style={menuOrigin.sourceAnimatedStyle}
+            >
               <Pressable
                 variant="plain"
                 haptic={false}
+                onPressIn={menuOrigin.onPressIn}
                 onPress={openActionMenu}
                 hitSlopToMin48={true}
                 style={[
@@ -519,7 +506,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               >
                 <MoreVerticalGlyph size={16} color={colors.ink} strokeWidth={2} />
               </Pressable>
-            </View>
+            </Animated.View>
           )}
         </View>
       ) : (
@@ -715,10 +702,15 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
             {title !== 'Notifications' && <MobileNotificationBell />}
 
             {showMoreMenu !== false && (
-              <View ref={menuTriggerRef} collapsable={false}>
+              <Animated.View
+                ref={menuOrigin.animatedRef}
+                collapsable={false}
+                style={menuOrigin.sourceAnimatedStyle}
+              >
                 <Pressable
                   variant="plain"
                   haptic={false}
+                  onPressIn={menuOrigin.onPressIn}
                   onPress={openActionMenu}
                   hitSlopToMin48={true}
                   style={[
@@ -732,16 +724,21 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 >
                   <MoreVerticalGlyph size={16} color={colors.ink} strokeWidth={2} />
                 </Pressable>
-              </View>
+              </Animated.View>
             )}
           </View>
         </View>
       )}
 
-      {/* ANCHORED 3-DOT ACTION MENU (LAZY PORTALED OVERLAY — ORIGIN-ANCHORED MORPH) */}
+      {/* ANCHORED 3-DOT ACTION MENU (LAZY PORTALED OVERLAY — CONTAINER TRANSFORM) */}
       {menuMounted ? (
         <Portal name={`mobile-header-menu-${instanceId}`}>
-          <View style={styles.portalOverlayRoot} pointerEvents="box-none">
+          <Animated.View
+            ref={portalRootRef}
+            collapsable={false}
+            style={styles.portalOverlayRoot}
+            pointerEvents="box-none"
+          >
             <Pressable
               variant="plain"
               haptic={false}
@@ -757,26 +754,29 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
             <MorphPopoverSurface
               popoverRef={menuPopoverRef}
               onLayout={handlePopoverLayout}
-              animatedStyle={popoverAnimStyle}
+              animatedStyle={containerAnimatedStyle}
+              contentAnimatedStyle={contentAnimatedStyle}
+              ghostAnimatedStyle={ghostAnimatedStyle}
+              ghostIcon={<MoreVerticalGlyph size={16} color={colors.ink} strokeWidth={2} />}
               style={[
                 styles.popoverMenu,
                 {
-                  top: menuCoords.top,
-                  right: Math.max(8, menuCoords.right),
-                  maxWidth: Math.min(290, screenWidth - 24),
-                  minWidth: Math.min(220, screenWidth - 24),
                   backgroundColor: colors.canvasElevated,
                   borderColor: colors.hairline,
                 },
               ]}
             >
-              <View style={styles.menuHeader}>
-                <Text variant="micro" weight="medium" style={{ color: colors.mute }}>
-                  ACTIONS
-                </Text>
-              </View>
+              <View style={styles.popoverMenuInner}>
+                <View style={styles.menuHeader}>
+                  <Text variant="micro" weight="medium" style={{ color: colors.mute }}>
+                    ACTIONS
+                  </Text>
+                </View>
 
-              <ScrollView style={styles.menuScrollView} bounces={false}>
+                <ScrollView
+                  style={[styles.menuScrollView, { maxHeight: maxContentHeight }]}
+                  bounces={false}
+                >
                 {menuActions.map((action, idx) => {
                   const itemKey = action.id || String(idx);
                   return (
@@ -826,9 +826,10 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                     </View>
                   );
                 })}
-              </ScrollView>
+                </ScrollView>
+              </View>
             </MorphPopoverSurface>
-          </View>
+          </Animated.View>
         </Portal>
       ) : null}
     </Animated.View>
@@ -966,7 +967,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
-    paddingVertical: 4,
     overflow: 'hidden',
     zIndex: 130,
     ...Platform.select({
@@ -981,6 +981,9 @@ const styles = StyleSheet.create({
         elevation: 12,
       },
     }),
+  },
+  popoverMenuInner: {
+    paddingVertical: 4,
   },
   menuScrollView: {
     maxHeight: 380,

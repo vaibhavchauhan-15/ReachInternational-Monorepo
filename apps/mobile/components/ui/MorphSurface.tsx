@@ -1,47 +1,66 @@
 /**
- * ReachInternational Mobile — UI-Thread Origin-Morph / Container-Transform Primitives
- * Reusable Reanimated 4 components for smooth 60/120fps same-element expand/shrink UX
- * across iOS, Android (Fabric/New Arch), and Expo Web.
+ * ReachInternational Mobile — UI-Thread Container Transform / Origin-Morph v2
  *
- * Includes:
- * - `measureMorphOrigin` / `useMorphOrigin`: window-coordinate trigger capture + live re-measure on close
- * - `useMorphPopoverMotion` / `MorphPopoverSurface`: pivot-compensated trigger-anchored popover expand/shrink
- * - `MorphExpandable`: single-container inline card expand/shrink with synchronized color/border/height transitions
+ * Implements Apple/Material Container Transform on Reanimated 4 + Worklets:
+ * 1. Zero-bridge-lag live measurement: `useMorphOrigin()` attaches a Reanimated
+ *    `animatedRef` and measures window bounds on the UI thread via `measure()`
+ *    both at tap time and again when closing.
+ * 2. Off-screen close safety: if the trigger scrolled off screen (>80% outside viewport)
+ *    or unmounted by close time, closes with a crisp 150ms fade and restores trigger.
+ * 3. 3-Layer Clipped Container Stage: outer clipped shell animates bounds & radius
+ *    with `elevation: 0` during travel while inner panel content stays locked to
+ *    resting target size (zero Yoga child reflows per frame) with Ghost -> Content crossfade.
+ * 4. Interruptible single shared progress (`0 <-> 1`): rapid taps reverse cleanly from
+ *    exact current progress instead of restarting; trigger opacity is always restored.
+ * 5. Full viewport, rotation, split-screen, safe-area & keyboard awareness via
+ *    `computeSafePopoverFrame` + `Keyboard` + `useWindowDimensions`.
  *
  * Strict Invariants:
  * - Zero raw typography properties in StyleSheet.create
- * - Compiler-safe Reanimated 4 `.get()` / `.set()` (never `.value`)
- * - `scheduleOnRN` from `react-native-worklets` (never `runOnJS`)
- * - Honors `useReducedMotion` + `ReduceMotion.System`
+ * - Zero dependency arrays on `useAnimatedStyle`
+ * - Compiler-safe Reanimated 4 `.get()` / `.set()`
+ * - `scheduleOnRN` / `scheduleOnUI` from `react-native-worklets`
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   Platform,
   StyleSheet,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  Easing,
   ReduceMotion,
   cancelAnimation,
   interpolateColor,
+  measure,
+  useAnimatedRef,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
+  type AnimatedRef,
+  type SharedValue,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { morphMotion, radiusNumeric } from '@reachinternational/design-tokens';
 import {
-  computePopoverMorphOrigin,
+  computeContainerMorphAnchor,
+  computeSafePopoverFrame,
   isValidMorphRect,
   type MorphOriginRect,
 } from '@reachinternational/utils';
 import { useReducedMotion } from '../../lib/preferences/useReducedMotion';
 import { MotionCollapsible } from './MotionCollapsible';
+
+// ---------------------------------------------------------------------------
+// Types & Source Visibility Safety Registry
+// ---------------------------------------------------------------------------
 
 export interface MeasurableMorphNode {
   measureInWindow?: (
@@ -57,13 +76,9 @@ export interface MorphPressEvent {
   clientY?: number;
 }
 
-function isMeasurableMorphNode(value: unknown): value is MeasurableMorphNode {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      ('measureInWindow' in value || 'getBoundingClientRect' in value)
-  );
-}
+export type AnimatedMorphView = React.ComponentRef<typeof Animated.View>;
+export type MorphAnimatedViewRef = AnimatedRef<AnimatedMorphView>;
+export type MorphAnimatedStyle = React.ComponentProps<typeof Animated.View>['style'];
 
 export interface MorphOriginHandle {
   /** Snapshot rect at capture time */
@@ -71,13 +86,73 @@ export interface MorphOriginHandle {
   /** Optional x/y center coordinates for ThemeTransitionOrigin compatibility */
   x?: number;
   y?: number;
-  /** Optional live trigger ref so closing re-measures scrolled/rotated elements */
+  /** Optional glyph/icon node shown as Frame 0 trigger ghost inside expanding shell */
+  ghostIcon?: React.ReactNode;
+  /** Optional UI-thread AnimatedRef for zero-bridge Reanimated `measure()` on open & close */
+  animatedRef?: MorphAnimatedViewRef;
+  /** Trigger opacity SharedValue (hidden while shell covers it, ALWAYS restored on close/interrupt) */
+  sourceOpacitySV?: SharedValue<number>;
+  /** Legacy ref fallback */
   triggerRef?: React.RefObject<MeasurableMorphNode | null>;
-  /** Optional persistent fallback ref when primary trigger unmounts (e.g., menu item -> header 3-dot button) */
+  /** Fallback persistent ref when primary trigger unmounts (e.g., menu item -> header 3-dot button) */
   fallbackRef?: React.RefObject<MeasurableMorphNode | null>;
+  /** Fallback AnimatedRef when primary trigger unmounts */
+  fallbackAnimatedRef?: MorphAnimatedViewRef;
+  fallbackSourceOpacitySV?: SharedValue<number>;
 }
 
 export type MorphOriginSource = MorphOriginHandle | MorphOriginRect;
+
+const activeHiddenSourceSVs = new Set<SharedValue<number>>();
+
+export function hideMorphSourceSV(sv: SharedValue<number> | null | undefined): void {
+  if (!sv) return;
+  activeHiddenSourceSVs.add(sv);
+  cancelAnimation(sv);
+  sv.set(0);
+}
+
+export function restoreMorphSourceSV(sv: SharedValue<number> | null | undefined): void {
+  if (!sv) return;
+  activeHiddenSourceSVs.delete(sv);
+  cancelAnimation(sv);
+  sv.set(1);
+}
+
+export const hideNativeMorphSource = hideMorphSourceSV;
+export const restoreNativeMorphSource = restoreMorphSourceSV;
+
+export function restoreMorphOriginSources(
+  origin: MorphOriginSource | null | undefined
+): void {
+  if (!origin || !isMorphOriginHandle(origin)) return;
+  restoreMorphSourceSV(origin.sourceOpacitySV);
+  restoreMorphSourceSV(origin.fallbackSourceOpacitySV);
+}
+
+export function restoreAllMorphSourceSVs(): void {
+  activeHiddenSourceSVs.forEach((sv) => {
+    try {
+      cancelAnimation(sv);
+      sv.set(1);
+    } catch {
+      // Ignore disposed shared values after fast navigation unmounts
+    }
+  });
+  activeHiddenSourceSVs.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Worklet & Measurement Helpers
+// ---------------------------------------------------------------------------
+
+function isMeasurableMorphNode(value: unknown): value is MeasurableMorphNode {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      ('measureInWindow' in value || 'getBoundingClientRect' in value)
+  );
+}
 
 export function isMorphOriginHandle(
   source: MorphOriginSource | null | undefined
@@ -96,52 +171,107 @@ export function extractMorphOriginRect(
 }
 
 /**
- * Measures a React Native view (or Expo Web DOM node) in window coordinates.
- * Resolves synchronously on Web and via `measureInWindow` on native iOS/Android.
+ * UI-thread worklet check ensuring a trigger has at least 20% area inside current window
+ * bounds before animating a close transform toward it (otherwise fade gracefully).
+ */
+export function isMorphOriginInViewportWorklet(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  viewportWidth: number,
+  viewportHeight: number
+): boolean {
+  'worklet';
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    viewportWidth <= 0 ||
+    viewportHeight <= 0
+  ) {
+    return false;
+  }
+
+  const interLeft = Math.max(0, x);
+  const interTop = Math.max(0, y);
+  const interRight = Math.min(viewportWidth, x + width);
+  const interBottom = Math.min(viewportHeight, y + height);
+
+  if (interRight <= interLeft || interBottom <= interTop) {
+    return false;
+  }
+
+  const visibleArea = (interRight - interLeft) * (interBottom - interTop);
+  const totalArea = width * height;
+  return visibleArea / totalArea >= 0.2;
+}
+
+function clampWorklet(v: number, min: number, max: number): number {
+  'worklet';
+  return v < min ? min : v > max ? max : v;
+}
+
+function lerpWorklet(a: number, b: number, t: number): number {
+  'worklet';
+  return a + (b - a) * t;
+}
+
+/**
+ * Measures a React Native node in window coordinates.
+ * Resolves synchronously on Web and via `measureInWindow` fallback on native.
  */
 export function measureViewInWindow(
-  view: unknown,
+  node: MeasurableMorphNode | null | undefined,
   callback: (rect: MorphOriginRect | null) => void,
   borderRadius = 12
 ): void {
-  if (!view || !isMeasurableMorphNode(view)) {
+  if (!node) {
     callback(null);
     return;
   }
 
-  if (Platform.OS === 'web' && typeof view.getBoundingClientRect === 'function') {
-    const r = view.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) {
+  if (Platform.OS === 'web' && typeof node.getBoundingClientRect === 'function') {
+    const domRect = node.getBoundingClientRect();
+    if (domRect && domRect.width > 0 && domRect.height > 0) {
       callback({
-        x: r.left,
-        y: r.top,
-        width: r.width,
-        height: r.height,
+        x: Math.round(domRect.left * 100) / 100,
+        y: Math.round(domRect.top * 100) / 100,
+        width: Math.round(domRect.width * 100) / 100,
+        height: Math.round(domRect.height * 100) / 100,
         borderRadius,
       });
       return;
     }
   }
 
-  if (typeof view.measureInWindow === 'function') {
+  if (typeof node.measureInWindow === 'function') {
     try {
-      view.measureInWindow((x: number, y: number, width: number, height: number) => {
+      node.measureInWindow((x, y, width, height) => {
         if (
-          typeof x === 'number' &&
-          typeof y === 'number' &&
           typeof width === 'number' &&
           typeof height === 'number' &&
           width > 0 &&
           height > 0
         ) {
-          callback({ x, y, width, height, borderRadius });
-        } else {
-          callback(null);
+          callback({
+            x: Math.round(x * 100) / 100,
+            y: Math.round(y * 100) / 100,
+            width: Math.round(width * 100) / 100,
+            height: Math.round(height * 100) / 100,
+            borderRadius,
+          });
+          return;
         }
+        callback(null);
       });
       return;
     } catch {
-      // Fallback below
+      callback(null);
+      return;
     }
   }
 
@@ -149,24 +279,199 @@ export function measureViewInWindow(
 }
 
 /**
- * Resolves the freshest available `MorphOriginRect` for a trigger (preferring live `triggerRef`,
- * then live `fallbackRef`, then initial snapshot `rect`).
+ * Measures any node immediately using UI-thread Reanimated `measure(animatedRef)` on
+ * native Fabric (zero bridge roundtrip to UIManager) or synchronous DOM rect on Web.
+ */
+export function measureAnimatedNodeInWindow(
+  animatedRef: MorphAnimatedViewRef | null | undefined,
+  callback: (rect: MorphOriginRect | null) => void,
+  borderRadius = 12
+): void {
+  if (!animatedRef) {
+    callback(null);
+    return;
+  }
+
+  if (Platform.OS === 'web') {
+    const current = animatedRef.current as unknown as MeasurableMorphNode | null;
+    measureViewInWindow(current, callback, borderRadius);
+    return;
+  }
+
+  const report = (
+    pageX: number,
+    pageY: number,
+    width: number,
+    height: number,
+    ok: boolean
+  ) => {
+    if (!ok || width <= 0 || height <= 0) {
+      const current = animatedRef.current as unknown as MeasurableMorphNode | null;
+      if (current) {
+        measureViewInWindow(current, callback, borderRadius);
+      } else {
+        callback(null);
+      }
+      return;
+    }
+    callback({
+      x: Math.round(pageX * 100) / 100,
+      y: Math.round(pageY * 100) / 100,
+      width: Math.round(width * 100) / 100,
+      height: Math.round(height * 100) / 100,
+      borderRadius,
+    });
+  };
+
+  scheduleOnUI(() => {
+    'worklet';
+    const measured = measure(animatedRef);
+    if (measured && measured.width > 0 && measured.height > 0) {
+      scheduleOnRN(
+        report,
+        measured.pageX,
+        measured.pageY,
+        measured.width,
+        measured.height,
+        true
+      );
+    } else {
+      scheduleOnRN(report, 0, 0, 0, 0, false);
+    }
+  });
+}
+
+/**
+ * Captures origin coordinates from a Pressable event or View node (sync/async).
+ */
+export function measureMorphOrigin(
+  eventOrNode?: MorphPressEvent | MeasurableMorphNode | null,
+  onReady?: (rect: MorphOriginRect | null) => void,
+  borderRadius = 12
+): MorphOriginRect | null {
+  if (!eventOrNode) {
+    onReady?.(null);
+    return null;
+  }
+
+  if (isMeasurableMorphNode(eventOrNode)) {
+    let syncRect: MorphOriginRect | null = null;
+    measureViewInWindow(
+      eventOrNode,
+      (measured) => {
+        syncRect = measured;
+        onReady?.(measured);
+      },
+      borderRadius
+    );
+    return syncRect;
+  }
+
+  const target = eventOrNode.currentTarget;
+  if (isMeasurableMorphNode(target)) {
+    let syncRect: MorphOriginRect | null = null;
+    measureViewInWindow(
+      target,
+      (measured) => {
+        syncRect = measured;
+        if (measured) {
+          onReady?.(measured);
+          return;
+        }
+        const px = eventOrNode.nativeEvent?.pageX ?? eventOrNode.clientX;
+        const py = eventOrNode.nativeEvent?.pageY ?? eventOrNode.clientY;
+        if (typeof px === 'number' && typeof py === 'number') {
+          onReady?.({
+            x: Math.round((px - 22) * 100) / 100,
+            y: Math.round((py - 22) * 100) / 100,
+            width: 44,
+            height: 44,
+            borderRadius,
+          });
+        } else {
+          onReady?.(null);
+        }
+      },
+      borderRadius
+    );
+    return syncRect;
+  }
+
+  const px = eventOrNode.nativeEvent?.pageX ?? eventOrNode.clientX;
+  const py = eventOrNode.nativeEvent?.pageY ?? eventOrNode.clientY;
+  if (typeof px === 'number' && typeof py === 'number') {
+    const pointRect: MorphOriginRect = {
+      x: Math.round((px - 22) * 100) / 100,
+      y: Math.round((py - 22) * 100) / 100,
+      width: 44,
+      height: 44,
+      borderRadius,
+    };
+    onReady?.(pointRect);
+    return pointRect;
+  }
+
+  onReady?.(null);
+  return null;
+}
+
+/**
+ * Re-measures live trigger position before closing so scrolled/rotated targets stay exact.
+ * Pass `allowSnapshotFallback = false` on close when an off-screen/unmounted source should
+ * gracefully trigger fade dismissal instead of closing to stale tap coordinates.
  */
 export function resolveNativeMorphOrigin(
   source: MorphOriginSource | null | undefined,
-  callback: (rect: MorphOriginRect | null) => void
+  callback: (rect: MorphOriginRect | null) => void,
+  allowSnapshotFallback = true
 ): void {
   if (!source) {
     callback(null);
     return;
   }
+
   if (!isMorphOriginHandle(source)) {
-    callback(isValidMorphRect(source) ? source : null);
+    callback(allowSnapshotFallback && isValidMorphRect(source) ? source : null);
     return;
   }
 
-  const snapshot = isValidMorphRect(source.rect) ? source.rect : null;
-  const radius = snapshot?.borderRadius ?? 12;
+  const radius = source.rect.borderRadius ?? 12;
+  const fallbackSnapshot = allowSnapshotFallback ? extractMorphOriginRect(source) : null;
+
+  const tryFallback = () => {
+    if (source.fallbackAnimatedRef) {
+      measureAnimatedNodeInWindow(
+        source.fallbackAnimatedRef,
+        (fbLive) => callback(fbLive ?? fallbackSnapshot),
+        radius
+      );
+      return;
+    }
+    if (source.fallbackRef?.current) {
+      measureViewInWindow(
+        source.fallbackRef.current,
+        (fbLive) => callback(fbLive ?? fallbackSnapshot),
+        radius
+      );
+      return;
+    }
+    callback(fallbackSnapshot);
+  };
+
+  if (source.animatedRef) {
+    measureAnimatedNodeInWindow(
+      source.animatedRef,
+      (live) => {
+        if (live) {
+          callback(live);
+          return;
+        }
+        tryFallback();
+      },
+      radius
+    );
+    return;
+  }
 
   if (source.triggerRef?.current) {
     measureViewInWindow(
@@ -176,498 +481,930 @@ export function resolveNativeMorphOrigin(
           callback(liveRect);
           return;
         }
-        if (source.fallbackRef?.current) {
-          measureViewInWindow(
-            source.fallbackRef.current,
-            (fbRect) => callback(fbRect ?? snapshot),
-            radius
-          );
-          return;
-        }
-        callback(snapshot);
+        tryFallback();
       },
       radius
     );
     return;
   }
 
-  if (source.fallbackRef?.current) {
-    measureViewInWindow(
-      source.fallbackRef.current,
-      (fbRect) => callback(fbRect ?? snapshot),
-      radius
-    );
-    return;
-  }
-
-  callback(snapshot);
+  tryFallback();
 }
 
+// ---------------------------------------------------------------------------
+// 1. Trigger Origin Hook (`useMorphOrigin`)
+// ---------------------------------------------------------------------------
+
 /**
- * Reusable trigger-origin hook for Native buttons, cards, and menu items.
- * Pre-captures trigger coordinates on `onPressIn` so `onPress` can launch
- * the expanding dialog immediately with zero Frame-0 delay.
+ * Provides a UI-thread `animatedRef`, `sourceOpacitySV`, `sourceAnimatedStyle`,
+ * pre-warm (`onPressIn`), and live tap-time `captureOrigin` for any trigger element.
  */
 export function useMorphOrigin(options?: {
   borderRadius?: number;
-  fallbackRef?: React.RefObject<MeasurableMorphNode | null>;
+  ghostLabel?: string;
+  ghostIcon?: React.ReactNode;
 }) {
-  const triggerRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const animatedRef = useAnimatedRef<AnimatedMorphView>();
+  const sourceOpacitySV = useSharedValue(1);
   const cachedRectRef = useRef<MorphOriginRect | null>(null);
   const [origin, setOrigin] = useState<MorphOriginHandle | null>(null);
-  const radius = options?.borderRadius ?? 12;
+  const borderRadius = options?.borderRadius ?? radiusNumeric.md;
+  const ghostLabel = options?.ghostLabel;
+  const ghostIcon = options?.ghostIcon;
 
-  const refreshMeasurement = useCallback(() => {
-    measureViewInWindow(
-      triggerRef.current,
-      (rect) => {
-        if (rect) {
-          cachedRectRef.current = rect;
-        }
-      },
-      radius
-    );
-  }, [radius]);
+  const sourceAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      opacity: sourceOpacitySV.get(),
+    };
+  });
 
-  const buildOriginFromEvent = useCallback(
-    (event?: MorphPressEvent): MorphOriginHandle | null => {
-      const target = event?.currentTarget;
-      const evtX = event?.nativeEvent?.pageX ?? event?.clientX;
-      const evtY = event?.nativeEvent?.pageY ?? event?.clientY;
+  // Safety invariant: unconditionally restore button opacity if parent unmounts
+  useEffect(() => {
+    return () => {
+      restoreMorphSourceSV(sourceOpacitySV);
+    };
+  }, [sourceOpacitySV]);
 
-      let rect = cachedRectRef.current;
-      if (
-        !rect &&
-        Platform.OS === 'web' &&
-        isMeasurableMorphNode(target) &&
-        typeof target.getBoundingClientRect === 'function'
-      ) {
-        const r = target.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          rect = { x: r.left, y: r.top, width: r.width, height: r.height, borderRadius: radius };
-        }
-      }
-      if (!rect && typeof evtX === 'number' && typeof evtY === 'number') {
-        rect = {
-          x: Math.max(0, evtX - 22),
-          y: Math.max(0, evtY - 22),
-          width: 44,
-          height: 44,
-          borderRadius: radius,
-        };
-      }
+  const enrichRect = useCallback(
+    (rect: MorphOriginRect | null): MorphOriginRect | null => {
       if (!rect) return null;
+      return ghostLabel ? { ...rect, ghostLabel } : rect;
+    },
+    [ghostLabel]
+  );
 
-      return {
+  const onPressIn = useCallback(() => {
+    measureAnimatedNodeInWindow(
+      animatedRef,
+      (rect) => {
+        if (rect) cachedRectRef.current = enrichRect(rect);
+      },
+      borderRadius
+    );
+  }, [animatedRef, borderRadius, enrichRect]);
+
+  const captureOrigin = useCallback(
+    (
+      eventOrFallbackRect?: MorphPressEvent | MorphOriginRect | null,
+      onReady?: (handle: MorphOriginHandle) => void
+    ): MorphOriginHandle => {
+      const makeHandle = (rect: MorphOriginRect): MorphOriginHandle => ({
         rect,
         x: rect.x + rect.width / 2,
         y: rect.y + rect.height / 2,
-        triggerRef,
-        fallbackRef: options?.fallbackRef,
-      };
-    },
-    [radius, options?.fallbackRef]
-  );
+        ghostIcon,
+        animatedRef,
+        sourceOpacitySV,
+      });
 
-  const captureOrigin = useCallback(
-    (event?: MorphPressEvent): MorphOriginHandle | null => {
-      const handle = buildOriginFromEvent(event);
-      if (handle) {
+      if (isValidMorphRect(eventOrFallbackRect as MorphOriginRect)) {
+        const direct = enrichRect(eventOrFallbackRect as MorphOriginRect)!;
+        cachedRectRef.current = direct;
+        const handle = makeHandle(direct);
         setOrigin(handle);
+        onReady?.(handle);
+        return handle;
       }
-      // Refresh live coordinates asynchronously on native in case scroll occurred since pressIn
-      measureViewInWindow(
-        triggerRef.current,
-        (liveRect) => {
-          if (liveRect) {
-            cachedRectRef.current = liveRect;
-            setOrigin({
-              rect: liveRect,
-              x: liveRect.x + liveRect.width / 2,
-              y: liveRect.y + liveRect.height / 2,
-              triggerRef,
-              fallbackRef: options?.fallbackRef,
-            });
-          }
-        },
-        radius
-      );
-      return handle;
+
+      // Synchronous Web path
+      if (Platform.OS === 'web' && animatedRef.current) {
+        let syncHandle: MorphOriginHandle | null = null;
+        measureViewInWindow(
+          animatedRef.current as unknown as MeasurableMorphNode,
+          (rect) => {
+            if (rect) {
+              const enriched = enrichRect(rect)!;
+              cachedRectRef.current = enriched;
+              syncHandle = makeHandle(enriched);
+            }
+          },
+          borderRadius
+        );
+        if (syncHandle) {
+          setOrigin(syncHandle);
+          onReady?.(syncHandle);
+          return syncHandle;
+        }
+      }
+
+      if (onReady) {
+        measureAnimatedNodeInWindow(
+          animatedRef,
+          (rect) => {
+            const resolved =
+              enrichRect(rect) ??
+              cachedRectRef.current ??
+              measureMorphOrigin(
+                eventOrFallbackRect as MorphPressEvent,
+                undefined,
+                borderRadius
+              ) ?? {
+                x: 0,
+                y: 0,
+                width: 44,
+                height: 44,
+                borderRadius,
+                ghostLabel,
+              };
+            cachedRectRef.current = resolved;
+            const handle = makeHandle(resolved);
+            setOrigin(handle);
+            onReady(handle);
+          },
+          borderRadius
+        );
+      } else {
+        measureAnimatedNodeInWindow(
+          animatedRef,
+          (rect) => {
+            if (rect) {
+              const enriched = enrichRect(rect)!;
+              cachedRectRef.current = enriched;
+              setOrigin(makeHandle(enriched));
+            }
+          },
+          borderRadius
+        );
+      }
+
+      const immediateRect =
+        cachedRectRef.current ??
+        measureMorphOrigin(eventOrFallbackRect as MorphPressEvent, undefined, borderRadius) ?? {
+          x: 0,
+          y: 0,
+          width: 44,
+          height: 44,
+          borderRadius,
+          ghostLabel,
+        };
+      const immediateHandle = makeHandle(immediateRect);
+      setOrigin(immediateHandle);
+      return immediateHandle;
     },
-    [buildOriginFromEvent, radius, options?.fallbackRef]
+    [animatedRef, borderRadius, enrichRect, ghostIcon, ghostLabel, sourceOpacitySV]
   );
 
   return {
-    triggerRef,
     origin,
-    setOrigin,
-    onPressIn: refreshMeasurement,
+    animatedRef,
+    triggerRef: animatedRef,
+    sourceOpacitySV,
+    sourceAnimatedStyle,
+    onPressIn,
     captureOrigin,
   };
 }
 
-const POPOVER_OPEN_EASING = Easing.bezier(
-  morphMotion.popover.openEasing[0],
-  morphMotion.popover.openEasing[1],
-  morphMotion.popover.openEasing[2],
-  morphMotion.popover.openEasing[3]
-);
-const POPOVER_CLOSE_EASING = Easing.bezier(
-  morphMotion.popover.closeEasing[0],
-  morphMotion.popover.closeEasing[1],
-  morphMotion.popover.closeEasing[2],
-  morphMotion.popover.closeEasing[3]
-);
+// ---------------------------------------------------------------------------
+// 2. Popover / Anchored Menu Container Transform v2
+// ---------------------------------------------------------------------------
 
 export interface UseMorphPopoverMotionOptions {
+  /** Direct trigger AnimatedRef (preferred — zero-bridge UI-thread `measure()`) */
+  anchorAnimatedRef?: MorphAnimatedViewRef;
+  /** Optional trigger `sourceOpacitySV` hidden while popover is open */
+  anchorSourceOpacitySV?: SharedValue<number>;
+  /** Legacy View ref fallback */
   anchorRef?: React.RefObject<MeasurableMorphNode | null>;
   origin?: MorphOriginSource | null;
-  /** Optional known screen position `(left, top)` of the popover when `measureInWindow` is unavailable */
-  popoverPosition?: { x: number; y: number } | null;
-  scaleFrom?: number;
+  desiredWidth?: number;
+  estimatedHeight?: number;
+  preferredPlacement?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'auto';
+  offsetPx?: number;
+  backgroundColor?: string;
+  borderColor?: string;
+  targetBorderRadius?: number;
 }
 
-/**
- * UI-thread Reanimated 4 popover motion controller with deferred unmount
- * and pivot-compensated transform so anchored menus expand out of and shrink
- * straight back into their exact trigger icon/button.
- */
 export function useMorphPopoverMotion(
-  visible: boolean,
+  open: boolean,
   options: UseMorphPopoverMotionOptions = {}
 ) {
   const {
+    anchorAnimatedRef,
+    anchorSourceOpacitySV,
     anchorRef,
     origin,
-    popoverPosition,
-    scaleFrom = morphMotion.popover.scaleFrom,
+    desiredWidth = 236,
+    estimatedHeight = 200,
+    preferredPlacement = 'bottom-right',
+    offsetPx = morphMotion.popover.offsetPx,
+    backgroundColor = '#ffffff',
+    borderColor = '#ebebeb',
+    targetBorderRadius = morphMotion.popover.targetBorderRadius,
   } = options;
 
   const isReduced = useReducedMotion();
-  const [mounted, setMounted] = useState(visible);
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [mounted, setMounted] = useState(open);
+  const portalRootRef = useAnimatedRef<AnimatedMorphView>();
+  const popoverRef = useRef<AnimatedMorphView | null>(null);
+  const portalWinOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const scaleSV = useSharedValue(visible ? 1 : scaleFrom);
-  const opacitySV = useSharedValue(visible ? 1 : 0);
-  const backdropOpacitySV = useSharedValue(visible ? 1 : 0);
-  const pivotOffsetX = useSharedValue(0);
-  const pivotOffsetY = useSharedValue(0);
-  const hasMeasuredPopoverRef = useRef(false);
-  const popoverSizeRef = useRef<{ width: number; height: number } | null>(null);
-  const isVisibleRef = useRef(visible);
-  isVisibleRef.current = visible;
+  const isOpenRef = useRef(open);
+  isOpenRef.current = open;
+  const openTokenRef = useRef(0);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const clearDismissTimer = useCallback(() => {
+  const progress = useSharedValue(open ? 1 : 0);
+  const isAnimating = useSharedValue(0);
+  const fadeMode = useSharedValue(0);
+  const fadeOpacity = useSharedValue(open ? 1 : 0);
+  const surfaceMeasured = useSharedValue(open ? 1 : 0);
+  const isOpenSV = useSharedValue(open ? 1 : 0);
+
+  const ox = useSharedValue(Math.max(16, winWidth - 52));
+  const oy = useSharedValue(insets.top + 8);
+  const ow = useSharedValue(34);
+  const oh = useSharedValue(34);
+  const orSV = useSharedValue(17);
+
+  const tx = useSharedValue(Math.max(8, winWidth - desiredWidth - 16));
+  const ty = useSharedValue(insets.top + 48);
+  const tw = useSharedValue(Math.min(desiredWidth, Math.max(120, winWidth - 16)));
+  const th = useSharedValue(estimatedHeight);
+  const safeMaxHSV = useSharedValue(Math.max(120, winHeight - insets.top - insets.bottom - 24));
+  const trSV = useSharedValue(targetBorderRadius);
+
+  const anchorXSV = useSharedValue(1);
+  const anchorYSV = useSharedValue(0);
+  const bgSV = useSharedValue(backgroundColor);
+  const borderSV = useSharedValue(borderColor);
+
+  const latestTriggerRectRef = useRef<MorphOriginRect>({
+    x: Math.max(16, winWidth - 52),
+    y: insets.top + 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  });
+
+  useEffect(() => {
+    trSV.set(targetBorderRadius);
+    bgSV.set(backgroundColor);
+    borderSV.set(borderColor);
+  }, [targetBorderRadius, backgroundColor, borderColor, trSV, bgSV, borderSV]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const subHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
+
+  const resolvedSourceOpacity =
+    anchorSourceOpacitySV ??
+    (isMorphOriginHandle(origin) ? origin.sourceOpacitySV : undefined);
+
+  const restoreSourceOpacity = useCallback(() => {
+    restoreMorphSourceSV(resolvedSourceOpacity);
+  }, [resolvedSourceOpacity]);
+
+  const hideSourceOpacity = useCallback(() => {
+    hideMorphSourceSV(resolvedSourceOpacity);
+  }, [resolvedSourceOpacity]);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+      restoreMorphSourceSV(resolvedSourceOpacity);
+    };
+  }, [resolvedSourceOpacity]);
+
+  const safeAvailHeight = Math.max(
+    110,
+    winHeight - insets.top - Math.max(insets.bottom, keyboardHeight) - 16
+  );
+  const maxContentHeight = Math.max(96, Math.min(360, safeAvailHeight - 38));
+
+  const applySafeTargetGeometry = useCallback(
+    (trigRect: MorphOriginRect, contentHeight: number) => {
+      latestTriggerRectRef.current = trigRect;
+      const safe = computeSafePopoverFrame(
+        trigRect,
+        desiredWidth,
+        Math.max(64, contentHeight),
+        winWidth,
+        winHeight,
+        {
+          preferredPlacement,
+          offsetPx,
+          edgePadding: 8,
+          insets: {
+            top: insets.top,
+            right: insets.right,
+            bottom: Math.max(insets.bottom, keyboardHeight),
+            left: insets.left,
+          },
+        }
+      );
+
+      ox.set(trigRect.x - portalWinOffsetRef.current.x);
+      oy.set(trigRect.y - portalWinOffsetRef.current.y);
+      ow.set(Math.max(1, trigRect.width));
+      oh.set(Math.max(1, trigRect.height));
+      orSV.set(trigRect.borderRadius ?? 12);
+
+      tx.set(safe.x - portalWinOffsetRef.current.x);
+      ty.set(safe.y - portalWinOffsetRef.current.y);
+      tw.set(safe.width);
+      th.set(safe.height);
+      safeMaxHSV.set(safeAvailHeight);
+      const anchor = computeContainerMorphAnchor(trigRect, {
+        x: safe.x,
+        y: safe.y,
+        width: safe.width,
+        height: safe.height,
+      });
+      anchorXSV.set(anchor.anchorX);
+      anchorYSV.set(safe.placement === 'bottom' ? 0 : 1);
+      surfaceMeasured.set(1);
+      return safe;
+    },
+    [
+      desiredWidth,
+      winWidth,
+      winHeight,
+      preferredPlacement,
+      offsetPx,
+      insets.top,
+      insets.right,
+      insets.bottom,
+      insets.left,
+      keyboardHeight,
+      safeAvailHeight,
+      ox,
+      oy,
+      ow,
+      oh,
+      orSV,
+      tx,
+      ty,
+      tw,
+      th,
+      safeMaxHSV,
+      anchorXSV,
+      anchorYSV,
+      surfaceMeasured,
+    ]
+  );
+
+  // Forward declarations resolved below
+  const measureCurrentTrigger = useCallback(
+    (allowSnapshotFallback: boolean, cb: (rect: MorphOriginRect | null) => void) => {
+      const syncPortalOffsetAndDone = (trig: MorphOriginRect | null) => {
+        if (portalRootRef.current) {
+          measureAnimatedNodeInWindow(
+            portalRootRef,
+            (pRect) => {
+              if (pRect) {
+                portalWinOffsetRef.current = { x: pRect.x, y: pRect.y };
+              }
+              cb(trig);
+            },
+            0
+          );
+          return;
+        }
+        cb(trig);
+      };
+
+      const effectiveAnimRef =
+        anchorAnimatedRef ??
+        (isMorphOriginHandle(origin)
+          ? origin.animatedRef ?? origin.fallbackAnimatedRef
+          : undefined);
+
+      const snapshotFallback = allowSnapshotFallback
+        ? extractMorphOriginRect(origin) ?? latestTriggerRectRef.current
+        : null;
+
+      if (effectiveAnimRef) {
+        measureAnimatedNodeInWindow(
+          effectiveAnimRef,
+          (r) => {
+            if (r) {
+              syncPortalOffsetAndDone(r);
+            } else if (anchorRef?.current) {
+              measureViewInWindow(anchorRef.current, syncPortalOffsetAndDone, 17);
+            } else if (origin) {
+              resolveNativeMorphOrigin(origin, syncPortalOffsetAndDone, allowSnapshotFallback);
+            } else {
+              syncPortalOffsetAndDone(snapshotFallback);
+            }
+          },
+          17
+        );
+        return;
+      }
+
+      if (anchorRef?.current) {
+        measureViewInWindow(
+          anchorRef.current,
+          (r) => syncPortalOffsetAndDone(r ?? snapshotFallback),
+          17
+        );
+        return;
+      }
+
+      if (origin) {
+        resolveNativeMorphOrigin(origin, syncPortalOffsetAndDone, allowSnapshotFallback);
+        return;
+      }
+
+      syncPortalOffsetAndDone(snapshotFallback);
+    },
+    [anchorAnimatedRef, anchorRef, origin, portalRootRef]
+  );
+
+  // Re-measure anchor & re-clamp safely on rotation, resize, split-screen, or keyboard
+  useEffect(() => {
+    if (!mounted || !open) return;
+    measureCurrentTrigger(true, (freshTrig) => {
+      if (!isOpenRef.current) return;
+      const trigRect = freshTrig ?? latestTriggerRectRef.current;
+      const h = th.get() > 0 ? th.get() : estimatedHeight;
+      applySafeTargetGeometry(trigRect, h);
+    });
+  }, [
+    mounted,
+    open,
+    winWidth,
+    winHeight,
+    insets.top,
+    insets.bottom,
+    insets.left,
+    insets.right,
+    keyboardHeight,
+    measureCurrentTrigger,
+    applySafeTargetGeometry,
+    th,
+    estimatedHeight,
+  ]);
+
+  const finishClose = useCallback(() => {
     if (dismissTimerRef.current) {
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
     }
-  }, []);
-
-  const handleCloseSettled = useCallback(() => {
-    clearDismissTimer();
-    if (isVisibleRef.current) return;
-    hasMeasuredPopoverRef.current = false;
+    if (isOpenRef.current) return;
+    restoreSourceOpacity();
+    isAnimating.set(0);
+    surfaceMeasured.set(0);
+    fadeMode.set(0);
     setMounted(false);
-  }, [clearDismissTimer]);
+  }, [restoreSourceOpacity, isAnimating, surfaceMeasured, fadeMode]);
 
-  const applyPivotFromRects = useCallback(
-    (triggerRect: MorphOriginRect | null, popoverRect: MorphOriginRect | null) => {
-      if (!triggerRect || !popoverRect) return;
-      const pivot = computePopoverMorphOrigin(triggerRect, popoverRect);
-      pivotOffsetX.set(pivot.offsetFromCenterX);
-      pivotOffsetY.set(pivot.offsetFromCenterY);
-    },
-    [pivotOffsetX, pivotOffsetY]
-  );
-
-  const resolveTriggerAndApplyPivot = useCallback(
-    (
-      popoverWidth: number,
-      popoverHeight: number,
-      popoverNode?: unknown,
-      onPivotReady?: () => void
-    ) => {
-      const computeWithPopoverRect = (popRect: MorphOriginRect) => {
-        if (anchorRef?.current) {
-          measureViewInWindow(anchorRef.current, (trigRect) => {
-            if (trigRect) {
-              applyPivotFromRects(trigRect, popRect);
-            } else if (origin) {
-              applyPivotFromRects(extractMorphOriginRect(origin), popRect);
-            }
-            onPivotReady?.();
-          });
-        } else if (origin) {
-          resolveNativeMorphOrigin(origin, (trigRect) => {
-            applyPivotFromRects(trigRect, popRect);
-            onPivotReady?.();
-          });
-        } else {
-          onPivotReady?.();
-        }
-      };
-
-      if (popoverPosition) {
-        computeWithPopoverRect({
-          x: popoverPosition.x,
-          y: popoverPosition.y,
-          width: popoverWidth,
-          height: popoverHeight,
-        });
-        return;
-      }
-
-      if (popoverNode) {
-        measureViewInWindow(popoverNode, (measuredPop) => {
-          if (measuredPop) {
-            computeWithPopoverRect(measuredPop);
-          } else {
-            onPivotReady?.();
-          }
-        });
-        return;
-      }
-
-      onPivotReady?.();
-    },
-    [anchorRef, origin, popoverPosition, applyPivotFromRects]
-  );
-
-  const runOpenAnimation = useCallback(() => {
-    cancelAnimation(scaleSV);
-    cancelAnimation(opacitySV);
-    cancelAnimation(backdropOpacitySV);
+  const beginOpenSpring = useCallback(() => {
+    if (!isOpenRef.current) return;
+    cancelAnimation(progress);
+    cancelAnimation(fadeOpacity);
+    fadeMode.set(0);
+    fadeOpacity.set(1);
 
     if (isReduced) {
-      scaleSV.set(1);
-      opacitySV.set(
-        withTiming(1, {
-          duration: morphMotion.reduced.durationMs,
+      isAnimating.set(0);
+      progress.set(1);
+      hideSourceOpacity();
+      return;
+    }
+
+    hideSourceOpacity();
+    isAnimating.set(1);
+    progress.set(
+      withSpring(
+        1,
+        {
+          duration: morphMotion.popover.reanimatedOpenDurationMs,
+          dampingRatio: morphMotion.popover.reanimatedOpenDampingRatio,
           reduceMotion: ReduceMotion.System,
-        })
-      );
-      backdropOpacitySV.set(
-        withTiming(1, {
-          duration: morphMotion.reduced.durationMs,
-          reduceMotion: ReduceMotion.System,
-        })
+        },
+        (finished) => {
+          'worklet';
+          if (finished && isOpenSV.get() === 1) {
+            isAnimating.set(0);
+          }
+        }
+      )
+    );
+  }, [progress, fadeOpacity, fadeMode, isAnimating, isOpenSV, isReduced, hideSourceOpacity]);
+
+  useEffect(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+
+    isOpenSV.set(open ? 1 : 0);
+
+    if (open) {
+      openTokenRef.current += 1;
+      const token = openTokenRef.current;
+      if (!mounted) {
+        setMounted(true);
+        return;
+      }
+
+      // Mid-close interruption: reverse seamlessly right from current `progress`!
+      if (surfaceMeasured.get() === 1) {
+        beginOpenSpring();
+        return;
+      }
+
+      measureCurrentTrigger(true, (measuredTrig) => {
+        if (!isOpenRef.current || openTokenRef.current !== token) return;
+        const trigRect =
+          measuredTrig ?? extractMorphOriginRect(origin) ?? latestTriggerRectRef.current;
+        const curH = th.get() > 64 ? th.get() : estimatedHeight;
+        applySafeTargetGeometry(trigRect, curH);
+        beginOpenSpring();
+      });
+      return;
+    }
+
+    if (!mounted) return;
+
+    cancelAnimation(progress);
+    cancelAnimation(fadeOpacity);
+
+    const safeTimeout =
+      (isReduced
+        ? morphMotion.reduced.durationMs
+        : Math.max(morphMotion.popover.targetCloseSettleMs, morphMotion.offscreenFadeMs)) + 90;
+    dismissTimerRef.current = setTimeout(finishClose, safeTimeout);
+
+    if (isReduced) {
+      fadeMode.set(1);
+      isAnimating.set(0);
+      fadeOpacity.set(progress.get());
+      restoreSourceOpacity();
+      fadeOpacity.set(
+        withTiming(
+          0,
+          { duration: morphMotion.reduced.durationMs, reduceMotion: ReduceMotion.System },
+          (finished) => {
+            'worklet';
+            if (finished) scheduleOnRN(finishClose);
+          }
+        )
       );
       return;
     }
 
-    scaleSV.set(scaleFrom);
-    opacitySV.set(morphMotion.popover.initialOpacity);
-    backdropOpacitySV.set(0);
+    measureCurrentTrigger(false, (freshTrig) => {
+      if (isOpenRef.current) return;
 
-    scaleSV.set(
-      withTiming(1, {
-        duration: morphMotion.popover.openDurationMs,
-        easing: POPOVER_OPEN_EASING,
-        reduceMotion: ReduceMotion.System,
-      })
-    );
-    opacitySV.set(
-      withTiming(1, {
-        duration: Math.min(morphMotion.popover.openDurationMs, 140),
-        easing: POPOVER_OPEN_EASING,
-        reduceMotion: ReduceMotion.System,
-      })
-    );
-    backdropOpacitySV.set(
-      withTiming(1, {
-        duration: 150,
-        easing: POPOVER_OPEN_EASING,
-        reduceMotion: ReduceMotion.System,
-      })
-    );
-  }, [isReduced, scaleFrom, scaleSV, opacitySV, backdropOpacitySV]);
+      const onScreen =
+        freshTrig !== null &&
+        isMorphOriginInViewportWorklet(
+          freshTrig.x,
+          freshTrig.y,
+          freshTrig.width,
+          freshTrig.height,
+          winWidth,
+          winHeight
+        );
 
-  useEffect(() => {
-    clearDismissTimer();
-
-    if (visible) {
-      setMounted(true);
-      if (hasMeasuredPopoverRef.current) {
-        runOpenAnimation();
-      } else {
-        // Wait for popover layout before painting Frame 1 so pivot is already pinned
-        opacitySV.set(0);
-        backdropOpacitySV.set(0);
-      }
-    } else if (mounted) {
-      cancelAnimation(scaleSV);
-      cancelAnimation(opacitySV);
-      cancelAnimation(backdropOpacitySV);
-
-      if (isReduced) {
-        scaleSV.set(1);
-        opacitySV.set(
+      if (!onScreen || !freshTrig) {
+        restoreSourceOpacity();
+        fadeMode.set(1);
+        isAnimating.set(0);
+        fadeOpacity.set(Math.min(1, Math.max(0.05, progress.get())));
+        fadeOpacity.set(
           withTiming(
             0,
-            {
-              duration: morphMotion.reduced.durationMs,
-              reduceMotion: ReduceMotion.System,
-            },
+            { duration: morphMotion.offscreenFadeMs, reduceMotion: ReduceMotion.System },
             (finished) => {
               'worklet';
-              if (finished) scheduleOnRN(handleCloseSettled);
+              if (finished) scheduleOnRN(finishClose);
             }
           )
         );
-        backdropOpacitySV.set(
-          withTiming(0, {
-            duration: morphMotion.reduced.durationMs,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
-        dismissTimerRef.current = setTimeout(
-          handleCloseSettled,
-          morphMotion.reduced.durationMs + 70
-        );
-      } else {
-        dismissTimerRef.current = setTimeout(
-          handleCloseSettled,
-          morphMotion.popover.closeDurationMs + 80
-        );
-        scaleSV.set(
-          withTiming(
-            scaleFrom,
-            {
-              duration: morphMotion.popover.closeDurationMs,
-              easing: POPOVER_CLOSE_EASING,
-              reduceMotion: ReduceMotion.System,
-            },
-            (finished) => {
-              'worklet';
-              if (finished) scheduleOnRN(handleCloseSettled);
-            }
-          )
-        );
-        opacitySV.set(
-          withTiming(0, {
-            duration: Math.max(100, morphMotion.popover.closeDurationMs - 20),
-            easing: POPOVER_CLOSE_EASING,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
-        backdropOpacitySV.set(
-          withTiming(0, {
-            duration: morphMotion.popover.closeDurationMs,
-            easing: POPOVER_CLOSE_EASING,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
+        return;
       }
-    }
 
-    return clearDismissTimer;
+      ox.set(freshTrig.x - portalWinOffsetRef.current.x);
+      oy.set(freshTrig.y - portalWinOffsetRef.current.y);
+      ow.set(Math.max(1, freshTrig.width));
+      oh.set(Math.max(1, freshTrig.height));
+      orSV.set(freshTrig.borderRadius ?? 12);
+
+      fadeMode.set(0);
+      isAnimating.set(1);
+      progress.set(
+        withSpring(
+          0,
+          {
+            duration: morphMotion.popover.reanimatedCloseDurationMs,
+            dampingRatio: morphMotion.popover.reanimatedCloseDampingRatio,
+            overshootClamping: true,
+            reduceMotion: ReduceMotion.System,
+          },
+          (finished) => {
+            'worklet';
+            if (finished) {
+              scheduleOnRN(finishClose);
+            }
+          }
+        )
+      );
+    });
   }, [
-    visible,
+    open,
     mounted,
     isReduced,
-    scaleFrom,
-    scaleSV,
-    opacitySV,
-    backdropOpacitySV,
-    runOpenAnimation,
-    handleCloseSettled,
-    clearDismissTimer,
+    winWidth,
+    winHeight,
+    estimatedHeight,
+    applySafeTargetGeometry,
+    beginOpenSpring,
+    measureCurrentTrigger,
+    origin,
+    restoreSourceOpacity,
+    finishClose,
+    isOpenSV,
+    isAnimating,
+    surfaceMeasured,
+    progress,
+    fadeMode,
+    fadeOpacity,
+    ox,
+    oy,
+    ow,
+    oh,
+    orSV,
+    th,
   ]);
 
-  const popoverRef = useRef<React.ComponentRef<typeof Animated.View> | null>(null);
-
-  const handlePopoverLayout = useCallback(
+  const onPopoverLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      const { width, height } = e.nativeEvent.layout;
-      if (width <= 0 || height <= 0) return;
-      popoverSizeRef.current = { width, height };
-      resolveTriggerAndApplyPivot(width, height, popoverRef.current, () => {
-        if (!hasMeasuredPopoverRef.current && isVisibleRef.current) {
-          hasMeasuredPopoverRef.current = true;
-          runOpenAnimation();
-        }
-      });
+      const h = Math.ceil(e.nativeEvent.layout.height);
+      if (h > 40 && Math.abs(h - th.get()) > 2) {
+        applySafeTargetGeometry(latestTriggerRectRef.current, h);
+      }
     },
-    [resolveTriggerAndApplyPivot, runOpenAnimation]
+    [applySafeTargetGeometry, th]
   );
 
-  const animatedStyle = useAnimatedStyle(() => {
+  const containerAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
-    const s = scaleSV.get();
-    const factor = 1 - s;
-    const tx = factor * pivotOffsetX.get();
-    const ty = factor * pivotOffsetY.get();
+    const ready = surfaceMeasured.get() === 1;
+    if (!ready) {
+      return {
+        position: 'absolute',
+        left: tx.get(),
+        top: ty.get(),
+        width: tw.get(),
+        opacity: 0,
+        overflow: 'hidden',
+      };
+    }
+
+    if (fadeMode.get() === 1) {
+      return {
+        position: 'absolute',
+        left: tx.get(),
+        top: ty.get(),
+        width: tw.get(),
+        maxHeight: safeMaxHSV.get(),
+        borderRadius: trSV.get(),
+        backgroundColor: bgSV.get(),
+        borderColor: borderSV.get(),
+        borderWidth: 1,
+        opacity: fadeOpacity.get(),
+        overflow: 'hidden',
+      };
+    }
+
+    const p = clampWorklet(progress.get(), 0, 1.03);
+    const pC = clampWorklet(p, 0, 1);
+
+    if (isAnimating.get() === 0 && isOpenSV.get() === 1 && pC >= 0.995) {
+      return {
+        position: 'absolute',
+        left: tx.get(),
+        top: ty.get(),
+        width: tw.get(),
+        maxHeight: safeMaxHSV.get(),
+        borderRadius: trSV.get(),
+        backgroundColor: bgSV.get(),
+        borderColor: borderSV.get(),
+        borderWidth: 1,
+        opacity: 1,
+        overflow: 'hidden',
+        ...(Platform.OS === 'android' ? { elevation: 8 } : { shadowOpacity: 0.14 }),
+      };
+    }
+
+    const targetW = Math.max(1, tw.get());
+    const targetH = Math.max(1, th.get());
+    const curX = lerpWorklet(ox.get(), tx.get(), p);
+    const curY = lerpWorklet(oy.get(), ty.get(), p);
+    const curW = Math.max(1, Math.min(targetW, lerpWorklet(ow.get(), targetW, p)));
+    const curH = Math.max(1, Math.min(targetH, lerpWorklet(oh.get(), targetH, p)));
+    const maxR = Math.max(0, Math.min(curW, curH) / 2);
+    const curR = clampWorklet(
+      lerpWorklet(orSV.get(), trSV.get(), Math.min(1, p)),
+      0,
+      maxR
+    );
+
     return {
-      opacity: opacitySV.get(),
-      transform: [{ translateX: tx }, { translateY: ty }, { scale: s }],
+      position: 'absolute',
+      left: curX,
+      top: curY,
+      width: curW,
+      height: curH,
+      borderRadius: curR,
+      backgroundColor: bgSV.get(),
+      borderColor: borderSV.get(),
+      borderWidth: 1,
+      opacity: pC < 0.04 ? pC / 0.04 : 1,
+      overflow: 'hidden',
+      ...(Platform.OS === 'android'
+        ? { elevation: pC >= 0.98 ? 8 : 0 }
+        : { shadowOpacity: pC >= 0.98 ? 0.14 : 0 }),
+    };
+  });
+
+  const contentAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    if (fadeMode.get() === 1) {
+      return {
+        position: 'relative',
+        left: 0,
+        top: 0,
+        width: '100%',
+        opacity: 1,
+        transform: [{ scale: 1 }],
+      };
+    }
+
+    const p = clampWorklet(progress.get(), 0, 1);
+
+    if (isAnimating.get() === 0 && isOpenSV.get() === 1 && p >= 0.995) {
+      return {
+        position: 'relative',
+        left: 0,
+        top: 0,
+        width: '100%',
+        opacity: 1,
+        transform: [{ scale: 1 }],
+      };
+    }
+
+    const targetW = Math.max(1, tw.get());
+    const targetH = Math.max(1, th.get());
+    const curW = Math.max(1, Math.min(targetW, lerpWorklet(ow.get(), targetW, p)));
+    const curH = Math.max(1, Math.min(targetH, lerpWorklet(oh.get(), targetH, p)));
+    const dw = Math.max(0, targetW - curW);
+    const dh = Math.max(0, targetH - curH);
+
+    const fadeStart = morphMotion.popover.contentFadeStart;
+    const fadeEnd = morphMotion.popover.contentFadeEnd;
+    const contentOpacity = clampWorklet(
+      (p - fadeStart) / Math.max(0.01, fadeEnd - fadeStart),
+      0,
+      1
+    );
+    const contentScale = lerpWorklet(
+      morphMotion.popover.contentScaleFrom,
+      1,
+      clampWorklet((p - fadeStart * 0.5) / Math.max(0.01, 1 - fadeStart * 0.5), 0, 1)
+    );
+
+    return {
+      position: 'absolute',
+      left: -(dw * anchorXSV.get()),
+      top: -(dh * anchorYSV.get()),
+      width: targetW,
+      opacity: contentOpacity,
+      transform: [{ scale: contentScale }],
+    };
+  });
+
+  const ghostAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    if (fadeMode.get() === 1) {
+      return { opacity: 0 };
+    }
+    const p = clampWorklet(progress.get(), 0, 1);
+    const ghostEnd = morphMotion.popover.ghostFadeEnd;
+    const ghostOpacity = ghostEnd <= 0 ? 0 : clampWorklet(1 - p / ghostEnd, 0, 1);
+    return {
+      opacity: ghostOpacity,
     };
   });
 
   const backdropAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
+    if (fadeMode.get() === 1) {
+      return { opacity: fadeOpacity.get() * 0.2 };
+    }
+    const p = clampWorklet(progress.get(), 0, 1);
     return {
-      opacity: backdropOpacitySV.get(),
+      opacity: p * 0.2,
     };
   });
 
   return {
     mounted,
+    portalRootRef,
     popoverRef,
-    onPopoverLayout: handlePopoverLayout,
-    animatedStyle,
+    onPopoverLayout,
+    containerAnimatedStyle,
+    contentAnimatedStyle,
+    ghostAnimatedStyle,
+    animatedStyle: containerAnimatedStyle,
     backdropAnimatedStyle,
+    maxContentHeight,
   };
 }
 
 export interface MorphPopoverSurfaceProps {
-  popoverRef?: React.RefObject<React.ComponentRef<typeof Animated.View> | null>;
-  onLayout?: (e: LayoutChangeEvent) => void;
-  animatedStyle: React.ComponentProps<typeof Animated.View>['style'];
-  style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
+  popoverRef?: React.RefObject<AnimatedMorphView | null>;
+  onLayout?: (event: LayoutChangeEvent) => void;
+  /** Pass `containerAnimatedStyle` (or `animatedStyle` alias) from `useMorphPopoverMotion` */
+  animatedStyle?: MorphAnimatedStyle;
+  contentAnimatedStyle?: MorphAnimatedStyle;
+  ghostAnimatedStyle?: MorphAnimatedStyle;
+  ghostIcon?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
-/**
- * UI-thread trigger-anchored popover container surface.
- */
 export const MorphPopoverSurface: React.FC<MorphPopoverSurfaceProps> = ({
+  children,
   popoverRef,
   onLayout,
   animatedStyle,
+  contentAnimatedStyle,
+  ghostAnimatedStyle,
+  ghostIcon,
   style,
-  children,
+  contentStyle,
+  testID,
 }) => {
+  const hasStructuredLayers = Boolean(contentAnimatedStyle);
+
+  if (!hasStructuredLayers) {
+    return (
+      <Animated.View
+        ref={popoverRef}
+        collapsable={false}
+        onLayout={onLayout}
+        testID={testID}
+        style={[styles.legacyShell, style, animatedStyle]}
+      >
+        {children}
+      </Animated.View>
+    );
+  }
+
   return (
-    <Animated.View
-      ref={popoverRef}
-      collapsable={false}
-      onLayout={onLayout}
-      style={[style, animatedStyle]}
-    >
-      {children}
+    <Animated.View testID={testID} style={[styles.morphShell, style, animatedStyle]}>
+      {ghostIcon ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.ghostCenter, ghostAnimatedStyle]}
+        >
+          {ghostIcon}
+        </Animated.View>
+      ) : null}
+
+      <Animated.View
+        ref={popoverRef}
+        collapsable={false}
+        onLayout={onLayout}
+        style={[contentAnimatedStyle, contentStyle]}
+      >
+        {children}
+      </Animated.View>
     </Animated.View>
   );
 };
 
-const INLINE_OPEN_EASING = Easing.bezier(
-  morphMotion.inline.openEasing[0],
-  morphMotion.inline.openEasing[1],
-  morphMotion.inline.openEasing[2],
-  morphMotion.inline.openEasing[3]
-);
-const INLINE_CLOSE_EASING = Easing.bezier(
-  morphMotion.inline.closeEasing[0],
-  morphMotion.inline.closeEasing[1],
-  morphMotion.inline.closeEasing[2],
-  morphMotion.inline.closeEasing[3]
-);
+// ---------------------------------------------------------------------------
+// 3. Inline Same-Container Morph (`MorphExpandable`)
+// ---------------------------------------------------------------------------
 
 export interface MorphExpandableProps {
   expanded: boolean;
-  /** Always-mounted header / trigger row rendered inside the unified card */
   header: React.ReactNode;
-  /** Expandable inner content rendered inside the exact same card container */
   children: React.ReactNode;
   collapsedBackgroundColor: string;
   expandedBackgroundColor: string;
@@ -681,11 +1418,6 @@ export interface MorphExpandableProps {
   contentContainerStyle?: StyleProp<ViewStyle>;
 }
 
-/**
- * Single-container UI-thread inline expand/shrink card component.
- * Smoothly interpolates the card's own background color and border tint in lockstep
- * with Reanimated height expansion/shrink via `MotionCollapsible`.
- */
 export const MorphExpandable: React.FC<MorphExpandableProps> = ({
   expanded,
   header,
@@ -694,14 +1426,11 @@ export const MorphExpandable: React.FC<MorphExpandableProps> = ({
   expandedBackgroundColor,
   collapsedBorderColor = 'transparent',
   expandedBorderColor = collapsedBorderColor,
-  openDurationMs = morphMotion.inline.openDurationMs,
-  closeDurationMs = morphMotion.inline.closeDurationMs,
   maxHeight,
   style,
   headerStyle,
   contentContainerStyle,
 }) => {
-  const isReduced = useReducedMotion();
   const surfaceProgress = useSharedValue(expanded ? 1 : 0);
   const collapsedBgSV = useSharedValue(collapsedBackgroundColor);
   const expandedBgSV = useSharedValue(expandedBackgroundColor);
@@ -724,25 +1453,9 @@ export const MorphExpandable: React.FC<MorphExpandableProps> = ({
     expandedBorderSV,
   ]);
 
-  useEffect(() => {
-    cancelAnimation(surfaceProgress);
-    const target = expanded ? 1 : 0;
-    if (isReduced) {
-      surfaceProgress.set(target);
-      return;
-    }
-    surfaceProgress.set(
-      withTiming(target, {
-        duration: expanded ? openDurationMs : closeDurationMs,
-        easing: expanded ? INLINE_OPEN_EASING : INLINE_CLOSE_EASING,
-        reduceMotion: ReduceMotion.System,
-      })
-    );
-  }, [expanded, isReduced, openDurationMs, closeDurationMs, surfaceProgress]);
-
   const containerSurfaceStyle = useAnimatedStyle(() => {
     'worklet';
-    const p = surfaceProgress.get();
+    const p = clampWorklet(surfaceProgress.get(), 0, 1);
     return {
       backgroundColor: interpolateColor(
         p,
@@ -763,8 +1476,14 @@ export const MorphExpandable: React.FC<MorphExpandableProps> = ({
       <MotionCollapsible
         expanded={expanded}
         maxHeight={maxHeight}
-        openDurationMs={openDurationMs}
-        closeDurationMs={closeDurationMs}
+        sharedProgress={surfaceProgress}
+        spring={{
+          openDurationMs: morphMotion.inline.reanimatedOpenDurationMs,
+          closeDurationMs: morphMotion.inline.reanimatedCloseDurationMs,
+          openDampingRatio: morphMotion.inline.reanimatedOpenDampingRatio,
+          closeDampingRatio: morphMotion.inline.reanimatedCloseDampingRatio,
+        }}
+        slideOffset={morphMotion.inline.contentSlidePx}
         contentContainerStyle={contentContainerStyle}
       >
         {children}
@@ -774,6 +1493,26 @@ export const MorphExpandable: React.FC<MorphExpandableProps> = ({
 };
 
 const styles = StyleSheet.create({
+  legacyShell: {
+    overflow: 'hidden',
+  },
+  morphShell: {
+    overflow: 'hidden',
+    ...Platform.select({
+      web: {
+        boxShadow: '0 10px 30px rgba(0, 0, 0, 0.16)',
+      },
+      default: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowRadius: 16,
+      },
+    }),
+  },
+  ghostCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   expandableCard: {
     borderRadius: radiusNumeric.lg,
     borderWidth: 1,
