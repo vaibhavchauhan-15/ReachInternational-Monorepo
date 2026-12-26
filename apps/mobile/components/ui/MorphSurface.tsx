@@ -973,6 +973,7 @@ export function useMorphPopoverMotion(
     cancelAnimation(fadeOpacity);
     fadeMode.set(0);
     fadeOpacity.set(1);
+    surfaceMeasured.set(1);
 
     if (isReduced) {
       isAnimating.set(0);
@@ -981,25 +982,41 @@ export function useMorphPopoverMotion(
       return;
     }
 
-    hideSourceOpacity();
-    isAnimating.set(1);
-    progress.set(
-      withSpring(
-        1,
-        {
-          duration: morphMotion.popover.reanimatedOpenDurationMs,
-          dampingRatio: morphMotion.popover.reanimatedOpenDampingRatio,
-          reduceMotion: ReduceMotion.System,
-        },
-        (finished) => {
-          'worklet';
-          if (finished && isOpenSV.get() === 1) {
-            isAnimating.set(0);
+    const sourceSV = resolvedSourceOpacity;
+    const openDuration = morphMotion.popover.reanimatedOpenDurationMs;
+    const openDamping = morphMotion.popover.reanimatedOpenDampingRatio;
+
+    if (sourceSV) {
+      activeHiddenSourceSVs.add(sourceSV);
+    }
+
+    scheduleOnUI(() => {
+      'worklet';
+      if (isOpenSV.get() !== 1) return;
+      if (sourceSV) {
+        cancelAnimation(sourceSV);
+        sourceSV.set(0);
+      }
+      surfaceMeasured.set(1);
+      isAnimating.set(1);
+      progress.set(
+        withSpring(
+          1,
+          {
+            duration: openDuration,
+            dampingRatio: openDamping,
+            reduceMotion: ReduceMotion.System,
+          },
+          (finished) => {
+            'worklet';
+            if (finished && isOpenSV.get() === 1) {
+              isAnimating.set(0);
+            }
           }
-        }
-      )
-    );
-  }, [progress, fadeOpacity, fadeMode, isAnimating, isOpenSV, isReduced, hideSourceOpacity]);
+        )
+      );
+    });
+  }, [progress, fadeOpacity, fadeMode, surfaceMeasured, isAnimating, isOpenSV, isReduced, hideSourceOpacity, resolvedSourceOpacity]);
 
   useEffect(() => {
     if (dismissTimerRef.current) {
@@ -1103,18 +1120,27 @@ export function useMorphPopoverMotion(
 
       fadeMode.set(0);
       isAnimating.set(1);
+      const sourceSV = resolvedSourceOpacity;
+      const closeDuration = morphMotion.popover.reanimatedCloseDurationMs;
+      const closeDamping = morphMotion.popover.reanimatedCloseDampingRatio;
       progress.set(
         withSpring(
           0,
           {
-            duration: morphMotion.popover.reanimatedCloseDurationMs,
-            dampingRatio: morphMotion.popover.reanimatedCloseDampingRatio,
+            duration: closeDuration,
+            dampingRatio: closeDamping,
             overshootClamping: true,
             reduceMotion: ReduceMotion.System,
           },
           (finished) => {
             'worklet';
-            if (finished) {
+            if (finished && isOpenSV.get() === 0) {
+              if (sourceSV) {
+                cancelAnimation(sourceSV);
+                sourceSV.set(1);
+              }
+              surfaceMeasured.set(0);
+              isAnimating.set(0);
               scheduleOnRN(finishClose);
             }
           }
@@ -1132,6 +1158,7 @@ export function useMorphPopoverMotion(
     beginOpenSpring,
     measureCurrentTrigger,
     origin,
+    resolvedSourceOpacity,
     restoreSourceOpacity,
     finishClose,
     isOpenSV,
@@ -1231,7 +1258,7 @@ export function useMorphPopoverMotion(
       backgroundColor: bgSV.get(),
       borderColor: borderSV.get(),
       borderWidth: 1,
-      opacity: pC < 0.04 ? pC / 0.04 : 1,
+      opacity: 1,
       overflow: 'hidden',
       ...(Platform.OS === 'android'
         ? { elevation: pC >= 0.98 ? 8 : 0 }
