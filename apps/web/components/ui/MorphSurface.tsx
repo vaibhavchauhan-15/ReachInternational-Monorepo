@@ -540,7 +540,7 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
       };
     }, [hasOrigin, measureRestingRect, applyFrameAtProgress, progress]);
 
-    useEffect(() => {
+    useIsomorphicLayoutEffect(() => {
       const handlePageLeave = () => releaseHiddenTrigger();
       window.addEventListener("pagehide", handlePageLeave);
       return () => {
@@ -626,8 +626,11 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
             window.clearTimeout(fallbackTimer);
             fallbackTimer = null;
           }
-          releaseHiddenTrigger();
-          safeToRemove?.();
+          if (safeToRemove) {
+            safeToRemove();
+          } else {
+            releaseHiddenTrigger();
+          }
         };
 
         if (shouldReduceMotion || !freshOriginRect || !targetRect || !inViewport) {
@@ -1120,7 +1123,7 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
       };
     }, [syncSafePopoverPlacement, resolveTrigger, applyFrameAtProgress, progress]);
 
-    useEffect(() => {
+    useIsomorphicLayoutEffect(() => {
       const handlePageLeave = () => releaseHiddenTrigger();
       window.addEventListener("pagehide", handlePageLeave);
       return () => {
@@ -1202,8 +1205,11 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
             window.clearTimeout(fallbackTimer);
             fallbackTimer = null;
           }
-          releaseHiddenTrigger();
-          safeToRemove?.();
+          if (safeToRemove) {
+            safeToRemove();
+          } else {
+            releaseHiddenTrigger();
+          }
         };
 
         if (shouldReduceMotion || !freshTriggerRect || !targetRect || !inViewport) {

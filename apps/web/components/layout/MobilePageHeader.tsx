@@ -472,10 +472,10 @@ export const MobilePageHeader = memo(function MobilePageHeader({
             >
               <span
                 ref={moreVisualRef}
-                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] transition-colors duration-150 [&[data-morph-source-hidden='true']]:!bg-[var(--color-canvas-elevated)] ${
+                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] transition-colors duration-150 ${
                   moreOpen
-                    ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]"
-                    : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 [@media(hover:hover)]:group-hover:text-[var(--color-ink)] [@media(hover:hover)]:group-hover:bg-[var(--color-hairline-soft-surface)]"
+                    ? "text-[var(--color-ink)]"
+                    : "text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)]"
                 }`}
               >
                 <MoreVertical size={15} strokeWidth={1.9} aria-hidden />
