@@ -708,6 +708,9 @@ export function useMorphPopoverMotion(
   isOpenRef.current = open;
   const openTokenRef = useRef(0);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingTriggerRectRef = useRef<MorphOriginRect | null>(null);
+  const pendingContentHeightRef = useRef<number | null>(null);
+  const layoutFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const progress = useSharedValue(open ? 1 : 0);
   const isAnimating = useSharedValue(0);
@@ -779,6 +782,7 @@ export function useMorphPopoverMotion(
   useEffect(() => {
     return () => {
       if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+      if (layoutFallbackTimerRef.current) clearTimeout(layoutFallbackTimerRef.current);
       restoreMorphSourceSV(resolvedSourceOpacity);
     };
   }, [resolvedSourceOpacity]);
@@ -959,7 +963,13 @@ export function useMorphPopoverMotion(
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
     }
+    if (layoutFallbackTimerRef.current) {
+      clearTimeout(layoutFallbackTimerRef.current);
+      layoutFallbackTimerRef.current = null;
+    }
     if (isOpenRef.current) return;
+    pendingTriggerRectRef.current = null;
+    pendingContentHeightRef.current = null;
     restoreSourceOpacity();
     isAnimating.set(0);
     surfaceMeasured.set(0);
@@ -1018,10 +1028,31 @@ export function useMorphPopoverMotion(
     });
   }, [progress, fadeOpacity, fadeMode, surfaceMeasured, isAnimating, isOpenSV, isReduced, hideSourceOpacity, resolvedSourceOpacity]);
 
+  const tryStartMeasuredOpen = useCallback(
+    (token: number) => {
+      if (!isOpenRef.current || openTokenRef.current !== token) return;
+      if (surfaceMeasured.get() === 1) return;
+      const trigRect = pendingTriggerRectRef.current;
+      const innerH = pendingContentHeightRef.current;
+      if (!trigRect || innerH === null) return;
+      if (layoutFallbackTimerRef.current) {
+        clearTimeout(layoutFallbackTimerRef.current);
+        layoutFallbackTimerRef.current = null;
+      }
+      applySafeTargetGeometry(trigRect, innerH + 2);
+      beginOpenSpring();
+    },
+    [surfaceMeasured, applySafeTargetGeometry, beginOpenSpring]
+  );
+
   useEffect(() => {
     if (dismissTimerRef.current) {
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
+    }
+    if (layoutFallbackTimerRef.current) {
+      clearTimeout(layoutFallbackTimerRef.current);
+      layoutFallbackTimerRef.current = null;
     }
 
     isOpenSV.set(open ? 1 : 0);
@@ -1030,6 +1061,8 @@ export function useMorphPopoverMotion(
       openTokenRef.current += 1;
       const token = openTokenRef.current;
       if (!mounted) {
+        pendingTriggerRectRef.current = null;
+        pendingContentHeightRef.current = null;
         setMounted(true);
         return;
       }
@@ -1040,14 +1073,22 @@ export function useMorphPopoverMotion(
         return;
       }
 
+      pendingTriggerRectRef.current = null;
       measureCurrentTrigger(true, (measuredTrig) => {
         if (!isOpenRef.current || openTokenRef.current !== token) return;
         const trigRect =
           measuredTrig ?? extractMorphOriginRect(origin) ?? latestTriggerRectRef.current;
-        const curH = th.get() > 64 ? th.get() : estimatedHeight;
-        applySafeTargetGeometry(trigRect, curH);
-        beginOpenSpring();
+        pendingTriggerRectRef.current = trigRect;
+        tryStartMeasuredOpen(token);
       });
+
+      layoutFallbackTimerRef.current = setTimeout(() => {
+        if (!isOpenRef.current || openTokenRef.current !== token) return;
+        if (pendingContentHeightRef.current === null) {
+          pendingContentHeightRef.current = Math.max(64, estimatedHeight - 2);
+          tryStartMeasuredOpen(token);
+        }
+      }, 90);
       return;
     }
 
@@ -1156,6 +1197,7 @@ export function useMorphPopoverMotion(
     estimatedHeight,
     applySafeTargetGeometry,
     beginOpenSpring,
+    tryStartMeasuredOpen,
     measureCurrentTrigger,
     origin,
     resolvedSourceOpacity,
@@ -1177,12 +1219,23 @@ export function useMorphPopoverMotion(
 
   const onPopoverLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      const h = Math.ceil(e.nativeEvent.layout.height);
-      if (h > 40 && Math.abs(h - th.get()) > 2) {
-        applySafeTargetGeometry(latestTriggerRectRef.current, h);
+      const innerH = Math.ceil(e.nativeEvent.layout.height);
+      if (innerH <= 0) return;
+      pendingContentHeightRef.current = innerH;
+
+      if (surfaceMeasured.get() === 0) {
+        if (isOpenRef.current) {
+          tryStartMeasuredOpen(openTokenRef.current);
+        }
+        return;
+      }
+
+      const totalH = innerH + 2;
+      if (isOpenRef.current && totalH > 40 && Math.abs(totalH - th.get()) > 0.5) {
+        applySafeTargetGeometry(latestTriggerRectRef.current, totalH);
       }
     },
-    [applySafeTargetGeometry, th]
+    [applySafeTargetGeometry, surfaceMeasured, th, tryStartMeasuredOpen]
   );
 
   const containerAnimatedStyle = useAnimatedStyle(() => {
@@ -1194,6 +1247,8 @@ export function useMorphPopoverMotion(
         left: tx.get(),
         top: ty.get(),
         width: tw.get(),
+        maxHeight: safeMaxHSV.get(),
+        borderWidth: 1,
         opacity: 0,
         overflow: 'hidden',
       };
@@ -1217,6 +1272,7 @@ export function useMorphPopoverMotion(
 
     const p = clampWorklet(progress.get(), 0, 1.03);
     const pC = clampWorklet(p, 0, 1);
+    const shadowFrac = clampWorklet((pC - 0.08) / 0.72, 0, 1);
 
     if (isAnimating.get() === 0 && isOpenSV.get() === 1 && pC >= 0.995) {
       return {
@@ -1224,6 +1280,7 @@ export function useMorphPopoverMotion(
         left: tx.get(),
         top: ty.get(),
         width: tw.get(),
+        height: th.get(),
         maxHeight: safeMaxHSV.get(),
         borderRadius: trSV.get(),
         backgroundColor: bgSV.get(),
@@ -1261,14 +1318,14 @@ export function useMorphPopoverMotion(
       opacity: 1,
       overflow: 'hidden',
       ...(Platform.OS === 'android'
-        ? { elevation: pC >= 0.98 ? 8 : 0 }
-        : { shadowOpacity: pC >= 0.98 ? 0.14 : 0 }),
+        ? { elevation: shadowFrac * 8 }
+        : { shadowOpacity: shadowFrac * 0.14 }),
     };
   });
 
   const contentAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
-    if (fadeMode.get() === 1) {
+    if (surfaceMeasured.get() === 0 || fadeMode.get() === 1) {
       return {
         position: 'relative',
         left: 0,
@@ -1316,7 +1373,7 @@ export function useMorphPopoverMotion(
       position: 'absolute',
       left: -(dw * anchorXSV.get()),
       top: -(dh * anchorYSV.get()),
-      width: targetW,
+      width: Math.max(1, targetW - 2),
       opacity: contentOpacity,
       transform: [{ scale: contentScale }],
     };
