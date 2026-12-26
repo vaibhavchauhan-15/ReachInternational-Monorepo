@@ -498,7 +498,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 style={[
                   styles.iconBtn,
                   {
-                    backgroundColor: menuOpen ? colors.hairline : colors.canvasElevated,
+                    backgroundColor: colors.canvasElevated,
                     borderColor: colors.hairline,
                   },
                 ]}
@@ -716,7 +716,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                   style={[
                     styles.iconBtn,
                     {
-                      backgroundColor: menuOpen ? colors.hairline : colors.canvasElevated,
+                      backgroundColor: colors.canvasElevated,
                       borderColor: colors.hairline,
                     },
                   ]}

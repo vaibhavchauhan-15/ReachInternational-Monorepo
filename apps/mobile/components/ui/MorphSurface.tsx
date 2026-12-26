@@ -1381,14 +1381,23 @@ export function useMorphPopoverMotion(
 
   const ghostAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
-    if (fadeMode.get() === 1) {
+    if (surfaceMeasured.get() === 0 || fadeMode.get() === 1) {
       return { opacity: 0 };
     }
     const p = clampWorklet(progress.get(), 0, 1);
     const ghostEnd = morphMotion.popover.ghostFadeEnd;
     const ghostOpacity = ghostEnd <= 0 ? 0 : clampWorklet(1 - p / ghostEnd, 0, 1);
+    const curX = lerpWorklet(ox.get(), tx.get(), p);
+    const curY = lerpWorklet(oy.get(), ty.get(), p);
     return {
+      position: 'absolute',
+      left: ox.get() - curX,
+      top: oy.get() - curY,
+      width: Math.max(1, ow.get() - 2),
+      height: Math.max(1, oh.get() - 2),
       opacity: ghostOpacity,
+      alignItems: 'center',
+      justifyContent: 'center',
     };
   });
 
@@ -1464,7 +1473,7 @@ export const MorphPopoverSurface: React.FC<MorphPopoverSurfaceProps> = ({
       {ghostIcon ? (
         <Animated.View
           pointerEvents="none"
-          style={[StyleSheet.absoluteFill, styles.ghostCenter, ghostAnimatedStyle]}
+          style={[styles.ghostCenter, ghostAnimatedStyle]}
         >
           {ghostIcon}
         </Animated.View>

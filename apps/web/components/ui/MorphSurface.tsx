@@ -1069,11 +1069,13 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         content.style.transform = `scale(${frame.contentScale})`;
 
         if (ghost) {
+          const ghostLeft = triggerRect.x - (targetRect.x + frame.translateX);
+          const ghostTop = triggerRect.y - (targetRect.y + frame.translateY);
           ghost.style.opacity = String(frame.ghostOpacity);
-          ghost.style.left = `${frame.insetLeft}px`;
-          ghost.style.top = `${frame.insetTop}px`;
-          ghost.style.width = `${frame.width}px`;
-          ghost.style.height = `${frame.height}px`;
+          ghost.style.left = `${Math.round(ghostLeft * 100) / 100}px`;
+          ghost.style.top = `${Math.round(ghostTop * 100) / 100}px`;
+          ghost.style.width = `${triggerRect.width}px`;
+          ghost.style.height = `${triggerRect.height}px`;
           ghost.style.borderRadius = `${frame.borderRadius}px`;
           if (triggerRect.backgroundColor) {
             ghost.style.backgroundColor = triggerRect.backgroundColor;
