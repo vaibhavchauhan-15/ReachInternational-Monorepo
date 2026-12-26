@@ -89,15 +89,35 @@ function readElementSnapshot(
   const r = el.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return null;
 
+  let cs: CSSStyleDeclaration | null = null;
+  try {
+    cs = window.getComputedStyle(el);
+  } catch {
+    // Ignore computedStyle lookup errors
+  }
+
+  // Reconstruct the unscaled box from visual center + layout offsetWidth/offsetHeight
+  // so active press scale (e.g. active:scale-95) never shrinks the captured origin or settled frame.
+  const canUseOffsetSize =
+    cs?.display !== "inline" &&
+    typeof el.offsetWidth === "number" &&
+    el.offsetWidth > 0 &&
+    typeof el.offsetHeight === "number" &&
+    el.offsetHeight > 0;
+
+  const width = canUseOffsetSize ? el.offsetWidth : r.width;
+  const height = canUseOffsetSize ? el.offsetHeight : r.height;
+  const x = canUseOffsetSize ? r.left + r.width / 2 - width / 2 : r.left;
+  const y = canUseOffsetSize ? r.top + r.height / 2 - height / 2 : r.top;
+
   let borderRadius = 12;
   let backgroundColor: string | undefined;
   let borderColor: string | undefined;
 
-  try {
-    const cs = window.getComputedStyle(el);
+  if (cs) {
     const parsedRadius = parseFloat(cs.borderTopLeftRadius);
     if (Number.isFinite(parsedRadius) && parsedRadius >= 0) {
-      borderRadius = Math.min(parsedRadius, Math.min(r.width, r.height) / 2);
+      borderRadius = Math.min(parsedRadius, Math.min(width, height) / 2);
     }
     if (
       cs.backgroundColor &&
@@ -109,8 +129,6 @@ function readElementSnapshot(
     if (cs.borderTopColor && cs.borderTopColor !== "rgba(0, 0, 0, 0)") {
       borderColor = cs.borderTopColor;
     }
-  } catch {
-    // Ignore computedStyle lookup errors
   }
 
   let ghostLabel = ghostLabelOverride ?? el.getAttribute("data-morph-label") ?? undefined;
@@ -122,10 +140,10 @@ function readElementSnapshot(
   }
 
   return {
-    x: r.left,
-    y: r.top,
-    width: r.width,
-    height: r.height,
+    x,
+    y,
+    width,
+    height,
     borderRadius,
     backgroundColor,
     borderColor,
