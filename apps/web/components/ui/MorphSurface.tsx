@@ -1089,12 +1089,8 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
           svgRect.setAttribute("rx", String(frame.borderRadius));
           svgRect.setAttribute("ry", String(frame.borderRadius));
         }
-
-        if (!isPresent && p <= 0.12) {
-          releaseHiddenTrigger();
-        }
       },
-      [targetBorderRadius, isPresent, releaseHiddenTrigger]
+      [targetBorderRadius]
     );
 
     useEffect(() => {

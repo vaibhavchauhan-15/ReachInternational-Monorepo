@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
+  Download,
   Edit,
   FileSpreadsheet,
   FileText,
@@ -150,12 +151,15 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const moreVisualRef = useRef<HTMLSpanElement | null>(null);
   const { actions } = usePageActions();
   const title = actions?.pageTitle || resolveTitle(pathname);
   const showBack = !ROOT_PAGES.has(pathname);
   const normalizedPath =
     pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+  const showUnifiedExport = Boolean(actions?.unifiedExportAction && actions?.onPrint);
   const showMoreMenu =
+    !showUnifiedExport &&
     !HIDE_MORE_MENU_PAGES.has(normalizedPath) &&
     !normalizedPath.startsWith("/settings/");
 
@@ -284,7 +288,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const handleAssign = useCallback(
     (e?: React.MouseEvent<HTMLButtonElement>) => {
       const origin: MorphOriginSource | null = captureMorphOrigin(e, {
-        fallbackElement: moreTriggerRef.current,
+        fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
       });
       setMoreOpen(false);
       if (actions?.onQuickAssign) {
@@ -301,7 +305,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const handleExport = useCallback(
     (format: "excel" | "csv", e?: React.MouseEvent<HTMLButtonElement>) => {
       const origin: MorphOriginSource | null = captureMorphOrigin(e, {
-        fallbackElement: moreTriggerRef.current,
+        fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
       });
       setMoreOpen(false);
       if (format === "excel") {
@@ -346,7 +350,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const handlePrint = useCallback(
     (e?: React.MouseEvent<HTMLButtonElement>) => {
       const origin: MorphOriginSource | null = captureMorphOrigin(e, {
-        fallbackElement: moreTriggerRef.current,
+        fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
       });
       setMoreOpen(false);
       if (actions?.onPrint) {
@@ -412,6 +416,20 @@ export const MobilePageHeader = memo(function MobilePageHeader({
 
           {isMobileViewport ? <NotificationBell mobileCompact /> : null}
 
+          {showUnifiedExport && (
+            <button
+              type="button"
+              aria-label="Export Report"
+              title="Export Report"
+              onClick={handlePrint}
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
+            >
+              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-sky-600 dark:text-sky-400 group-hover:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150">
+                <Download size={15} strokeWidth={2} aria-hidden />
+              </span>
+            </button>
+          )}
+
           {showMoreMenu && (
             <button
               ref={moreTriggerRef}
@@ -441,10 +459,11 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
             >
               <span
-                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] transition-colors duration-150 ${
+                ref={moreVisualRef}
+                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] transition-colors duration-150 [&[data-morph-source-hidden='true']]:!bg-[var(--color-canvas-elevated)] ${
                   moreOpen
-                    ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
-                    : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)]"
+                    ? "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]"
+                    : "bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 [@media(hover:hover)]:group-hover:text-[var(--color-ink)] [@media(hover:hover)]:group-hover:bg-[var(--color-hairline-soft-surface)]"
                 }`}
               >
                 <MoreVertical size={15} strokeWidth={1.9} aria-hidden />
@@ -483,15 +502,18 @@ export const MobilePageHeader = memo(function MobilePageHeader({
         )}
       </AnimatePresence>
 
-      {/* 3-Dot More Menu Dropdown Card (Origin-anchored GPU morph from ⋮ button, >=44px rows) */}
+      {/* 3-Dot More Menu Dropdown Card (GPU clip-path + transform morph from 34x34 ⋮ pill, >=44px rows) */}
       <AnimatePresence>
         {isMobileViewport && showMoreMenu && moreOpen && (
           <MorphPopoverSurface
             key="mobile-more-menu-popover"
-            anchorRef={moreTriggerRef}
+            anchorRef={moreVisualRef}
+            desiredWidth={224}
+            preferredPlacement="bottom-right"
+            ghostIcon={<MoreVertical size={15} strokeWidth={1.9} aria-hidden />}
             role="menu"
             data-mobile-more-menu="true"
-            className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)]"
+            className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-[14px] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)]"
           >
           {/* Contextual Action */}
           {(canAddMachine ||
