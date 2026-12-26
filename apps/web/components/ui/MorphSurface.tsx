@@ -42,6 +42,119 @@ export type MorphOriginSource =
   | MorphOriginRect
   | HTMLElement;
 
+interface OuterChromeInsets {
+  bt: number;
+  br: number;
+  bb: number;
+  pl: number;
+  pr: number;
+  pb: number;
+  pt: number;
+  bl: number;
+}
+
+function readChromeInsets(el: HTMLElement): OuterChromeInsets {
+  const cs = window.getComputedStyle(el);
+  const num = (v: string) => {
+    const parsed = parseFloat(v);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return {
+    bt: num(cs.borderTopWidth),
+    br: num(cs.borderRightWidth),
+    bb: num(cs.borderBottomWidth),
+    bl: num(cs.borderLeftWidth),
+    pt: num(cs.paddingTop),
+    pr: num(cs.paddingRight),
+    pb: num(cs.paddingBottom),
+    pl: num(cs.paddingLeft),
+  };
+}
+
+function isVisibleCssColor(color: string | undefined | null): color is string {
+  if (!color || color === "transparent") return false;
+  const rgbaMatch = color.match(/^rgba?\(([^)]+)\)$/i);
+  if (rgbaMatch) {
+    const parts = rgbaMatch[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length >= 4) {
+      const alpha = parseFloat(parts[3]);
+      if (Number.isFinite(alpha) && alpha <= 0.01) return false;
+    }
+  }
+  return true;
+}
+
+function syncGhostFromElement(
+  sourceEl: HTMLElement | null,
+  ghost: HTMLDivElement,
+  fallbackSpan: HTMLSpanElement | null,
+  fallbackLabel?: string
+): void {
+  if (!sourceEl || !sourceEl.isConnected) {
+    ghost.removeAttribute("data-morph-cloned");
+    Array.from(ghost.childNodes).forEach((node) => {
+      if (node !== fallbackSpan) node.remove();
+    });
+    if (fallbackSpan) {
+      fallbackSpan.style.display = "";
+      fallbackSpan.textContent = fallbackLabel || "";
+    }
+    ghost.style.padding = "";
+    ghost.style.gap = "";
+    ghost.style.fontFamily = "";
+    ghost.style.fontSize = "";
+    ghost.style.fontWeight = "";
+    ghost.style.letterSpacing = "";
+    ghost.style.lineHeight = "";
+    ghost.style.color = "";
+    ghost.style.justifyContent = "";
+    ghost.style.flexDirection = "";
+    ghost.style.border = "";
+    return;
+  }
+
+  let cs: CSSStyleDeclaration | null = null;
+  try {
+    cs = window.getComputedStyle(sourceEl);
+  } catch {
+    // Ignore computedStyle errors
+  }
+
+  Array.from(ghost.childNodes).forEach((node) => {
+    if (node !== fallbackSpan) node.remove();
+  });
+  if (fallbackSpan) fallbackSpan.style.display = "none";
+
+  const clone = sourceEl.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+  while (clone.firstChild) {
+    ghost.appendChild(clone.firstChild);
+  }
+
+  if (cs) {
+    ghost.style.boxSizing = "border-box";
+    ghost.style.borderTopWidth = cs.borderTopWidth;
+    ghost.style.borderRightWidth = cs.borderRightWidth;
+    ghost.style.borderBottomWidth = cs.borderBottomWidth;
+    ghost.style.borderLeftWidth = cs.borderLeftWidth;
+    ghost.style.borderStyle = "solid";
+    ghost.style.borderColor = "transparent";
+    ghost.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+    ghost.style.gap = cs.gap;
+    ghost.style.flexDirection = cs.flexDirection === "column" ? "column" : "row";
+    ghost.style.alignItems = cs.alignItems || "center";
+    ghost.style.justifyContent = cs.justifyContent || "center";
+    ghost.style.fontFamily = cs.fontFamily;
+    ghost.style.fontSize = cs.fontSize;
+    ghost.style.fontWeight = cs.fontWeight;
+    ghost.style.letterSpacing = cs.letterSpacing;
+    ghost.style.lineHeight = cs.lineHeight;
+    ghost.style.color = cs.color;
+    ghost.style.whiteSpace = cs.whiteSpace || "nowrap";
+  }
+  ghost.setAttribute("data-morph-cloned", "true");
+}
+
 // Reference-counted active hidden triggers so unmount, route change, or interruption always restores visibility.
 const activeHiddenElements = new Map<HTMLElement, number>();
 
@@ -51,6 +164,8 @@ export function hideMorphSourceElement(el: HTMLElement | null | undefined): void
   activeHiddenElements.set(el, count);
   if (el.getAttribute("data-morph-source-hidden") !== "true") {
     el.setAttribute("data-morph-source-hidden", "true");
+    el.dataset.morphPrevTransition = el.style.transition || "";
+    el.style.transition = "none";
     el.style.opacity = "0";
   }
 }
@@ -66,7 +181,14 @@ export function restoreMorphSourceElement(
     activeHiddenElements.delete(el);
     if (el.getAttribute("data-morph-source-hidden") === "true") {
       el.removeAttribute("data-morph-source-hidden");
+      const prevTransition = el.dataset.morphPrevTransition ?? "";
+      delete el.dataset.morphPrevTransition;
+      el.style.transition = "none";
       el.style.opacity = "";
+      if (typeof window !== "undefined") {
+        void el.offsetWidth;
+      }
+      el.style.transition = prevTransition;
     }
   } else {
     activeHiddenElements.set(el, next);
@@ -96,9 +218,18 @@ function readElementSnapshot(
     // Ignore computedStyle lookup errors
   }
 
-  // Reconstruct the unscaled box from visual center + layout offsetWidth/offsetHeight
-  // so active press scale (e.g. active:scale-95) never shrinks the captured origin or settled frame.
+  // Preserve exact subpixel bounds when unscaled; reconstruct unscaled center+layout box
+  // when actively press-scaled via `transform` (.motion-press) OR CSS individual `scale` (Tailwind v4 active:scale-95).
+  const isScaled = Boolean(
+    (cs?.transform && cs.transform !== "none") ||
+      (cs?.scale && cs.scale !== "none" && cs.scale !== "1") ||
+      (cs?.translate && cs.translate !== "none" && cs.translate !== "0px") ||
+      (cs?.rotate && cs.rotate !== "none" && cs.rotate !== "0deg") ||
+      Math.abs(r.width - el.offsetWidth) > 0.99 ||
+      Math.abs(r.height - el.offsetHeight) > 0.99
+  );
   const canUseOffsetSize =
+    isScaled &&
     cs?.display !== "inline" &&
     typeof el.offsetWidth === "number" &&
     el.offsetWidth > 0 &&
@@ -119,14 +250,10 @@ function readElementSnapshot(
     if (Number.isFinite(parsedRadius) && parsedRadius >= 0) {
       borderRadius = Math.min(parsedRadius, Math.min(width, height) / 2);
     }
-    if (
-      cs.backgroundColor &&
-      cs.backgroundColor !== "rgba(0, 0, 0, 0)" &&
-      cs.backgroundColor !== "transparent"
-    ) {
+    if (isVisibleCssColor(cs.backgroundColor)) {
       backgroundColor = cs.backgroundColor;
     }
-    if (cs.borderTopColor && cs.borderTopColor !== "rgba(0, 0, 0, 0)") {
+    if (isVisibleCssColor(cs.borderTopColor)) {
       borderColor = cs.borderTopColor;
     }
   }
@@ -347,6 +474,16 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
     const controlsRef = useRef<AnimationPlaybackControls[]>([]);
     const modeRef = useRef<"morph" | "fade">("morph");
     const isMorphVisualActiveRef = useRef(false);
+    const outerChromeInsetsRef = useRef<OuterChromeInsets | null>(null);
+
+    const readOverlayChromeInsets = useCallback((outer: HTMLElement) => {
+      if (outerChromeInsetsRef.current && isMorphVisualActiveRef.current && modeRef.current === "morph") {
+        return outerChromeInsetsRef.current;
+      }
+      const insets = readChromeInsets(outer);
+      outerChromeInsetsRef.current = insets;
+      return insets;
+    }, []);
 
     const releaseHiddenTrigger = useCallback(() => {
       if (hiddenElRef.current) {
@@ -383,7 +520,14 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
       isMorphVisualActiveRef.current = mode !== "settled";
 
       if (mode === "morph") {
+        const chrome = readOverlayChromeInsets(outer);
         outer.setAttribute("data-morph-overlay", "animating");
+        outer.style.borderWidth = "0px";
+        outer.style.padding = "0px";
+        if (restingRectRef.current) {
+          outer.style.width = `${restingRectRef.current.width}px`;
+          outer.style.height = `${restingRectRef.current.height}px`;
+        }
         outer.style.backgroundColor = "transparent";
         outer.style.borderColor = "transparent";
         outer.style.boxShadow = "none";
@@ -392,10 +536,19 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         clip.style.backgroundColor = "var(--color-canvas-elevated)";
         clip.style.overflow = "hidden";
         clip.style.willChange = "clip-path";
+        content.style.boxSizing = "border-box";
+        content.style.padding = `${chrome.bt + chrome.pt}px ${chrome.br + chrome.pr}px ${chrome.bb + chrome.pb}px ${chrome.bl + chrome.pl}px`;
         if (ghost) ghost.style.display = "flex";
-        if (svg) svg.style.display = "block";
+        if (svg) {
+          svg.style.borderWidth = "0px";
+          svg.style.display = "block";
+        }
       } else if (mode === "fade") {
         outer.setAttribute("data-morph-overlay", "animating");
+        outer.style.borderWidth = "";
+        outer.style.padding = "";
+        outer.style.width = "";
+        outer.style.height = "";
         outer.style.backgroundColor = "";
         outer.style.borderColor = "";
         outer.style.boxShadow = "";
@@ -406,12 +559,21 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         clip.style.backgroundColor = "";
         clip.style.overflow = "";
         clip.style.willChange = "";
+        content.style.boxSizing = "";
+        content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
         if (ghost) ghost.style.display = "none";
-        if (svg) svg.style.display = "none";
+        if (svg) {
+          svg.style.borderWidth = "";
+          svg.style.display = "none";
+        }
       } else {
         outer.setAttribute("data-morph-overlay", "settled");
+        outer.style.borderWidth = "";
+        outer.style.padding = "";
+        outer.style.width = "";
+        outer.style.height = "";
         outer.style.backgroundColor = "";
         outer.style.borderColor = "";
         outer.style.boxShadow = "";
@@ -423,16 +585,24 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         clip.style.backgroundColor = "";
         clip.style.overflow = "";
         clip.style.willChange = "";
+        content.style.boxSizing = "";
+        content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
         if (ghost) ghost.style.display = "none";
-        if (svg) svg.style.display = "none";
+        if (svg) {
+          svg.style.borderWidth = "";
+          svg.style.display = "none";
+        }
       }
-    }, []);
+    }, [readOverlayChromeInsets]);
 
     const measureRestingRect = useCallback((): MorphOriginRect | null => {
       const outer = outerRef.current;
       if (!outer) return restingRectRef.current;
+      if (!isMorphVisualActiveRef.current) {
+        readOverlayChromeInsets(outer);
+      }
       const prevTransform = outer.style.transform;
       outer.style.transform = "none";
       const r = outer.getBoundingClientRect();
@@ -449,7 +619,7 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         return next;
       }
       return restingRectRef.current;
-    }, [targetBorderRadius]);
+    }, [readOverlayChromeInsets, targetBorderRadius]);
 
     const applyFrameAtProgress = useCallback(
       (p: number) => {
@@ -480,14 +650,16 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
 
         if (ghost) {
           ghost.style.opacity = String(frame.ghostOpacity);
-          ghost.style.left = `${frame.insetLeft}px`;
-          ghost.style.top = `${frame.insetTop}px`;
-          ghost.style.width = `${frame.width}px`;
-          ghost.style.height = `${frame.height}px`;
-          ghost.style.borderRadius = `${frame.borderRadius}px`;
-          if (originRect.backgroundColor) {
-            ghost.style.backgroundColor = originRect.backgroundColor;
-          }
+          // Anchor the trigger replica to its resting button coordinates so icon & label
+          // stay stationary inside the expanding/collapsing clip instead of sliding sideways.
+          ghost.style.left = `${frame.insetLeft + (originRect.x - frame.x)}px`;
+          ghost.style.top = `${frame.insetTop + (originRect.y - frame.y)}px`;
+          ghost.style.width = `${originRect.width}px`;
+          ghost.style.height = `${originRect.height}px`;
+          ghost.style.borderRadius = `${originRect.borderRadius ?? 12}px`;
+          ghost.style.backgroundColor = isVisibleCssColor(originRect.backgroundColor)
+            ? originRect.backgroundColor
+            : "var(--color-canvas-elevated)";
         }
 
         const svgRect = svgRectRef.current;
@@ -499,12 +671,8 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
           svgRect.setAttribute("rx", String(frame.borderRadius));
           svgRect.setAttribute("ry", String(frame.borderRadius));
         }
-
-        if (!isPresent && p <= 0.1) {
-          releaseHiddenTrigger();
-        }
       },
-      [targetBorderRadius, isPresent, releaseHiddenTrigger]
+      [targetBorderRadius]
     );
 
     useEffect(() => {
@@ -585,8 +753,13 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         } else {
           modeRef.current = "morph";
           activeOriginRectRef.current = originRect;
-          if (ghostLabelRef.current) {
-            ghostLabelRef.current.textContent = originRect.ghostLabel || "";
+          if (ghostLayerRef.current) {
+            syncGhostFromElement(
+              liveElement,
+              ghostLayerRef.current,
+              ghostLabelRef.current,
+              originRect.ghostLabel
+            );
           }
           acquireHiddenTrigger(liveElement);
           setMorphVisualMode("morph");
@@ -648,8 +821,13 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
         } else {
           modeRef.current = "morph";
           activeOriginRectRef.current = freshOriginRect;
-          if (ghostLabelRef.current) {
-            ghostLabelRef.current.textContent = freshOriginRect.ghostLabel || "";
+          if (ghostLayerRef.current) {
+            syncGhostFromElement(
+              liveElement,
+              ghostLayerRef.current,
+              ghostLabelRef.current,
+              freshOriginRect.ghostLabel
+            );
           }
           acquireHiddenTrigger(liveElement);
           setMorphVisualMode("morph");
@@ -813,36 +991,13 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
     const modeRef = useRef<"morph" | "fade">("morph");
     const isMorphVisualActiveRef = useRef(false);
     const anchorInfoRef = useRef<{ ax: number; ay: number }>({ ax: 1, ay: 0 });
-    const outerChromeInsetsRef = useRef<{
-      bt: number;
-      br: number;
-      bb: number;
-      bl: number;
-      pt: number;
-      pr: number;
-      pb: number;
-      pl: number;
-    } | null>(null);
+    const outerChromeInsetsRef = useRef<OuterChromeInsets | null>(null);
 
     const readOuterChromeInsets = useCallback((outer: HTMLElement) => {
       if (outerChromeInsetsRef.current && isMorphVisualActiveRef.current && modeRef.current === "morph") {
         return outerChromeInsetsRef.current;
       }
-      const cs = window.getComputedStyle(outer);
-      const num = (v: string) => {
-        const parsed = parseFloat(v);
-        return Number.isFinite(parsed) ? parsed : 0;
-      };
-      const insets = {
-        bt: num(cs.borderTopWidth),
-        br: num(cs.borderRightWidth),
-        bb: num(cs.borderBottomWidth),
-        bl: num(cs.borderLeftWidth),
-        pt: num(cs.paddingTop),
-        pr: num(cs.paddingRight),
-        pb: num(cs.paddingBottom),
-        pl: num(cs.paddingLeft),
-      };
+      const insets = readChromeInsets(outer);
       outerChromeInsetsRef.current = insets;
       return insets;
     }, []);
