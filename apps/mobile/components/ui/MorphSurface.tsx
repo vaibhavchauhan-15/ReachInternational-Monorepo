@@ -935,7 +935,7 @@ export function useMorphPopoverMotion(
 
   // Re-measure anchor & re-clamp safely on rotation, resize, split-screen, or keyboard
   useEffect(() => {
-    if (!mounted || !open) return;
+    if (!mounted || !open || surfaceMeasured.get() === 0) return;
     measureCurrentTrigger(true, (freshTrig) => {
       if (!isOpenRef.current) return;
       const trigRect = freshTrig ?? latestTriggerRectRef.current;
@@ -954,6 +954,7 @@ export function useMorphPopoverMotion(
     keyboardHeight,
     measureCurrentTrigger,
     applySafeTargetGeometry,
+    surfaceMeasured,
     th,
     estimatedHeight,
   ]);
@@ -1242,15 +1243,22 @@ export function useMorphPopoverMotion(
     'worklet';
     const ready = surfaceMeasured.get() === 1;
     if (!ready) {
+      const initW = Math.max(1, ow.get());
+      const initH = Math.max(1, oh.get());
+      const initR = Math.min(orSV.get(), Math.max(0, Math.min(initW, initH) / 2));
       return {
         position: 'absolute',
-        left: tx.get(),
-        top: ty.get(),
-        width: tw.get(),
-        maxHeight: safeMaxHSV.get(),
+        left: ox.get(),
+        top: oy.get(),
+        width: initW,
+        height: initH,
+        borderRadius: initR,
+        backgroundColor: bgSV.get(),
+        borderColor: borderSV.get(),
         borderWidth: 1,
         opacity: 0,
         overflow: 'hidden',
+        ...(Platform.OS === 'android' ? { elevation: 0 } : { shadowOpacity: 0 }),
       };
     }
 
@@ -1325,7 +1333,17 @@ export function useMorphPopoverMotion(
 
   const contentAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
-    if (surfaceMeasured.get() === 0 || fadeMode.get() === 1) {
+    if (surfaceMeasured.get() === 0) {
+      return {
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        width: Math.max(1, tw.get() - 2),
+        opacity: 0,
+        transform: [{ scale: 1 }],
+      };
+    }
+    if (fadeMode.get() === 1) {
       return {
         position: 'relative',
         left: 0,
@@ -1381,10 +1399,20 @@ export function useMorphPopoverMotion(
 
   const ghostAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
-    if (surfaceMeasured.get() === 0 || fadeMode.get() === 1) {
-      return { opacity: 0 };
-    }
+    const ready = surfaceMeasured.get() === 1;
     const p = clampWorklet(progress.get(), 0, 1);
+    if (!ready || fadeMode.get() === 1) {
+      return {
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        width: Math.max(1, ow.get() - 2),
+        height: Math.max(1, oh.get() - 2),
+        opacity: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+      };
+    }
     const ghostEnd = morphMotion.popover.ghostFadeEnd;
     const ghostOpacity = ghostEnd <= 0 ? 0 : clampWorklet(1 - p / ghostEnd, 0, 1);
     const curX = lerpWorklet(ox.get(), tx.get(), p);
@@ -1603,6 +1631,9 @@ const styles = StyleSheet.create({
     }),
   },
   ghostCenter: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
