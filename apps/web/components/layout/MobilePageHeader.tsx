@@ -150,6 +150,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const { showProgressBar } = useMobileNavState();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const headerChromeRef = useRef<HTMLDivElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
   const moreVisualRef = useRef<HTMLSpanElement | null>(null);
   const { actions } = usePageActions();
@@ -373,6 +374,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
     <>
       {/* Standard Solid Flush Mobile Header with Synchronized ScrollChrome & ScrollCloud (Mobile Only) */}
       <div
+        ref={headerChromeRef}
         data-mobile-chrome-header="true"
         className="sticky top-0 z-40 md:hidden w-full print:hidden will-change-transform transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
       >
@@ -454,6 +456,16 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               }}
               onClick={() => {
                 haptics.tap();
+                if (!moreOpen) {
+                  lockMobileScrollChrome("mobile-header-popover");
+                  const chromeEl = headerChromeRef.current;
+                  if (chromeEl && window.getComputedStyle(chromeEl).transform !== "none") {
+                    const prevTransition = chromeEl.style.transition;
+                    chromeEl.style.transition = "none";
+                    void chromeEl.offsetHeight;
+                    chromeEl.style.transition = prevTransition;
+                  }
+                }
                 setMoreOpen((prev) => !prev);
               }}
               className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
