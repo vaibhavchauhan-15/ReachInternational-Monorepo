@@ -4,7 +4,9 @@ import React, { useMemo } from "react";
 import type { User, MachineHourLog } from "@/lib/types/database";
 import {
   buildA4PrintCssVars,
+  formatAssignedSupervisorDisplay,
   formatDate,
+  formatReportCityState,
 } from "@reachinternational/utils";
 import {
   PDFKPIStrip,
@@ -38,6 +40,13 @@ export interface SupervisorPrintTableProps {
   selectedEntityName?: string;
   selectedClientId?: string;
   selectedClientName?: string;
+  selectedClientRecord?: {
+    id?: string;
+    company_name?: string | null;
+    client_name?: string | null;
+    city?: string | null;
+    state?: string | null;
+  } | null;
   selectedMonth: string;
   customStartDate?: string;
   customEndDate?: string;
@@ -46,6 +55,24 @@ export interface SupervisorPrintTableProps {
   totalBreakdowns: number;
   totalWorkingHours?: number;
   selectedSite?: string;
+  selectedSiteRecord?: {
+    id?: string;
+    client_id?: string | null;
+    site_name?: string | null;
+    street?: string | null;
+    city?: string | null;
+    district?: string | null;
+    state?: string | null;
+    state_name?: string | null;
+    is_default?: boolean | null;
+  } | null;
+  selectedOperatorRecord?: {
+    id?: string;
+    full_name?: string | null;
+    phone?: string | null;
+  } | null;
+  assignedSupervisorNames?: string[];
+  isLoadingSupervisors?: boolean;
   selectedClientMachineId?: string;
   condition?: string;
   search?: string;
@@ -353,7 +380,8 @@ interface PrintReportPageFrameProps {
   pageIndex: number;
   dataMachineIdx?: number;
   reportTitle: string;
-  subtitleParts: string[];
+  headerSubtitle?: string;
+  subtitleParts?: string[];
   metadataItems: { label: string; value: string }[];
   pageNumber: number;
   totalPages: number;
@@ -369,6 +397,7 @@ const PrintReportPageFrame = React.memo(function PrintReportPageFrame({
   pageIndex,
   dataMachineIdx,
   reportTitle,
+  headerSubtitle,
   subtitleParts,
   metadataItems,
   pageNumber,
@@ -395,6 +424,7 @@ const PrintReportPageFrame = React.memo(function PrintReportPageFrame({
       >
         <SupervisorPrintHeader
           reportTitle={reportTitle}
+          headerSubtitle={headerSubtitle}
           subtitleParts={subtitleParts}
           metadataItems={metadataItems}
           pageNumber={pageNumber}
@@ -434,6 +464,7 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
   selectedEntityId,
   selectedEntityName,
   selectedClientName,
+  selectedClientRecord = null,
   selectedMonth,
   customStartDate,
   customEndDate,
@@ -442,6 +473,10 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
   totalBreakdowns,
   totalWorkingHours = 0,
   selectedSite,
+  selectedSiteRecord = null,
+  selectedOperatorRecord = null,
+  assignedSupervisorNames,
+  isLoadingSupervisors = false,
   selectedClientMachineId,
   condition = "all",
   search,
@@ -449,8 +484,14 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
   machines = [],
 }: SupervisorPrintTableProps) {
   const isOperatorView = viewMode === "operator";
-  const supervisorName = user.full_name || "Supervisor";
-  const supervisorPhone = user.phone || "";
+  const exportedByName = user.full_name?.trim() || "—";
+  const assignedSupervisorDisplay = formatAssignedSupervisorDisplay(
+    assignedSupervisorNames,
+    isLoadingSupervisors
+  );
+  const hasAssignedSupervisors = Boolean(
+    assignedSupervisorNames && assignedSupervisorNames.length > 0
+  );
 
   const selectedMachineObj = useMemo(
     () =>
@@ -469,29 +510,27 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
       | undefined;
   }, [machines, selectedClientMachineId, logs]);
 
-  const reportTitle = isOperatorView
-    ? "OPERATOR DAILY MACHINE LOG REPORT"
-    : viewMode === "client"
-    ? "SITE MACHINE RUNNING HOURS REPORT"
-    : viewMode === "machine"
-    ? "MACHINE RUNNING HOURS REPORT"
-    : "SUPERVISOR MACHINE RUNNING HOURS REPORT";
-
   const operatorName = isOperatorView
-    ? selectedEntityName || logs[0]?.operator?.full_name || user.full_name || "Operator"
+    ? selectedEntityName ||
+      selectedOperatorRecord?.full_name ||
+      logs[0]?.operator?.full_name ||
+      user.full_name ||
+      "Operator"
     : "";
   const operatorPhone = isOperatorView
-    ? ((logs[0]?.operator as Record<string, unknown> | undefined)?.phone as string) ||
-      user.phone ||
-      ""
+    ? selectedOperatorRecord?.phone ||
+      ((logs[0]?.operator as Record<string, unknown> | undefined)?.phone as string) ||
+      (user.id === selectedEntityId ? user.phone || "" : "")
     : "";
 
   const cleanClientName =
     viewMode === "client"
       ? selectedClientName ||
+        selectedClientRecord?.company_name ||
+        selectedClientRecord?.client_name ||
         selectedEntityName ||
         ((logs[0]?.client as Record<string, unknown> | undefined)?.company_name as string) ||
-        "Client"
+        "All Clients"
       : "";
 
   const resolvedClientLocation =
@@ -500,79 +539,102 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
     ((logs[0]?.client as Record<string, unknown> | undefined)?.city as string) ||
     "";
 
-  const subtitleParts = useMemo(() => {
-    const parts: string[] = [];
-    if (viewMode === "client") {
-      parts.push(`CLIENT: ${(cleanClientName || "ALL CLIENTS").toUpperCase()}`);
-      if (clientMachineObj) {
-        const cMachName =
-          (clientMachineObj.machine_name as string) ||
-          (clientMachineObj.model as string) ||
-          selectedClientMachineId ||
-          "";
-        parts.push(`MACHINE: ${cMachName.toUpperCase()}`);
-      }
-      parts.push(
-        `LOCATION: ${(
-          (selectedSite && selectedSite !== "all"
-            ? selectedSite
-            : resolvedClientLocation) || "ALL SITES"
-        ).toUpperCase()}`
+  // Strictly ONLY city and state name for the Client tab header subtitle
+  const clientSiteCityState = useMemo(() => {
+    if (viewMode !== "client") return "";
+    const hasSpecificSite = Boolean(selectedSite && selectedSite !== "all");
+    if (hasSpecificSite && selectedSiteRecord) {
+      const fromSite = formatReportCityState(
+        selectedSiteRecord.city,
+        selectedSiteRecord.state_name || selectedSiteRecord.state
       );
-    } else if (viewMode === "machine") {
-      const mMfr =
-        (selectedMachineObj?.manufacturer as string) ||
-        ((logs[0]?.machine as Record<string, unknown> | undefined)?.manufacturer as string) ||
-        "";
-      const mModel =
-        (selectedMachineObj?.model as string) ||
-        ((logs[0]?.machine as Record<string, unknown> | undefined)?.model as string) ||
-        "MACHINE";
-      const mSerial =
-        (selectedMachineObj?.serial_number as string) ||
-        (selectedMachineObj?.machine_code as string) ||
-        "N/A";
-      const machDisplay =
-        selectedEntityId !== "all"
-          ? `${mMfr ? `${mMfr} ` : ""}${mModel}`
-          : "ALL FLEET MACHINES";
-      parts.push(`EQUIPMENT: ${machDisplay.toUpperCase()}`);
-      if (selectedEntityId !== "all") {
-        parts.push(`SERIAL NO.: ${mSerial.toUpperCase()}`);
-      }
-      parts.push(
-        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
-      );
-    } else if (isOperatorView) {
-      const opDisplay = selectedEntityId !== "all" ? operatorName : "ALL OPERATORS";
-      parts.push(`OPERATOR: ${opDisplay.toUpperCase()}`);
-      if (selectedEntityId !== "all" && operatorPhone) {
-        parts.push(`CONTACT: ${operatorPhone}`);
-      }
-      parts.push(
-        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
-      );
-    } else {
-      parts.push("SCOPE: ALL FLEET OPERATIONS");
-      parts.push(
-        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
+      if (fromSite) return fromSite;
+    }
+    const clientFromLog = logs[0]?.client as Record<string, unknown> | undefined;
+    const fromClient = formatReportCityState(
+      selectedClientRecord?.city ?? (clientFromLog?.city as string | null | undefined),
+      selectedClientRecord?.state ?? (clientFromLog?.state as string | null | undefined)
+    );
+    if (fromClient) return fromClient;
+    if (selectedSiteRecord) {
+      return formatReportCityState(
+        selectedSiteRecord.city,
+        selectedSiteRecord.state_name || selectedSiteRecord.state
       );
     }
-    return parts;
+    return "";
+  }, [viewMode, selectedSite, selectedSiteRecord, selectedClientRecord, logs]);
+
+  const machineModelDisplay =
+    ((selectedMachineObj?.model as string) ||
+      ((logs[0]?.machine as Record<string, unknown> | undefined)?.model as string) ||
+      "").trim();
+  const machineSerialDisplay =
+    ((selectedMachineObj?.serial_number as string) ||
+      (selectedMachineObj?.machine_code as string) ||
+      "").trim();
+  const machineManufacturerDisplay =
+    ((selectedMachineObj?.manufacturer as string) ||
+      ((logs[0]?.machine as Record<string, unknown> | undefined)?.manufacturer as string) ||
+      "").trim();
+
+  // Entity-first big bold title & subtitle per tab
+  const { reportTitle, headerSubtitle } = useMemo(() => {
+    if (viewMode === "client") {
+      return {
+        reportTitle: cleanClientName || "All Clients",
+        headerSubtitle: clientSiteCityState,
+      };
+    }
+    if (viewMode === "machine") {
+      if (selectedEntityId !== "all") {
+        return {
+          reportTitle: machineModelDisplay || machineSerialDisplay || "Machine",
+          headerSubtitle:
+            machineModelDisplay && machineSerialDisplay
+              ? `Serial No.: ${machineSerialDisplay}`
+              : machineSerialDisplay
+              ? `Serial No.: ${machineSerialDisplay}`
+              : "",
+        };
+      }
+      return {
+        reportTitle: "All Fleet Machines",
+        headerSubtitle: "Running Hours Report",
+      };
+    }
+    if (isOperatorView) {
+      if (selectedEntityId !== "all") {
+        return {
+          reportTitle: operatorName || "Operator",
+          headerSubtitle: operatorPhone ? operatorPhone : "",
+        };
+      }
+      return {
+        reportTitle: "All Operators",
+        headerSubtitle: "Running Hours Report",
+      };
+    }
+    return {
+      reportTitle: "All Fleet Operations",
+      headerSubtitle: "Running Hours Report",
+    };
   }, [
     viewMode,
     cleanClientName,
-    clientMachineObj,
-    selectedClientMachineId,
-    selectedSite,
-    resolvedClientLocation,
-    selectedMachineObj,
-    logs,
+    clientSiteCityState,
     selectedEntityId,
+    machineModelDisplay,
+    machineSerialDisplay,
     isOperatorView,
     operatorName,
     operatorPhone,
   ]);
+
+  const subtitleParts = useMemo(
+    () => (headerSubtitle ? [headerSubtitle] : []),
+    [headerSubtitle]
+  );
 
   const monthOption = MONTH_NAMES.find((m) => m.value === selectedMonth);
   const periodLabel =
@@ -584,27 +646,9 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
 
   const metadataItems = useMemo(() => {
     const items: { label: string; value: string }[] = [];
-    const activeLocation =
-      viewMode === "client" && selectedSite && selectedSite !== "all"
-        ? selectedSite
-        : resolvedClientLocation;
 
-    if (isOperatorView) {
-      items.push({
-        label: "Operator",
-        value: selectedEntityId !== "all" ? operatorName : "All Operators",
-      });
-      if (selectedEntityId !== "all" && operatorPhone) {
-        items.push({ label: "Number", value: operatorPhone });
-      }
-      if (user.id !== selectedEntityId && user.role !== "operator") {
-        items.push({ label: "Supervisor", value: supervisorName });
-        if (supervisorPhone) {
-          items.push({ label: "Supervisor Number", value: supervisorPhone });
-        }
-      }
-    } else if (viewMode === "client") {
-      items.push({ label: "Client", value: cleanClientName || "All Clients" });
+    if (viewMode === "client") {
+      // Client Name & Site (City, State) moved to the big bold header — never duplicated here.
       if (clientMachineObj) {
         const cMachName =
           (clientMachineObj.machine_name as string) ||
@@ -613,73 +657,87 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
           "";
         if (cMachName) items.push({ label: "Machine", value: cMachName });
       }
-      items.push({ label: "Supervisor", value: supervisorName });
-      if (supervisorPhone) items.push({ label: "Number", value: supervisorPhone });
+      items.push({ label: "Supervisor", value: assignedSupervisorDisplay });
     } else if (viewMode === "machine") {
-      if (selectedEntityId !== "all") {
-        items.push({
-          label: "Manufacturer",
-          value: (selectedMachineObj?.manufacturer as string) || "N/A",
-        });
-        items.push({
-          label: "Model",
-          value: (selectedMachineObj?.model as string) || "N/A",
-        });
-        items.push({
-          label: "Serial No.",
-          value: (selectedMachineObj?.serial_number as string) || "N/A",
-        });
-      } else {
-        items.push({ label: "Scope", value: "All Fleet Machines" });
+      // Model & Serial No. moved to the big bold header — remaining details stay below.
+      if (selectedEntityId !== "all" && machineManufacturerDisplay) {
+        items.push({ label: "Manufacturer", value: machineManufacturerDisplay });
+      }
+      if (hasAssignedSupervisors || isLoadingSupervisors) {
+        items.push({ label: "Supervisor", value: assignedSupervisorDisplay });
+      }
+      if (resolvedClientLocation) {
+        items.push({ label: "Location", value: resolvedClientLocation });
+      }
+    } else if (isOperatorView) {
+      // Operator Name & Number moved to the big bold header — remaining details stay below.
+      if (
+        user.id !== selectedEntityId &&
+        user.role !== "operator" &&
+        (hasAssignedSupervisors || isLoadingSupervisors)
+      ) {
+        items.push({ label: "Supervisor", value: assignedSupervisorDisplay });
+      }
+      if (resolvedClientLocation) {
+        items.push({ label: "Location", value: resolvedClientLocation });
       }
     } else {
-      items.push({ label: "Scope", value: "All Fleet Operations" });
-      items.push({ label: "Supervisor", value: supervisorName });
-      if (supervisorPhone) items.push({ label: "Number", value: supervisorPhone });
+      if (hasAssignedSupervisors || isLoadingSupervisors) {
+        items.push({ label: "Supervisor", value: assignedSupervisorDisplay });
+      }
+      if (resolvedClientLocation) {
+        items.push({ label: "Location", value: resolvedClientLocation });
+      }
     }
 
-    if (activeLocation) {
-      items.push({ label: "Location", value: activeLocation });
-    }
     items.push({
       label: selectedMonth === "custom" ? "Date Range" : "Period",
       value: periodLabel,
     });
+    items.push({ label: "Exported By", value: exportedByName });
     items.push({ label: "Export Date", value: displayDateTime });
     return items;
   }, [
-    isOperatorView,
-    operatorName,
-    operatorPhone,
-    user.id,
-    user.role,
-    selectedEntityId,
-    supervisorName,
-    supervisorPhone,
     viewMode,
-    cleanClientName,
     clientMachineObj,
     selectedClientMachineId,
-    selectedSite,
+    assignedSupervisorDisplay,
+    hasAssignedSupervisors,
+    isLoadingSupervisors,
+    selectedEntityId,
+    machineManufacturerDisplay,
     resolvedClientLocation,
-    selectedMachineObj,
+    isOperatorView,
+    user.id,
+    user.role,
     selectedMonth,
     periodLabel,
+    exportedByName,
     displayDateTime,
   ]);
 
   const clientLocationText =
-    selectedSite && selectedSite !== "all"
+    clientSiteCityState
+      ? `Site: ${clientSiteCityState}`
+      : selectedSite && selectedSite !== "all"
       ? `Site: ${selectedSite}`
       : resolvedClientLocation
       ? `Site: ${resolvedClientLocation}`
       : "All Operational Sites";
 
+  const signaturePreparedByName = isOperatorView
+    ? operatorName
+    : viewMode === "client"
+    ? assignedSupervisorDisplay
+    : hasAssignedSupervisors
+    ? assignedSupervisorDisplay
+    : exportedByName;
+
   const signatureColumns: PDFSignatureColumn[] = useMemo(
     () => [
       {
         heading: "Prepared By",
-        name: isOperatorView ? operatorName : supervisorName,
+        name: signaturePreparedByName,
         role: isOperatorView ? "(Machine Operator)" : "(Operations Supervisor)",
       },
       {
@@ -695,7 +753,12 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
         nameUppercase: true,
       },
     ],
-    [isOperatorView, operatorName, supervisorName, cleanClientName, clientLocationText]
+    [
+      signaturePreparedByName,
+      isOperatorView,
+      cleanClientName,
+      clientLocationText,
+    ]
   );
 
   const computedTotalWorkingHours = useMemo(
@@ -875,6 +938,7 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
           <PrintReportPageFrame
             pageIndex={0}
             reportTitle={reportTitle}
+            headerSubtitle={headerSubtitle}
             subtitleParts={subtitleParts}
             metadataItems={metadataItems}
             pageNumber={1}
@@ -924,6 +988,7 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
               pageIndex={page.pageIndex}
               dataMachineIdx={page.pageIndex}
               reportTitle={reportTitle}
+              headerSubtitle={headerSubtitle}
               subtitleParts={subtitleParts}
               metadataItems={metadataItems}
               pageNumber={page.pageNumber}
@@ -981,6 +1046,7 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
             key={page.pageIndex}
             pageIndex={page.pageIndex}
             reportTitle={reportTitle}
+            headerSubtitle={headerSubtitle}
             subtitleParts={subtitleParts}
             metadataItems={metadataItems}
             pageNumber={page.pageNumber}

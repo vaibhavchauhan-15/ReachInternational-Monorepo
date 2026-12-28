@@ -89,6 +89,25 @@ check("OperationsLogsMobileList: 100% parity on mobile cards for breakdown gatin
   assert.doesNotMatch(content, /Breakdown Remarks:/, "Duplicate 'Breakdown Remarks:' section must be removed from mobile list");
 });
 
+// 8. Non-deduplicated per-shift operator repetition & historical machine/site parity
+check("OperationsLogsTable & @reachinternational/utils: repeat identical operator names 1:1 per shift in shift order", () => {
+  const tableContent = fs.readFileSync(path.join(webRoot, "components/operations/logs/OperationsLogsTable.tsx"), "utf8");
+  const utilsContent = fs.readFileSync(path.resolve(webRoot, "../../packages/utils/src/operations-daily-logs.ts"), "utf8");
+  assert.match(tableContent, /buildDailyShiftOperators/);
+  assert.doesNotMatch(tableContent, /!operatorNamesList\.includes\(op\)/, "Operator names must NOT be deduplicated per day");
+  assert.match(tableContent, /key=\{`\$\{group\.logs\[opIdx\]\?\.id \?\? opIdx\}-\$\{opIdx\}-\$\{name\}`\}/);
+  assert.match(utilsContent, /operatorNames\.push\(op\)/);
+});
+
+check("OperationsLogsTab & data loaders: support full-month batching (1000 rows), clear filter reset, and historical/site matching", () => {
+  const tabContent = fs.readFileSync(path.join(webRoot, "components/operations/logs/OperationsLogsTab.tsx"), "utf8");
+  const clientDataContent = fs.readFileSync(path.join(webRoot, "lib/data/operations/operations-client-logs.ts"), "utf8");
+  assert.match(tabContent, /filterKey:/, "subTabCacheRef must track filterKey so tab switches reflect month/search/sort updates");
+  assert.match(tabContent, /site:\s*"all"/, "Reset filters must explicitly clear site with 'all'");
+  assert.match(clientDataContent, /hydrateRemainingLogChunks/, "Client data loader must batch fetch all matching rows without 500-row truncation");
+  assert.match(clientDataContent, /historicalMachineIdsPromise/, "Client loader must preserve historical machines with logged hours");
+});
+
 console.log("==================================================================");
 console.log(`  ALL ${totalPassed} VERIFICATION CHECKS PASSED CLEANLY!`);
 console.log("==================================================================");

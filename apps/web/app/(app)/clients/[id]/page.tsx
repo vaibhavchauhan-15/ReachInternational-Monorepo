@@ -65,8 +65,20 @@ export async function generateMetadata(props: {
   };
 }
 
+const VALID_CLIENT_DETAIL_TABS = new Set([
+  "machines",
+  "sites",
+  "logs",
+  "assignments",
+  "personnel",
+  "shifts",
+  "history",
+  "audit",
+]);
+
 export default async function ClientDetailPage(props: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ tab?: string; action?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user) {
@@ -74,12 +86,24 @@ export default async function ClientDetailPage(props: {
   }
   await requireRole("super_admin", "admin", "manager", "supervisor", "sales");
 
-  const { id: rawId } = await props.params;
+  const [{ id: rawId }, resolvedSearchParams] = await Promise.all([
+    props.params,
+    props.searchParams ? props.searchParams : Promise.resolve({} as { tab?: string; action?: string }),
+  ]);
   const clientId = await resolveClientId(decodeURIComponent(rawId));
 
   if (!clientId) {
     notFound();
   }
+
+  const rawTab = typeof resolvedSearchParams?.tab === "string" ? resolvedSearchParams.tab : undefined;
+  const rawAction = typeof resolvedSearchParams?.action === "string" ? resolvedSearchParams.action : undefined;
+  const initialTab =
+    rawTab && VALID_CLIENT_DETAIL_TABS.has(rawTab)
+      ? (rawTab === "personnel" ? "assignments" : (rawTab as "machines" | "sites" | "logs" | "assignments" | "shifts" | "history" | "audit"))
+      : rawAction === "assign-supervisor"
+      ? "assignments"
+      : "machines";
 
   // Enforce supervisor client-level assignment authorization
   if (user.role === "supervisor") {
@@ -102,6 +126,8 @@ export default async function ClientDetailPage(props: {
         client={detailRes.client}
         userRole={user.role}
         userId={user.id}
+        initialTab={initialTab}
+        initialAction={rawAction}
       />
     </Suspense>
   );
@@ -112,11 +138,15 @@ async function ClientDetailContent({
   client,
   userRole,
   userId,
+  initialTab,
+  initialAction,
 }: {
   clientId: string;
   client: NonNullable<Awaited<ReturnType<typeof getClientDetail>>["client"]>;
   userRole: string;
   userId: string;
+  initialTab: "machines" | "sites" | "logs" | "assignments" | "shifts" | "history" | "audit";
+  initialAction?: string;
 }) {
   const [
     locationData,
@@ -161,6 +191,8 @@ async function ClientDetailContent({
       states={[...INDIAN_STATES]}
       currentUserRole={userRole}
       currentUserId={userId}
+      initialTab={initialTab}
+      initialAction={initialAction}
     />
   );
 }

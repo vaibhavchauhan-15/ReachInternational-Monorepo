@@ -109,6 +109,12 @@ check(dropdownContent.includes('<Portal name={`dropdown-selector-${instanceId}`}
 const datePickerPath = path.join(rootDir, 'apps/mobile/components/ui/CustomDatePicker.tsx');
 const datePickerContent = fs.readFileSync(datePickerPath, 'utf8');
 check(datePickerContent.includes("presentation?: 'modal' | 'portal' | 'inline'"), 'CustomDatePicker supports inline/portal/modal presentations');
+check(
+  datePickerContent.includes('minHeight: 44') &&
+  datePickerContent.includes('paddingHorizontal: 12') &&
+  !/minHeight:\s*38\b/.test(datePickerContent),
+  'CustomDatePicker triggerBtn matches FilterSidebar/DropdownFilterSelector >=44px touch height and 12px padding'
+);
 
 console.log('\n--- 6. Universal FilterToolbar + FilterSidebar + FilterOptionGroup Adoption Across All Screens ---');
 const filteredScreens = [

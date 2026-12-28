@@ -147,7 +147,7 @@ export const OperationsMachineView = React.memo(function OperationsMachineView({
                       Total Running Hours
                     </span>
                   </div>
-                  <span className="font-extrabold font-mono text-sm sm:text-base text-sky-600 dark:text-sky-400 tabular-nums">
+                  <span className="font-extrabold font-mono text-sm sm:text-base text-sky-700 dark:text-sky-400 tabular-nums">
                     {Math.round(totalFilteredRunHours * 10) / 10}{" "}
                     <span className="text-[11px] font-semibold text-[var(--color-mute)]">
                       hrs

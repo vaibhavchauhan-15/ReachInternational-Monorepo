@@ -822,8 +822,9 @@ export function useAssignPersonnelModalData({
       : undefined;
 
   // ⚡ Step 1 (On Open): Single-roundtrip SQL bootstrap even when lockMachinesToProp is true
+  // Guarded when lockMachinesToProp && !effectiveMachineId so a 0-machine client never loads a random fleet machine.
   const bootstrapQuery = useMachineAssignBootstrap(
-    visible,
+    visible && (!lockMachinesToProp || Boolean(effectiveMachineId)),
     effectiveMachineId,
     assignmentDate,
     !lockMachinesToProp
@@ -994,7 +995,7 @@ export function useAssignPersonnelModalData({
   // Fix TanStack Query v5 boolean bug: disabled machinesQuery has isLoading === false
   const isLoading =
     (!lockMachinesToProp && bootstrapQuery.isLoading && resolvedMachines.length === 0) ||
-    (Boolean(lockMachinesToProp) && bootstrapQuery.isLoading && resolvedRoster.length === 0) ||
+    (Boolean(lockMachinesToProp) && Boolean(effectiveMachineId) && bootstrapQuery.isLoading && resolvedRoster.length === 0) ||
     (!lockMachinesToProp && bootstrapUnavailable && machinesQuery.isLoading && resolvedMachines.length === 0);
 
   const isLoadingRoster = bootstrapUnavailable ? rosterQuery.isFetching : bootstrapQuery.isFetching;

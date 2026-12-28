@@ -1476,6 +1476,13 @@ export function ClientsCoordinatorClient({
     [router]
   );
 
+  const handleAssignMachineClient = useCallback(
+    (client: CRMClient) => {
+      router.push(`/clients/${client.id}?tab=machines&action=assign-machine`);
+    },
+    [router]
+  );
+
   const handleOpenDeleteDialog = useCallback((client: CRMClient) => {
     setDeletingClient(client);
     setIsDeleteDialogOpen(true);
@@ -1936,6 +1943,7 @@ export function ClientsCoordinatorClient({
             onDeleteClient={handleOpenDeleteDialog}
             onRestoreClient={handleRestoreClient}
             onAddSiteClient={(c) => handleOpenAddSiteModal(c.id)}
+            onAssignMachineClient={handleAssignMachineClient}
           />
         </div>
       ) : (
@@ -1979,6 +1987,7 @@ export function ClientsCoordinatorClient({
                       onDeleteClient={handleOpenDeleteDialog}
                       onRestoreClient={handleRestoreClient}
                       onAddSiteClient={(c) => handleOpenAddSiteModal(c.id)}
+                      onAssignMachineClient={handleAssignMachineClient}
                     />
                   ))}
                 </AnimatePresence>

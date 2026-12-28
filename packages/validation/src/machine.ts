@@ -105,3 +105,14 @@ export const MachineOperatorAssignmentItemSchema = z.object({
 });
 export type MachineOperatorAssignmentItem = z.infer<typeof MachineOperatorAssignmentItemSchema>;
 
+export const AssignMachinesToClientSchema = z.object({
+  clientId: z.guid("Invalid client ID"),
+  machineIds: z
+    .array(z.guid("Invalid machine ID"))
+    .min(1, "Select at least one machine to assign")
+    .max(50, "Cannot assign more than 50 machines at once"),
+  siteId: z.guid("Invalid site ID").optional().nullable(),
+});
+export type AssignMachinesToClientInput = z.infer<typeof AssignMachinesToClientSchema>;
+
+

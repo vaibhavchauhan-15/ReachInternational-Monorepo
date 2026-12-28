@@ -24,6 +24,8 @@ import {
   getEffectiveOperationsStatus,
   summarizeRoster,
   toTodayShiftSummary,
+  buildClientSiteTextCandidates,
+  type ClientSiteMatchTarget,
   type OperationsStatus,
 } from '@reachinternational/utils';
 import type {
@@ -167,6 +169,7 @@ export interface ClientSiteRecord {
   street?: string;
   city?: string;
   district?: string;
+  state_name?: string;
   pincode?: string;
   address_full?: string;
   status?: string;
@@ -299,7 +302,7 @@ export function useOperationsMasterData(enabled: boolean = true) {
           .order('company_name'),
         supabase
           .from('client_sites')
-          .select('id, client_id, site_name, site_code, street, city, district, pincode, status')
+          .select('id, client_id, site_name, site_code, street, city, district, pincode, status, states(name)')
           .order('site_name'),
       ]);
 
@@ -323,10 +326,12 @@ export function useOperationsMasterData(enabled: boolean = true) {
       const clientsList: ClientRecord[] = (clientsRes.data || []) as ClientRecord[];
       const clientSites: ClientSiteRecord[] = (sitesRes.data || []).map((s: any) => {
         const code = s.site_code ? s.site_code.replace(/^.*-S/, 'S') : 'S00';
+        const stateName = (Array.isArray(s.states) ? s.states[0]?.name : s.states?.name) || '';
         const addressFull = [s.street, s.city, s.district, s.pincode].filter(Boolean).join(', ');
         return {
           ...s,
           code,
+          state_name: stateName,
           address_full: addressFull,
         };
       });
@@ -372,29 +377,61 @@ export function useOperationsLogs(rawFilters?: RawOperationsFilterInput, enabled
     queryKey,
     enabled,
     queryFn: async () => {
-      // 1. High-Performance Read Model RPC (Phase 19)
-      try {
-        const { data, error } = await supabase.rpc('get_operation_logs', {
-          view: rawFilters?.viewMode || (normalized?.clientId ? 'client' : (normalized?.operatorId ? 'operator' : 'machine')),
-          machine_id: normalized?.machineId || null,
-          client_id: normalized?.clientId || null,
-          operator_id: normalized?.operatorId || null,
-          start_date: normalized?.startDate || null,
-          end_date: normalized?.endDate || null,
-          search: normalized?.search || null,
-          cursor: null,
-          limit: normalized?.pageSize || 20,
-          site: normalized?.locationId || null,
-          page: normalized?.page || 1,
-        });
+      const BATCH_LIMIT = 1000;
+      const MAX_FETCH_ROWS = 10_000;
+      const explicitPage = Boolean(rawFilters?.page || rawFilters?.pageSize);
+      const effectiveEndDate = normalized?.endDateInclusive || normalized?.endDate || null;
 
-        if (!error && data && Array.isArray(data.rows)) {
-          return data.rows.map((l: any) => {
-            const clientData = l.client || (l.client_name ? { company_name: l.client_name, client_name: l.client_name } : null);
+      // 1. High-Performance Read Model RPC (Phase 19, batched cursor pagination so full months never truncate)
+      try {
+        const accumulatedRows: any[] = [];
+        let nextCursor: string | null = null;
+        let rpcSucceeded = false;
+
+        do {
+          const rpcRes: { data: any; error: any } = await supabase.rpc('get_operation_logs', {
+            view:
+              rawFilters?.viewMode ||
+              (normalized?.clientId ? 'client' : normalized?.operatorId ? 'operator' : 'machine'),
+            machine_id: normalized?.machineId || null,
+            client_id: normalized?.clientId || null,
+            operator_id: normalized?.operatorId || null,
+            start_date: normalized?.startDate || null,
+            end_date: effectiveEndDate,
+            search: normalized?.search || null,
+            cursor: nextCursor,
+            limit: explicitPage ? normalized?.pageSize || 20 : BATCH_LIMIT,
+            site: normalized?.locationId || null,
+            page: explicitPage ? normalized?.page || 1 : null,
+          });
+          const data = rpcRes.data;
+          const error = rpcRes.error;
+
+          if (error || !data || !Array.isArray(data.rows)) {
+            rpcSucceeded = false;
+            break;
+          }
+
+          rpcSucceeded = true;
+          accumulatedRows.push(...data.rows);
+          nextCursor = data.nextCursor || null;
+
+          if (explicitPage || accumulatedRows.length >= MAX_FETCH_ROWS || data.rows.length === 0) {
+            break;
+          }
+        } while (nextCursor);
+
+        if (rpcSucceeded) {
+          return accumulatedRows.map((l: any) => {
+            const clientData =
+              l.client ||
+              (l.client_name ? { company_name: l.client_name, client_name: l.client_name } : null);
             return {
               ...l,
               machine_code: l.machine_code || l.machine?.machine_id || l.machine_id || 'Equipment',
-              client: clientData ? { ...clientData, name: clientData.company_name || clientData.client_name } : null,
+              client: clientData
+                ? { ...clientData, name: clientData.company_name || clientData.client_name }
+                : null,
             };
           });
         }
@@ -402,87 +439,172 @@ export function useOperationsLogs(rawFilters?: RawOperationsFilterInput, enabled
         // Fallback gracefully to direct PostgREST query
       }
 
-      // 2. Resilient Direct PostgREST Query Fallback
-      let query = supabase
-        .from('machine_hour_logs')
-        .select(`
-          id,
-          machine_id,
-          operator_id,
-          client_id,
-          log_date,
-          start_meter,
-          end_meter,
-          running_hours,
-          start_time,
-          end_time,
-          overtime_hours,
-          normal_working_hours,
-          location,
-          is_breakdown,
-          shift,
-          shift_code,
-          shift_scheduled_minutes,
-          remarks,
-          created_at,
-          conflict_flag,
-          conflict_reason,
-          conflict_status,
-          conflict_resolved_by,
-          conflict_resolved_at,
-          conflict_resolution_notes,
-          machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, manufacturer, status),
-          operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone),
-          client:clients!machine_hour_logs_client_id_fkey(id, company_name, phone, street, city, district, state, pincode)
-        `);
+      // Resolve site UUID context once before PostgREST fallback queries
+      let fallbackSiteOrClause = '';
+      if (normalized?.locationId) {
+        const siteVal = normalized.locationId.trim();
+        const isUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(siteVal);
+        if (isUuid) {
+          const { data: siteRow } = await supabase
+            .from('client_sites')
+            .select('id, client_id, site_name, street, city, address_full, is_default')
+            .eq('id', siteVal)
+            .maybeSingle();
 
-      if (normalized) {
-        if (normalized.machineId) {
-          query = query.eq('machine_id', normalized.machineId);
+          const terms: string[] = [];
+          let allowBlank = false;
+          if (siteRow) {
+            const targetCid = normalized.clientId || siteRow.client_id;
+            const { data: allSites } = targetCid
+              ? await supabase
+                  .from('client_sites')
+                  .select('id, city')
+                  .eq('client_id', targetCid)
+                  .is('deleted_at', null)
+              : { data: [] };
+            const totalSites = (allSites || []).length;
+            const isSoleSite = totalSites <= 1;
+            const siteCityLower = (siteRow.city || '').trim().toLowerCase();
+            const cityUnique =
+              isSoleSite ||
+              !siteCityLower ||
+              !(allSites || []).some(
+                (s: any) => s.id !== siteRow.id && (s.city || '').trim().toLowerCase() === siteCityLower
+              );
+            terms.push(
+              ...buildClientSiteTextCandidates(siteRow as ClientSiteMatchTarget, {
+                includeCity: cityUnique,
+              })
+            );
+            if (siteRow.address_full && siteRow.address_full.trim().length >= 2) {
+              terms.push(siteRow.address_full.trim());
+            }
+            allowBlank = Boolean(isSoleSite || siteRow.is_default);
+          }
+
+          const clauses: string[] = [`site_id.eq.${siteVal}`];
+          for (const t of Array.from(new Set(terms))) {
+            const safe = t.replace(/["\\*%]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (safe.length >= 2) {
+              clauses.push(`and(site_id.is.null,location.ilike."%${safe}%")`);
+            }
+          }
+          if (allowBlank) {
+            clauses.push('and(site_id.is.null,location.is.null)');
+            clauses.push('and(site_id.is.null,location.eq."")');
+          }
+          fallbackSiteOrClause = clauses.join(',');
         }
-        if (normalized.clientId) {
-          query = query.eq('client_id', normalized.clientId);
-        }
-        if (normalized.operatorId) {
-          query = query.eq('operator_id', normalized.operatorId);
-        }
-        if (normalized.startDate) {
-          query = query.gte('log_date', normalized.startDate);
-        }
-        if (normalized.endDate) {
-          if (normalized.endOperator === 'lt') {
-            query = query.lt('log_date', normalized.endDate);
-          } else {
-            query = query.lte('log_date', normalized.endDate);
+      }
+
+      const buildFallbackQuery = (fromIdx: number, toIdx: number) => {
+        let query = supabase
+          .from('machine_hour_logs')
+          .select(`
+            id,
+            machine_id,
+            operator_id,
+            client_id,
+            site_id,
+            log_date,
+            start_meter,
+            end_meter,
+            running_hours,
+            start_time,
+            end_time,
+            overtime_hours,
+            normal_working_hours,
+            location,
+            is_breakdown,
+            shift,
+            shift_code,
+            shift_scheduled_minutes,
+            remarks,
+            created_at,
+            conflict_flag,
+            conflict_reason,
+            conflict_status,
+            conflict_resolved_by,
+            conflict_resolved_at,
+            conflict_resolution_notes,
+            machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, manufacturer, status),
+            operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone),
+            client:clients!machine_hour_logs_client_id_fkey(id, company_name, phone, street, city, district, state, pincode)
+          `);
+
+        if (normalized) {
+          if (normalized.machineId) {
+            query = query.eq('machine_id', normalized.machineId);
+          }
+          if (normalized.clientId) {
+            query = query.eq('client_id', normalized.clientId);
+          }
+          if (normalized.operatorId) {
+            query = query.eq('operator_id', normalized.operatorId);
+          }
+          if (normalized.startDate) {
+            query = query.gte('log_date', normalized.startDate);
+          }
+          if (normalized.endDate) {
+            if (normalized.endOperator === 'lt') {
+              query = query.lt('log_date', normalized.endDate);
+            } else {
+              query = query.lte('log_date', normalized.endDate);
+            }
+          }
+          if (normalized.locationId) {
+            if (fallbackSiteOrClause) {
+              query = query.or(fallbackSiteOrClause);
+            } else {
+              query = query.ilike('location', `%${normalized.locationId.trim()}%`);
+            }
+          }
+          if (normalized.search) {
+            const clauses = buildSmartSearchTokenClauses(
+              normalized.search,
+              ['remarks', 'location', 'shift', 'shift_code'],
+              { prefixColumns: ['shift', 'shift_code'] }
+            );
+            for (const clause of clauses) {
+              query = query.or(clause);
+            }
           }
         }
-        if (normalized.locationId) {
-          query = query.eq('location', normalized.locationId);
-        }
-        if (normalized.search) {
-          const clauses = buildSmartSearchTokenClauses(
-            normalized.search,
-            ['remarks', 'location', 'shift', 'shift_code'],
-            { prefixColumns: ['shift', 'shift_code'] }
-          );
-          for (const clause of clauses) {
-            query = query.or(clause);
-          }
-        }
+
+        return query
+          .order('log_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(fromIdx, toIdx);
+      };
+
+      if (explicitPage && normalized) {
         const fromIndex = (normalized.page - 1) * normalized.pageSize;
         const toIndex = fromIndex + normalized.pageSize - 1;
-        query = query.order('log_date', { ascending: false }).order('created_at', { ascending: false }).range(fromIndex, toIndex);
-      } else {
-        query = query.order('log_date', { ascending: false }).order('created_at', { ascending: false }).limit(1000);
+        const logsRes = await buildFallbackQuery(fromIndex, toIndex);
+        if (logsRes.error) throw logsRes.error;
+        return (logsRes.data || []).map((l: any) => {
+          const clientData = Array.isArray(l.client) ? l.client[0] : l.client;
+          return {
+            ...l,
+            machine_code: l.machine?.machine_id || l.machine_id || 'Equipment',
+            client: clientData ? { ...clientData, name: clientData.company_name || clientData.client_name } : null,
+          };
+        });
       }
 
-      const logsRes = await query;
-
-      if (logsRes.error) {
-        throw logsRes.error;
+      // Fetch all matching fallback batches (up to 10,000 rows in 1,000-row pages)
+      const allFallbackRows: any[] = [];
+      for (let offset = 0; offset < MAX_FETCH_ROWS; offset += BATCH_LIMIT) {
+        const logsRes = await buildFallbackQuery(offset, offset + BATCH_LIMIT - 1);
+        if (logsRes.error) throw logsRes.error;
+        const chunk = logsRes.data || [];
+        allFallbackRows.push(...chunk);
+        if (chunk.length < BATCH_LIMIT) break;
       }
 
-      return (logsRes.data || []).map((l: any) => {
+      return allFallbackRows.map((l: any) => {
         const clientData = Array.isArray(l.client) ? l.client[0] : l.client;
         return {
           ...l,
@@ -1446,6 +1568,7 @@ export interface LazyClientOption {
   id: string;
   code?: string | null;
   company_name: string;
+  status?: string | null;
   phone?: string | null;
   street?: string | null;
   city?: string | null;
@@ -1516,7 +1639,7 @@ export function useOperationsClientsLazy(enabled: boolean = true) {
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from('clients')
-        .select('id, code, company_name, phone, street, city, district, state, pincode')
+        .select('id, code, company_name, status, phone, street, city, district, state, pincode')
         .is('deleted_at', null)
         .order('company_name', { ascending: true })
         .limit(1000)

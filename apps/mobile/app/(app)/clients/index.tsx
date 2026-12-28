@@ -1017,7 +1017,7 @@ export default function ClientsScreen() {
     (client: ClientItem) => {
       haptics.select();
       const identifier = client.client_id || client.code || client.id;
-      router.push(`/(app)/clients/${encodeURIComponent(identifier)}?tab=machines` as any);
+      router.push(`/(app)/clients/${encodeURIComponent(identifier)}?tab=machines&action=assign-machine` as any);
     },
     [router]
   );

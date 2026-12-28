@@ -7,3 +7,4 @@ export * from './ClientDetailView';
 export * from './ClientActionsModal';
 export * from './AssignClientSupervisorModal';
 export * from './AssignClientOperatorModal';
+export * from './AssignClientMachineModal';

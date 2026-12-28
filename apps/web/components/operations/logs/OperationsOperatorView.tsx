@@ -59,7 +59,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
             <h3 className="text-sm sm:text-base font-extrabold text-[var(--color-ink)] tracking-tight truncate max-w-full">
               {activeOperatorName}
             </h3>
-            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 font-mono text-[10px] sm:text-[11px] font-bold border border-sky-500/20 shrink-0">
+            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-400 font-mono text-[10px] sm:text-[11px] font-bold border border-sky-500/20 shrink-0">
               OPERATOR
             </span>
           </div>
@@ -67,7 +67,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
 
         <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
-            <span className="font-mono font-extrabold text-sky-600 dark:text-sky-400 text-xs sm:text-sm">
+            <span className="font-mono font-extrabold text-sky-700 dark:text-sky-400 text-xs sm:text-sm">
               {Math.round(totalFilteredRunHours * 10) / 10} hrs
             </span>
             <div className="p-1 rounded-lg hover:bg-[var(--color-canvas)] text-[var(--color-mute)] transition-colors">
@@ -130,7 +130,7 @@ export const OperationsOperatorView = React.memo(function OperationsOperatorView
                       <span className="hidden sm:inline">Run Hours</span>
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-600 dark:text-sky-400 tabular-nums">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-700 dark:text-sky-400 tabular-nums">
                     {Math.round(totalFilteredRunHours * 10) / 10}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       hrs

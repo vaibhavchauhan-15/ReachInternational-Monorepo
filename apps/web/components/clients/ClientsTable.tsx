@@ -26,6 +26,7 @@ interface ClientsTableProps {
   onDeleteClient: (client: CRMClient) => void;
   onRestoreClient?: (client: CRMClient) => void;
   onAddSiteClient?: (client: CRMClient) => void;
+  onAssignMachineClient?: (client: CRMClient) => void;
   searchTerm?: string;
 }
 
@@ -38,6 +39,7 @@ const ClientTableRow = memo(function ClientTableRow({
   onDeleteClient,
   onRestoreClient,
   onAddSiteClient,
+  onAssignMachineClient,
 }: {
   client: CRMClient;
   canManageClients: boolean;
@@ -47,6 +49,7 @@ const ClientTableRow = memo(function ClientTableRow({
   onDeleteClient: (client: CRMClient) => void;
   onRestoreClient?: (client: CRMClient) => void;
   onAddSiteClient?: (client: CRMClient) => void;
+  onAssignMachineClient?: (client: CRMClient) => void;
 }) {
   const handleRowClick = () => {
     onViewClient(client);
@@ -195,6 +198,7 @@ const ClientTableRow = memo(function ClientTableRow({
             onDelete={onDeleteClient}
             onRestore={onRestoreClient}
             onAddSite={onAddSiteClient}
+            onAssignMachine={onAssignMachineClient}
           />
         </div>
       </td>
@@ -220,6 +224,7 @@ export const ClientsTable = memo(function ClientsTable({
   onDeleteClient,
   onRestoreClient,
   onAddSiteClient,
+  onAssignMachineClient,
   searchTerm,
 }: ClientsTableProps) {
   function renderSortIcon(column: string) {
@@ -311,6 +316,7 @@ export const ClientsTable = memo(function ClientsTable({
                   onDeleteClient={onDeleteClient}
                   onRestoreClient={onRestoreClient}
                   onAddSiteClient={onAddSiteClient}
+                  onAssignMachineClient={onAssignMachineClient}
                 />
               ))
             )}

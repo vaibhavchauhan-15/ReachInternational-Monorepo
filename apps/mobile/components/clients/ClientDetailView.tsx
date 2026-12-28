@@ -54,12 +54,14 @@ import {
 import {
   useClientDetailData,
   type ClientDetailTabKey,
+  type ClientMachineItem,
 } from '../../lib/hooks/useClientDetailData';
 import { ClientDetailSkeleton } from './ClientDetailSkeleton';
 import { ClientModal } from './ClientModal';
 import { ClientSiteModal } from './ClientSiteModal';
 import { AssignClientSupervisorModal } from './AssignClientSupervisorModal';
 import { AssignClientOperatorModal } from './AssignClientOperatorModal';
+import { AssignClientMachineModal } from './AssignClientMachineModal';
 import { AssignOperatorDrawer } from '../assignments/AssignOperatorDrawer';
 import { MobileMachineCard } from '../machines/MobileMachineCard';
 
@@ -175,8 +177,13 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const [clientOperatorToRemove, setClientOperatorToRemove] = useState<{ id: string; name: string } | null>(null);
   const [isRemovingClientOperator, setIsRemovingClientOperator] = useState(false);
 
+  // Assign Client Machine Modal state
+  const [assignMachineModalVisible, setAssignMachineModalVisible] = useState(false);
+  const [machineToUnassign, setMachineToUnassign] = useState<ClientMachineItem | null>(null);
+
   // Assign Operator Modal state
   const [assignOperatorModalVisible, setAssignOperatorModalVisible] = useState(false);
+  const [hasMountedAssignOperator, setHasMountedAssignOperator] = useState(false);
   const [selectedMachineForAssign, setSelectedMachineForAssign] = useState<string | undefined>(undefined);
   const [menuMachine, setMenuMachine] = useState<any | null>(null);
   const lastMenuMachineRef = useRef<any | null>(null);
@@ -215,15 +222,53 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     addSite,
     removeSupervisor,
     removeClientOperator,
+    unassignMachineFromClient,
+    isUnassigningMachineFromClient,
   } = useClientDetailData(id, activeTab);
 
-  // Trigger supervisor assignment workflow directly if routed via action=assign-supervisor
+  const activeMachineType: 'fixed' | 'variable' = client?.machine_type === 'variable' ? 'variable' : 'fixed';
+
+  const handleOpenAssignOperator = useCallback(
+    (machineId?: string) => {
+      haptics.select();
+      setSelectedMachineForAssign(machineId || machines[0]?.id);
+      setHasMountedAssignOperator(true);
+      setAssignOperatorModalVisible(true);
+    },
+    [machines]
+  );
+
+  const clientMachinesForAssign = useMemo(() => {
+    if (!client) return [];
+    return machines.map((m) => ({
+      id: m.id,
+      machine_id: m.machine_id,
+      model: m.model,
+      serial_number: m.serial_number,
+      client_id: client.id,
+      status: m.status,
+      health_status: m.health_status,
+      current_supervisor_id: m.current_supervisor_id ?? null,
+      supervisor_ids: m.supervisor_ids ?? null,
+      client: {
+        id: client.id,
+        company_name: client.company_name,
+        shift_type: client.shift_type === 'variable' ? 'variable' : 'fixed',
+      },
+    }));
+  }, [machines, client]);
+
+  // Trigger supervisor or machine assignment workflow directly if routed via action query
   useEffect(() => {
-    if (initialAction === 'assign-supervisor' && canManageClients && client) {
+    if (!canManageClients || !client) return;
+    if (initialAction === 'assign-supervisor') {
       setAssignSupervisorModalVisible(true);
       setActiveTab('assignments');
+    } else if (initialAction === 'assign-machine' && !client.deleted_at) {
+      setAssignMachineModalVisible(true);
+      setActiveTab('machines');
     }
-  }, [initialAction, canManageClients, Boolean(client)]);
+  }, [initialAction, canManageClients, client]);
 
   // Copy Client Code handler
   const handleCopyCode = useCallback(async () => {
@@ -390,6 +435,26 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     }
   }, [supervisorToRemove, client, removeSupervisor, toast, refetchAll]);
 
+  // Unassign Machine Handler
+  const handleConfirmUnassignMachine = useCallback(async () => {
+    if (!machineToUnassign || !client) return;
+    const target = machineToUnassign;
+    try {
+      await unassignMachineFromClient({ machineId: target.id });
+      haptics.confirm();
+      toast(
+        'success',
+        'Machine Unassigned',
+        `${target.machine_id} is now available in the fleet.`
+      );
+      setMachineToUnassign(null);
+      refetchAll();
+    } catch (err: any) {
+      haptics.reject();
+      toast('error', 'Unassign Failed', err?.message || 'Unable to unassign machine from client.');
+    }
+  }, [machineToUnassign, client, unassignMachineFromClient, toast, refetchAll]);
+
   // Remove Client Operator Handler (client-wide assignment)
   const handleConfirmRemoveClientOperator = useCallback(async () => {
     if (!clientOperatorToRemove || !client) return;
@@ -434,6 +499,26 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     ];
 
     if (canManageClients && client) {
+      if (!client.deleted_at) {
+        acts.unshift({
+          id: 'assign-operator',
+          label: 'Assign Operator',
+          icon: <UserCheck size={14} color="#059669" />,
+          onPress: () => {
+            handleOpenAssignOperator();
+          },
+        });
+        acts.unshift({
+          id: 'assign-machine',
+          label: 'Assign Machine',
+          icon: <Truck size={14} color={theme.colors.primary} />,
+          onPress: () => {
+            haptics.select();
+            setActiveTab('machines');
+            setAssignMachineModalVisible(true);
+          },
+        });
+      }
       acts.unshift({
         id: 'assign-supervisor',
         label: 'Assign Supervisor',
@@ -453,7 +538,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     }
 
     return acts;
-  }, [copiedCode, theme, handleCopyCode, refetchAll, canManageClients, client, handleOpenEdit, setActiveTab, setAssignSupervisorModalVisible]);
+  }, [copiedCode, theme, handleCopyCode, refetchAll, canManageClients, client, handleOpenEdit, handleOpenAssignOperator, setActiveTab, setAssignSupervisorModalVisible]);
 
   // Allowance Format Calculation
   const allowanceLabel = useMemo(() => {
@@ -898,6 +983,24 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
             {/* TAB: MACHINES */}
             {activeTab === 'machines' && (
               <View style={styles.tabSection}>
+                <View style={styles.tabActionHeader}>
+                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.mute, textTransform: 'uppercase' }}>
+                    Deployed Fleet ({machines.length})
+                  </Text>
+                  {canManageClients && !isSoftDeleted && (
+                    <Button
+                      label="Assign Machine"
+                      variant="primary"
+                      icon={<Truck size={14} color="#ffffff" />}
+                      onPress={() => {
+                        haptics.select();
+                        setAssignMachineModalVisible(true);
+                      }}
+                      style={{ minHeight: 44, paddingHorizontal: 12 }}
+                    />
+                  )}
+                </View>
+
                 {isMachinesLoading ? (
                   <View style={styles.loadingContainer}>
                     <ActivityIndicator size="small" color={theme.colors.primary} />
@@ -907,6 +1010,17 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                   <EmptyState
                     title="No Equipment Assigned"
                     description="There are currently no industrial machinery units assigned to this client."
+                    action={
+                      canManageClients && !isSoftDeleted
+                        ? {
+                            label: 'Assign Machine',
+                            onPress: () => {
+                              haptics.select();
+                              setAssignMachineModalVisible(true);
+                            },
+                          }
+                        : undefined
+                    }
                   />
                 ) : (
                   <View style={{ gap: spacingNumeric.sm }}>
@@ -1204,7 +1318,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                   )}
                 </View>
 
-                {/* 2. Client-Wide Operators (any rented machine) */}
+                {/* 2. Client-Wide Operators (Variable Machine mode or legacy cleanup) */}
+                {(activeMachineType === 'variable' || clientOperators.length > 0) && (
                 <View style={[styles.assignmentSection, { marginTop: spacingNumeric.lg }]}>
                   <View style={styles.sectionHeaderRow}>
                     <View style={styles.sectionHeaderLeft}>
@@ -1218,14 +1333,16 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         />
                       </View>
                       <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 2 }}>
-                        One client per operator. Assigned here, they can log shifts on every rented machine.
+                        {activeMachineType === 'variable'
+                          ? 'One client per operator. Assigned here, they can log shifts on every rented machine.'
+                          : 'Legacy client-wide operator records. Assign operators directly to client machines below.'}
                       </Text>
                     </View>
 
-                    {canManageClients && (
+                    {canManageClients && activeMachineType === 'variable' && (
                       <Button
                         variant="primary"
-                        label="Assign"
+                        label="Assign Client-Wide"
                         icon={<UserPlus size={14} color="#ffffff" />}
                         onPress={() => setAssignClientOperatorModalVisible(true)}
                         style={styles.assignSupBtn}
@@ -1248,7 +1365,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         Assign an operator to this client once and they can log shifts on every rented
                         machine without a separate per-machine assignment.
                       </Text>
-                      {canManageClients && (
+                      {canManageClients && activeMachineType === 'variable' && (
                         <Button
                           variant="primary"
                           label="Assign First Client Operator"
@@ -1359,8 +1476,9 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                     })
                   )}
                 </View>
+                )}
 
-                {/* 3. Workforce & Equipment Deployments Section (machine-specific, legacy parallel mode) */}
+                {/* 3. Workforce & Equipment Deployments Section (reuses AssignOperatorDrawer scoped to client machines) */}
                 <View style={[styles.assignmentSection, { marginTop: spacingNumeric.lg }]}>
                   <View style={styles.sectionHeaderRow}>
                     <View style={styles.sectionHeaderLeft}>
@@ -1383,10 +1501,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         variant="primary"
                         label="Assign Operator"
                         icon={<UserPlus size={14} color="#ffffff" />}
-                        onPress={() => {
-                          setSelectedMachineForAssign(machines[0]?.id);
-                          setAssignOperatorModalVisible(true);
-                        }}
+                        onPress={() => handleOpenAssignOperator()}
                         style={styles.assignSupBtn}
                       />
                     )}
@@ -1405,10 +1520,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         canManageClients
                           ? {
                               label: 'Assign Operator',
-                              onPress: () => {
-                                setSelectedMachineForAssign(machines[0]?.id);
-                                setAssignOperatorModalVisible(true);
-                              },
+                              onPress: () => handleOpenAssignOperator(),
                             }
                           : undefined
                       }
@@ -1447,10 +1559,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                             <Pressable
                               variant="buttonGhost"
                               hitSlopToMin48
-                              onPress={() => {
-                                setSelectedMachineForAssign(a.machine_id);
-                                setAssignOperatorModalVisible(true);
-                              }}
+                              onPress={() => handleOpenAssignOperator(a.machine_id)}
                               style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 4 }}
                               accessibilityLabel={`Reassign operator on ${a.machine_code}`}
                             >
@@ -1703,8 +1812,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         />
       )}
 
-      {/* Assign Client-Wide Operator Modal */}
-      {client && (
+      {/* Assign Client-Wide Operator Modal (Variable Machine mode only) */}
+      {client && activeMachineType === 'variable' && (
         <AssignClientOperatorModal
           visible={assignClientOperatorModalVisible}
           clientId={client.id}
@@ -1718,25 +1827,12 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         />
       )}
 
-      {/* Assign Operator to Client Equipment Drawer */}
-      {client && (
+      {/* Assign Operator to Client Equipment Drawer (Lazy-mounted, client-scoped equipment dropdown) */}
+      {client && hasMountedAssignOperator && (
         <AssignOperatorDrawer
           visible={assignOperatorModalVisible}
           initialMachineId={selectedMachineForAssign || machines[0]?.id}
-          machines={machines.map((m) => ({
-            id: m.id,
-            machine_id: m.machine_id,
-            model: m.model,
-            serial_number: m.serial_number,
-            client_id: client.id,
-            status: m.status,
-            health_status: m.health_status,
-            client: {
-              id: client.id,
-              company_name: client.company_name,
-              shift_type: client.shift_type === 'variable' ? 'variable' : 'fixed',
-            },
-          }))}
+          machines={clientMachinesForAssign}
           lockMachinesToProp
           onClose={() => setAssignOperatorModalVisible(false)}
           onSuccess={() => {
@@ -1744,6 +1840,36 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
             refetchAll();
             toast('success', 'Assignment Saved', 'Operator assignment roster updated successfully.');
           }}
+        />
+      )}
+
+      {/* Assign Machine to Client Modal */}
+      {client && (
+        <AssignClientMachineModal
+          visible={assignMachineModalVisible}
+          clientId={client.id}
+          clientName={client.company_name}
+          clientCode={client.client_id || client.code}
+          assignedMachineIds={machines.map((m) => m.id)}
+          onClose={() => setAssignMachineModalVisible(false)}
+          onSuccess={() => {
+            refetchAll();
+          }}
+        />
+      )}
+
+      {/* Unassign Machine Confirmation Dialog */}
+      {client && (
+        <ConfirmDialog
+          visible={Boolean(machineToUnassign)}
+          title="Unassign Machine from Client"
+          message={`Unassign ${machineToUnassign?.machine_id || 'this machine'} from ${client.company_name}? Its rental status will return to Available.`}
+          confirmText="Unassign Machine"
+          cancelText="Cancel"
+          variant="warning"
+          isLoading={isUnassigningMachineFromClient}
+          onClose={() => setMachineToUnassign(null)}
+          onConfirm={handleConfirmUnassignMachine}
         />
       )}
 
@@ -1782,20 +1908,42 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         visible={Boolean(menuMachine)}
         config={
           activeSheetMachine
-            ? buildMachineActionDrawerConfig(activeSheetMachine, {
-                hasLogsHandler: true,
-                hasDetailsHandler: true,
-              })
+            ? {
+                ...buildMachineActionDrawerConfig(activeSheetMachine, {
+                  canAssignOperator: canManageClients && !isSoftDeleted,
+                  hasAssignOperatorHandler: canManageClients && !isSoftDeleted,
+                  hasLogsHandler: true,
+                  hasDetailsHandler: true,
+                }),
+                ...(canManageClients && !isSoftDeleted
+                  ? {
+                      secondaryAction: {
+                        id: 'unassign_machine',
+                        label: 'Unassign from Client',
+                        icon: 'trash2',
+                        tone: 'warning' as const,
+                        iconVariant: 'soft' as const,
+                        haptic: 'warning' as const,
+                      },
+                    }
+                  : {}),
+              }
             : null
         }
         onClose={() => setMenuMachine(null)}
         onAction={(actionId) => {
           const m = activeSheetMachine;
           if (!m) return;
-          if (actionId === 'view_logs') {
+          if (actionId === 'assign_operator') {
+            setMenuMachine(null);
+            handleOpenAssignOperator(m.id);
+          } else if (actionId === 'view_logs') {
             router.push(`/machines?id=${m.machine_id || m.id}&tab=running_hours` as any);
           } else if (actionId === 'view_details') {
             router.push(`/machines?id=${m.machine_id || m.id}` as any);
+          } else if (actionId === 'unassign_machine') {
+            setMenuMachine(null);
+            setMachineToUnassign(m);
           }
         }}
       />

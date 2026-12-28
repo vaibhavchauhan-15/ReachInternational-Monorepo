@@ -5,19 +5,40 @@ import type {
 } from "@/lib/data/operations/today-shift-monitor";
 import type { Machine } from "@/lib/types/database";
 
-/** Client filter options derived from the already-loaded roster window (no extra query). */
-export function buildMonitorClientOptions(rows: TodayShiftMonitorRow[]): FilterDropdownOption[] {
-  const counts = new Map<string, number>();
+export interface MonitorClientOptionSource {
+  id: string;
+  company_name: string;
+  code?: string | null;
+  status?: string | null;
+}
+
+/**
+ * Client filter options backed by all active database clients and merged with
+ * any additional clients present in the loaded roster rows so clients without
+ * today's active assignments (or on other pages) are never omitted.
+ */
+export function buildMonitorClientOptions(
+  rows: TodayShiftMonitorRow[],
+  dbClients: MonitorClientOptionSource[] = []
+): FilterDropdownOption[] {
   const names = new Map<string, string>();
-  rows.forEach((row) => {
-    const key = row.client_id || (row.client_name ? `name:${row.client_name}` : "unassigned");
-    counts.set(key, (counts.get(key) || 0) + 1);
-    if (row.client_name && !names.has(key)) names.set(key, row.client_name);
+  dbClients.forEach((client) => {
+    const id = client.id?.trim();
+    const name = client.company_name?.trim();
+    if (!id || !name || client.status === "inactive") return;
+    names.set(id, name);
   });
-  const list: FilterDropdownOption[] = [{ value: "all", label: "All Clients", count: rows.length }];
+  rows.forEach((row) => {
+    const key = row.client_id || (row.client_name ? `name:${row.client_name}` : "");
+    const cleanName = row.client_name?.trim();
+    if (key && cleanName && !names.has(key)) {
+      names.set(key, cleanName);
+    }
+  });
+  const list: FilterDropdownOption[] = [{ value: "all", label: "All Clients", count: names.size }];
   Array.from(names.entries())
     .sort((a, b) => a[1].localeCompare(b[1]))
-    .forEach(([id, name]) => list.push({ value: id, label: name, count: counts.get(id) || 0 }));
+    .forEach(([id, name]) => list.push({ value: id, label: name }));
   return list;
 }
 

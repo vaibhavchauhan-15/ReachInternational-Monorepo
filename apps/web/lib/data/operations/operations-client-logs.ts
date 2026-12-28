@@ -11,6 +11,12 @@ import {
   OPERATIONS_CACHE_TTLS,
 } from "@reachinternational/utils";
 import {
+  OPERATIONS_LOGS_BATCH_SIZE,
+  resolveSiteFilterContext,
+  buildPostgrestSiteOrClause,
+  hydrateRemainingLogChunks,
+} from "./operations-log-helpers";
+import {
   getCachedOperationsClients,
   type OperationsClientFilterOption,
 } from "./operations-filters";
@@ -31,6 +37,7 @@ export interface OperationsClientLogsParams {
   page?: number;
   pageSize?: number;
   fetchLogs?: boolean;
+  fetchAll?: boolean;
 }
 
 export interface OperationsClientLogsResult {
@@ -114,10 +121,12 @@ function formatClientCanonicalAddress(c?: any): string {
 export const getOperationsClientLogsData = cache(
   async (params: OperationsClientLogsParams = {}): Promise<OperationsClientLogsResult> => {
     const page = Math.max(1, Number(params.page) || 1);
-    const pageSize = Math.max(1, Number(params.pageSize) || 500);
+    const pageSize = Math.max(1, Math.min(OPERATIONS_LOGS_BATCH_SIZE, Number(params.pageSize) || OPERATIONS_LOGS_BATCH_SIZE));
+    const chunkSize = pageSize;
     const fromIndex = (page - 1) * pageSize;
-    const toIndex = fromIndex + pageSize - 1;
+    const toIndex = fromIndex + chunkSize - 1;
     const sort = params.sort || "date-desc";
+    const fetchAll = params.fetchAll !== false && page === 1;
 
     const supabase = createSupabaseAdminClient();
 
@@ -177,6 +186,16 @@ export const getOperationsClientLogsData = cache(
 
     const shouldFetchLogs = params.fetchLogs !== false;
 
+    const siteFilterContext =
+      effectiveSite && effectiveSite !== "all"
+        ? await resolveSiteFilterContext(
+            supabase,
+            effectiveSite,
+            activeClientId,
+            activeClient?.street
+          )
+        : null;
+
     // 3. Serialized deterministic cache key for query caching
     const serializedKey = serializeClientLogsFilter({
       clientId: activeClientId,
@@ -191,6 +210,99 @@ export const getOperationsClientLogsData = cache(
       pageSize,
     });
 
+    const buildFilteredLogsQuery = async (chunkFrom: number, chunkTo: number) => {
+      let query = supabase
+        .from("machine_hour_logs")
+        .select(CLIENT_LOG_EXACT_PROJECTION, { count: "exact" })
+        .eq("client_id", activeClientId);
+
+      if (params.machineId && params.machineId !== "all") {
+        query = query.eq("machine_id", params.machineId);
+      }
+
+      if (siteFilterContext) {
+        if (siteFilterContext.isUuid) {
+          const siteOrClause = buildPostgrestSiteOrClause(siteFilterContext);
+          if (siteOrClause) {
+            query = query.or(siteOrClause);
+          }
+        } else {
+          const siteCandidates = resolveSiteMatchCandidates(
+            siteFilterContext.raw,
+            activeClient?.street
+          );
+          if (siteCandidates.length === 1) {
+            query = query.eq("location", siteCandidates[0]);
+          } else if (siteCandidates.length > 1) {
+            query = query.in("location", siteCandidates);
+          }
+        }
+      }
+
+      // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
+      if (startDate) query = query.gte("log_date", startDate);
+      if (endDate) {
+        if (endOperator === "lt") {
+          query = query.lt("log_date", endDate);
+        } else {
+          query = query.lte("log_date", endDate);
+        }
+      }
+
+      // Server search across location, remarks, operator name, machine code/model/serial, and shift
+      if (params.search) {
+        const searchOrClause = await resolveOperationsSearchClause(params.search, "client", {
+          limit: 500,
+        });
+        if (searchOrClause) {
+          query = query.or(searchOrClause);
+        }
+      }
+
+      // Server-side sorting
+      switch (sort) {
+        case "date-asc":
+          query = query
+            .order("log_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
+          break;
+        case "hours-desc":
+          query = query
+            .order("running_hours", { ascending: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "hours-asc":
+          query = query
+            .order("running_hours", { ascending: true })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-desc":
+          query = query
+            .order("end_meter", { ascending: false, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-asc":
+          query = query
+            .order("end_meter", { ascending: true, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "date-desc":
+        default:
+          query = query
+            .order("log_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+      }
+
+      return query.range(chunkFrom, chunkTo);
+    };
+
     const fetchCachedData = unstable_cache(
       async () => {
         const clientMachinesPromise = supabase
@@ -198,6 +310,15 @@ export const getOperationsClientLogsData = cache(
           .select("id, machine_id, model, serial_number, status, manufacturer, client_id, hour_meter")
           .eq("client_id", activeClientId)
           .order("machine_id");
+
+        // Include historical machines that logged hours for this client even if reassigned later
+        const historicalMachineIdsPromise = supabase
+          .from("machine_hour_logs")
+          .select("machine_id")
+          .eq("client_id", activeClientId)
+          .not("machine_id", "is", null)
+          .order("log_date", { ascending: false })
+          .limit(2000);
 
         const clientLocationsPromise = supabase
           .from("machine_hour_logs")
@@ -230,96 +351,16 @@ export const getOperationsClientLogsData = cache(
         };
 
         if (shouldFetchLogs) {
-          let query = supabase
-            .from("machine_hour_logs")
-            .select(CLIENT_LOG_EXACT_PROJECTION, { count: "exact" })
-            .eq("client_id", activeClientId);
+          const query = await buildFilteredLogsQuery(fromIndex, toIndex);
 
-          if (params.machineId && params.machineId !== "all") {
-            query = query.eq("machine_id", params.machineId);
-          }
-
-          if (effectiveSite && effectiveSite !== "all") {
-            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveSite);
-            if (isUuid) {
-              query = query.eq("site_id", effectiveSite);
-            } else {
-              const siteCandidates = resolveSiteMatchCandidates(effectiveSite, activeClient?.street);
-              if (siteCandidates.length === 1) {
-                query = query.eq("location", siteCandidates[0]);
-              } else if (siteCandidates.length > 1) {
-                query = query.in("location", siteCandidates);
-              }
-            }
-          }
-
-          // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
-          if (startDate) query = query.gte("log_date", startDate);
-          if (endDate) {
-            if (endOperator === "lt") {
-              query = query.lt("log_date", endDate);
-            } else {
-              query = query.lte("log_date", endDate);
-            }
-          }
-
-          // Server search across location, remarks, operator name, machine code/model/serial, and shift
-          if (params.search) {
-            const searchOrClause = await resolveOperationsSearchClause(params.search, "client", { limit: 100 });
-            if (searchOrClause) {
-              query = query.or(searchOrClause);
-            }
-          }
-
-          // Server-side sorting
-          switch (sort) {
-            case "date-asc":
-              query = query
-                .order("log_date", { ascending: true })
-                .order("created_at", { ascending: true })
-                .order("id", { ascending: true });
-              break;
-            case "hours-desc":
-              query = query
-                .order("running_hours", { ascending: false })
-                .order("log_date", { ascending: false })
-                .order("id", { ascending: false });
-              break;
-            case "hours-asc":
-              query = query
-                .order("running_hours", { ascending: true })
-                .order("log_date", { ascending: false })
-                .order("id", { ascending: false });
-              break;
-            case "meter-desc":
-              query = query
-                .order("end_meter", { ascending: false, nullsFirst: false })
-                .order("log_date", { ascending: false })
-                .order("id", { ascending: false });
-              break;
-            case "meter-asc":
-              query = query
-                .order("end_meter", { ascending: true, nullsFirst: false })
-                .order("log_date", { ascending: false })
-                .order("id", { ascending: false });
-              break;
-            case "date-desc":
-            default:
-              query = query
-                .order("log_date", { ascending: false })
-                .order("created_at", { ascending: false })
-                .order("id", { ascending: false });
-              break;
-          }
-
-          query = query.range(fromIndex, toIndex);
-
-          const [clientMachinesRes, clientLocationsRes, summaryRes, logsRes] = await Promise.all([
-            clientMachinesPromise,
-            clientLocationsPromise,
-            rpcPromise,
-            query,
-          ]);
+          const [clientMachinesRes, historicalMachinesRes, clientLocationsRes, summaryRes, logsRes] =
+            await Promise.all([
+              clientMachinesPromise,
+              historicalMachineIdsPromise,
+              clientLocationsPromise,
+              rpcPromise,
+              query,
+            ]);
 
           if (logsRes.error) {
             console.error("[getOperationsClientLogsData] Logs query error:", logsRes.error.message || logsRes.error);
@@ -339,6 +380,25 @@ export const getOperationsClientLogsData = cache(
           }
 
           clientMachinesRaw = clientMachinesRes.data || [];
+          const knownIds = new Set(clientMachinesRaw.map((m: any) => m.id));
+          const missingMachineIds = Array.from(
+            new Set([
+              ...(historicalMachinesRes.data || []).map((r: any) => r.machine_id),
+              ...(logsRes.data || []).map((r: any) => r.machine_id),
+            ])
+          ).filter((id): id is string => Boolean(id) && !knownIds.has(id));
+
+          if (missingMachineIds.length > 0) {
+            const { data: extraMachines } = await supabase
+              .from("machines")
+              .select("id, machine_id, model, serial_number, status, manufacturer, client_id, hour_meter")
+              .in("id", missingMachineIds)
+              .order("machine_id");
+            if (extraMachines && extraMachines.length > 0) {
+              clientMachinesRaw = [...clientMachinesRaw, ...extraMachines];
+            }
+          }
+
           clientLocationsRaw = clientLocationsRes.data || [];
           rawLogs = logsRes.data || [];
           totalCount = logsRes.count ?? (logsRes.data?.length || 0);
@@ -356,12 +416,14 @@ export const getOperationsClientLogsData = cache(
             summary.totalWorkingHours = rawLogs.reduce((acc, l) => acc + (Number(l.normal_working_hours) || 8), 0);
           }
         } else {
-          // Summary-only mode: ZERO machine_hour_logs table scans, ZERO user joins
-          const [clientMachinesRes, clientLocationsRes, summaryRes] = await Promise.all([
-            clientMachinesPromise,
-            clientLocationsPromise,
-            rpcPromise,
-          ]);
+          // Summary-only mode: ZERO machine_hour_logs full scans, ZERO user joins
+          const [clientMachinesRes, historicalMachinesRes, clientLocationsRes, summaryRes] =
+            await Promise.all([
+              clientMachinesPromise,
+              historicalMachineIdsPromise,
+              clientLocationsPromise,
+              rpcPromise,
+            ]);
 
           if (clientMachinesRes.error) {
             console.error("[getOperationsClientLogsData] Client machines error:", clientMachinesRes.error.message || clientMachinesRes.error);
@@ -377,6 +439,22 @@ export const getOperationsClientLogsData = cache(
           }
 
           clientMachinesRaw = clientMachinesRes.data || [];
+          const knownIds = new Set(clientMachinesRaw.map((m: any) => m.id));
+          const missingMachineIds = Array.from(
+            new Set((historicalMachinesRes.data || []).map((r: any) => r.machine_id))
+          ).filter((id): id is string => Boolean(id) && !knownIds.has(id));
+
+          if (missingMachineIds.length > 0) {
+            const { data: extraMachines } = await supabase
+              .from("machines")
+              .select("id, machine_id, model, serial_number, status, manufacturer, client_id, hour_meter")
+              .in("id", missingMachineIds)
+              .order("machine_id");
+            if (extraMachines && extraMachines.length > 0) {
+              clientMachinesRaw = [...clientMachinesRaw, ...extraMachines];
+            }
+          }
+
           clientLocationsRaw = clientLocationsRes.data || [];
           rawLogs = [];
 
@@ -401,7 +479,7 @@ export const getOperationsClientLogsData = cache(
           summary,
         };
       },
-      [`operations-client-logs-p6-${serializedKey}:fetch_${shouldFetchLogs ? "1" : "0"}`],
+      [`operations-client-logs-p7-${serializedKey}:fetch_${shouldFetchLogs ? "1" : "0"}`],
       {
         tags: [
           TAGS.operationsLogs,
@@ -412,10 +490,57 @@ export const getOperationsClientLogsData = cache(
       }
     );
 
-    const { clientMachinesRaw, clientLocationsRaw, rawLogs, totalCount, summary } = await fetchCachedData();
+    const { clientMachinesRaw, clientLocationsRaw, rawLogs: firstChunkLogs, totalCount, summary } =
+      await fetchCachedData();
+
+    const rawLogs = shouldFetchLogs
+      ? await hydrateRemainingLogChunks({
+          firstChunkRows: firstChunkLogs,
+          totalCount,
+          page,
+          pageSize,
+          fetchAll,
+          fetchChunk: async (chunkFrom, chunkTo, chunkIdx) => {
+            const fetchExtraChunk = unstable_cache(
+              async () => {
+                const q = await buildFilteredLogsQuery(chunkFrom, chunkTo);
+                const res = await q;
+                if (res.error) throw new Error(res.error.message);
+                return res.data || [];
+              },
+              [`operations-client-logs-p7-${serializedKey}:chunk_${chunkIdx}`],
+              {
+                tags: [
+                  TAGS.operationsLogs,
+                  TAGS.operations,
+                  TAGS.clientOperations(activeClientId),
+                ],
+                revalidate: OPERATIONS_CACHE_TTLS.clientLogs,
+              }
+            );
+            return fetchExtraChunk();
+          },
+        })
+      : firstChunkLogs;
+
+    // Ensure any machine appearing in extra fetched chunks is also represented in clientMachines
+    let finalMachinesRaw = clientMachinesRaw;
+    const knownMachineIdSet = new Set(finalMachinesRaw.map((m: any) => m.id));
+    const missingFromChunks = Array.from(
+      new Set(rawLogs.map((r: any) => r.machine_id))
+    ).filter((id): id is string => Boolean(id) && !knownMachineIdSet.has(id));
+    if (missingFromChunks.length > 0) {
+      for (const id of missingFromChunks) {
+        const sample = rawLogs.find((r: any) => r.machine_id === id);
+        if (sample?.machine) {
+          finalMachinesRaw = [...finalMachinesRaw, { ...sample.machine, client_id: activeClientId }];
+          knownMachineIdSet.add(id);
+        }
+      }
+    }
 
     // Format client machines
-    const clientMachines = clientMachinesRaw.map((m: any) => ({
+    const clientMachines = finalMachinesRaw.map((m: any) => ({
       ...m,
       machine_code: m.machine_id,
       machine_name: m.model ? `${m.machine_id} (${m.model})` : m.machine_id,

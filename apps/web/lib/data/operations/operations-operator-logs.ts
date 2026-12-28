@@ -14,6 +14,10 @@ import {
   type OperationsOperatorFilterOption,
 } from "./operations-filters";
 import { resolveOperationsSearchClause } from "./operations-search";
+import {
+  OPERATIONS_LOGS_BATCH_SIZE,
+  hydrateRemainingLogChunks,
+} from "./operations-log-helpers";
 
 export interface OperationsOperatorLogsParams {
   operatorId?: string;
@@ -26,6 +30,7 @@ export interface OperationsOperatorLogsParams {
   sort?: "date-desc" | "date-asc" | "hours-desc" | "hours-asc" | "meter-desc" | "meter-asc" | string;
   page?: number;
   pageSize?: number;
+  fetchAll?: boolean;
 }
 
 export interface OperationsOperatorLogsResult {
@@ -56,6 +61,7 @@ const OPERATOR_LOG_EXACT_PROJECTION = `
   machine_id,
   operator_id,
   client_id,
+  site_id,
   log_date,
   start_meter,
   end_meter,
@@ -100,10 +106,11 @@ const OPERATOR_LOG_EXACT_PROJECTION = `
 export const getOperationsOperatorLogsData = cache(
   async (params: OperationsOperatorLogsParams = {}): Promise<OperationsOperatorLogsResult> => {
     const page = Math.max(1, Number(params.page) || 1);
-    const pageSize = Math.max(1, Number(params.pageSize) || 500);
+    const pageSize = Math.max(1, Math.min(OPERATIONS_LOGS_BATCH_SIZE, Number(params.pageSize) || OPERATIONS_LOGS_BATCH_SIZE));
     const fromIndex = (page - 1) * pageSize;
     const toIndex = fromIndex + pageSize - 1;
     const sort = params.sort || "date-desc";
+    const fetchAll = params.fetchAll !== false && page === 1;
 
     const supabase = createSupabaseAdminClient();
 
@@ -170,6 +177,73 @@ export const getOperationsOperatorLogsData = cache(
       pageSize,
     });
 
+    const buildFilteredOperatorLogsQuery = async (chunkFrom: number, chunkTo: number) => {
+      let query = supabase
+        .from("machine_hour_logs")
+        .select(OPERATOR_LOG_EXACT_PROJECTION, { count: "exact" })
+        .eq("operator_id", activeOperatorId);
+
+      // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
+      if (startDate) query = query.gte("log_date", startDate);
+      if (endDate) {
+        if (endOperator === "lt") {
+          query = query.lt("log_date", endDate);
+        } else {
+          query = query.lte("log_date", endDate);
+        }
+      }
+
+      // Server search across location, remarks, machine code/model/serial, client name, and shift
+      if (params.search) {
+        const searchOrClause = await resolveOperationsSearchClause(params.search, "operator", { limit: 500 });
+        if (searchOrClause) {
+          query = query.or(searchOrClause);
+        }
+      }
+
+      switch (sort) {
+        case "date-asc":
+          query = query
+            .order("log_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
+          break;
+        case "hours-desc":
+          query = query
+            .order("running_hours", { ascending: false, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "hours-asc":
+          query = query
+            .order("running_hours", { ascending: true, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-desc":
+          query = query
+            .order("end_meter", { ascending: false, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-asc":
+          query = query
+            .order("end_meter", { ascending: true, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "date-desc":
+        default:
+          query = query
+            .order("log_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+      }
+
+      return query.range(chunkFrom, chunkTo);
+    };
+
     const fetchCachedData = unstable_cache(
       async () => {
         // Run Summary RPC and Paginated Log Query concurrently
@@ -182,70 +256,7 @@ export const getOperationsOperatorLogsData = cache(
           p_end_date: endDateInclusive || endDate,
         });
 
-        let query = supabase
-          .from("machine_hour_logs")
-          .select(OPERATOR_LOG_EXACT_PROJECTION, { count: "exact" })
-          .eq("operator_id", activeOperatorId);
-
-        // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
-        if (startDate) query = query.gte("log_date", startDate);
-        if (endDate) {
-          if (endOperator === "lt") {
-            query = query.lt("log_date", endDate);
-          } else {
-            query = query.lte("log_date", endDate);
-          }
-        }
-
-        // Server search across location, remarks, machine code/model/serial, client name, and shift
-        if (params.search) {
-          const searchOrClause = await resolveOperationsSearchClause(params.search, "operator", { limit: 100 });
-          if (searchOrClause) {
-            query = query.or(searchOrClause);
-          }
-        }
-
-        switch (sort) {
-          case "date-asc":
-            query = query
-              .order("log_date", { ascending: true })
-              .order("created_at", { ascending: true })
-              .order("id", { ascending: true });
-            break;
-          case "hours-desc":
-            query = query
-              .order("running_hours", { ascending: false, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "hours-asc":
-            query = query
-              .order("running_hours", { ascending: true, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "meter-desc":
-            query = query
-              .order("end_meter", { ascending: false, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "meter-asc":
-            query = query
-              .order("end_meter", { ascending: true, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "date-desc":
-          default:
-            query = query
-              .order("log_date", { ascending: false })
-              .order("created_at", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-        }
-
-        query = query.range(fromIndex, toIndex);
+        const query = await buildFilteredOperatorLogsQuery(fromIndex, toIndex);
 
         const [summaryRes, logsRes] = await Promise.all([rpcPromise, query]);
 
@@ -285,7 +296,7 @@ export const getOperationsOperatorLogsData = cache(
           summary,
         };
       },
-      [`operations-operator-logs-p6-${serializedKey}`],
+      [`operations-operator-logs-p7-${serializedKey}`],
       {
         tags: [
           TAGS.operationsLogs,
@@ -296,7 +307,34 @@ export const getOperationsOperatorLogsData = cache(
       }
     );
 
-    const { rawLogs, totalCount, summary } = await fetchCachedData();
+    const { rawLogs: firstChunkLogs, totalCount, summary } = await fetchCachedData();
+    const rawLogs = await hydrateRemainingLogChunks({
+      firstChunkRows: firstChunkLogs,
+      totalCount,
+      page,
+      pageSize,
+      fetchAll,
+      fetchChunk: async (chunkFrom, chunkTo, chunkIdx) => {
+        const fetchExtraChunk = unstable_cache(
+          async () => {
+            const q = await buildFilteredOperatorLogsQuery(chunkFrom, chunkTo);
+            const res = await q;
+            if (res.error) throw new Error(res.error.message);
+            return res.data || [];
+          },
+          [`operations-operator-logs-p7-${serializedKey}:chunk_${chunkIdx}`],
+          {
+            tags: [
+              TAGS.operationsLogs,
+              TAGS.operations,
+              TAGS.operatorOperations(activeOperatorId),
+            ],
+            revalidate: OPERATIONS_CACHE_TTLS.operatorLogs,
+          }
+        );
+        return fetchExtraChunk();
+      },
+    });
 
     // Hydrate activeOperator and format machine/client links in-memory
     const opName = activeOperator?.full_name || (activeOperator as any)?.name || "Operator";

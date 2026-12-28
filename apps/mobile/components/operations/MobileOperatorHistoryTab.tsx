@@ -976,6 +976,8 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           totalOtHours={summaryMetrics.totalOtHours}
           totalBreakdowns={summaryMetrics.totalBreakdowns}
           supervisorName={user?.full_name || 'Operator'}
+          selectedOperatorPhone={user?.phone || null}
+          exportedByName={user?.full_name || 'Operator'}
           logs={filteredLogs}
           fetchParams={{
             viewMode: 'operator',

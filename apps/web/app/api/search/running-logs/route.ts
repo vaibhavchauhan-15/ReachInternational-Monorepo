@@ -21,8 +21,8 @@ export async function GET(request: NextRequest) {
       const search = sanitizeSearchInput(sp.get("search") || sp.get("q") || "");
       const page = Math.max(1, Number.parseInt(sp.get("page") || "1", 10) || 1);
       const pageSize = Math.min(
-        100,
-        Math.max(1, Number.parseInt(sp.get("pageSize") || "25", 10) || 25)
+        1000,
+        Math.max(1, Number.parseInt(sp.get("pageSize") || "1000", 10) || 1000)
       );
       const month = sp.get("month") || undefined;
       const customStart = sp.get("start") || undefined;

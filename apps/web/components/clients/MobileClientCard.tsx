@@ -5,7 +5,7 @@ import {
   AnimatedCopy,
   AnimatedCheck,
 } from "@/components/ui/animated-icons";
-import { Phone, Edit2, Trash2, RotateCcw, MapPin } from "lucide-react";
+import { Phone, Edit2, Trash2, RotateCcw, MapPin, Truck } from "lucide-react";
 import { motion } from "framer-motion";
 import { Badge, useToast } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
@@ -20,6 +20,7 @@ interface MobileClientCardProps {
   onDeleteClient: (client: CRMClient) => void;
   onRestoreClient?: (client: CRMClient) => void;
   onAddSiteClient?: (client: CRMClient) => void;
+  onAssignMachineClient?: (client: CRMClient) => void;
 }
 
 export const MobileClientCard = memo(function MobileClientCard({
@@ -31,6 +32,7 @@ export const MobileClientCard = memo(function MobileClientCard({
   onDeleteClient,
   onRestoreClient,
   onAddSiteClient,
+  onAssignMachineClient,
 }: MobileClientCardProps) {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
@@ -200,7 +202,7 @@ export const MobileClientCard = memo(function MobileClientCard({
       {/* Action Footer */}
       {canManageClients && (
         <div
-          className="flex items-center gap-2 pt-1 border-t border-[var(--color-hairline)]"
+          className="flex items-center flex-wrap gap-2 pt-1 border-t border-[var(--color-hairline)]"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -209,12 +211,27 @@ export const MobileClientCard = memo(function MobileClientCard({
               e.stopPropagation();
               onEditClient(client);
             }}
-            className="h-8 px-3 rounded-md text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            className="h-9 sm:h-8 px-3 rounded-md text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
             title="Edit Client Information"
           >
             <Edit2 size={13} className="text-sky-600 dark:text-sky-400 shrink-0" />
             <span>Edit</span>
           </button>
+
+          {!isSoftDeleted && onAssignMachineClient && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAssignMachineClient(client);
+              }}
+              className="h-9 sm:h-8 px-2.5 rounded-md text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="Assign Machine to Client"
+            >
+              <Truck size={13} className="text-sky-600 dark:text-sky-400 shrink-0" />
+              <span>Assign Machine</span>
+            </button>
+          )}
 
           {!isSoftDeleted && onAddSiteClient && (
             <button
@@ -223,7 +240,7 @@ export const MobileClientCard = memo(function MobileClientCard({
                 e.stopPropagation();
                 onAddSiteClient(client);
               }}
-              className="h-8 px-2.5 rounded-md text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="h-9 sm:h-8 px-2.5 rounded-md text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
               title="Add Site Location"
             >
               <MapPin size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -241,7 +258,7 @@ export const MobileClientCard = memo(function MobileClientCard({
                 onDeleteClient(client);
               }
             }}
-            className="h-8 w-8 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-700 border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center justify-center cursor-pointer shadow-2xs"
+            className="h-9 w-9 sm:h-8 sm:w-8 ml-auto rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-700 border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] active:scale-95 transition-all text-xs font-semibold flex items-center justify-center cursor-pointer shadow-2xs"
             title={isSoftDeleted ? "Restore Client" : "Delete Client"}
             aria-label={isSoftDeleted ? "Restore Client" : "Delete Client"}
           >

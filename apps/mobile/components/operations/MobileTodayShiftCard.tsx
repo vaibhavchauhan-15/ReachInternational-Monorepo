@@ -338,7 +338,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
                   : `Shift ${row.shift_code.trim()}`}
             </Text>
             {row.shift_start || row.shift_end ? (
-              <Text variant="micro" style={[styles.tabularNums, { color: colors.mute }]}>
+              <Text variant="micro" numberOfLines={1} style={[styles.tabularNums, { color: colors.mute }]}>
                 {' '}({formatTime(row.shift_start)} – {formatTime(row.shift_end)})
               </Text>
             ) : null}

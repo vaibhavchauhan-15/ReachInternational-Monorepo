@@ -16,12 +16,14 @@ import {
   buildOperationsExportFileName,
   buildOperationsExportQueryString,
   formatOperationsExportSuccessToast,
+  getOperationsExportModalTitle,
   normalizeOptionalExportId,
   normalizeOptionalExportText,
   serializeOperationsExportCsvHeader,
   serializeOperationsExportCsvRows,
   OPERATIONS_EXPORT_COPY,
   OPERATIONS_EXPORT_MAX_ROWS,
+  OPERATIONS_EXPORT_PREVIEW_ROWS,
   OPERATIONS_EXPORT_ROW_COUNT_HEADER,
   type OperationsExportRow,
 } from "@reachinternational/utils";
@@ -100,10 +102,33 @@ export interface PrintableSupervisorLogsModalProps {
   selectedEntityName?: string;
   selectedClientId?: string;
   selectedClientName?: string;
+  selectedClientRecord?: {
+    id?: string;
+    company_name?: string | null;
+    client_name?: string | null;
+    city?: string | null;
+    state?: string | null;
+  } | null;
   selectedMachineId?: string;
   selectedOperatorId?: string;
+  selectedOperatorRecord?: {
+    id?: string;
+    full_name?: string | null;
+    phone?: string | null;
+  } | null;
   selectedMonthValue: string;
   selectedSite?: string;
+  selectedSiteRecord?: {
+    id: string;
+    client_id?: string | null;
+    site_name?: string | null;
+    street?: string | null;
+    city?: string | null;
+    district?: string | null;
+    state?: string | null;
+    state_name?: string | null;
+    is_default?: boolean | null;
+  } | null;
   selectedClientMachineId?: string;
   machines?: PrintableMachineInfo[];
   clientSites?: string[];
@@ -252,10 +277,13 @@ export function PrintableSupervisorLogsModal({
   selectedEntityName,
   selectedClientId,
   selectedClientName,
+  selectedClientRecord = null,
   selectedMachineId,
   selectedOperatorId,
+  selectedOperatorRecord = null,
   selectedMonthValue,
   selectedSite = "all",
+  selectedSiteRecord = null,
   selectedClientMachineId = "all",
   machines = [],
   customStartDate,
@@ -298,6 +326,11 @@ export function PrintableSupervisorLogsModal({
   const [isStreamingCsv, setIsStreamingCsv] = useState(false);
   const [streamedRowsCount, setStreamedRowsCount] = useState(0);
   const csvAbortRef = useRef<AbortController | null>(null);
+  const [supervisorLookup, setSupervisorLookup] = useState<{
+    query: string;
+    names: string[];
+    byClient: Record<string, string[]>;
+  }>({ query: "", names: [], byClient: {} });
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setMounted(true));
@@ -412,14 +445,20 @@ export function PrintableSupervisorLogsModal({
     return () => controller.abort();
   }, [open, isPreloadedMode, exportQueryString]);
 
-  // Bounded preview fetch ONLY for callers without preloaded logs.
+  const needsRemoteUpgrade =
+    isPreloadedMode &&
+    totalLogsCount !== undefined &&
+    preloadedLogs.length < totalLogsCount &&
+    preloadedLogs.length < OPERATIONS_EXPORT_PREVIEW_ROWS;
+
+  // Bounded preview fetch for remote callers OR when preloaded parent only holds a partial page.
   useEffect(() => {
     if (!open) {
       csvAbortRef.current?.abort();
       csvAbortRef.current = null;
       return;
     }
-    if (isPreloadedMode) return;
+    if (isPreloadedMode && !needsRemoteUpgrade) return;
 
     let isCancelled = false;
 
@@ -453,18 +492,20 @@ export function PrintableSupervisorLogsModal({
     return () => {
       isCancelled = true;
     };
-  }, [open, isPreloadedMode, exportParams]);
+  }, [open, isPreloadedMode, needsRemoteUpgrade, exportParams]);
 
-  // Resolve active dataset & metrics directly from preloaded logs when available.
+  // Resolve active dataset & metrics directly from preloaded logs when complete,
+  // or seamlessly upgraded remote rows when parent had a truncated subset.
+  const useRemoteFetched = !isPreloadedMode || (needsRemoteUpgrade && fetchedLogs.length > 0);
   const activeLogs = useMemo(
-    () => (isPreloadedMode ? preloadedLogs : fetchedLogs),
-    [isPreloadedMode, preloadedLogs, fetchedLogs]
+    () => (useRemoteFetched ? fetchedLogs : preloadedLogs),
+    [useRemoteFetched, fetchedLogs, preloadedLogs]
   );
 
-  const isLoadingLogs = isPreloadedMode ? false : isLoadingRemote;
+  const isLoadingLogs = useRemoteFetched ? isLoadingRemote : needsRemoteUpgrade && isLoadingRemote;
 
   const computedPreloadedSummary = useMemo(() => {
-    if (!isPreloadedMode) return null;
+    if (!isPreloadedMode || useRemoteFetched) return null;
     if (preloadedSummary) {
       return {
         totalRunningHours:
@@ -482,6 +523,111 @@ export function PrintableSupervisorLogsModal({
     ? computedPreloadedSummary
     : fetchedMetrics;
 
+  // Lazy zero-PII lookup for the assigned supervisor(s) of the active client/machines
+  // (never falls back to the exporting admin user's name on client reports).
+  const supervisorLookupQuery = useMemo(() => {
+    if (!open || user.role === "operator") return "";
+
+    if (viewMode === "client" && normalizedClientId) {
+      const params = new URLSearchParams();
+      params.set("clientIds", normalizedClientId);
+      // Only include machines currently belonging to THIS client so historical logs
+      // from a machine now assigned elsewhere cannot leak another client's supervisor.
+      const ownClientMachineIds = machines
+        .filter((m) => m.client_id === normalizedClientId && m.id && /^[0-9a-f-]{36}$/i.test(m.id))
+        .map((m) => m.id as string)
+        .sort()
+        .slice(0, 100);
+      if (ownClientMachineIds.length > 0) {
+        params.set("machineIds", ownClientMachineIds.join(","));
+      }
+      return params.toString();
+    }
+
+    if (viewMode === "machine" && normalizedMachineId) {
+      const params = new URLSearchParams();
+      params.set("machineIds", normalizedMachineId);
+      return params.toString();
+    }
+
+    if (viewMode === "operator") {
+      const logClientIds = new Set<string>();
+      for (const log of activeLogs) {
+        if (log.client_id && /^[0-9a-f-]{36}$/i.test(log.client_id)) {
+          logClientIds.add(log.client_id);
+        }
+      }
+      if (logClientIds.size === 1) {
+        const params = new URLSearchParams();
+        params.set("clientIds", Array.from(logClientIds)[0]);
+        return params.toString();
+      }
+    }
+
+    return "";
+  }, [
+    open,
+    user.role,
+    viewMode,
+    normalizedClientId,
+    normalizedMachineId,
+    machines,
+    activeLogs,
+  ]);
+
+  const assignedSupervisorNames = useMemo(() => {
+    if (!supervisorLookupQuery || supervisorLookup.query !== supervisorLookupQuery) {
+      return undefined;
+    }
+    if (viewMode === "client" && normalizedClientId) {
+      const clientNames = supervisorLookup.byClient[normalizedClientId];
+      if (Array.isArray(clientNames) && clientNames.length > 0) {
+        return clientNames;
+      }
+    }
+    return supervisorLookup.names;
+  }, [supervisorLookupQuery, supervisorLookup, viewMode, normalizedClientId]);
+  const isLoadingSupervisors =
+    Boolean(supervisorLookupQuery) &&
+    supervisorLookup.query !== supervisorLookupQuery;
+
+  useEffect(() => {
+    if (!supervisorLookupQuery) return;
+    const controller = new AbortController();
+
+    fetch(`/api/operations/monitor/supervisors?${supervisorLookupQuery}`, {
+      signal: controller.signal,
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Supervisor lookup failed (${res.status})`);
+        return (await res.json()) as {
+          supervisorNames?: string[];
+          supervisorsByClient?: Record<string, string[]>;
+        };
+      })
+      .then((json) => {
+        if (controller.signal.aborted) return;
+        setSupervisorLookup({
+          query: supervisorLookupQuery,
+          names: Array.isArray(json.supervisorNames) ? json.supervisorNames : [],
+          byClient:
+            json.supervisorsByClient && typeof json.supervisorsByClient === "object"
+              ? json.supervisorsByClient
+              : {},
+        });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("[PrintableSupervisorLogsModal] Supervisor lookup error:", err);
+        setSupervisorLookup({ query: supervisorLookupQuery, names: [], byClient: {} });
+      });
+
+    return () => controller.abort();
+  }, [supervisorLookupQuery]);
+
   const matchingCount = isPreloadedMode
     ? totalLogsCount !== undefined
       ? totalLogsCount
@@ -491,9 +637,7 @@ export function PrintableSupervisorLogsModal({
   const effectiveCountError = isPreloadedMode ? null : countError;
 
   const countsExceedMaximum =
-    !isPreloadedMode &&
-    matchingCount !== null &&
-    matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
+    matchingCount !== null && matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
   const previewTruncated =
     matchingCount !== null && activeLogs.length < matchingCount;
 
@@ -506,8 +650,9 @@ export function PrintableSupervisorLogsModal({
   const handleExportCsv = useCallback(async () => {
     if (isLoadingLogs || countsExceedMaximum || isStreamingCsv) return;
 
-    // Preloaded mode: export strictly the already-loaded rows in-memory (zero network reload).
-    if (isPreloadedMode) {
+    // Preloaded mode: export strictly in-memory ONLY when 100% of matching logs are loaded.
+    // Whenever previewTruncated is true, stream full rows from /api/operations/export so zero data is missed.
+    if (isPreloadedMode && !previewTruncated) {
       if (activeLogs.length === 0) return;
       try {
         const csvRows = toCsvExportRows(activeLogs, {
@@ -671,6 +816,7 @@ export function PrintableSupervisorLogsModal({
     countsExceedMaximum,
     isStreamingCsv,
     isPreloadedMode,
+    previewTruncated,
     activeLogs,
     viewMode,
     selectedEntityName,
@@ -795,6 +941,7 @@ export function PrintableSupervisorLogsModal({
       selectedMonthValue: activeMonth,
       supervisorName: user.full_name,
       selectedSite: activeSite ?? "all",
+      selectedSiteRecord,
       selectedClientMachineId: activeMachineId ?? "all",
       machines,
       customStartDate: activeMonth === "custom" ? customStartDate : undefined,
@@ -811,6 +958,7 @@ export function PrintableSupervisorLogsModal({
       selectedEntityName,
       selectedClientId,
       selectedClientName,
+      selectedClientRecord,
       selectedMonth: activeMonth,
       customStartDate: activeMonth === "custom" ? customStartDate : undefined,
       customEndDate: activeMonth === "custom" ? customEndDate : undefined,
@@ -819,6 +967,10 @@ export function PrintableSupervisorLogsModal({
       totalBreakdowns,
       totalWorkingHours,
       selectedSite: activeSite ?? "all",
+      selectedSiteRecord,
+      selectedOperatorRecord,
+      assignedSupervisorNames,
+      isLoadingSupervisors,
       selectedClientMachineId: activeMachineId ?? "all",
       condition: activeCondition,
       search,
@@ -833,6 +985,7 @@ export function PrintableSupervisorLogsModal({
       selectedEntityName,
       selectedClientId,
       selectedClientName,
+      selectedClientRecord,
       activeMonth,
       customStartDate,
       customEndDate,
@@ -841,6 +994,10 @@ export function PrintableSupervisorLogsModal({
       totalBreakdowns,
       totalWorkingHours,
       activeSite,
+      selectedSiteRecord,
+      selectedOperatorRecord,
+      assignedSupervisorNames,
+      isLoadingSupervisors,
       activeMachineId,
       activeCondition,
       search,
@@ -873,13 +1030,7 @@ export function PrintableSupervisorLogsModal({
         title={
           <div className="flex items-center justify-between w-full pr-6">
             <span className="text-base font-extrabold text-[var(--color-ink)]">
-              {viewMode === "operator"
-                ? "Operator Daily Machine Logs PDF Report"
-                : viewMode === "client"
-                ? "Site Machine Running Hours PDF Report"
-                : viewMode === "machine"
-                ? "Machine Running Hours PDF Report"
-                : OPERATIONS_EXPORT_COPY.modalTitle}
+              {getOperationsExportModalTitle(viewMode)}
             </span>
           </div>
         }

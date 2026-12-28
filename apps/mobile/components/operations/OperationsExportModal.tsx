@@ -23,12 +23,18 @@ import {
   buildOperationsExportFilterBadges,
   buildOperationsExportQueryString,
   calculateA4PrintLayout,
+  compareLogsByShiftOrder,
+  buildDailyShiftOperators,
+  getOperationShiftOrderWeight,
+  formatAssignedSupervisorDisplay,
   formatBreakdownCellModel,
   formatOperationsExportCountLabel,
   formatOperationsExportPreviewNotice,
   formatOperationsExportProgressLabel,
   formatOperationsExportSuccessToast,
   formatOperationsExportTooManyRowsMessage,
+  formatReportCityState,
+  getOperationsExportModalTitle,
   isAbortError,
   OPERATIONS_EXPORT_COPY,
   paginateClientMachineGroups,
@@ -105,6 +111,17 @@ export interface OperationsExportModalProps {
   selectedMonthLabel: string;
   selectedLocationLabel?: string;
   selectedMachineLabel?: string;
+  clientId?: string;
+  selectedClientCity?: string | null;
+  selectedClientState?: string | null;
+  selectedSiteCity?: string | null;
+  selectedSiteState?: string | null;
+  selectedMachineModel?: string | null;
+  selectedMachineSerial?: string | null;
+  selectedMachineManufacturer?: string | null;
+  selectedOperatorPhone?: string | null;
+  exportedByName?: string;
+  assignedSupervisorNames?: string[];
   totalRunningHours?: number;
   totalOtHours?: number;
   totalBreakdowns?: number;
@@ -189,12 +206,7 @@ const calculateShiftBreakdownHours = (log: HourLogRecord): number => {
 };
 
 const getShiftOrderWeight = (log: HourLogRecord): number => {
-  const s = (log.shift_code || log.shift || '').toLowerCase();
-  if (s.includes('s1') || s.includes('morning') || s.includes('day')) return 1;
-  if (s.includes('s2') || s.includes('afternoon')) return 2;
-  if (s.includes('s3') || s.includes('evening')) return 3;
-  if (s.includes('s4') || s.includes('night')) return 4;
-  return 5;
+  return getOperationShiftOrderWeight(log);
 };
 
 function renderBreakdownHtml(
@@ -225,7 +237,7 @@ function groupLogsByDateForPdf(
     const dateA = a.log_date ? new Date(a.log_date).getTime() : 0;
     const dateB = b.log_date ? new Date(b.log_date).getTime() : 0;
     if (dateA !== dateB) return dateA - dateB;
-    return getShiftOrderWeight(a) - getShiftOrderWeight(b);
+    return compareLogsByShiftOrder(a, b);
   });
 
   const dateMap = new Map<string, HourLogRecord[]>();
@@ -242,8 +254,6 @@ function groupLogsByDateForPdf(
     let dayWork = 0;
     let dayBkd = 0;
     let dayMaintMin = 0;
-    const shifts: string[] = [];
-    const operators: string[] = [];
 
     for (const l of dayLogs) {
       const sMtr = Number(l.start_meter ?? 0);
@@ -256,20 +266,15 @@ function groupLogsByDateForPdf(
       dayMaintMin += Number(
         (l as unknown as Record<string, unknown>).maintenance_minutes || 0
       );
-
-      const shiftCode = l.shift_code || l.shift || 'S1';
-      shifts.push(shiftCode);
-
-      const opName = l.operator?.full_name || 'Unassigned';
-      if (!operators.includes(opName)) operators.push(opName);
     }
 
+    const { shiftsDisplay, operatorsDisplay } = buildDailyShiftOperators(dayLogs);
     const first = dayLogs[0];
     groups.push({
       date: dateKey,
       formattedDate: formatExcelDate(dateKey),
-      shiftsDisplay: shifts.join('/'),
-      operatorsDisplay: operators.join(', ') || 'Unassigned',
+      shiftsDisplay,
+      operatorsDisplay,
       clientName:
         first?.client?.company_name ||
         first?.client?.client_name ||
@@ -409,7 +414,7 @@ function buildUnifiedLogTableHtml(params: {
 
 function buildReportPageHtml(params: {
   reportTitle: string;
-  subtitleHtml: string;
+  headerSubtitle?: string;
   metaItems: { label: string; value: string }[];
   pageNumber: number;
   totalPages: number;
@@ -422,7 +427,7 @@ function buildReportPageHtml(params: {
 }): string {
   const {
     reportTitle,
-    subtitleHtml,
+    headerSubtitle,
     metaItems,
     pageNumber,
     totalPages,
@@ -436,16 +441,14 @@ function buildReportPageHtml(params: {
 
   const headerHtml = isFirstPage
     ? buildPdfHtmlHeader({
-        title: reportTitle,
+        title: escapeHtml(reportTitle),
+        subtitle: headerSubtitle ? escapeHtml(headerSubtitle) : undefined,
         metaItems,
         compact: layout.isCompactChrome,
+        prominentTitle: true,
       })
     : `
       <div class="header-repeated">
-        <div>
-          <div class="header-repeated-title">REACH INTERNATIONAL • ${escapeHtml(reportTitle)}</div>
-          <div class="header-repeated-sub">${subtitleHtml}</div>
-        </div>
         <span class="page-badge">Page ${pageNumber} of ${totalPages}</span>
       </div>
     `;
@@ -480,6 +483,17 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   selectedMonthLabel,
   selectedLocationLabel,
   selectedMachineLabel,
+  clientId: clientIdProp,
+  selectedClientCity,
+  selectedClientState,
+  selectedSiteCity,
+  selectedSiteState,
+  selectedMachineModel,
+  selectedMachineSerial,
+  selectedMachineManufacturer,
+  selectedOperatorPhone,
+  exportedByName: exportedByNameProp,
+  assignedSupervisorNames: assignedSupervisorNamesProp,
   totalRunningHours: initialRunHours,
   totalOtHours: initialOtHours,
   totalBreakdowns: initialBreakdowns,
@@ -497,6 +511,10 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   const csvCancelledRef = useRef(false);
 
   const [fetchedLogs, setFetchedLogs] = useState<HourLogRecord[]>(initialLogs ?? []);
+  const [resolvedSupervisors, setResolvedSupervisors] = useState<{
+    key: string;
+    names: string[];
+  }>({ key: '', names: [] });
   const [isLoadingRemote, setIsLoadingRemote] = useState<boolean>(
     !isPreloadedMode && Boolean(fetchParams)
   );
@@ -579,6 +597,168 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
 
   const isLoadingLogs = isPreloadedMode ? false : isLoadingRemote;
 
+  const effectiveClientId =
+    clientIdProp ||
+    fetchParams?.clientId ||
+    (viewMode === 'client' ? fetchParams?.entityId : undefined) ||
+    (viewMode === 'client' ? activeLogs[0]?.client_id : undefined) ||
+    '';
+
+  const supervisorLookupKey = useMemo(() => {
+    if (!visible || assignedSupervisorNamesProp !== undefined) return '';
+    if (viewMode === 'client' && effectiveClientId) {
+      return `client:${effectiveClientId}`;
+    }
+    const machId =
+      fetchParams?.machineId ||
+      (viewMode === 'machine' ? fetchParams?.entityId : undefined) ||
+      (viewMode === 'machine' ? activeLogs[0]?.machine_id : undefined);
+    if (viewMode === 'machine' && machId) {
+      return `machine:${machId}`;
+    }
+    return '';
+  }, [visible, assignedSupervisorNamesProp, viewMode, effectiveClientId, fetchParams, activeLogs]);
+
+  // Lazy lookup of assigned client/machine supervisor names (matching Web /api/operations/monitor/supervisors)
+  useEffect(() => {
+    if (!supervisorLookupKey) return;
+    let cancelled = false;
+
+    const loadSupervisors = async () => {
+      try {
+        const names = new Set<string>();
+        const [kind, targetId] = supervisorLookupKey.split(':');
+        if (!targetId) return;
+
+        if (kind === 'client') {
+          const { data: supRows } = await supabase
+            .from('client_supervisors')
+            .select(
+              'supervisor:users!client_supervisors_supervisor_id_fkey(id, full_name, status)'
+            )
+            .eq('client_id', targetId);
+
+          for (const row of supRows || []) {
+            const rawSup = (row as { supervisor?: unknown }).supervisor;
+            const sup = (Array.isArray(rawSup) ? rawSup[0] : rawSup) as
+              | { full_name?: string | null; status?: string | null }
+              | null
+              | undefined;
+            if (sup?.full_name?.trim() && (!sup.status || sup.status === 'active')) {
+              names.add(sup.full_name.trim());
+            }
+          }
+
+          if (names.size === 0) {
+            const { data: machRows } = await supabase
+              .from('machines')
+              .select('current_supervisor_id, supervisor_ids')
+              .eq('client_id', targetId);
+            const fallbackIds = new Set<string>();
+            for (const m of machRows || []) {
+              if (m.current_supervisor_id) fallbackIds.add(m.current_supervisor_id);
+              if (Array.isArray(m.supervisor_ids)) {
+                for (const sid of m.supervisor_ids) {
+                  if (sid) fallbackIds.add(sid);
+                }
+              }
+            }
+            if (fallbackIds.size > 0) {
+              const { data: users } = await supabase
+                .from('users')
+                .select('id, full_name, status')
+                .in('id', Array.from(fallbackIds));
+              for (const u of users || []) {
+                if (u.full_name?.trim() && (!u.status || u.status === 'active')) {
+                  names.add(u.full_name.trim());
+                }
+              }
+            }
+          }
+        } else if (kind === 'machine') {
+          const { data: mach } = await supabase
+            .from('machines')
+            .select('client_id, current_supervisor_id, supervisor_ids')
+            .eq('id', targetId)
+            .maybeSingle();
+
+          if (mach?.client_id) {
+            const { data: supRows } = await supabase
+              .from('client_supervisors')
+              .select(
+                'supervisor:users!client_supervisors_supervisor_id_fkey(id, full_name, status)'
+              )
+              .eq('client_id', mach.client_id);
+            for (const row of supRows || []) {
+              const rawSup = (row as { supervisor?: unknown }).supervisor;
+              const sup = (Array.isArray(rawSup) ? rawSup[0] : rawSup) as
+                | { full_name?: string | null; status?: string | null }
+                | null
+                | undefined;
+              if (sup?.full_name?.trim() && (!sup.status || sup.status === 'active')) {
+                names.add(sup.full_name.trim());
+              }
+            }
+          }
+
+          if (names.size === 0 && mach) {
+            const fallbackIds = new Set<string>();
+            if (mach.current_supervisor_id) fallbackIds.add(mach.current_supervisor_id);
+            if (Array.isArray(mach.supervisor_ids)) {
+              for (const sid of mach.supervisor_ids) {
+                if (sid) fallbackIds.add(sid);
+              }
+            }
+            if (fallbackIds.size > 0) {
+              const { data: users } = await supabase
+                .from('users')
+                .select('id, full_name, status')
+                .in('id', Array.from(fallbackIds));
+              for (const u of users || []) {
+                if (u.full_name?.trim() && (!u.status || u.status === 'active')) {
+                  names.add(u.full_name.trim());
+                }
+              }
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setResolvedSupervisors({
+            key: supervisorLookupKey,
+            names: Array.from(names).sort((a, b) => a.localeCompare(b)),
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setResolvedSupervisors({ key: supervisorLookupKey, names: [] });
+        }
+      }
+    };
+
+    void loadSupervisors();
+    return () => {
+      cancelled = true;
+    };
+  }, [supervisorLookupKey]);
+
+  const effectiveAssignedSupervisors =
+    assignedSupervisorNamesProp !== undefined
+      ? assignedSupervisorNamesProp
+      : supervisorLookupKey && resolvedSupervisors.key === supervisorLookupKey
+      ? resolvedSupervisors.names
+      : undefined;
+  const isLoadingSupervisors =
+    assignedSupervisorNamesProp === undefined &&
+    Boolean(supervisorLookupKey) &&
+    resolvedSupervisors.key !== supervisorLookupKey;
+
+  const assignedSupervisorDisplay = formatAssignedSupervisorDisplay(
+    effectiveAssignedSupervisors,
+    isLoadingSupervisors
+  );
+  const exportedByName = (exportedByNameProp || supervisorName || '—').trim() || '—';
+
   const matchingCount = isPreloadedMode
     ? totalLogsCount !== undefined
       ? totalLogsCount
@@ -586,9 +766,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     : remoteMatchingCount;
 
   const countsExceedMaximum =
-    !isPreloadedMode &&
-    matchingCount !== null &&
-    matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
+    matchingCount !== null && matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
   const previewTruncated =
     matchingCount !== null && activeLogs.length < matchingCount;
 
@@ -652,13 +830,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
 
   // Unified paginated A4 report generator (max 32 rows/page, min-row clamp, dynamic shrink).
   const generateReportHtml = (): string => {
-    const reportTitle =
-      viewMode === 'operator'
-        ? 'OPERATOR DAILY MACHINE LOG REPORT'
-        : viewMode === 'client'
-        ? 'SITE MACHINE RUNNING HOURS REPORT'
-        : 'MACHINE RUNNING HOURS REPORT';
-
     const now = new Date();
     const exportDateTime = `${formatDate(
       now.toISOString().split('T')[0]
@@ -694,59 +865,128 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       .trim()
       .replace(/[,:\s]+$/, '');
 
-    const subtitleHtml =
-      viewMode === 'operator'
-        ? `<span>OPERATOR: <strong>${escapeHtml(selectedEntityName.toUpperCase())}</strong></span>${selectedMachineLabel ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>EQUIPMENT: <strong>${escapeHtml(selectedMachineLabel.toUpperCase())}</strong></span>` : ''}`
-        : viewMode === 'client'
-        ? `<span>CLIENT: <strong>${escapeHtml(cleanClientName.toUpperCase())}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>LOCATION: <strong>${escapeHtml(cleanLocationLabel.toUpperCase())}</strong></span>` : ''}`
-        : `<span>EQUIPMENT: <strong>${escapeHtml(selectedEntityName.toUpperCase())}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>LOCATION: <strong>${escapeHtml(cleanLocationLabel.toUpperCase())}</strong></span>` : ''}`;
-
     const firstMachine = activeLogs[0]?.machine as
       | { manufacturer?: string | null; model?: string | null; serial_number?: string | null }
       | undefined;
+    const firstClient = activeLogs[0]?.client as
+      | { city?: string | null; state?: string | null }
+      | undefined;
+
+    const clientCityState =
+      formatReportCityState(selectedSiteCity, selectedSiteState) ||
+      formatReportCityState(
+        selectedClientCity ?? firstClient?.city,
+        selectedClientState ?? firstClient?.state
+      );
+
+    const machineModelDisplay = (
+      selectedMachineModel ||
+      firstMachine?.model ||
+      (viewMode === 'machine' ? selectedEntityName : '') ||
+      ''
+    ).trim();
+    const machineSerialDisplay = (
+      selectedMachineSerial ||
+      firstMachine?.serial_number ||
+      ''
+    ).trim();
+    const machineManufacturerDisplay = (
+      selectedMachineManufacturer ||
+      firstMachine?.manufacturer ||
+      ''
+    ).trim();
+
+    const operatorPhoneDisplay = (
+      selectedOperatorPhone ||
+      activeLogs[0]?.operator?.phone ||
+      ''
+    ).trim();
+
+    const isAllMachines =
+      viewMode === 'machine' && selectedEntityName.toLowerCase() === 'all machines';
+    const isAllOperators =
+      viewMode === 'operator' && selectedEntityName.toLowerCase() === 'all operators';
+
+    let reportTitle: string;
+    let headerSubtitle: string;
+    if (viewMode === 'client') {
+      reportTitle = cleanClientName || 'All Clients';
+      headerSubtitle = clientCityState;
+    } else if (viewMode === 'machine') {
+      if (isAllMachines) {
+        reportTitle = 'All Fleet Machines';
+        headerSubtitle = 'Running Hours Report';
+      } else {
+        reportTitle = machineModelDisplay || machineSerialDisplay || 'Machine';
+        headerSubtitle = machineSerialDisplay ? `Serial No.: ${machineSerialDisplay}` : '';
+      }
+    } else if (viewMode === 'operator') {
+      if (isAllOperators) {
+        reportTitle = 'All Operators';
+        headerSubtitle = 'Running Hours Report';
+      } else {
+        reportTitle = selectedEntityName || 'Operator';
+        headerSubtitle = operatorPhoneDisplay;
+      }
+    } else {
+      reportTitle = 'All Fleet Operations';
+      headerSubtitle = 'Running Hours Report';
+    }
+
+    const hasAssignedSupervisors = Boolean(
+      effectiveAssignedSupervisors && effectiveAssignedSupervisors.length > 0
+    );
 
     const metaItems: { label: string; value: string }[] = [];
-    if (viewMode === 'operator') {
-      metaItems.push({ label: 'Operator', value: escapeHtml(selectedEntityName) });
-      if (selectedMachineLabel) {
-        metaItems.push({ label: 'Equipment', value: escapeHtml(selectedMachineLabel) });
-      }
-      if (supervisorName) {
-        metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
-      }
-    } else if (viewMode === 'client') {
-      metaItems.push({ label: 'Client', value: escapeHtml(cleanClientName) });
+    if (viewMode === 'client') {
+      // Client Name & Site (City, State) moved to big bold header — never duplicated here.
       if (selectedMachineLabel) {
         metaItems.push({ label: 'Machine', value: escapeHtml(selectedMachineLabel) });
       }
-      metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
+      metaItems.push({ label: 'Supervisor', value: escapeHtml(assignedSupervisorDisplay) });
     } else if (viewMode === 'machine') {
-      if (firstMachine?.manufacturer) {
-        metaItems.push({ label: 'Manufacturer', value: escapeHtml(firstMachine.manufacturer) });
+      // Model & Serial No. moved to big bold header — rest stays below.
+      if (!isAllMachines && machineManufacturerDisplay) {
+        metaItems.push({ label: 'Manufacturer', value: escapeHtml(machineManufacturerDisplay) });
       }
-      metaItems.push({
-        label: 'Model',
-        value: escapeHtml(firstMachine?.model || selectedEntityName),
-      });
-      if (firstMachine?.serial_number) {
-        metaItems.push({ label: 'Serial No.', value: escapeHtml(firstMachine.serial_number) });
+      if (hasAssignedSupervisors || isLoadingSupervisors) {
+        metaItems.push({ label: 'Supervisor', value: escapeHtml(assignedSupervisorDisplay) });
+      }
+      if (cleanLocationLabel && cleanLocationLabel !== 'all') {
+        metaItems.push({ label: 'Location', value: escapeHtml(cleanLocationLabel) });
+      }
+    } else if (viewMode === 'operator') {
+      // Operator Name & Number moved to big bold header — rest stays below.
+      if (selectedMachineLabel) {
+        metaItems.push({ label: 'Equipment', value: escapeHtml(selectedMachineLabel) });
+      }
+      if (cleanLocationLabel && cleanLocationLabel !== 'all') {
+        metaItems.push({ label: 'Location', value: escapeHtml(cleanLocationLabel) });
       }
     } else {
-      metaItems.push({ label: 'Scope', value: 'All Fleet Operations' });
-      metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
+      if (cleanLocationLabel && cleanLocationLabel !== 'all') {
+        metaItems.push({ label: 'Location', value: escapeHtml(cleanLocationLabel) });
+      }
     }
 
-    if (cleanLocationLabel && cleanLocationLabel !== 'all') {
-      metaItems.push({ label: 'Location', value: escapeHtml(cleanLocationLabel) });
-    }
     metaItems.push({ label: 'Period', value: escapeHtml(selectedMonthLabel) });
+    metaItems.push({ label: 'Exported By', value: escapeHtml(exportedByName) });
     metaItems.push({ label: 'Export Date', value: escapeHtml(exportDateTime) });
+
+    const signaturePreparedBy =
+      viewMode === 'operator'
+        ? selectedEntityName
+        : viewMode === 'client'
+        ? assignedSupervisorDisplay
+        : hasAssignedSupervisors
+        ? assignedSupervisorDisplay
+        : exportedByName;
 
     const signatureColumns: PdfSignatureColumn[] = [
       {
         title: 'Prepared By',
         name: `<span style="font-style:italic;font-weight:bold;">${escapeHtml(
-          viewMode === 'operator' ? selectedEntityName : supervisorName
+          signaturePreparedBy
         )}</span>`,
         subtitle:
           viewMode === 'operator'
@@ -757,7 +997,9 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         title: 'Client Details &amp; Sign-off',
         name: escapeHtml(cleanClientName),
         subtitle:
-          cleanLocationLabel && cleanLocationLabel !== 'all'
+          clientCityState
+            ? `Site: ${escapeHtml(clientCityState)}`
+            : cleanLocationLabel && cleanLocationLabel !== 'all'
             ? `Site: ${escapeHtml(cleanLocationLabel)}`
             : 'Site Representative',
       },
@@ -854,7 +1096,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         });
         pagesHtml = buildReportPageHtml({
           reportTitle,
-          subtitleHtml,
+          headerSubtitle,
           metaItems,
           pageNumber: 1,
           totalPages: 1,
@@ -895,7 +1137,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
             });
             return buildReportPageHtml({
               reportTitle,
-              subtitleHtml,
+              headerSubtitle,
               metaItems,
               pageNumber: page.pageNumber,
               totalPages: page.totalPages,
@@ -957,7 +1199,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           });
           return buildReportPageHtml({
             reportTitle,
-            subtitleHtml,
+            headerSubtitle,
             metaItems,
             pageNumber: page.pageNumber,
             totalPages: page.totalPages,
@@ -1210,8 +1452,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       setIsExportingCsv(true);
       haptics.select();
 
-      // Only stream from server when logs were NOT already preloaded by parent.
-      if (!isPreloadedMode) {
+      // Stream full rows from server whenever not preloaded OR when local rows are partial.
+      if (!isPreloadedMode || previewTruncated) {
         const apiOutcome = await exportCsvViaApi();
         if (apiOutcome === 'cancelled' || csvCancelledRef.current) {
           showToast(
@@ -1379,8 +1621,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     >
       {/* Header */}
       <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
-        <Text variant="heading" style={{ color: theme.colors.ink }}>
-          {OPERATIONS_EXPORT_COPY.modalTitle}
+        <Text variant="heading" style={{ color: theme.colors.ink, flex: 1 }}>
+          {getOperationsExportModalTitle(viewMode)}
         </Text>
         <Touchable
           preset="icon"

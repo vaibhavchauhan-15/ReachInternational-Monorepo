@@ -11,6 +11,9 @@ import {
   formatTo12Hour,
   parseBreakdownString,
   computeBreakdownDuration,
+  getOperationShiftOrderWeight,
+  resolveOperationShiftCode,
+  buildDailyShiftOperators,
 } from "@reachinternational/utils";
 import { OperationsLogTableSkeletonRows } from "../skeletons/OperationsSkeletons";
 
@@ -35,44 +38,14 @@ export interface OperationsLogsTableProps {
  * Resolves standard shift order weight (1: Morning/S1, 2: Afternoon/S2, 3: Evening/S3, 4: Night/S4).
  */
 export function getShiftOrderWeight(log: MachineHourLog): number {
-  const code = (log.shift_code || "").trim().toUpperCase();
-  if (code === "S1" || code === "A") return 1;
-  if (code === "S2" || code === "B") return 2;
-  if (code === "S3" || code === "C") return 3;
-  if (code === "S4" || code === "D") return 4;
-
-  const shift = (log.shift || "").toLowerCase();
-  if (shift.includes("morning")) return 1;
-  if (shift.includes("afternoon")) return 2;
-  if (shift.includes("evening")) return 3;
-  if (shift.includes("night")) return 4;
-
-  const time = (log.start_time || "").trim();
-  if (time >= "06:00" && time < "12:00") return 1;
-  if (time >= "12:00" && time < "18:00") return 2;
-  if (time >= "18:00") return 3;
-  if (time >= "00:00" && time < "06:00") return 4;
-
-  return 5;
+  return getOperationShiftOrderWeight(log);
 }
 
 /**
- * Robust resolver for human-readable shift code (e.g. S1, S2, S3, S4, A, B, C).
+ * Robust resolver for human-readable shift code (e.g. S1, S2, S3, S4, A, B, C, C2).
  */
 export function resolveShiftCode(log: MachineHourLog): string {
-  if (log.shift_code && log.shift_code.trim()) {
-    const c = log.shift_code.trim().toUpperCase();
-    return c.startsWith("SHIFT") ? c.replace(/^SHIFT\s*/i, "") : c;
-  }
-  if (log.shift && log.shift.trim()) {
-    const s = log.shift.trim();
-    if (/^(S\d|[A-D]|\d)$/i.test(s)) return s.toUpperCase();
-    if (s.toLowerCase().startsWith("shift")) return s.replace(/^shift\s*/i, "").toUpperCase();
-    const w = getShiftOrderWeight(log);
-    return `S${w <= 4 ? w : 1}`;
-  }
-  const weight = getShiftOrderWeight(log);
-  return `S${weight <= 4 ? weight : 1}`;
+  return resolveOperationShiftCode(log);
 }
 
 export function formatDayOfWeek(dateStr: string): string {
@@ -368,9 +341,13 @@ export function groupLogsByDate(logs: MachineHourLog[], logsViewMode: string = "
       const orderA = getShiftOrderWeight(a);
       const orderB = getShiftOrderWeight(b);
       if (orderA !== orderB) return orderA - orderB;
-      const tA = a.start_time || "";
-      const tB = b.start_time || "";
-      return tA.localeCompare(tB);
+      const tA = (a.start_time || "").trim();
+      const tB = (b.start_time || "").trim();
+      if (tA !== tB) return tA.localeCompare(tB);
+      const codeA = resolveShiftCode(a);
+      const codeB = resolveShiftCode(b);
+      if (codeA !== codeB) return codeA.localeCompare(codeB);
+      return String(a.created_at || "").localeCompare(String(b.created_at || ""));
     });
 
     let minStartMeter = Infinity;
@@ -428,27 +405,12 @@ export function groupLogsByDate(logs: MachineHourLog[], logsViewMode: string = "
         ? clientCity
         : "—");
 
-    // Format shifts list e.g. S1/S2/S3
-    const shiftsDisplay = sortedShifts
-      .map((s) => {
-        const c = resolveShiftCode(s);
-        return c.toUpperCase().startsWith("S") || isNaN(Number(c)) ? c : `S${c}`;
-      })
-      .join("/");
-
-    // Format operator names cleanly (deduplicating identical operators across shifts on the same day)
-    const operatorNamesList: string[] = [];
-    for (const s of sortedShifts) {
-      const op =
-        (s.operator as any)?.full_name ||
-        (s as any).operator_name ||
-        (s as any).operator?.name ||
-        "Unassigned";
-      if (op && !operatorNamesList.includes(op)) {
-        operatorNamesList.push(op);
-      }
-    }
-    const operatorsDisplay = operatorNamesList.length > 0 ? operatorNamesList.join(", ") : "Unassigned";
+    // Format shifts list (e.g. A/B/C2) and repeat operator names 1:1 per shift in shift order
+    const {
+      shiftsDisplay,
+      operatorNames: operatorNamesList,
+      operatorsDisplay,
+    } = buildDailyShiftOperators(sortedShifts);
 
     // Format consolidated remarks: only collect remarks from breakdown shifts where actual remarks were entered in the database.
     // Unwanted placeholder/dummy text and non-breakdown remarks are completely excluded.
@@ -573,7 +535,7 @@ export const OperationsDailyLogRow = React.memo(function OperationsDailyLogRow({
               <ChevronRight
                 size={12}
                 className={`text-[var(--color-mute)] transition-transform duration-200 shrink-0 ${
-                  isRowExpanded ? "rotate-90 text-sky-600 dark:text-sky-400" : ""
+                  isRowExpanded ? "rotate-90 text-sky-700 dark:text-sky-400" : ""
                 }`}
               />
             ) : (
@@ -582,7 +544,7 @@ export const OperationsDailyLogRow = React.memo(function OperationsDailyLogRow({
             <span>{group.formattedDate}</span>
             {hasBreakdown && group.remarksDisplay && (
               <TooltipWrapper content={`Breakdown remark: ${group.remarksDisplay}`}>
-                <span className="inline-flex text-sky-600 dark:text-sky-400 p-0.5">
+                <span className="inline-flex text-sky-700 dark:text-sky-400 p-0.5">
                   <MessageSquare size={11} className="shrink-0" />
                 </span>
               </TooltipWrapper>
@@ -645,14 +607,18 @@ export const OperationsDailyLogRow = React.memo(function OperationsDailyLogRow({
         <td className="px-3 py-2 text-xs font-semibold text-[var(--color-ink)] whitespace-normal min-w-[150px]">
           <div className="flex flex-wrap items-center gap-1.5" title={group.operatorsDisplay}>
             {group.operatorNames && group.operatorNames.length > 0 ? (
-              group.operatorNames.map((name) => (
-                <span
-                  key={name}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--color-canvas)] border border-[var(--color-hairline)] text-xs font-semibold text-[var(--color-ink)]"
-                >
-                  <Highlight text={name} query={searchTerm} />
-                </span>
-              ))
+              group.operatorNames.map((name, opIdx) => {
+                const shiftLabel = resolveShiftCode(group.logs[opIdx] || ({} as MachineHourLog));
+                return (
+                  <span
+                    key={`${group.logs[opIdx]?.id ?? opIdx}-${opIdx}-${name}`}
+                    title={`Shift ${shiftLabel}: ${name}`}
+                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--color-canvas)] border border-[var(--color-hairline)] text-xs font-semibold text-[var(--color-ink)]"
+                  >
+                    <Highlight text={name} query={searchTerm} />
+                  </span>
+                );
+              })
             ) : (
               <span><Highlight text={group.operatorsDisplay} query={searchTerm} /></span>
             )}
@@ -660,7 +626,7 @@ export const OperationsDailyLogRow = React.memo(function OperationsDailyLogRow({
         </td>
 
         {/* M/C RT (e.g. 7h) */}
-        <td className="px-3 py-2 font-mono font-bold text-center text-xs text-sky-600 dark:text-sky-400 whitespace-nowrap">
+        <td className="px-3 py-2 font-mono font-bold text-center text-xs text-sky-700 dark:text-sky-400 whitespace-nowrap">
           {formatHoursWithUnit(group.totalRunningHours)}
         </td>
 
@@ -762,7 +728,7 @@ export const OperationsDailyLogRow = React.memo(function OperationsDailyLogRow({
                                 className="flex items-center justify-between gap-3 p-2 rounded-lg bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] text-xs flex-wrap sm:flex-nowrap"
                               >
                                 <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                  <Clock size={13} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                                  <Clock size={13} className="text-sky-700 dark:text-sky-400 shrink-0" />
                                   <span className="font-semibold text-[var(--color-ink)]">
                                     Shift {shiftCode} ({op})
                                   </span>
@@ -829,6 +795,10 @@ export const OperationsLogsTable = React.memo(function OperationsLogsTable({
   logs,
   logsViewMode,
   isPending,
+  currentPage = 1,
+  logsPageSize = 1000,
+  totalMatchingLogs,
+  onPageChange,
   onOpenConflictModal,
   currentSort = "date-desc",
   onSortChange,
@@ -972,7 +942,7 @@ export const OperationsLogsTable = React.memo(function OperationsLogsTable({
                   <span>•</span>
                   <span className="text-[var(--color-mute)]">
                     <span className="font-sans text-[10px] uppercase font-bold text-[var(--color-mute)]">M/C RT: </span>
-                    <strong className="text-sky-600 dark:text-sky-400 font-mono font-bold">
+                    <strong className="text-sky-700 dark:text-sky-400 font-mono font-bold">
                       {formatHoursWithUnit(mGroup.sumDayRT)}
                     </strong>
                   </span>
@@ -1074,7 +1044,7 @@ export const OperationsLogsTable = React.memo(function OperationsLogsTable({
                       </td>
                       <td></td>
                       <td></td>
-                      <td className="px-3 pb-2 pt-0.5 text-center text-sky-600 dark:text-sky-400 whitespace-nowrap font-bold">
+                      <td className="px-3 pb-2 pt-0.5 text-center text-sky-700 dark:text-sky-400 whitespace-nowrap font-bold">
                         {formatHoursWithUnit(mGroup.sumDayRT)}
                       </td>
                       <td className="px-3 pb-2 pt-0.5 text-center whitespace-nowrap font-bold">
@@ -1187,7 +1157,7 @@ export const OperationsLogsTable = React.memo(function OperationsLogsTable({
                     <td></td>
                     <td></td>
                     <td></td>
-                    <td className="px-3 pb-2 pt-0.5 text-center text-sky-600 dark:text-sky-400 whitespace-nowrap font-bold">
+                    <td className="px-3 pb-2 pt-0.5 text-center text-sky-700 dark:text-sky-400 whitespace-nowrap font-bold">
                       {formatHoursWithUnit(sumDayRT)}
                     </td>
                     <td className="px-3 pb-2 pt-0.5 text-center whitespace-nowrap font-bold">
@@ -1200,6 +1170,34 @@ export const OperationsLogsTable = React.memo(function OperationsLogsTable({
                 </tfoot>
               )}
             </table>
+          </div>
+        </div>
+      )}
+
+      {onPageChange && typeof totalMatchingLogs === "number" && totalMatchingLogs > logs.length && (
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-xs text-[var(--color-mute)]">
+          <span>
+            Showing <strong className="text-[var(--color-ink)] font-mono">{logs.length}</strong> of{" "}
+            <strong className="text-[var(--color-ink)] font-mono">{totalMatchingLogs}</strong> shift logs
+            (Page <strong className="text-[var(--color-ink)] font-mono">{currentPage}</strong>)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1 || isPending}
+              onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+              className="px-2.5 py-1 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] font-semibold text-[var(--color-ink)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={currentPage * logsPageSize >= totalMatchingLogs || isPending}
+              onClick={() => onPageChange(currentPage + 1)}
+              className="px-2.5 py-1 rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] font-semibold text-[var(--color-ink)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
           </div>
         </div>
       )}

@@ -195,7 +195,7 @@ export function TodayShiftMonitorCard({
               className="font-mono font-bold text-[var(--color-ink)]"
             />
             {(row.shift_start || row.shift_end) && (
-              <span className="text-muted-foreground font-mono text-[11px] tabular-nums">
+              <span className="text-muted-foreground font-mono text-[11px] tabular-nums whitespace-nowrap shrink-0">
                 ({formatTime(row.shift_start)} – {formatTime(row.shift_end)})
               </span>
             )}

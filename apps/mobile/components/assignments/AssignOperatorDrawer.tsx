@@ -623,7 +623,17 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
   const hasConfiguredShifts = !isVariableClient && Boolean(activeMachine?.client_id) && clientShifts.length > 0;
 
   useEffect(() => {
-    if (!visible || !machines.length) return;
+    if (!visible) return;
+    if (!machines.length) {
+      if (lockMachinesToProp && selectedMachineId) {
+        setSelectedMachineId('');
+      }
+      return;
+    }
+    if (lockMachinesToProp && selectedMachineId && !machines.some((m) => m.id === selectedMachineId)) {
+      setSelectedMachineId(initialMachineId && machines.some((m) => m.id === initialMachineId) ? initialMachineId : machines[0]?.id || '');
+      return;
+    }
     let targetMachId = initialMachineId;
     if (!targetMachId && targetUser?.id) {
       const targetAss = fleetAssignments.find((a) => a.operator_id === targetUser.id);
@@ -637,7 +647,7 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
     if (targetMachId && targetMachId !== selectedMachineId) {
       setSelectedMachineId(targetMachId);
     }
-  }, [visible, initialMachineId, targetUser?.id, machines, fleetAssignments, selectedMachineId]);
+  }, [visible, initialMachineId, targetUser?.id, machines, fleetAssignments, selectedMachineId, lockMachinesToProp]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -678,13 +688,18 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
   useEffect(() => {
     if (!visible || !activeMachine) return;
 
+    const hasExplicitMachineSups =
+      Array.isArray(activeMachine.supervisor_ids) ||
+      Boolean(activeMachine.current_supervisor_id);
+
     if (initializedSupervisorMachineIdRef.current !== activeMachine.id) {
+      if (!hasExplicitMachineSups && isBootstrapLoading) return;
       initializedSupervisorMachineIdRef.current = activeMachine.id;
       const supIds: string[] = Array.isArray(activeMachine.supervisor_ids)
         ? [...activeMachine.supervisor_ids]
         : activeMachine.current_supervisor_id
           ? [activeMachine.current_supervisor_id]
-          : [];
+          : allSupervisors.map((s) => s.id);
       const effectiveSupId = targetUser?.role === 'supervisor' ? targetUser.id : initialSupervisorId;
       if (effectiveSupId && !supIds.includes(effectiveSupId)) supIds.push(effectiveSupId);
       setSelectedSupervisorIds((prev) =>
@@ -775,6 +790,8 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
     activeMachine,
     machineRoster,
     allOperators,
+    allSupervisors,
+    isBootstrapLoading,
     initialOperatorId,
     initialSupervisorId,
     targetUser,
@@ -2013,59 +2030,69 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
                   variant="card"
                   haptic="select"
                   pressScale={PRESS.scale}
+                  disabled={Boolean(lockMachinesToProp && machines.length === 0)}
                   onPress={toggleMachineDropdown}
                   style={[
                     styles.selectTriggerBtn,
                     {
                       backgroundColor: theme.colors.canvasElevated,
                       borderColor: isMachineDropdownOpen ? '#0284c7' : theme.colors.hairline,
+                      opacity: lockMachinesToProp && machines.length === 0 ? 0.65 : 1,
                     },
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Select machine"
                 >
                   <View style={styles.triggerValueCol}>
-                    <View style={styles.machineItemTopRow}>
-                      {activeMachine?.model && (
-                        <Text variant="body" weight="semibold" style={{ color: theme.colors.ink, flexShrink: 1 }} numberOfLines={1}>
-                          {activeMachine.model}
-                        </Text>
-                      )}
-                      {activeMachine?.model && (
-                        <Text variant="caption" style={{ color: theme.colors.mute }}>
-                          ·
-                        </Text>
-                      )}
-                      <Text
-                        variant="caption"
-                        style={{ color: theme.colors.mute, flexShrink: 1 }}
-                        numberOfLines={1}
-                      >
-                        {activeMachine?.serial_number || '—'}
+                    {lockMachinesToProp && machines.length === 0 ? (
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        No machines assigned to this client
                       </Text>
-                      {machineRestriction && (
-                        <Badge variant={machineRestriction.badgeVariant} size="sm" label={machineRestriction.label} />
-                      )}
-                    </View>
-                    {activeMachine?.machine_id ? (
-                      <View
-                        style={[
-                          styles.machineIdChip,
-                          {
-                            backgroundColor: theme.colors.hairlineSoft,
-                            borderColor: theme.colors.hairline,
-                          },
-                        ]}
-                      >
-                        <Text
-                          variant="micro"
-                          weight="medium"
-                          style={{ color: isDark ? 'rgba(212, 212, 212, 0.75)' : 'rgba(82, 82, 82, 0.8)' }}
-                        >
-                          {activeMachine.machine_id}
-                        </Text>
-                      </View>
-                    ) : null}
+                    ) : (
+                      <>
+                        <View style={styles.machineItemTopRow}>
+                          {activeMachine?.model && (
+                            <Text variant="body" weight="semibold" style={{ color: theme.colors.ink, flexShrink: 1 }} numberOfLines={1}>
+                              {activeMachine.model}
+                            </Text>
+                          )}
+                          {activeMachine?.model && (
+                            <Text variant="caption" style={{ color: theme.colors.mute }}>
+                              ·
+                            </Text>
+                          )}
+                          <Text
+                            variant="caption"
+                            style={{ color: theme.colors.mute, flexShrink: 1 }}
+                            numberOfLines={1}
+                          >
+                            {activeMachine?.serial_number || '—'}
+                          </Text>
+                          {machineRestriction && (
+                            <Badge variant={machineRestriction.badgeVariant} size="sm" label={machineRestriction.label} />
+                          )}
+                        </View>
+                        {activeMachine?.machine_id ? (
+                          <View
+                            style={[
+                              styles.machineIdChip,
+                              {
+                                backgroundColor: theme.colors.hairlineSoft,
+                                borderColor: theme.colors.hairline,
+                              },
+                            ]}
+                          >
+                            <Text
+                              variant="micro"
+                              weight="medium"
+                              style={{ color: isDark ? 'rgba(212, 212, 212, 0.75)' : 'rgba(82, 82, 82, 0.8)' }}
+                            >
+                              {activeMachine.machine_id}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </>
+                    )}
                   </View>
                   <ChevronDown
                     size={15}
@@ -2073,6 +2100,11 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
                     style={{ transform: [{ rotate: isMachineDropdownOpen ? '180deg' : '0deg' }] }}
                   />
                 </Pressable>
+                {lockMachinesToProp && machines.length === 0 && (
+                  <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 6 }}>
+                    Assign a machine to this client first before assigning operators.
+                  </Text>
+                )}
 
                 {isMachineDropdownOpen && (
                   <View
@@ -2565,10 +2597,15 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
                       variant="card"
                       haptic="select"
                       pressScale={PRESS.scale}
+                      disabled={!activeMachine?.id || isSavingRoster || isLoadingRoster}
                       onPress={toggleAddOperator}
                       style={[
                         styles.addOperatorAccordionTrigger,
-                        { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
+                        {
+                          backgroundColor: theme.colors.canvasElevated,
+                          borderColor: theme.colors.hairline,
+                          opacity: !activeMachine?.id || isSavingRoster || isLoadingRoster ? 0.5 : 1,
+                        },
                       ]}
                       accessibilityRole="button"
                     >

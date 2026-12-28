@@ -164,7 +164,7 @@ export function DateRangePicker({
       setIsCalendarOpen(false);
     },
     align,
-    minWidth: 320,
+    minWidth: 288,
     maxHeightCap: 380,
     matchTriggerWidth: false,
   });

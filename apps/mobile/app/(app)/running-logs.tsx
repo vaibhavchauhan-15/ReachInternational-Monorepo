@@ -52,7 +52,13 @@ import {
   Download,
   RotateCcw,
 } from '../../components/ui/icon';
-import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
+import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  compareLogsByShiftOrder,
+  matchesClientSiteFilter,
+  getISTDateString,
+  type ClientSiteMatchTarget,
+} from '@reachinternational/utils';
 import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 
 function extractRunningLogSearchFields(log: HourLogRecord) {
@@ -231,7 +237,7 @@ export default function RunningLogsScreen() {
     selectedSiteLocation,
   ]);
 
-  // Query logs from TanStack Query
+  // Query logs from TanStack Query (wait until masterData resolves initial active entity)
   const {
     data: rawLogsData,
     isLoading: isLogsLoading,
@@ -240,7 +246,7 @@ export default function RunningLogsScreen() {
     isError: isLogsError,
     error: logsError,
     refetch: refetchLogs,
-  } = useOperationsLogs(logsQueryFilters);
+  } = useOperationsLogs(logsQueryFilters, Boolean(masterData));
 
   const logs = useMemo<HourLogRecord[]>(() => {
     return (rawLogsData as HourLogRecord[]) || [];
@@ -253,24 +259,41 @@ export default function RunningLogsScreen() {
     setRefreshing(false);
   }, [refetchMaster, refetchLogs]);
 
-  // Compute Client Machines for selected client
+  // Compute Client Machines for selected client (includes historical machines from logs even if reassigned)
   const clientMachines = useMemo<MachineWithAssignments[]>(() => {
     if (!selectedClientId) return [];
     const directMachines = machinesList.filter((m) => m.client_id === selectedClientId);
 
-    // Also include machines that have logs recorded under this client
     const logMachineIds = new Set<string>();
     logs.forEach((l) => {
-      if (l.client_id === selectedClientId && l.machine_id) {
+      if ((l.client_id === selectedClientId || !l.client_id) && l.machine_id) {
         logMachineIds.add(l.machine_id);
       }
     });
 
+    const knownIds = new Set(directMachines.map((m) => m.id));
     const additionalMachines = machinesList.filter(
-      (m) => logMachineIds.has(m.id) && !directMachines.some((dm) => dm.id === m.id)
+      (m) => logMachineIds.has(m.id) && !knownIds.has(m.id)
     );
+    additionalMachines.forEach((m) => knownIds.add(m.id));
 
-    return [...directMachines, ...additionalMachines];
+    const synthesizedFromLogs: MachineWithAssignments[] = [];
+    logs.forEach((l) => {
+      if (l.machine_id && !knownIds.has(l.machine_id)) {
+        knownIds.add(l.machine_id);
+        const mObj = (l.machine || {}) as any;
+        synthesizedFromLogs.push({
+          ...mObj,
+          id: l.machine_id,
+          machine_id: mObj.machine_id || l.machine_code || l.machine_id,
+          model: mObj.model || 'Equipment',
+          serial_number: mObj.serial_number || null,
+          client_id: selectedClientId,
+        } as MachineWithAssignments);
+      }
+    });
+
+    return [...directMachines, ...additionalMachines, ...synthesizedFromLogs];
   }, [selectedClientId, machinesList, logs]);
 
   // Active Client, Machine, and Operator Objects
@@ -286,6 +309,20 @@ export default function RunningLogsScreen() {
     return activeOperators.find((o) => o.id === selectedOperatorId) || activeOperators[0] || null;
   }, [activeOperators, selectedOperatorId]);
 
+  // Active selected client_site record & site count for accurate site_id / legacy location filtering
+  const currentClientSites = useMemo(
+    () => clientSites.filter((s) => !selectedClientId || s.client_id === selectedClientId),
+    [clientSites, selectedClientId]
+  );
+
+  const selectedSiteRecord = useMemo<ClientSiteMatchTarget | null>(() => {
+    if (!selectedSiteLocation) return null;
+    return (
+      (clientSites.find((s) => s.id === selectedSiteLocation) as unknown as ClientSiteMatchTarget) ||
+      null
+    );
+  }, [clientSites, selectedSiteLocation]);
+
   // Scope-filter logs (view mode, entity, site, month, custom date range) without search delay
   const scopedLogs = useMemo(() => {
     return logs.filter((log) => {
@@ -294,8 +331,14 @@ export default function RunningLogsScreen() {
         if (selectedClientId && log.client_id && log.client_id !== selectedClientId) {
           return false;
         }
-        if (selectedSiteLocation && log.location !== selectedSiteLocation) {
-          return false;
+        if (selectedSiteLocation) {
+          const matchesSite = matchesClientSiteFilter(
+            log as any,
+            selectedSiteLocation,
+            selectedSiteRecord,
+            { totalClientSitesCount: currentClientSites.length }
+          );
+          if (!matchesSite) return false;
         }
         if (selectedClientMachineId && selectedClientMachineId !== 'all') {
           if (log.machine_id !== selectedClientMachineId) return false;
@@ -342,6 +385,8 @@ export default function RunningLogsScreen() {
     selectedMonth,
     customStartDate,
     customEndDate,
+    selectedSiteRecord,
+    currentClientSites.length,
   ]);
 
   const logsFilterScopeKey = `${logsViewMode}:${selectedClientId}:${selectedSiteLocation}:${selectedClientMachineId}:${selectedMachineId}:${selectedOperatorId}:${selectedMonth}:${customStartDate}:${customEndDate}`;
@@ -410,8 +455,16 @@ export default function RunningLogsScreen() {
 
     // Prioritize selected machine if specific machine selected
     if (selectedClientMachineId && selectedClientMachineId !== 'all') {
-      const mach = clientMachines.find((m) => m.id === selectedClientMachineId);
       const machLogs = logsByMachId.get(selectedClientMachineId) || [];
+      const mach =
+        clientMachines.find((m) => m.id === selectedClientMachineId) ||
+        (machLogs[0]?.machine
+          ? ({
+              ...machLogs[0].machine,
+              id: selectedClientMachineId,
+              client_id: selectedClientId,
+            } as MachineWithAssignments)
+          : undefined);
       if (mach) {
         const dates = new Set(machLogs.map((l) => l.log_date));
         const runH = machLogs.reduce((acc, cur) => acc + (Number(cur.running_hours) || 0), 0);
@@ -423,12 +476,14 @@ export default function RunningLogsScreen() {
         targetMachineList.push({
           machine: mach,
           logs: [...machLogs].sort((a, b) => {
-            if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
-            if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
-            if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
-            if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
-            if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
-            return (b.log_date || '').localeCompare(a.log_date || '');
+            let cmp = 0;
+            if (sortBy === 'date_asc') cmp = (a.log_date || '').localeCompare(b.log_date || '');
+            else if (sortBy === 'hours_desc') cmp = (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+            else if (sortBy === 'hours_asc') cmp = (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+            else if (sortBy === 'meter_desc') cmp = (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+            else if (sortBy === 'meter_asc') cmp = (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+            else cmp = (b.log_date || '').localeCompare(a.log_date || '');
+            return cmp !== 0 ? cmp : compareLogsByShiftOrder(a, b);
           }),
           totalDays: dates.size,
           totalRunHours: Math.round(runH * 10) / 10,
@@ -438,46 +493,72 @@ export default function RunningLogsScreen() {
       return targetMachineList;
     }
 
-    // All machines that belong to client or have logs
+    // All machines that belong to client OR appear anywhere in filtered logs
+    const coveredIds = new Set<string>();
+    const appendGroupForMachine = (mach: MachineWithAssignments, machLogs: HourLogRecord[]) => {
+      coveredIds.add(mach.id);
+      const dates = new Set(machLogs.map((l) => l.log_date));
+      const runH = machLogs.reduce((acc, cur) => acc + (Number(cur.running_hours) || 0), 0);
+      const workH = machLogs.reduce(
+        (acc, cur) =>
+          acc + (Number(cur.normal_working_hours) || 8) + (Number(cur.overtime_hours) || 0),
+        0
+      );
+      targetMachineList.push({
+        machine: mach,
+        logs: [...machLogs].sort((a, b) => {
+          let cmp = 0;
+          if (sortBy === 'date_asc') cmp = (a.log_date || '').localeCompare(b.log_date || '');
+          else if (sortBy === 'hours_desc') cmp = (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+          else if (sortBy === 'hours_asc') cmp = (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+          else if (sortBy === 'meter_desc') cmp = (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+          else if (sortBy === 'meter_asc') cmp = (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+          else cmp = (b.log_date || '').localeCompare(a.log_date || '');
+          return cmp !== 0 ? cmp : compareLogsByShiftOrder(a, b);
+        }),
+        totalDays: dates.size,
+        totalRunHours: Math.round(runH * 10) / 10,
+        totalWorkingHours: Math.round(workH * 10) / 10,
+      });
+    };
+
     clientMachines.forEach((mach) => {
       const machLogs = logsByMachId.get(mach.id) || [];
       if (machLogs.length > 0) {
-        const dates = new Set(machLogs.map((l) => l.log_date));
-        const runH = machLogs.reduce((acc, cur) => acc + (Number(cur.running_hours) || 0), 0);
-        const workH = machLogs.reduce(
-          (acc, cur) =>
-            acc + (Number(cur.normal_working_hours) || 8) + (Number(cur.overtime_hours) || 0),
-          0
-        );
-        targetMachineList.push({
-          machine: mach,
-          logs: [...machLogs].sort((a, b) => {
-            if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
-            if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
-            if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
-            if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
-            if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
-            return (b.log_date || '').localeCompare(a.log_date || '');
-          }),
-          totalDays: dates.size,
-          totalRunHours: Math.round(runH * 10) / 10,
-          totalWorkingHours: Math.round(workH * 10) / 10,
-        });
+        appendGroupForMachine(mach, machLogs);
       }
     });
 
+    for (const [mId, machLogs] of logsByMachId.entries()) {
+      if (!coveredIds.has(mId) && machLogs.length > 0) {
+        const mObj = (machLogs[0]?.machine || {}) as any;
+        appendGroupForMachine(
+          {
+            ...mObj,
+            id: mId,
+            machine_id: mObj.machine_id || machLogs[0]?.machine_code || mId,
+            model: mObj.model || 'Equipment',
+            client_id: selectedClientId,
+          } as MachineWithAssignments,
+          machLogs
+        );
+      }
+    }
+
     return targetMachineList;
-  }, [logsViewMode, filteredLogs, selectedClientMachineId, clientMachines, sortBy]);
+  }, [logsViewMode, filteredLogs, selectedClientMachineId, selectedClientId, clientMachines, sortBy]);
 
   // Machine / Operator sorted logs list
   const sortedLogs = useMemo(() => {
     return [...filteredLogs].sort((a, b) => {
-      if (sortBy === 'date_asc') return (a.log_date || '').localeCompare(b.log_date || '');
-      if (sortBy === 'hours_desc') return (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
-      if (sortBy === 'hours_asc') return (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
-      if (sortBy === 'meter_desc') return (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
-      if (sortBy === 'meter_asc') return (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
-      return (b.log_date || '').localeCompare(a.log_date || '');
+      let cmp = 0;
+      if (sortBy === 'date_asc') cmp = (a.log_date || '').localeCompare(b.log_date || '');
+      else if (sortBy === 'hours_desc') cmp = (Number(b.running_hours) || 0) - (Number(a.running_hours) || 0);
+      else if (sortBy === 'hours_asc') cmp = (Number(a.running_hours) || 0) - (Number(b.running_hours) || 0);
+      else if (sortBy === 'meter_desc') cmp = (Number(b.end_meter) || 0) - (Number(a.end_meter) || 0);
+      else if (sortBy === 'meter_asc') cmp = (Number(a.end_meter) || 0) - (Number(b.end_meter) || 0);
+      else cmp = (b.log_date || '').localeCompare(a.log_date || '');
+      return cmp !== 0 ? cmp : compareLogsByShiftOrder(a, b);
     });
   }, [filteredLogs, sortBy]);
 
@@ -872,7 +953,14 @@ export default function RunningLogsScreen() {
               searchPlaceholder="Search month..."
               value={selectedMonth}
               options={MONTH_OPTIONS}
-              onChange={setSelectedMonth}
+              onChange={(val) => {
+                setSelectedMonth(val);
+                if (val === 'custom') {
+                  const todayIst = getISTDateString();
+                  if (!customStartDate) setCustomStartDate(`${todayIst.slice(0, 7)}-01`);
+                  if (!customEndDate) setCustomEndDate(todayIst);
+                }
+              }}
             />
           </FilterCategoryCard>
 
@@ -1218,9 +1306,33 @@ export default function RunningLogsScreen() {
             ? 'All Months'
             : selectedMonth === 'custom'
             ? `${customStartDate || 'Start'} to ${customEndDate || 'End'}`
-            : 'Selected Month'
+            : MONTH_OPTIONS.find((m) => m.id === selectedMonth)?.label || selectedMonth || 'Selected Month'
         }
-        selectedLocationLabel={selectedSiteLocation || undefined}
+        selectedLocationLabel={
+          selectedSiteLocation
+            ? siteOptions.find((o) => o.id === selectedSiteLocation)?.label || selectedSiteLocation
+            : undefined
+        }
+        clientId={logsViewMode === 'client' ? selectedClientId : undefined}
+        selectedClientCity={logsViewMode === 'client' ? activeClient?.city || null : null}
+        selectedClientState={logsViewMode === 'client' ? activeClient?.state || null : null}
+        selectedSiteCity={
+          logsViewMode === 'client' && selectedSiteLocation
+            ? clientSites.find((s) => s.id === selectedSiteLocation)?.city || null
+            : null
+        }
+        selectedSiteState={
+          logsViewMode === 'client' && selectedSiteLocation
+            ? clientSites.find((s) => s.id === selectedSiteLocation)?.state_name || null
+            : null
+        }
+        selectedMachineModel={logsViewMode === 'machine' ? activeMachine?.model || null : null}
+        selectedMachineSerial={logsViewMode === 'machine' ? activeMachine?.serial_number || null : null}
+        selectedMachineManufacturer={
+          logsViewMode === 'machine' ? activeMachine?.manufacturer || null : null
+        }
+        selectedOperatorPhone={logsViewMode === 'operator' ? activeOperator?.phone || null : null}
+        exportedByName={userProfile?.full_name || user?.user_metadata?.full_name || '—'}
         selectedMachineLabel={
           logsViewMode === 'client' && selectedClientMachineId !== 'all'
             ? machinesList.find((m) => m.id === selectedClientMachineId)

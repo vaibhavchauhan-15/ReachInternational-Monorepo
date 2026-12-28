@@ -14,5 +14,6 @@ export { ClientRowActionsMenu } from "./ClientRowActionsMenu";
 export { ClientDetailClient } from "./ClientDetailClient";
 export { ClientShiftCodesTab } from "./ClientShiftCodesTab";
 export { ClientSupervisorModal } from "./ClientSupervisorModal";
+export { AssignClientMachineModal } from "./AssignClientMachineModal";
 export { ClientsPageShellLoading } from "./ClientsPageShellLoading";
 

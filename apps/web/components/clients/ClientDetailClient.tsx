@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -22,6 +23,9 @@ import {
   ShieldCheck,
   UserCheck,
   Loader2,
+  Plus,
+  Truck,
+  Unlink,
 } from "lucide-react";
 import {
   formatAllowance,
@@ -67,7 +71,13 @@ import { ScrollArea } from "@/components/ui/scroll";
 import { ClientModal } from "@/components/clients/ClientModal";
 import { ClientSupervisorModal } from "./ClientSupervisorModal";
 import { ClientOperatorModal } from "./ClientOperatorModal";
-import { AssignOperatorDrawer } from "@/components/assignments/AssignOperatorDrawer";
+import { AssignClientMachineModal } from "./AssignClientMachineModal";
+import type { AssignOperatorDrawerProps } from "@/components/assignments/AssignOperatorDrawer";
+
+const AssignOperatorDrawer = dynamic<AssignOperatorDrawerProps>(
+  () => import("@/components/assignments/AssignOperatorDrawer").then((mod) => mod.AssignOperatorDrawer),
+  { ssr: false }
+);
 import { ClientShiftCodesTab } from "./ClientShiftCodesTab";
 import { SitesList } from "./SitesList";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
@@ -75,6 +85,7 @@ import { getUserInitials } from "@reachinternational/utils";
 import { removeClientSupervisorAction } from "@/app/actions/client-supervisors";
 import { removeClientOperatorAction } from "@/app/actions/client-operators";
 import { toggleClientStatusAction, deleteClientAction } from "@/app/actions/clients";
+import { updateMachineClientAssignmentAction } from "@/app/actions/machines";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import type { CRMClient } from "@/lib/types/database";
 import type { ClientShiftCode } from "@reachinternational/types";
@@ -108,6 +119,8 @@ export interface ClientDetailClientProps {
   states?: AddressState[];
   currentUserRole?: string;
   currentUserId?: string;
+  initialTab?: ClientDetailTabKey;
+  initialAction?: string;
 }
 
 export type ClientDetailTabKey = "machines" | "sites" | "logs" | "assignments" | "personnel" | "shifts" | "history" | "audit";
@@ -169,6 +182,8 @@ export function ClientDetailClient({
   states = [],
   currentUserRole = "super_admin",
   currentUserId,
+  initialTab = "machines",
+  initialAction,
 }: ClientDetailClientProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -180,9 +195,25 @@ export function ClientDetailClient({
     setClient(initialClient);
   }
 
-  const [activeTab, setActiveTab] = useState<ClientDetailTabKey>("machines");
+  const [prevInitialMachines, setPrevInitialMachines] = useState(initialMachines);
+  const [machines, setMachines] = useState<ClientMachineItem[]>(initialMachines);
+
+  if (initialMachines !== prevInitialMachines) {
+    setPrevInitialMachines(initialMachines);
+    setMachines(initialMachines);
+  }
+
+  const canManage = ["super_admin", "admin", "manager"].includes(currentUserRole);
+  const isSuperAdmin = currentUserRole === "super_admin";
+
+  const [activeTab, setActiveTab] = useState<ClientDetailTabKey>(initialTab);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isSupervisorModalOpen, setIsSupervisorModalOpen] = useState(false);
+  const [isAssignMachineModalOpen, setIsAssignMachineModalOpen] = useState(
+    () => initialAction === "assign-machine" && canManage && !initialClient.deleted_at
+  );
+  const [machineToUnassign, setMachineToUnassign] = useState<ClientMachineItem | null>(null);
+  const [isUnassigningMachine, setIsUnassigningMachine] = useState(false);
   const [supervisors, setSupervisors] = useState<ClientSupervisorItem[]>(initialSupervisors);
   const [removingSupervisorId, setRemovingSupervisorId] = useState<string | null>(null);
   const [supervisorToDelete, setSupervisorToDelete] = useState<{ id: string; name: string } | null>(null);
@@ -195,26 +226,35 @@ export function ClientDetailClient({
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
   const [isAssignOperatorOpen, setIsAssignOperatorOpen] = useState(false);
+  const [hasMountedAssignOperator, setHasMountedAssignOperator] = useState(false);
   const [selectedMachineIdForAssign, setSelectedMachineIdForAssign] = useState<string | undefined>(undefined);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [tabSearch, setTabSearch] = useState("");
 
-  const canManage = ["super_admin", "admin", "manager"].includes(currentUserRole);
-  const isSuperAdmin = currentUserRole === "super_admin";
+  useEffect(() => {
+    if (initialAction === "assign-supervisor" && canManage && !client.deleted_at) {
+      setActiveTab("assignments");
+      setIsSupervisorModalOpen(true);
+    } else if (initialAction === "assign-machine" && canManage && !client.deleted_at) {
+      setActiveTab("machines");
+      setIsAssignMachineModalOpen(true);
+    }
+  }, [initialAction, canManage, client.deleted_at]);
 
   const activeShiftType: "fixed" | "variable" = client.shift_type === "variable" ? "variable" : "fixed";
   const activeMachineType: "fixed" | "variable" = client.machine_type === "variable" ? "variable" : "fixed";
 
   const handleOpenAssignOperator = useCallback(
     (machineId?: string) => {
-      setSelectedMachineIdForAssign(machineId || initialMachines[0]?.id);
+      setSelectedMachineIdForAssign(machineId || machines[0]?.id);
+      setHasMountedAssignOperator(true);
       setIsAssignOperatorOpen(true);
     },
-    [initialMachines]
+    [machines]
   );
 
   const clientMachinesForAssign = useMemo(() => {
-    return initialMachines.map((m) => ({
+    return machines.map((m) => ({
       ...m,
       client_id: client.id,
       client: {
@@ -224,7 +264,33 @@ export function ClientDetailClient({
         machine_type: client.machine_type || "fixed",
       },
     }));
-  }, [initialMachines, client]);
+  }, [machines, client]);
+
+  const handleConfirmUnassignMachine = useCallback(async () => {
+    if (!machineToUnassign || isUnassigningMachine) return;
+    const target = machineToUnassign;
+    setIsUnassigningMachine(true);
+    try {
+      const res = await updateMachineClientAssignmentAction(target.id, null, null);
+      if (res.error) {
+        toast("error", "Unassign Failed", res.error);
+        return;
+      }
+      setMachines((prev) => prev.filter((m) => m.id !== target.id));
+      toast(
+        "success",
+        "Machine Unassigned",
+        `${target.machine_id} is now available in the fleet.`
+      );
+      setMachineToUnassign(null);
+      router.refresh();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to unassign machine.";
+      toast("error", "Unassign Failed", msg);
+    } finally {
+      setIsUnassigningMachine(false);
+    }
+  }, [machineToUnassign, isUnassigningMachine, toast, router]);
 
   // Toggle client status (active <-> inactive)
   const handleToggleStatus = useCallback(async () => {
@@ -287,11 +353,30 @@ export function ClientDetailClient({
                   run: () => setIsEditModalOpen(true),
                 },
                 {
+                  id: "assign-machine",
+                  label: "Assign Machine",
+                  icon: <AnimatedTruck size={16} className="text-sky-600 dark:text-sky-400 shrink-0" />,
+                  run: () => {
+                    setActiveTab("machines");
+                    setIsAssignMachineModalOpen(true);
+                  },
+                },
+                {
                   id: "assign-supervisor",
                   label: "Assign Supervisor",
                   icon: <AnimatedUserPlus size={16} className="text-teal-600 dark:text-teal-400 shrink-0" />,
                   run: () => setIsSupervisorModalOpen(true),
                 },
+                ...(!client.deleted_at
+                  ? [
+                      {
+                        id: "assign-operator",
+                        label: "Assign Operator",
+                        icon: <UserCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />,
+                        run: () => handleOpenAssignOperator(),
+                      },
+                    ]
+                  : []),
                 {
                   id: "toggle-status",
                   label: client.status === "active" ? "Deactivate Client" : "Activate Client",
@@ -318,7 +403,7 @@ export function ClientDetailClient({
             : []),
         ],
       }),
-      [canManage, isSuperAdmin, client.status]
+      [canManage, isSuperAdmin, client.status, client.deleted_at, handleOpenAssignOperator]
     )
   );
 
@@ -427,7 +512,7 @@ export function ClientDetailClient({
 
   // Tab items (direct projection without redundant search input)
   const filteredSupervisors = supervisors;
-  const filteredMachines = initialMachines;
+  const filteredMachines = machines;
   const filteredLogs = initialLogs;
   const filteredAssignments = initialAssignments;
   const filteredShiftCodes = initialShiftCodes;
@@ -444,12 +529,12 @@ export function ClientDetailClient({
   }, [initialAssignments]);
 
   const activeMachinesCount = useMemo(() => {
-    return initialMachines.filter((m) => m.status === "active" || m.status === "rented").length;
-  }, [initialMachines]);
+    return machines.filter((m) => m.status === "active" || m.status === "rented").length;
+  }, [machines]);
 
   const rentedMachineCount = useMemo(() => {
-    return initialMachines.filter((m) => m.status === "rented").length;
-  }, [initialMachines]);
+    return machines.filter((m) => m.status === "rented").length;
+  }, [machines]);
 
   // Addresses and location helpers
   const siteAddress =
@@ -863,7 +948,7 @@ export function ClientDetailClient({
       <KPIGrid columns={4}>
         <KPICard
           label="Assigned Fleet"
-          value={initialMachines.length}
+          value={machines.length}
           icon="machines"
           variant="default"
           subtitle={activeMachinesCount === 1 ? "1 active unit" : `${activeMachinesCount} active equipment units`}
@@ -877,10 +962,18 @@ export function ClientDetailClient({
         />
         <KPICard
           label="Operator Roster"
-          value={clientOperators.length + activeAssignmentsCount}
+          value={
+            activeMachineType === "variable" || clientOperators.length > 0
+              ? clientOperators.length + activeAssignmentsCount
+              : activeAssignmentsCount
+          }
           icon="users"
           variant="purple"
-          subtitle={`${clientOperators.length} client-wide • ${activeAssignmentsCount} machine-specific`}
+          subtitle={
+            activeMachineType === "variable" || clientOperators.length > 0
+              ? `${clientOperators.length} client-wide • ${activeAssignmentsCount} machine-specific`
+              : `${activeAssignmentsCount} active machine assignment${activeAssignmentsCount === 1 ? "" : "s"}`
+          }
         />
         <KPICard
           label="Account Standing"
@@ -897,13 +990,18 @@ export function ClientDetailClient({
           <div className="flex items-center gap-1.5 flex-nowrap touch-pan-x">
             {(
               [
-                { key: "machines" as const, label: "Machines", count: initialMachines.length },
+                { key: "machines" as const, label: "Machines", count: machines.length },
               { key: "sites" as const, label: "Sites", count: initialSites.length },
               { key: "logs" as const, label: "Running Logs", count: initialLogs.length },
               {
                 key: "assignments" as const,
                 label: "Personnel",
-                count: supervisors.length + clientOperators.length + initialAssignments.length,
+                count:
+                  supervisors.length +
+                  initialAssignments.length +
+                  (activeMachineType === "variable" || clientOperators.length > 0
+                    ? clientOperators.length
+                    : 0),
               },
               { key: "shifts" as const, label: "Shift Codes", count: initialShiftCodes.length },
               { key: "history" as const, label: "History", count: initialHistory.length },
@@ -949,21 +1047,35 @@ export function ClientDetailClient({
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-hairline)]/60">
               <div className="flex items-center gap-2 min-w-0">
                 <h3 className="text-xs sm:text-sm font-bold text-[var(--color-ink)] truncate">
-                  Deployed Fleet Equipment
+                  <span className="sm:hidden">Deployed Fleet</span>
+                  <span className="hidden sm:inline">Deployed Fleet Equipment</span>
                 </h3>
-                <span className="hidden sm:inline text-xs text-[var(--color-mute)]">
-                  • Machinery actively or historically deployed to this client
+                <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
+                  {machines.length} {machines.length === 1 ? "unit" : "units"}
                 </span>
               </div>
-              <span className="text-[11px] sm:text-xs font-mono text-[var(--color-mute)] shrink-0 font-medium">
-                {initialMachines.length} {initialMachines.length === 1 ? "unit" : "units"}
-              </span>
+              {canManage && !client.deleted_at && (
+                <button
+                  type="button"
+                  onClick={() => setIsAssignMachineModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  <span>Assign Machine</span>
+                </button>
+              )}
             </div>
 
             {filteredMachines.length === 0 ? (
               <EmptyState
                 title="No Machinery Found"
                 description="No equipment units are currently allocated to this client account."
+                actionLabel={canManage && !client.deleted_at ? "Assign Machine" : undefined}
+                onAction={
+                  canManage && !client.deleted_at
+                    ? () => setIsAssignMachineModalOpen(true)
+                    : undefined
+                }
               />
             ) : (
                 <>
@@ -1019,14 +1131,40 @@ export function ClientDetailClient({
                               </span>
                             </TableCell>
                             <TableCell className="py-3 px-3 text-right">
-                              <Link
-                                href={`/machines/${m.machine_id || m.id}`}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 transition-colors"
-                                title={`View machine details for ${m.machine_id}`}
-                              >
-                                <span>View Machine</span>
-                                <ArrowRight size={12} />
-                              </Link>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {canManage && !client.deleted_at && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenAssignOperator(m.id)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer whitespace-nowrap"
+                                      title={`Assign operators to ${m.machine_id}`}
+                                      aria-label={`Assign operators to ${m.machine_id}`}
+                                    >
+                                      <UserPlus size={12} />
+                                      <span>Assign Operator</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setMachineToUnassign(m)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-red-200 dark:border-red-800/80 bg-red-50/60 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 transition-colors cursor-pointer"
+                                      title={`Unassign ${m.machine_id} from this client`}
+                                      aria-label={`Unassign ${m.machine_id}`}
+                                    >
+                                      <Unlink size={12} />
+                                      <span>Unassign</span>
+                                    </button>
+                                  </>
+                                )}
+                                <Link
+                                  href={`/machines/${m.machine_id || m.id}`}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 transition-colors whitespace-nowrap"
+                                  title={`View machine details for ${m.machine_id}`}
+                                >
+                                  <span>View Machine</span>
+                                  <ArrowRight size={12} />
+                                </Link>
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1037,31 +1175,64 @@ export function ClientDetailClient({
                   {/* Mobile Touch Cards View */}
                   <div className="grid grid-cols-1 gap-2.5 sm:hidden">
                     {filteredMachines.map((m) => (
-                      <Link
+                      <div
                         key={m.id}
-                        href={`/machines/${m.machine_id || m.id}`}
-                        className="p-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2 block hover:border-sky-500/50 transition-colors"
+                        className="p-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2 hover:border-sky-500/50 transition-colors"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{m.machine_id}</span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[9px] font-bold border ${
-                              m.status === "active" || m.status === "rented"
-                                ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                                : "bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700"
-                            }`}
-                          >
-                            {m.status.toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="text-xs font-semibold text-[var(--color-ink)]">
-                          {m.model} {m.manufacturer && `• ${m.manufacturer}`}
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)] font-mono">
-                          <span>S/N: {m.serial_number || "—"}</span>
-                          <span>Meter: {m.hour_meter ?? "—"} hrs</span>
-                        </div>
-                      </Link>
+                        <Link
+                          href={`/machines/${m.machine_id || m.id}`}
+                          className="block space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{m.machine_id}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] font-bold border ${
+                                m.status === "active" || m.status === "rented"
+                                  ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                                  : "bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700"
+                              }`}
+                            >
+                              {m.status.toUpperCase()}
+                            </span>
+                          </div>
+                          <div className="text-xs font-semibold text-[var(--color-ink)]">
+                            {m.model} {m.manufacturer && `• ${m.manufacturer}`}
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)] font-mono">
+                            <span>S/N: {m.serial_number || "—"}</span>
+                            <span>Meter: {m.hour_meter ?? "—"} hrs</span>
+                          </div>
+                        </Link>
+                        {canManage && !client.deleted_at && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-hairline)]">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAssignOperator(m.id)}
+                                className="inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                              >
+                                <UserPlus size={12} />
+                                <span>Assign Operator</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setMachineToUnassign(m)}
+                                className="inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              >
+                                <Unlink size={12} />
+                                <span>Unassign</span>
+                              </button>
+                            </div>
+                            <Link
+                              href={`/machines/${m.machine_id || m.id}`}
+                              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 ml-auto"
+                            >
+                              <span>View Machine</span>
+                              <ArrowRight size={12} />
+                            </Link>
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 </>
@@ -1362,7 +1533,8 @@ export function ClientDetailClient({
                 )}
               </div>
 
-              {/* SECTION B: CLIENT-WIDE OPERATORS (any rented machine) */}
+              {/* SECTION B: CLIENT-WIDE OPERATORS (Variable Machine mode or legacy cleanup) */}
+              {(activeMachineType === "variable" || clientOperators.length > 0) && (
               <div className="space-y-4 pt-4 border-t border-[var(--color-hairline)]">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-hairline)]/60">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1377,22 +1549,23 @@ export function ClientDetailClient({
                       • Assigned to the client, valid for every rented machine
                     </span>
                   </div>
-                  {canManage && (
+                  {canManage && activeMachineType === "variable" && (
                     <button
                       type="button"
                       onClick={() => setIsOperatorModalOpen(true)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Assign Operator</span>
+                      <span className="hidden sm:inline">Assign Client-Wide</span>
                       <span className="sm:hidden">Assign</span>
                     </button>
                   )}
                 </div>
 
                 <p className="text-[11px] text-[var(--color-mute)] -mt-2">
-                  One client per operator. A client-assigned operator can enter shifts for any of the
-                  {" "}{rentedMachineCount} rented machine{rentedMachineCount === 1 ? "" : "s"} under this client.
+                  {activeMachineType === "variable"
+                    ? `One client per operator. A client-assigned operator can enter shifts for any of the ${rentedMachineCount} rented machine${rentedMachineCount === 1 ? "" : "s"} under this client.`
+                    : "Legacy client-wide operator records. Assign operators directly to client machines below."}
                 </p>
 
                 {clientOperators.length === 0 ? (
@@ -1405,7 +1578,7 @@ export function ClientDetailClient({
                       Assign an operator to this client once and they can log shifts on every rented
                       machine without a separate per-machine assignment.
                     </p>
-                    {canManage && (
+                    {canManage && activeMachineType === "variable" && (
                       <button
                         type="button"
                         onClick={() => setIsOperatorModalOpen(true)}
@@ -1548,30 +1721,31 @@ export function ClientDetailClient({
                   </>
                 )}
               </div>
+              )}
 
-              {/* SECTION C: MACHINE-SPECIFIC OPERATORS (legacy parallel mode) */}
+              {/* SECTION C: ASSIGNED OPERATORS (reuses canonical AssignOperatorDrawer scoped to client machines) */}
               <div className="space-y-4 pt-4 border-t border-[var(--color-hairline)]">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-hairline)]/60">
                   <div className="flex items-center gap-2 min-w-0">
                     <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <h3 className="text-xs sm:text-sm font-bold text-[var(--color-ink)] truncate">
-                      Machine-Specific Operators
+                      Assigned Operators
                     </h3>
                     <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
                       {filteredAssignments.length}
                     </span>
                     <span className="hidden sm:inline text-xs text-[var(--color-mute)]">
-                      • Per-machine allocations, still active in parallel
+                      • Operators assigned to machinery deployed under this client
                     </span>
                   </div>
                   {canManage && (
                     <button
                       type="button"
                       onClick={() => handleOpenAssignOperator()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Assign Operators</span>
+                      <span className="hidden sm:inline">Assign Operator</span>
                       <span className="sm:hidden">Assign</span>
                     </button>
                   )}
@@ -1956,31 +2130,33 @@ export function ClientDetailClient({
         }}
       />
 
-      {/* ─── 8A. ASSIGN CLIENT OPERATOR MODAL ─── */}
-      <ClientOperatorModal
-        isOpen={isOperatorModalOpen}
-        onClose={() => setIsOperatorModalOpen(false)}
-        clientId={client.id}
-        clientName={client.company_name || client.client_name || "Client"}
-        clientShiftType={(client.shift_type as "fixed" | "variable") || "fixed"}
-        clientMachineType={(client.machine_type as "fixed" | "variable") || "fixed"}
-        onSuccess={(newOperator) => {
-          setClientOperators((prev) => [newOperator, ...prev]);
-          router.refresh();
-        }}
-        onError={(err) => {
-          toast("error", err);
-        }}
-      />
+      {/* ─── 8A. ASSIGN CLIENT OPERATOR MODAL (Variable Machine mode only) ─── */}
+      {activeMachineType === "variable" && (
+        <ClientOperatorModal
+          isOpen={isOperatorModalOpen}
+          onClose={() => setIsOperatorModalOpen(false)}
+          clientId={client.id}
+          clientName={client.company_name || client.client_name || "Client"}
+          clientShiftType={(client.shift_type as "fixed" | "variable") || "fixed"}
+          clientMachineType={(client.machine_type as "fixed" | "variable") || "fixed"}
+          onSuccess={(newOperator) => {
+            setClientOperators((prev) => [newOperator, ...prev]);
+            router.refresh();
+          }}
+          onError={(err) => {
+            toast("error", err);
+          }}
+        />
+      )}
 
-      {/* ─── 8B. ASSIGN OPERATOR TO MACHINE DRAWER ─── */}
-      {isAssignOperatorOpen && (
+      {/* ─── 8B. ASSIGN OPERATOR TO MACHINE DRAWER (Lazy-mounted, client-scoped equipment dropdown) ─── */}
+      {hasMountedAssignOperator && (
         <AssignOperatorDrawer
           isOpen={isAssignOperatorOpen}
           onClose={() => setIsAssignOperatorOpen(false)}
           machines={clientMachinesForAssign}
           lockMachinesToProp
-          initialMachineId={selectedMachineIdForAssign || initialMachines[0]?.id}
+          initialMachineId={selectedMachineIdForAssign || machines[0]?.id}
           userRole={currentUserRole}
           userId={currentUserId}
           onSuccess={() => {
@@ -1989,6 +2165,48 @@ export function ClientDetailClient({
           }}
         />
       )}
+
+      {/* ─── 8C. ASSIGN MACHINE TO CLIENT MODAL ─── */}
+      <AssignClientMachineModal
+        isOpen={isAssignMachineModalOpen}
+        onClose={() => setIsAssignMachineModalOpen(false)}
+        clientId={client.id}
+        clientName={client.company_name || client.client_name || "Client"}
+        clientCode={clientIdentifier}
+        initialSites={initialSites}
+        assignedMachineIds={machines.map((m) => m.id)}
+        onSuccess={(newlyAssigned) => {
+          if (newlyAssigned.length > 0) {
+            setMachines((prev) => {
+              const map = new Map(prev.map((m) => [m.id, m]));
+              for (const item of newlyAssigned) {
+                map.set(item.id, item);
+              }
+              return Array.from(map.values()).sort((a, b) =>
+                (a.machine_id || "").localeCompare(b.machine_id || "")
+              );
+            });
+          }
+          router.refresh();
+        }}
+      />
+
+      {/* ─── 8D. UNASSIGN MACHINE CONFIRMATION DIALOG ─── */}
+      <ConfirmationDialog
+        isOpen={Boolean(machineToUnassign)}
+        onClose={() => setMachineToUnassign(null)}
+        onConfirm={handleConfirmUnassignMachine}
+        title="Unassign Machine from Client"
+        description={
+          machineToUnassign
+            ? `Unassign "${machineToUnassign.machine_id}" from ${client.company_name || "this client"}? Its rental status will return to Available.`
+            : ""
+        }
+        confirmLabel="Unassign Machine"
+        cancelLabel="Cancel"
+        variant="warning"
+        loading={isUnassigningMachine}
+      />
 
       {/* ─── 9. REMOVE CLIENT OPERATOR CONFIRMATION DIALOG ─── */}
       <ConfirmationDialog

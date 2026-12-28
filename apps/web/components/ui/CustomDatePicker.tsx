@@ -41,6 +41,10 @@ export interface CustomDatePickerProps {
   align?: "left" | "right" | "center";
   hideIcon?: boolean;
   showIcon?: boolean;
+  /** Compact height/padding variant matching FilterDropdown triggers inside toolbars. */
+  variant?: "default" | "toolbar";
+  /** Optional extra classes merged onto the trigger button. */
+  triggerClassName?: string;
 }
 
 const MONTH_NAMES = [
@@ -215,6 +219,8 @@ export function CustomDatePicker({
   align,
   hideIcon = false,
   showIcon = false,
+  variant = "default",
+  triggerClassName = "",
 }: CustomDatePickerProps) {
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const shouldReduceMotion = useReducedMotion();
@@ -299,19 +305,19 @@ export function CustomDatePicker({
     if (diffDays === -1) {
       return {
         label: "Tomorrow",
-        colorClass: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20",
+        colorClass: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20",
       };
     }
     if (diffDays === 0) {
       return {
         label: "Today",
-        colorClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20",
+        colorClass: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-500/20",
       };
     }
     if (diffDays === 1) {
       return {
         label: "Yesterday",
-        colorClass: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20",
+        colorClass: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20",
       };
     }
     if (allowAnyPast) {
@@ -323,18 +329,18 @@ export function CustomDatePicker({
       if (!allowAnyFuture && aheadDays <= allowFutureDays) {
         return {
           label: `+${aheadDays}d`,
-          colorClass: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20",
+          colorClass: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20",
         };
       }
       return {
         label: "Locked",
-        colorClass: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20",
+        colorClass: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20",
       };
     }
     if (diffDays > 1 && diffDays <= maxDaysOld) {
       return {
         label: `${diffDays}d ago`,
-        colorClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20",
+        colorClass: "bg-amber-500/10 text-amber-800 dark:text-amber-400 border border-amber-500/20",
       };
     }
     if (diffDays > maxDaysOld) {
@@ -529,26 +535,63 @@ export function CustomDatePicker({
           type="button"
           disabled={disabled}
           onClick={handleOpenToggle}
-          className={`w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border bg-[var(--color-canvas)] text-xs sm:text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[40px] sm:min-h-[44px] ${
-            isCalendarOpen
-              ? "border-sky-500 ring-2 ring-sky-500/20 bg-[var(--color-canvas-elevated)]"
-              : "border-[var(--color-hairline)] hover:border-sky-500/50"
-          } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+          className={cn(
+            variant === "toolbar"
+              ? `w-full h-11 lg:h-9 px-3 py-0 rounded-lg border bg-[var(--color-canvas)] text-xs font-semibold text-[var(--color-ink)] flex items-center justify-between gap-1.5 motion-press cursor-pointer shadow-2xs ${
+                  isCalendarOpen
+                    ? "border-sky-500 ring-2 ring-sky-500/15 bg-[var(--color-canvas)]"
+                    : "border-[var(--color-hairline)] dark:border-[#292C2F] [html:not(.dark)_&]:border-[#E1E5E9] hover:border-[#0284c7]/40 dark:hover:border-[#0284c7]/40 [html:not(.dark)_&]:hover:border-[#0284c7]/40"
+                }`
+              : `w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border bg-[var(--color-canvas)] text-xs sm:text-sm font-semibold text-[var(--color-ink)] flex items-center justify-between motion-press cursor-pointer shadow-2xs min-h-[40px] sm:min-h-[44px] ${
+                  isCalendarOpen
+                    ? "border-sky-500 ring-2 ring-sky-500/20 bg-[var(--color-canvas-elevated)]"
+                    : "border-[var(--color-hairline)] hover:border-sky-500/50"
+                }`,
+            disabled && "opacity-50 cursor-not-allowed",
+            triggerClassName
+          )}
           aria-expanded={isCalendarOpen}
           aria-haspopup="dialog"
         >
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 mr-1.5 sm:mr-2">
-            <Calendar size={16} className="h-4 w-4 text-sky-500 shrink-0" />
-            <span className="truncate font-bold font-mono text-xs sm:text-sm text-[var(--color-ink)] leading-none shrink min-w-0">
+          <div
+            className={
+              variant === "toolbar"
+                ? "flex items-center gap-1.5 min-w-0 flex-1"
+                : "flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 mr-1.5 sm:mr-2"
+            }
+          >
+            <Calendar
+              size={variant === "toolbar" ? 14 : 16}
+              className={
+                variant === "toolbar"
+                  ? "h-3.5 w-3.5 text-sky-500 shrink-0"
+                  : "h-4 w-4 text-sky-500 shrink-0"
+              }
+            />
+            <span
+              className={
+                variant === "toolbar"
+                  ? "truncate font-semibold text-xs text-[var(--color-ink)] leading-none shrink min-w-0 tabular-nums"
+                  : "truncate font-bold font-mono text-xs sm:text-sm text-[var(--color-ink)] leading-none shrink min-w-0"
+              }
+            >
               {formattedDisplayValue}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+          <div
+            className={
+              variant === "toolbar"
+                ? "flex items-center gap-1.5 shrink-0"
+                : "flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto"
+            }
+          >
             {relativeBadge && (
               <span
                 className={cn(
-                  "px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold shrink-0 leading-none tracking-tight",
+                  variant === "toolbar"
+                    ? "px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 leading-none tracking-tight"
+                    : "px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold shrink-0 leading-none tracking-tight",
                   relativeBadge.colorClass
                 )}
               >
@@ -556,10 +599,16 @@ export function CustomDatePicker({
               </span>
             )}
             <ChevronDown
-              size={14}
-              className={`h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                isCalendarOpen ? "rotate-180 text-sky-500" : ""
-              }`}
+              size={variant === "toolbar" ? 13 : 14}
+              className={
+                variant === "toolbar"
+                  ? `text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      isCalendarOpen ? "rotate-180 text-sky-500" : ""
+                    }`
+                  : `h-3.5 w-3.5 text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      isCalendarOpen ? "rotate-180 text-sky-500" : ""
+                    }`
+              }
             />
           </div>
         </button>

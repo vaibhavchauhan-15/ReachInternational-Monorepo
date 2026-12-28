@@ -1,4 +1,8 @@
-import { normalizeOperationsSearchTerm } from "@reachinternational/utils";
+import {
+  resolveSiteFilterContext,
+  buildPostgrestSiteOrClause,
+  type ResolvedSiteFilterContext,
+} from "@/lib/data/operations/operations-log-helpers";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -14,6 +18,7 @@ import {
   formatOperationsExportTooManyRowsMessage,
   normalizeOptionalExportId,
   normalizeOptionalExportText,
+  normalizeOperationsSearchTerm,
   resolveOperationsDateRange,
   resolveSiteMatchCandidates,
   type OperationsExportRow,
@@ -44,6 +49,7 @@ export const OPERATIONS_EXPORT_VIEW_SELECT = `
   operator_id,
   supervisor_id,
   client_id,
+  site_id,
   log_date,
   start_meter,
   end_meter,
@@ -101,6 +107,7 @@ export const OPERATIONS_EXPORT_SELECT = `
   operator_id,
   supervisor_id,
   client_id,
+  site_id,
   log_date,
   start_meter,
   end_meter,
@@ -169,9 +176,11 @@ export function isMissingExportViewError(error: {
   const msg = String(error.message || "").toLowerCase();
   return (
     code === "42P01" ||
+    code === "42703" ||
     code === "PGRST205" ||
-    msg.includes("machine_hour_logs_export_view") &&
-      (msg.includes("does not exist") || msg.includes("could not find"))
+    (msg.includes("machine_hour_logs_export_view") &&
+      (msg.includes("does not exist") || msg.includes("could not find"))) ||
+    msg.includes("site_id")
   );
 }
 
@@ -185,10 +194,32 @@ export function applyOperationsExportFilters<T>(
   query: T,
   params: OperationsExportQuery,
   actor: ExportActor,
-  options: { useView?: boolean; signal?: AbortSignal } = {}
+  options: {
+    useView?: boolean;
+    signal?: AbortSignal;
+    resolvedSiteFilter?: ResolvedSiteFilterContext | null;
+  } = {}
 ): T {
   let q = query as unknown as FilterBuilder;
   const useView = options.useView ?? true;
+
+  const applyExportSitePredicate = (siteValue: string | undefined) => {
+    if (!siteValue) return;
+    if (options.resolvedSiteFilter?.isUuid) {
+      const orClause = buildPostgrestSiteOrClause(options.resolvedSiteFilter);
+      if (orClause) q = q.or(orClause);
+      return;
+    }
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(siteValue);
+    if (isUuid) {
+      q = q.eq("site_id", siteValue);
+      return;
+    }
+    const candidates = resolveSiteMatchCandidates(siteValue);
+    if (candidates.length === 1) q = q.eq("location", candidates[0]);
+    else if (candidates.length > 1) q = q.in("location", candidates);
+  };
 
   if (options.signal && typeof q.abortSignal === "function") {
     q = q.abortSignal(options.signal);
@@ -212,11 +243,7 @@ export function applyOperationsExportFilters<T>(
     const site = normalizeOptionalExportText(params.site);
     if (clientId) q = q.eq("client_id", clientId);
     if (clientMachineId) q = q.eq("machine_id", clientMachineId);
-    if (site) {
-      const candidates = resolveSiteMatchCandidates(site);
-      if (candidates.length === 1) q = q.eq("location", candidates[0]);
-      else if (candidates.length > 1) q = q.in("location", candidates);
-    }
+    applyExportSitePredicate(site);
   } else if (params.viewMode === "operator") {
     const operatorId =
       normalizeOptionalExportId(params.operatorId) ??
@@ -233,11 +260,7 @@ export function applyOperationsExportFilters<T>(
     if (clientId) q = q.eq("client_id", clientId);
     if (machineId) q = q.eq("machine_id", machineId);
     if (operatorId) q = q.eq("operator_id", operatorId);
-    if (site) {
-      const candidates = resolveSiteMatchCandidates(site);
-      if (candidates.length === 1) q = q.eq("location", candidates[0]);
-      else if (candidates.length > 1) q = q.in("location", candidates);
-    }
+    applyExportSitePredicate(site);
   }
 
   const resolvedRange = resolveOperationsDateRange({
@@ -312,12 +335,21 @@ export async function countOperationsExportRows(
   actor: ExportActor,
   options: { signal?: AbortSignal } = {}
 ): Promise<number> {
+  const clientIdForSite =
+    normalizeOptionalExportId(params.clientId) ??
+    (params.viewMode === "client" ? normalizeOptionalExportId(params.entityId) : undefined);
+  const rawSite = normalizeOptionalExportText(params.site);
+  const resolvedSiteFilter = rawSite
+    ? await resolveSiteFilterContext(supabase, rawSite, clientIdForSite, null)
+    : null;
+
   const viewBase = supabase
     .from(OPERATIONS_EXPORT_VIEW_NAME)
     .select("id", { count: "exact", head: true });
   const viewQuery = applyOperationsExportFilters(viewBase, params, actor, {
     useView: true,
     signal: options.signal,
+    resolvedSiteFilter,
   });
   const viewRes = await (viewQuery as unknown as PromiseLike<{
     count: number | null;
@@ -338,6 +370,7 @@ export async function countOperationsExportRows(
   const query = applyOperationsExportFilters(base, params, actor, {
     useView: false,
     signal: options.signal,
+    resolvedSiteFilter,
   });
   const { count, error } = await (query as unknown as PromiseLike<{
     count: number | null;
@@ -362,6 +395,14 @@ export async function fetchOperationsExportBatch(
     signal?: AbortSignal;
   }
 ): Promise<Record<string, unknown>[]> {
+  const clientIdForSite =
+    normalizeOptionalExportId(params.clientId) ??
+    (params.viewMode === "client" ? normalizeOptionalExportId(params.entityId) : undefined);
+  const rawSite = normalizeOptionalExportText(params.site);
+  const resolvedSiteFilter = rawSite
+    ? await resolveSiteFilterContext(supabase, rawSite, clientIdForSite, null)
+    : null;
+
   const runBatch = async (useView: boolean) => {
     const relation = useView ? OPERATIONS_EXPORT_VIEW_NAME : "machine_hour_logs";
     const cols = useView ? OPERATIONS_EXPORT_VIEW_SELECT : OPERATIONS_EXPORT_SELECT;
@@ -377,6 +418,7 @@ export async function fetchOperationsExportBatch(
     let query = applyOperationsExportFilters(base, params, actor, {
       useView,
       signal: options.signal,
+      resolvedSiteFilter,
     });
     if (options.cursor) {
       query = applyOperationsExportCursor(query, options.cursor, options.ascending);

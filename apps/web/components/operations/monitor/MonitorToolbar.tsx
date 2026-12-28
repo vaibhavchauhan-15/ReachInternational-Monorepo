@@ -90,6 +90,7 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
               allowFutureDays={0}
               showRelativeBadge={true}
               placeholder="Select date..."
+              variant="toolbar"
             />
           </div>
 
@@ -101,6 +102,7 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
               options={statusOptions}
               className="w-full"
               dropdownClassName="w-full sm:w-56"
+              buttonClassName="h-11 lg:h-9 px-3 py-0 rounded-lg text-xs font-semibold"
             />
           </div>
 
@@ -112,6 +114,7 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
               options={clientOptions}
               className="w-full"
               dropdownClassName="w-full sm:w-64"
+              buttonClassName="h-11 lg:h-9 px-3 py-0 rounded-lg text-xs font-semibold"
               searchable={true}
               searchPlaceholder="Search client..."
             />
@@ -125,6 +128,7 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
               options={shiftOptions}
               className="w-full"
               dropdownClassName="w-full sm:w-56"
+              buttonClassName="h-11 lg:h-9 px-3 py-0 rounded-lg text-xs font-semibold"
             />
           </div>
         </div>

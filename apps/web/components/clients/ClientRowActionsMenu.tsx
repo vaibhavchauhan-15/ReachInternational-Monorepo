@@ -9,6 +9,7 @@ import {
   AnimatedTrash,
   AnimatedFileText,
   AnimatedMapPin,
+  AnimatedTruck,
 } from "@/components/ui/animated-icons";
 import { TooltipWrapper } from "@/components/ui";
 import type { CRMClient } from "@/lib/types/database";
@@ -21,6 +22,7 @@ export interface ClientRowActionsMenuProps {
   onDelete: (c: CRMClient) => void;
   onRestore?: (c: CRMClient) => void;
   onAddSite?: (c: CRMClient) => void;
+  onAssignMachine?: (c: CRMClient) => void;
   triggerClassName?: string;
   align?: "left" | "right";
 }
@@ -45,6 +47,7 @@ export const ClientRowActionsMenu = memo(function ClientRowActionsMenu({
   onDelete,
   onRestore,
   onAddSite,
+  onAssignMachine,
   triggerClassName,
   align = "right",
 }: ClientRowActionsMenuProps) {
@@ -214,6 +217,21 @@ export const ClientRowActionsMenu = memo(function ClientRowActionsMenu({
                   >
                     <AnimatedMapPin size={14} className="text-emerald-500 shrink-0" />
                     <span>Add Site</span>
+                  </button>
+                )}
+
+                {/* 2.6 Assign Machine: Direct link to Client Machines Assignment */}
+                {canManageClients && onAssignMachine && !isSoftDeleted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onAssignMachine(client);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left font-medium text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] transition-colors cursor-pointer"
+                  >
+                    <AnimatedTruck size={14} className="text-sky-500 shrink-0" />
+                    <span>Assign Machine</span>
                   </button>
                 )}
 

@@ -201,7 +201,7 @@ export function SearchableSelect({
                 <span
                   className={`px-1.5 py-0.5 rounded text-xs font-mono shrink-0 ${
                     selectedOption.badgeClassName ||
-                    "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                    "bg-sky-500/10 text-sky-700 dark:text-sky-400"
                   }`}
                 >
                   {selectedOption.badge}
@@ -317,13 +317,13 @@ export function SearchableSelect({
                     onClick={() => handleSelect("all")}
                     className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
                       isAllSelected
-                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
+                        ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 font-semibold"
                         : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                     }`}
                   >
                     <span className="font-bold">{allLabel}</span>
                     {isAllSelected && (
-                      <AnimatedCheck size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      <AnimatedCheck size={14} className="text-sky-700 dark:text-sky-400 shrink-0" />
                     )}
                   </button>
                 )}
@@ -342,7 +342,7 @@ export function SearchableSelect({
                         onClick={() => handleSelect(opt.value)}
                         className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
+                            ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 font-semibold"
                             : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                         }`}
                       >
@@ -353,7 +353,7 @@ export function SearchableSelect({
                             {opt.badge && (
                               <span
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0 ${
-                                  opt.badgeClassName || "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                  opt.badgeClassName || "bg-sky-500/10 text-sky-700 dark:text-sky-400"
                                 }`}
                               >
                                 {opt.badge}
@@ -367,7 +367,7 @@ export function SearchableSelect({
                           )}
                         </div>
                         {isSelected && (
-                          <AnimatedCheck size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                          <AnimatedCheck size={14} className="text-sky-700 dark:text-sky-400 shrink-0" />
                         )}
                       </button>
                     );

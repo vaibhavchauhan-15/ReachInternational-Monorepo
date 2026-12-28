@@ -1,6 +1,10 @@
 import * as XLSX from "xlsx";
 import type { MachineHourLog } from "@/lib/types/database";
-import { formatDate } from "@reachinternational/utils";
+import {
+  formatDate,
+  matchesClientSiteFilter,
+  type ClientSiteMatchTarget,
+} from "@reachinternational/utils";
 import {
   MONTH_NAMES,
   getLogMonthNumber,
@@ -24,6 +28,7 @@ export interface ExportSupervisorLogsOptions {
   selectedMonthValue: string;
   supervisorName?: string;
   selectedSite?: string;
+  selectedSiteRecord?: ClientSiteMatchTarget | null;
   selectedClientMachineId?: string;
   machines?: any[];
   customStartDate?: string;
@@ -41,6 +46,7 @@ export function exportSupervisorRunningLogsToExcel({
   selectedMonthValue,
   supervisorName = "Supervisor",
   selectedSite = "all",
+  selectedSiteRecord = null,
   selectedClientMachineId = "all",
   machines = [],
   customStartDate,
@@ -92,9 +98,21 @@ export function exportSupervisorRunningLogsToExcel({
       }
 
       if (selectedSite && selectedSite !== "all") {
-        const mObj = log.machine as any;
-        const siteStr = log.location || (mObj?.customer_address ? `${mObj.customer_address}${mObj.city ? `, ${mObj.city}` : ""}` : mObj?.city || "");
-        if (!siteStr.toLowerCase().includes(selectedSite.toLowerCase())) return false;
+        const isSiteUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            selectedSite
+          );
+        if (isSiteUuid) {
+          if (selectedSiteRecord) {
+            if (!matchesClientSiteFilter(log as any, selectedSite, selectedSiteRecord)) {
+              return false;
+            }
+          } else if ((log as any).site_id && (log as any).site_id !== selectedSite) {
+            return false;
+          }
+        } else if (!matchesClientSiteFilter(log as any, selectedSite, selectedSiteRecord)) {
+          return false;
+        }
       }
 
       if (selectedClientMachineId && selectedClientMachineId !== "all") {

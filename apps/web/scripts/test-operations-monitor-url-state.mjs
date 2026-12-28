@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import assert from "node:assert";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -241,6 +242,77 @@ check("KPI status exclusivity & Web parity: monitor helpers, card, export modal,
   const emptyStateSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorEmptyState.tsx"), "utf8");
   assert.match(emptyStateSrc, /No Matching Shifts/);
   assert.match(emptyStateSrc, /No Shifts for Active Filters/);
+});
+
+check("Operations Monitor feedback fixes: DB-backed Client dropdown, uniform toolbar triggers, Activate & Assign CTA, Operator '-', no Machine Breakdown chip, single-line Timing", () => {
+  // Runtime check on buildMonitorClientOptions via CJS VM execution
+  const optionsSrc = fs.readFileSync(path.join(webRoot, "lib/operations/monitor-options.ts"), "utf8");
+  const optionsJs = ts.transpileModule(optionsSrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const optionsMod = { exports: {} };
+  const fakeReq = (id) => {
+    if (id === "@reachinternational/utils") return { TODAY_SHIFT_KPI_LABELS: { total: "Total", pending: "Pending", entered: "Entered", unassigned: "Unassigned", breakdown: "Breakdown", maintenance: "Maintenance" } };
+    return {};
+  };
+  new vm.Script(`(function(exports,require,module){${optionsJs}})`).runInThisContext()(optionsMod.exports, fakeReq, optionsMod);
+
+  const clientOpts = optionsMod.exports.buildMonitorClientOptions(
+    [{ client_id: "c1", client_name: "Afcons Infrastructure" }],
+    [
+      { id: "c1", company_name: "Afcons Infrastructure", status: "active" },
+      { id: "c2", company_name: "Larsen & Toubro ECC", status: "active" },
+      { id: "c3", company_name: "NCC Limited", status: "active" },
+      { id: "c4", company_name: "Reliance Infrastructure EPC", status: "active" },
+      { id: "c5", company_name: "Tata Projects Limited", status: "active" },
+      { id: "c6", company_name: "Variable Client", status: "active" },
+      { id: "c7", company_name: "Inactive Legacy Client", status: "inactive" },
+    ]
+  );
+  assert.strictEqual(clientOpts[0].value, "all");
+  assert.strictEqual(clientOpts[0].count, 6);
+  assert.deepStrictEqual(
+    clientOpts.slice(1).map((o) => o.label),
+    [
+      "Afcons Infrastructure",
+      "Larsen & Toubro ECC",
+      "NCC Limited",
+      "Reliance Infrastructure EPC",
+      "Tata Projects Limited",
+      "Variable Client",
+    ]
+  );
+
+  // Historical inactive client present on loaded rows is still retained
+  const histOpts = optionsMod.exports.buildMonitorClientOptions(
+    [{ client_id: "c7", client_name: "Inactive Legacy Client" }],
+    [
+      { id: "c1", company_name: "Afcons Infrastructure", status: "active" },
+      { id: "c7", company_name: "Inactive Legacy Client", status: "inactive" },
+    ]
+  );
+  assert.strictEqual(histOpts[0].count, 2);
+  assert.ok(histOpts.some((o) => o.value === "c7"));
+
+  const sectionSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorSection.tsx"), "utf8");
+  assert.match(sectionSrc, /getClientOptions\(\)/);
+  assert.match(sectionSrc, /clients=\{activeClients\}/);
+
+  const toolbarSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorToolbar.tsx"), "utf8");
+  assert.match(toolbarSrc, /variant="toolbar"/);
+  const matchingUnifiedButtons = toolbarSrc.match(/h-11 lg:h-9 px-3 py-0 rounded-lg text-xs font-semibold/g) || [];
+  assert.strictEqual(matchingUnifiedButtons.length, 3, "Status, Client, and Shift dropdowns must share uniform height/padding classes");
+
+  const tableSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorTable.tsx"), "utf8");
+  assert.match(tableSrc, /isUnassigned \?\s*\(\s*<span className="text-muted-foreground\/60">-<\/span>/);
+  assert.doesNotMatch(tableSrc, /Unassigned \(Breakdown\)/);
+  assert.doesNotMatch(tableSrc, />\s*Breakdown\s*<\/span>/);
+  assert.match(tableSrc, /className="px-3 py-2 text-muted-foreground text-\[10px\] whitespace-nowrap tabular-nums"/);
+
+  const menuSrc = fs.readFileSync(path.join(webRoot, "components/operations/monitor/MonitorRowMenu.tsx"), "utf8");
+  assert.match(menuSrc, /variant=\{isBreakdown \? "danger-sm" : "primary-sm"\}/);
+  assert.match(menuSrc, /"Activate & Assign"/);
+  assert.doesNotMatch(menuSrc, /Activate & Assign \$\{/);
 });
 
 console.log("================================================================");

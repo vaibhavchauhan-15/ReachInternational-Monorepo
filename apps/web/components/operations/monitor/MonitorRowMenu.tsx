@@ -62,7 +62,6 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   const dense = layout === "table";
   const isCardMenu = layout === "card-menu";
   const operatorLabel = row.operator_name || "Operator";
-  const machineLabel = row.machine_model || row.machine_code || "Machine";
 
   const drawerConfig = useMemo(
     () =>
@@ -175,7 +174,8 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   if (isUnassigned) {
     return (
       <Button
-        variant={isBreakdown ? "ghost" : "primary"}
+        variant={isBreakdown ? "danger-sm" : "primary-sm"}
+        size="sm"
         onMouseEnter={() => {
           void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
             m.prefetchAssignDrawer()
@@ -190,20 +190,16 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
           e.stopPropagation();
           onInitiateAssign(row);
         }}
-        className={`h-7 px-2.5 text-[10px] mx-auto font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+        className={`h-8 px-3 text-[11px] mx-auto font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
           isBreakdown
-            ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
+            ? "bg-rose-600 hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500 text-white shadow-xs"
             : isMaintenance
-              ? "bg-amber-600 hover:bg-amber-500 text-white"
-              : "bg-sky-600 hover:bg-sky-500 text-white"
+              ? "bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 text-white shadow-xs"
+              : "bg-sky-600 hover:bg-sky-500 text-white shadow-xs"
         }`}
       >
-        {isBreakdown || isMaintenance ? <Wrench size={11} /> : <UserPlus size={11} />}
-        <span>
-          {isBreakdown || isMaintenance
-            ? `Activate & Assign ${machineLabel}`
-            : "Assign"}
-        </span>
+        {isBreakdown || isMaintenance ? <Wrench size={12} /> : <UserPlus size={12} />}
+        <span>{isBreakdown || isMaintenance ? "Activate & Assign" : "Assign"}</span>
       </Button>
     );
   }

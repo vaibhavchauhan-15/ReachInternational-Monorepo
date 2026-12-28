@@ -63,6 +63,7 @@ export interface ClientMachineItem {
   manufacturer: string | null;
   year_of_mfg: string | null;
   hour_meter: number | null;
+  site_id?: string | null;
   updated_at: string;
 }
 
@@ -355,7 +356,7 @@ export function getCachedClientMachines(id: string) {
       const supabase = createSupabaseAdminClient();
       const { data, error } = await supabase
         .from("machines")
-        .select("id, machine_id, model, status, health_status, serial_number, manufacturer, year_of_mfg, hour_meter, updated_at")
+        .select("id, machine_id, model, status, health_status, serial_number, manufacturer, year_of_mfg, hour_meter, site_id, updated_at")
         .eq("client_id", id)
         .order("machine_id", { ascending: true });
 
@@ -374,6 +375,7 @@ export function getCachedClientMachines(id: string) {
         manufacturer: m.manufacturer,
         year_of_mfg: m.year_of_mfg ? String(m.year_of_mfg) : null,
         hour_meter: m.hour_meter !== null ? Number(m.hour_meter) : null,
+        site_id: m.site_id || null,
         updated_at: m.updated_at,
       }));
     },

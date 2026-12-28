@@ -52,6 +52,7 @@ import {
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import {
   useTodayShiftMonitor,
+  useOperationsClientsLazy,
   patchTodayShiftMonitorRoster,
 } from '../../lib/hooks/useOperationsData';
 import { ShiftRosterListSkeleton } from './OperationsSkeleton';
@@ -191,6 +192,11 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     refetch: refetchMonitor,
   } = useTodayShiftMonitor(actorId, selectedDate, isActive);
 
+  const {
+    data: dbClients = [],
+    refetch: refetchClients,
+  } = useOperationsClientsLazy(isActive);
+
   const flatRows = useMemo(() => dedupeShiftMonitorRows(rawRows || []), [rawRows]);
   const rows = flatRows;
   const totalCount = flatRows.length;
@@ -300,33 +306,32 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     return list;
   }, [rows]);
 
-  // Dynamic Client filter options derived from loaded rows with exact counts
+  // Client filter options backed by all active database clients and merged with loaded roster rows
   const clientOptions = useMemo<FilterOption[]>(() => {
-    const counts = new Map<string, number>();
     const clientNames = new Map<string, string>();
+    (dbClients || []).forEach((client) => {
+      const id = client.id?.trim();
+      const name = client.company_name?.trim();
+      if (!id || !name || client.status === 'inactive') return;
+      clientNames.set(id, name);
+    });
     rows.forEach((r) => {
-      const key = r.client_id || (r.client_name ? `name:${r.client_name}` : 'unassigned');
-      counts.set(key, (counts.get(key) || 0) + 1);
-      if (r.client_name && !clientNames.has(key)) {
-        clientNames.set(key, r.client_name);
+      const key = r.client_id || (r.client_name ? `name:${r.client_name}` : '');
+      const cleanName = r.client_name?.trim();
+      if (key && cleanName && !clientNames.has(key)) {
+        clientNames.set(key, cleanName);
       }
     });
 
-    const list: FilterOption[] = [{ id: 'all', label: `All Clients (${rows.length})` }];
-    const clientEntries = Array.from(clientNames.entries())
-      .filter(([id]) => (counts.get(id) || 0) > 0)
-      .sort((a, b) => a[1].localeCompare(b[1]));
-
-    clientEntries.forEach(([id, name]) => {
-      list.push({ id, label: `${name} (${counts.get(id) || 0})` });
-    });
-
-    if ((counts.get('unassigned') || 0) > 0) {
-      list.push({ id: 'unassigned', label: `Unassigned (${counts.get('unassigned') || 0})` });
-    }
+    const list: FilterOption[] = [{ id: 'all', label: `All Clients (${clientNames.size})` }];
+    Array.from(clientNames.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .forEach(([id, name]) => {
+        list.push({ id, label: name });
+      });
 
     return list;
-  }, [rows]);
+  }, [dbClients, rows]);
 
   // Dynamic Status filter options with live counts
   const statusOptions = useMemo<FilterOption[]>(
@@ -428,14 +433,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       if (onRefresh) {
         // The parent owns the canonical operations refresh cascade (entry context,
         // history, monitor). Reusing it avoids fetching the same roster keys twice.
-        await onRefresh();
+        await Promise.all([onRefresh(), refetchClients()]);
       } else {
-        await refetchMonitor();
+        await Promise.all([refetchMonitor(), refetchClients()]);
       }
     } finally {
       setIsManualRefreshing(false);
     }
-  }, [refetchMonitor, onRefresh]);
+  }, [refetchMonitor, refetchClients, onRefresh]);
 
   const handleCardEnterLog = useCallback(
     (row: TodayShiftMonitorRow) => {

@@ -15,6 +15,12 @@ import {
   type OperationsMachineFilterOption,
 } from "./operations-filters";
 import { resolveOperationsSearchClause } from "./operations-search";
+import {
+  OPERATIONS_LOGS_BATCH_SIZE,
+  resolveSiteFilterContext,
+  buildPostgrestSiteOrClause,
+  hydrateRemainingLogChunks,
+} from "./operations-log-helpers";
 
 export interface OperationsMachineLogsParams {
   machineId?: string;
@@ -31,6 +37,7 @@ export interface OperationsMachineLogsParams {
   sort?: "date-desc" | "date-asc" | "hours-desc" | "hours-asc" | "meter-desc" | "meter-asc" | string;
   page?: number;
   pageSize?: number;
+  fetchAll?: boolean;
 }
 
 export interface OperationsMachineLogsResult {
@@ -61,6 +68,7 @@ const MACHINE_LOG_EXACT_PROJECTION = `
   machine_id,
   operator_id,
   client_id,
+  site_id,
   log_date,
   start_meter,
   end_meter,
@@ -104,10 +112,11 @@ const MACHINE_LOG_EXACT_PROJECTION = `
 export const getOperationsMachineLogsData = cache(
   async (params: OperationsMachineLogsParams = {}): Promise<OperationsMachineLogsResult> => {
     const page = Math.max(1, Number(params.page) || 1);
-    const pageSize = Math.max(1, Number(params.pageSize) || 500);
+    const pageSize = Math.max(1, Math.min(OPERATIONS_LOGS_BATCH_SIZE, Number(params.pageSize) || OPERATIONS_LOGS_BATCH_SIZE));
     const fromIndex = (page - 1) * pageSize;
     const toIndex = fromIndex + pageSize - 1;
     const sort = params.sort || "date-desc";
+    const fetchAll = params.fetchAll !== false && page === 1;
 
     // 1. Fetch lightweight cached machine options
     const machines = await getCachedOperationsMachines();
@@ -159,11 +168,101 @@ export const getOperationsMachineLogsData = cache(
       pageSize,
     });
 
+    const supabase = createSupabaseAdminClient();
+    const siteFilterContext =
+      effectiveSite && effectiveSite !== "all"
+        ? await resolveSiteFilterContext(supabase, effectiveSite, null, null)
+        : null;
+
+    const buildFilteredMachineLogsQuery = async (chunkFrom: number, chunkTo: number) => {
+      let query = supabase
+        .from("machine_hour_logs")
+        .select(MACHINE_LOG_EXACT_PROJECTION, { count: "exact" })
+        .eq("machine_id", activeMachineId);
+
+      // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
+      if (startDate) query = query.gte("log_date", startDate);
+      if (endDate) {
+        if (endOperator === "lt") {
+          query = query.lt("log_date", endDate);
+        } else {
+          query = query.lte("log_date", endDate);
+        }
+      }
+
+      // Site location filter (supports both site_id UUID and text location)
+      if (siteFilterContext) {
+        const siteOrClause = buildPostgrestSiteOrClause(siteFilterContext);
+        if (siteOrClause) {
+          query = query.or(siteOrClause);
+        }
+      }
+
+      // Shift filter
+      if (params.shift && params.shift !== "all") {
+        query = query.eq("shift", params.shift.trim());
+      }
+
+      // Breakdown filter
+      if (params.breakdownOnly) {
+        query = query.eq("is_breakdown", true);
+      }
+
+      // Server search across location, remarks, operator name, client name, and shift
+      if (params.search) {
+        const searchOrClause = await resolveOperationsSearchClause(params.search, "machine", { limit: 500 });
+        if (searchOrClause) {
+          query = query.or(searchOrClause);
+        }
+      }
+
+      // Server-side sorting
+      switch (sort) {
+        case "date-asc":
+          query = query
+            .order("log_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
+          break;
+        case "hours-desc":
+          query = query
+            .order("running_hours", { ascending: false, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "hours-asc":
+          query = query
+            .order("running_hours", { ascending: true, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-desc":
+          query = query
+            .order("end_meter", { ascending: false, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "meter-asc":
+          query = query
+            .order("end_meter", { ascending: true, nullsFirst: false })
+            .order("log_date", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "date-desc":
+        default:
+          query = query
+            .order("log_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+      }
+
+      return query.range(chunkFrom, chunkTo);
+    };
+
     // 4. Cached database execution via Next.js unstable_cache
     const fetchCachedData = unstable_cache(
       async () => {
-        const supabase = createSupabaseAdminClient();
-
         // Single aggregation RPC for KPI metrics
         const rpcPromise = supabase.rpc("get_operations_summary", {
           p_client_id: null,
@@ -174,86 +273,7 @@ export const getOperationsMachineLogsData = cache(
           p_end_date: endDateInclusive || endDate,
         });
 
-        let query = supabase
-          .from("machine_hour_logs")
-          .select(MACHINE_LOG_EXACT_PROJECTION, { count: "exact" })
-          .eq("machine_id", activeMachineId);
-
-        // Date range filters (half-open [2026-09-01, 2026-10-01) for month, exact range for custom)
-        if (startDate) query = query.gte("log_date", startDate);
-        if (endDate) {
-          if (endOperator === "lt") {
-            query = query.lt("log_date", endDate);
-          } else {
-            query = query.lte("log_date", endDate);
-          }
-        }
-
-        // Site location filter
-        if (effectiveSite && effectiveSite !== "all") {
-          query = query.ilike("location", `%${effectiveSite.trim()}%`);
-        }
-
-        // Shift filter
-        if (params.shift && params.shift !== "all") {
-          query = query.eq("shift", params.shift.trim());
-        }
-
-        // Breakdown filter
-        if (params.breakdownOnly) {
-          query = query.eq("is_breakdown", true);
-        }
-
-        // Server search across location, remarks, operator name, client name, and shift
-        if (params.search) {
-          const searchOrClause = await resolveOperationsSearchClause(params.search, "machine", { limit: 100 });
-          if (searchOrClause) {
-            query = query.or(searchOrClause);
-          }
-        }
-
-        // Server-side sorting
-        switch (sort) {
-          case "date-asc":
-            query = query
-              .order("log_date", { ascending: true })
-              .order("created_at", { ascending: true })
-              .order("id", { ascending: true });
-            break;
-          case "hours-desc":
-            query = query
-              .order("running_hours", { ascending: false, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "hours-asc":
-            query = query
-              .order("running_hours", { ascending: true, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "meter-desc":
-            query = query
-              .order("end_meter", { ascending: false, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "meter-asc":
-            query = query
-              .order("end_meter", { ascending: true, nullsFirst: false })
-              .order("log_date", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-          case "date-desc":
-          default:
-            query = query
-              .order("log_date", { ascending: false })
-              .order("created_at", { ascending: false })
-              .order("id", { ascending: false });
-            break;
-        }
-
-        query = query.range(fromIndex, toIndex);
+        const query = await buildFilteredMachineLogsQuery(fromIndex, toIndex);
 
         const [summaryRes, logsRes] = await Promise.all([rpcPromise, query]);
 
@@ -293,7 +313,7 @@ export const getOperationsMachineLogsData = cache(
           summary,
         };
       },
-      [`operations-machine-logs-p4-${serializedKey}`],
+      [`operations-machine-logs-p5-${serializedKey}`],
       {
         tags: [
           TAGS.operationsLogs,
@@ -304,7 +324,34 @@ export const getOperationsMachineLogsData = cache(
       }
     );
 
-    const { rawLogs, totalCount, summary } = await fetchCachedData();
+    const { rawLogs: firstChunkLogs, totalCount, summary } = await fetchCachedData();
+    const rawLogs = await hydrateRemainingLogChunks({
+      firstChunkRows: firstChunkLogs,
+      totalCount,
+      page,
+      pageSize,
+      fetchAll,
+      fetchChunk: async (chunkFrom, chunkTo, chunkIdx) => {
+        const fetchExtraChunk = unstable_cache(
+          async () => {
+            const q = await buildFilteredMachineLogsQuery(chunkFrom, chunkTo);
+            const res = await q;
+            if (res.error) throw new Error(res.error.message);
+            return res.data || [];
+          },
+          [`operations-machine-logs-p5-${serializedKey}:chunk_${chunkIdx}`],
+          {
+            tags: [
+              TAGS.operationsLogs,
+              TAGS.operations,
+              TAGS.machineOperations(activeMachineId),
+            ],
+            revalidate: OPERATIONS_CACHE_TTLS.machineLogs,
+          }
+        );
+        return fetchExtraChunk();
+      },
+    });
 
     // Minimal join hydration: attach activeMachine directly in memory
     const code = activeMachine.machine_id;

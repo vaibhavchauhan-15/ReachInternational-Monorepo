@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, Wrench } from "lucide-react";
 import { Highlight } from "@/components/ui/Highlight";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
@@ -57,7 +56,7 @@ export const MonitorTable = React.memo(function MonitorTable({
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground">Client</th>
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground whitespace-nowrap">Shift</th>
             <th
-              className="px-3 py-2 text-left font-semibold text-muted-foreground cursor-pointer select-none hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
+              className="px-3 py-2 text-left font-semibold text-muted-foreground whitespace-nowrap cursor-pointer select-none hover:bg-[var(--color-hairline-soft-surface)] transition-colors"
               onClick={() =>
                 onSortChange(sort === "time_asc" ? "time_desc" : "time_asc")
               }
@@ -116,31 +115,7 @@ export const MonitorTable = React.memo(function MonitorTable({
 
                   <td className="px-3 py-2">
                     {isUnassigned ? (
-                      <div>
-                        {isBreakdown ? (
-                          <div className="flex items-center gap-1.5 font-medium text-rose-700 dark:text-rose-400">
-                            <AlertCircle size={12} />
-                            <span>Unassigned (Breakdown)</span>
-                          </div>
-                        ) : isMaintenance ? (
-                          <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-400">
-                            <Wrench size={12} />
-                            <span>Unassigned (Maintenance)</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-400">
-                            <AlertCircle size={12} />
-                            <span>Unassigned</span>
-                          </div>
-                        )}
-                        <div className="text-[10px] text-muted-foreground mt-0.5">
-                          {isBreakdown
-                            ? "Machine in breakdown · Click to activate"
-                            : isMaintenance
-                              ? "Under maintenance · Click to activate"
-                              : "Click to assign operator"}
-                        </div>
-                      </div>
+                      <span className="text-muted-foreground/60">-</span>
                     ) : (
                       <>
                         <div className="font-medium text-[var(--color-ink)]">
@@ -195,15 +170,6 @@ export const MonitorTable = React.memo(function MonitorTable({
                         )}
                         <Highlight text={row.machine_code} query={searchQuery} />
                       </div>
-                      {isBreakdown ? (
-                        <span className="inline-flex items-center text-[9px] px-1 py-0 mt-0.5 rounded-full font-medium bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30">
-                          Breakdown
-                        </span>
-                      ) : isMaintenance ? (
-                        <span className="inline-flex items-center text-[9px] px-1 py-0 mt-0.5 rounded-full font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                          Maintenance
-                        </span>
-                      ) : null}
                     </button>
                   </td>
 
@@ -248,7 +214,7 @@ export const MonitorTable = React.memo(function MonitorTable({
                     )}
                   </td>
 
-                  <td className="px-3 py-2 text-muted-foreground text-[10px]">
+                  <td className="px-3 py-2 text-muted-foreground text-[10px] whitespace-nowrap tabular-nums">
                     {isUnassigned || (!row.shift_start && !row.shift_end)
                       ? "—"
                       : `${formatTime(row.shift_start)} – ${formatTime(row.shift_end)}`}

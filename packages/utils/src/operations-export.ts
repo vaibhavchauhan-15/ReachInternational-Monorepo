@@ -121,6 +121,21 @@ export const OPERATIONS_EXPORT_COPY = {
   exportErrorTitle: "Export Failed",
 } as const;
 
+export function getOperationsExportModalTitle(
+  viewMode: OperationsExportViewMode
+): string {
+  switch (viewMode) {
+    case "machine":
+      return "Machine Running Hours Report";
+    case "client":
+      return "Client Running Hours Report";
+    case "operator":
+      return "Operator Running Hours Report";
+    default:
+      return "Operations Running Hours Report";
+  }
+}
+
 export function formatOperationsExportCountLabel(count: number | null): string {
   if (count === null || Number.isNaN(count)) {
     return OPERATIONS_EXPORT_COPY.preparingCountLabel;

@@ -1816,8 +1816,23 @@ export async function activateMachineAction(machineId: string): Promise<{
     revalidateTag(TAGS.machinesList, { expire: 0 });
     revalidateTag(TAGS.machinesKpis, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
     revalidateTag(TAGS.dashboard, { expire: 0 });
     revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    const activatedClientId =
+      typeof (rpcRes as any)?.client_id === "string" ? (rpcRes as any).client_id : null;
+    if (activatedClientId) {
+      revalidateTag(TAGS.clientDetail(activatedClientId), { expire: 0 });
+    } else {
+      const { data: machRow } = await supabaseAdmin
+        .from("machines")
+        .select("client_id")
+        .eq("id", machineId)
+        .maybeSingle();
+      if (machRow?.client_id) {
+        revalidateTag(TAGS.clientDetail(machRow.client_id), { expire: 0 });
+      }
+    }
 
     return { success: true, data: rpcRes };
   } catch (err) {

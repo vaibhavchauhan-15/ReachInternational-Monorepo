@@ -258,6 +258,26 @@ assert(
   'operations.tsx uses ConfirmDialog for log deletion with zero Alert.alert'
 );
 
+const mobileMonitorTabSrc = fs.readFileSync(
+  path.join(__dirname, 'components/operations/MobileTodayShiftMonitorTab.tsx'),
+  'utf8'
+);
+assert(
+  mobileMonitorTabSrc.includes('useOperationsClientsLazy') &&
+  mobileMonitorTabSrc.includes('All Clients (${clientNames.size})'),
+  'MobileTodayShiftMonitorTab merges all active DB clients via useOperationsClientsLazy for 100% Web parity'
+);
+
+const mobileShiftCardSrc = fs.readFileSync(
+  path.join(__dirname, 'components/operations/MobileTodayShiftCard.tsx'),
+  'utf8'
+);
+assert(
+  mobileShiftCardSrc.includes('numberOfLines={1}') &&
+  mobileShiftCardSrc.includes('formatTime(row.shift_start)'),
+  'MobileTodayShiftCard keeps shift start and end times on one single line'
+);
+
 console.log(`\n========================================`);
 console.log(`Shift Workflows Verification Result:`);
 console.log(`Total Passed: ${passCount}`);

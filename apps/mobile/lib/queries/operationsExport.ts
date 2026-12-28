@@ -1,10 +1,12 @@
 import { supabase } from '../supabase';
 import type { HourLogRecord } from '../hooks/useOperationsData';
 import {
+  buildClientSiteTextCandidates,
   normalizeOptionalExportId,
   normalizeOptionalExportText,
   resolveOperationsDateRange,
   resolveSiteMatchCandidates,
+  type ClientSiteMatchTarget,
 } from '@reachinternational/utils';
 import { OPERATIONS_EXPORT_PREVIEW_ROWS } from '@reachinternational/validation';
 
@@ -52,6 +54,7 @@ const EXPORT_VIEW_PROJECTION = `
   operator_id,
   supervisor_id,
   client_id,
+  site_id,
   log_date,
   start_meter,
   end_meter,
@@ -96,6 +99,7 @@ const EXPORT_RELATIONAL_PROJECTION = `
   operator_id,
   supervisor_id,
   client_id,
+  site_id,
   log_date,
   end_date,
   start_datetime,
@@ -140,9 +144,11 @@ function isMissingExportViewError(error: {
   const msg = String(error.message || '').toLowerCase();
   return (
     code === '42P01' ||
+    code === '42703' ||
     code === 'PGRST205' ||
     (msg.includes('machine_hour_logs_export_view') &&
-      (msg.includes('does not exist') || msg.includes('could not find')))
+      (msg.includes('does not exist') || msg.includes('could not find'))) ||
+    msg.includes('site_id')
   );
 }
 
@@ -241,6 +247,75 @@ export async function fetchOperationsExportLogs(
 
     const sortAsc = params.sort === 'date-asc';
 
+    // Resolve client_sites UUID once so mobile export matches site_id AND legacy location rows
+    let siteOrClause = '';
+    const rawSiteParam = normalizeOptionalExportText(params.site);
+    if (rawSiteParam) {
+      const isSiteUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawSiteParam);
+      if (isSiteUuid) {
+        const { data: siteRow } = await supabase
+          .from('client_sites')
+          .select('id, client_id, site_name, street, city, address_full, is_default')
+          .eq('id', rawSiteParam)
+          .maybeSingle();
+        const terms: string[] = [];
+        let allowBlank = false;
+        if (siteRow) {
+          const targetCid =
+            normalizeOptionalExportId(params.clientId) ??
+            (params.viewMode === 'client' ? normalizeOptionalExportId(params.entityId) : undefined) ??
+            siteRow.client_id;
+          const { data: allSites } = targetCid
+            ? await supabase
+                .from('client_sites')
+                .select('id, city')
+                .eq('client_id', targetCid)
+                .is('deleted_at', null)
+            : { data: [] };
+          const totalSites = (allSites || []).length;
+          const isSoleSite = totalSites <= 1;
+          const siteCityLower = (siteRow.city || '').trim().toLowerCase();
+          const cityUnique =
+            isSoleSite ||
+            !siteCityLower ||
+            !(allSites || []).some(
+              (s: any) => s.id !== siteRow.id && (s.city || '').trim().toLowerCase() === siteCityLower
+            );
+          terms.push(
+            ...buildClientSiteTextCandidates(siteRow as ClientSiteMatchTarget, {
+              includeCity: cityUnique,
+            })
+          );
+          if (siteRow.address_full && siteRow.address_full.trim().length >= 2) {
+            terms.push(siteRow.address_full.trim());
+          }
+          allowBlank = Boolean(isSoleSite || siteRow.is_default);
+        }
+        const clauses: string[] = [`site_id.eq.${rawSiteParam}`];
+        for (const t of Array.from(new Set(terms))) {
+          const safe = t.replace(/["\\*%]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (safe.length >= 2) {
+            clauses.push(`and(site_id.is.null,location.ilike."%${safe}%")`);
+          }
+        }
+        if (allowBlank) {
+          clauses.push('and(site_id.is.null,location.is.null)');
+          clauses.push('and(site_id.is.null,location.eq."")');
+        }
+        siteOrClause = clauses.join(',');
+      }
+    }
+
+    const applySiteToQuery = (q: any, siteValue: string | undefined) => {
+      if (!siteValue) return q;
+      if (siteOrClause) return q.or(siteOrClause);
+      const candidates = resolveSiteMatchCandidates(siteValue);
+      if (candidates.length === 1) return q.eq('location', candidates[0]);
+      if (candidates.length > 1) return q.in('location', candidates);
+      return q;
+    };
+
     const buildQuery = (useView: boolean, head = false) => {
       const relation = useView ? 'machine_hour_logs_export_view' : 'machine_hour_logs';
       const cols = useView ? EXPORT_VIEW_PROJECTION : EXPORT_RELATIONAL_PROJECTION;
@@ -275,11 +350,7 @@ export async function fetchOperationsExportLogs(
         const site = normalizeOptionalExportText(params.site);
         if (cId) q = q.eq('client_id', cId);
         if (cmId) q = q.eq('machine_id', cmId);
-        if (site) {
-          const candidates = resolveSiteMatchCandidates(site);
-          if (candidates.length === 1) q = q.eq('location', candidates[0]);
-          else if (candidates.length > 1) q = q.in('location', candidates);
-        }
+        q = applySiteToQuery(q, site);
       } else {
         const cId = normalizeOptionalExportId(params.clientId);
         const mId =
@@ -290,11 +361,7 @@ export async function fetchOperationsExportLogs(
         if (cId) q = q.eq('client_id', cId);
         if (mId) q = q.eq('machine_id', mId);
         if (opId) q = q.eq('operator_id', opId);
-        if (site) {
-          const candidates = resolveSiteMatchCandidates(site);
-          if (candidates.length === 1) q = q.eq('location', candidates[0]);
-          else if (candidates.length > 1) q = q.in('location', candidates);
-        }
+        q = applySiteToQuery(q, site);
       }
 
       if (params.condition === 'normal') {

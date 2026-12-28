@@ -430,6 +430,46 @@ export function buildA4PrintCssVarsString(layout: A4PrintLayoutMetrics): string 
     .join("");
 }
 
+// ─── Header & Supervisor Display Formatters ──────────────────────────────────
+
+/**
+ * Formats ONLY city and state name (e.g. "Thane, Maharashtra").
+ * Never includes street, district, site name, or pincode.
+ */
+export function formatReportCityState(
+  city?: string | null,
+  state?: string | null
+): string {
+  const cleanCity = (city ?? "").trim();
+  const cleanState = (state ?? "").trim();
+  if (cleanCity && cleanState) {
+    if (cleanCity.toLowerCase() === cleanState.toLowerCase()) {
+      return cleanCity;
+    }
+    return `${cleanCity}, ${cleanState}`;
+  }
+  return cleanCity || cleanState || "";
+}
+
+/**
+ * Formats assigned client supervisor full name(s) cleanly for headers/signatures.
+ * Never falls back to the exporting admin's name.
+ */
+export function formatAssignedSupervisorDisplay(
+  names: readonly string[] | undefined,
+  isLoading: boolean = false
+): string {
+  if (isLoading && (!names || names.length === 0)) {
+    return "Loading…";
+  }
+  const cleanNames = Array.from(
+    new Set((names ?? []).map((n) => n.trim()).filter(Boolean))
+  );
+  if (cleanNames.length === 0) return "—";
+  if (cleanNames.length <= 2) return cleanNames.join(", ");
+  return `${cleanNames[0]} +${cleanNames.length - 1}`;
+}
+
 // ─── Breakdown Cell Display Model ────────────────────────────────────────────
 
 export type BreakdownCellDisplay =

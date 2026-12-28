@@ -75,6 +75,7 @@ export interface ClientOptionItem {
   phone?: string;
   shift_type?: "fixed" | "variable";
   machine_type?: "fixed" | "variable";
+  status?: "active" | "inactive" | string;
 }
 
 export const getClientOptions = unstable_cache(
@@ -82,7 +83,7 @@ export const getClientOptions = unstable_cache(
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("clients")
-      .select("id, code, company_name, city, district, state, pincode, street, phone, shift_type, machine_type")
+      .select("id, code, company_name, status, city, district, state, pincode, street, phone, shift_type, machine_type")
       .is("deleted_at", null)
       .order("company_name", { ascending: true });
 
@@ -107,6 +108,7 @@ export const getClientOptions = unstable_cache(
         state: c.state || undefined,
         address: fullAddress || undefined,
         phone: c.phone || undefined,
+        status: c.status ?? "active",
         shift_type: c.shift_type === "variable" ? "variable" : "fixed",
         machine_type: c.machine_type === "variable" ? "variable" : "fixed",
       };

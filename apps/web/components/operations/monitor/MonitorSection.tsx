@@ -2,6 +2,7 @@ import "server-only";
 
 import React from "react";
 import { getTodayShiftMonitorPage } from "@/lib/data/operations/today-shift-monitor";
+import { getClientOptions } from "@/lib/queries/clients";
 import { getISTDateString } from "@reachinternational/utils";
 import { MONITOR_PAGE_SIZE, type MonitorUrlState } from "@/lib/operations/monitor-state";
 import type { User } from "@/lib/types/database";
@@ -19,17 +20,29 @@ export interface MonitorSectionProps {
  * presentational client view. Streamed inside a Suspense boundary keyed by the tuple.
  */
 export async function MonitorSection({ user, userRole, state }: MonitorSectionProps) {
-  const page = await getTodayShiftMonitorPage({
-    actorId: user.id,
-    logDate: state.date || getISTDateString(),
-    search: state.q || undefined,
-    clientId: state.client,
-    shiftCode: state.shift,
-    status: state.status,
-    sort: state.sort,
-    page: state.page,
-    pageSize: MONITOR_PAGE_SIZE,
-  });
+  const [page, allClients] = await Promise.all([
+    getTodayShiftMonitorPage({
+      actorId: user.id,
+      logDate: state.date || getISTDateString(),
+      search: state.q || undefined,
+      clientId: state.client,
+      shiftCode: state.shift,
+      status: state.status,
+      sort: state.sort,
+      page: state.page,
+      pageSize: MONITOR_PAGE_SIZE,
+    }),
+    getClientOptions(),
+  ]);
+
+  const activeClients = allClients
+    .filter((client) => (client.status ?? "active") !== "inactive")
+    .map((client) => ({
+      id: client.id,
+      company_name: client.company_name,
+      code: client.code ?? null,
+      status: client.status ?? "active",
+    }));
 
   return (
     <TodayShiftMonitorTab
@@ -37,6 +50,7 @@ export async function MonitorSection({ user, userRole, state }: MonitorSectionPr
       userRole={userRole}
       state={state}
       page={page}
+      clients={activeClients}
     />
   );
 }

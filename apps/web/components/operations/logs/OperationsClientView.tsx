@@ -80,7 +80,7 @@ export const OperationsClientView = React.memo(function OperationsClientView({
               {activeClientName}
             </h3>
             
-            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 font-mono text-[10px] sm:text-[11px] font-bold border border-sky-500/20 shrink-0">
+            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-400 font-mono text-[10px] sm:text-[11px] font-bold border border-sky-500/20 shrink-0">
               {clientMachines.length} {clientMachines.length === 1 ? "Machine" : "Machines"}
             </span>
           </div>
@@ -103,7 +103,7 @@ export const OperationsClientView = React.memo(function OperationsClientView({
             </Badge>
           </div>
           {isLoadingLogs && (
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 text-[11px] font-bold border border-sky-500/20">
+            <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-400 text-[11px] font-bold border border-sky-500/20">
               <Loader2 className="w-3 h-3 animate-spin" />
               <span className="hidden sm:inline">Loading...</span>
             </div>
@@ -195,7 +195,7 @@ export const OperationsClientView = React.memo(function OperationsClientView({
                       <span className="hidden sm:inline">Run Hours</span>
                     </span>
                   </div>
-                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-600 dark:text-sky-400 tabular-nums">
+                  <div className="text-base sm:text-lg font-extrabold font-mono text-sky-700 dark:text-sky-400 tabular-nums">
                     {Math.round(totalFilteredRunHours * 10) / 10}{" "}
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--color-mute)]">
                       hrs
@@ -253,7 +253,7 @@ export const OperationsClientView = React.memo(function OperationsClientView({
                   </div>
                   <div className="text-base sm:text-lg font-extrabold font-mono text-[var(--color-ink)] flex items-center gap-1.5 tabular-nums">
                     {isLoadingLogs ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-sky-600 dark:text-sky-400 font-sans font-medium">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-sky-700 dark:text-sky-400 font-sans font-medium">
                         <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                         <span>Loading...</span>
                       </span>

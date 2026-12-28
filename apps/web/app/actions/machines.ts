@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache";
+import { AssignMachinesToClientSchema } from "@reachinternational/validation";
 
 import { formatMachineDatabaseError } from "@/lib/utils/machine-errors";
 import {
@@ -1833,7 +1834,34 @@ export async function updateMachinePersonnelWithCaller(
       };
     }
 
-    // Invalidate Next.js caches immediately
+    // Invalidate Next.js caches immediately (including owning & relieved client detail pages)
+    const affectedClientIds = new Set<string>();
+    if (typeof result.client_id === "string" && isValidUuid(result.client_id)) {
+      affectedClientIds.add(result.client_id);
+    } else if (typeof result.machine?.client_id === "string" && isValidUuid(result.machine.client_id)) {
+      affectedClientIds.add(result.machine.client_id);
+    } else {
+      const { data: machClient } = await supabaseAdmin
+        .from("machines")
+        .select("client_id")
+        .eq("id", machineId)
+        .maybeSingle();
+      if (machClient?.client_id && isValidUuid(machClient.client_id)) {
+        affectedClientIds.add(machClient.client_id);
+      }
+    }
+    const relievedClients = result.relieved_other_clients?.relieved_clients || [];
+    const relievedMachines = result.relieved_other_clients?.relieved_machines || [];
+    for (const rc of relievedClients) {
+      if (rc?.client_id && isValidUuid(rc.client_id)) affectedClientIds.add(rc.client_id);
+    }
+    for (const rm of relievedMachines) {
+      if (rm?.client_id && isValidUuid(rm.client_id)) affectedClientIds.add(rm.client_id);
+      if (rm?.machine_id && isValidUuid(rm.machine_id)) {
+        revalidateTag(TAGS.machineDetail(rm.machine_id), { expire: 0 });
+      }
+    }
+
     revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
     revalidateTag(TAGS.machinesList, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
@@ -1841,6 +1869,10 @@ export async function updateMachinePersonnelWithCaller(
     revalidateTag(TAGS.machinesMeta, { expire: 0 });
     revalidateTag(TAGS.clients, { expire: 0 });
     revalidateTag(TAGS.clientsList, { expire: 0 });
+    for (const cId of affectedClientIds) {
+      revalidateTag(TAGS.clientDetail(cId), { expire: 0 });
+      revalidatePath(`/clients/${cId}`);
+    }
     revalidateTag(TAGS.assignments, { expire: 0 });
     revalidateTag(TAGS.operationsAssignments, { expire: 0 });
     revalidateTag(TAGS.operations, { expire: 0 });
@@ -2244,9 +2276,21 @@ export async function updateMachineClientAssignmentAction(
     revalidateTag(TAGS.machines, { expire: 0 });
     revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
     revalidateTag(TAGS.operations, { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.clientsList, { expire: 0 });
+    revalidateTag(TAGS.clientsKpis, { expire: 0 });
+    if (prevClientId) {
+      revalidateTag(TAGS.clientDetail(prevClientId), { expire: 0 });
+      revalidatePath(`/clients/${prevClientId}`);
+    }
+    if (validClientId) {
+      revalidateTag(TAGS.clientDetail(validClientId), { expire: 0 });
+      revalidatePath(`/clients/${validClientId}`);
+    }
     revalidatePath(`/machines/${machineId}`);
     revalidatePath(`/machines/${machineId}`, "page");
     revalidatePath("/machines");
+    revalidatePath("/clients");
 
     return { success: true, client_id: validClientId, site_id: validSiteId, status };
   } catch (err: unknown) {
@@ -2584,6 +2628,222 @@ export async function getMachineAuditAction(machineId: string): Promise<{
     }
     const msg = err instanceof Error ? err.message : "Failed to load audit logs";
     return { success: false, error: msg, auditLogs: [] };
+  }
+}
+
+export interface AssignMachinesToClientResult {
+  success?: boolean;
+  error?: string;
+  code?: string;
+  status?: number;
+  assignedMachines?: Array<{
+    id: string;
+    machine_id: string;
+    model: string;
+    status: string;
+    health_status: string;
+    serial_number: string | null;
+    manufacturer: string | null;
+    year_of_mfg: string | null;
+    hour_meter: number | null;
+    site_id: string | null;
+    updated_at: string;
+  }>;
+}
+
+/**
+ * Batch-assigns one or more machines directly to a target client (and optional site)
+ * from the Client Detail page, setting rental status to 'rented'.
+ */
+export async function assignMachinesToClientAction(input: {
+  clientId: string;
+  machineIds: string[];
+  siteId?: string | null;
+}): Promise<AssignMachinesToClientResult> {
+  try {
+    const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_CLIENT);
+
+    const normalizedInput = {
+      clientId: input?.clientId,
+      machineIds: Array.from(new Set(Array.isArray(input?.machineIds) ? input.machineIds : [])),
+      siteId: input?.siteId || null,
+    };
+
+    const parsed = AssignMachinesToClientSchema.safeParse(normalizedInput);
+    if (!parsed.success) {
+      return {
+        error: parsed.error.issues[0]?.message || "Invalid machine assignment payload.",
+      };
+    }
+
+    const { clientId, machineIds, siteId } = parsed.data;
+
+    for (const machineId of machineIds) {
+      await requireMachineRecordAccess(user, machineId);
+    }
+
+    const supabase = await createSupabaseServerClient();
+
+    // Verify target client exists and is not soft-deleted
+    const { data: targetClient, error: clientErr } = await supabase
+      .from("clients")
+      .select("id, company_name, deleted_at, status")
+      .eq("id", clientId)
+      .maybeSingle();
+
+    if (clientErr) {
+      return { error: clientErr.message || "Failed to verify client." };
+    }
+    if (!targetClient || targetClient.deleted_at) {
+      return { error: "Target client does not exist or has been archived." };
+    }
+
+    // Verify site belongs to target client if specified
+    let validSiteId: string | null = null;
+    if (siteId) {
+      const { data: siteRow, error: siteErr } = await supabase
+        .from("client_sites")
+        .select("id, client_id, deleted_at")
+        .eq("id", siteId)
+        .eq("client_id", clientId)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (siteErr || !siteRow) {
+        return { error: "Selected deployment site does not belong to this client." };
+      }
+      validSiteId = siteRow.id;
+    }
+
+    // Fetch existing machine records before mutation
+    const { data: previousMachines, error: fetchErr } = await supabase
+      .from("machines")
+      .select(
+        "id, machine_id, model, serial_number, manufacturer, year_of_mfg, hour_meter, health_status, status, client_id, site_id"
+      )
+      .in("id", machineIds);
+
+    if (fetchErr) {
+      return { error: fetchErr.message || "Failed to load selected machines." };
+    }
+
+    const foundMachines = previousMachines || [];
+    if (foundMachines.length !== machineIds.length) {
+      return { error: "One or more selected machines could not be found." };
+    }
+
+    const invalidStatusMachine = foundMachines.find(
+      (m) => m.status === "decommissioned" || m.status === "scrapped"
+    );
+    if (invalidStatusMachine) {
+      return {
+        error: `Machine ${invalidStatusMachine.machine_id} is ${invalidStatusMachine.status} and cannot be assigned.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: updatedRows, error: updateErr } = await supabase
+      .from("machines")
+      .update({
+        client_id: clientId,
+        site_id: validSiteId,
+        status: "rented",
+        updated_at: nowIso,
+      })
+      .in("id", machineIds)
+      .select(
+        "id, machine_id, model, status, health_status, serial_number, manufacturer, year_of_mfg, hour_meter, site_id, updated_at"
+      );
+
+    if (updateErr) {
+      return formatMachineDatabaseError(updateErr);
+    }
+
+    const prevClientIds = Array.from(
+      new Set(
+        foundMachines
+          .map((m) => m.client_id)
+          .filter((cid): cid is string => Boolean(cid) && cid !== clientId)
+      )
+    );
+
+    await logAudit({
+      action: "machine.client_batch_assigned",
+      entity_type: "client",
+      entity_id: clientId,
+      before_state: {
+        machines: foundMachines.map((m) => ({
+          id: m.id,
+          machine_id: m.machine_id,
+          client_id: m.client_id,
+          site_id: m.site_id,
+          status: m.status,
+        })),
+      },
+      after_state: {
+        client_id: clientId,
+        site_id: validSiteId,
+        status: "rented",
+        machine_ids: machineIds,
+      },
+      metadata: {
+        client_id: clientId,
+        client_name: targetClient.company_name,
+        site_id: validSiteId,
+        machine_count: machineIds.length,
+        machine_codes: foundMachines.map((m) => m.machine_id),
+      },
+    });
+
+    revalidateTag(TAGS.clientDetail(clientId), { expire: 0 });
+    revalidateTag(TAGS.clients, { expire: 0 });
+    revalidateTag(TAGS.clientsList, { expire: 0 });
+    revalidateTag(TAGS.clientsKpis, { expire: 0 });
+    revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.machinesList, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
+    revalidateTag(TAGS.dashboardKpis, { expire: 0 });
+    revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
+    revalidateTag(TAGS.operations, { expire: 0 });
+
+    for (const prevCid of prevClientIds) {
+      revalidateTag(TAGS.clientDetail(prevCid), { expire: 0 });
+      revalidatePath(`/clients/${prevCid}`);
+    }
+    for (const mId of machineIds) {
+      revalidateTag(TAGS.machineDetail(mId), { expire: 0 });
+      revalidatePath(`/machines/${mId}`);
+    }
+
+    revalidatePath(`/clients/${clientId}`);
+    revalidatePath("/clients");
+    revalidatePath("/machines");
+
+    return {
+      success: true,
+      assignedMachines: (updatedRows || []).map((m) => ({
+        id: m.id,
+        machine_id: m.machine_id,
+        model: m.model,
+        status: m.status,
+        health_status: m.health_status,
+        serial_number: m.serial_number,
+        manufacturer: m.manufacturer,
+        year_of_mfg: m.year_of_mfg ? String(m.year_of_mfg) : null,
+        hour_meter: m.hour_meter !== null ? Number(m.hour_meter) : null,
+        site_id: m.site_id || null,
+        updated_at: m.updated_at,
+      })),
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && (err.message.includes("NEXT_REDIRECT") || err.name === "NEXT_REDIRECT")) {
+      throw err;
+    }
+    return machineActionError(
+      err,
+      "Failed to assign machines to client",
+      "Permission denied: Your account role does not have authorization to assign machines to clients."
+    );
   }
 }
 

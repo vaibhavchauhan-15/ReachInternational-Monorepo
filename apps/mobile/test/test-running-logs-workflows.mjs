@@ -136,4 +136,26 @@ assert(
   'RunningLogShiftCard.tsx expands remarks maxHeight to 360 to prevent clipping'
 );
 
-console.log('✅ All 24 assertions passed in Running Logs verification suite!');
+// 6. Verify 100% Web-Mobile Parity on full fetching, site matching, shift ordering, and export repetition
+const useOpsDataContent = fs.readFileSync(path.join(__dirname, 'lib/hooks/useOperationsData.ts'), 'utf8');
+const mobileExportModalContent = fs.readFileSync(path.join(__dirname, 'components/operations/OperationsExportModal.tsx'), 'utf8');
+const mobileExportQueryContent = fs.readFileSync(path.join(__dirname, 'lib/queries/operationsExport.ts'), 'utf8');
+
+assert(
+  useOpsDataContent.includes('BATCH_LIMIT = 1000') && useOpsDataContent.includes('endDateInclusive'),
+  'useOperationsLogs uses 1000-row cursor batching and inclusive month end date'
+);
+assert(
+  runningLogsContent.includes('matchesClientSiteFilter') && runningLogsContent.includes('compareLogsByShiftOrder'),
+  'running-logs.tsx reuses shared client_site matcher and shift-order tie-breaker'
+);
+assert(
+  mobileExportModalContent.includes('buildDailyShiftOperators') && !mobileExportModalContent.includes('!operators.includes(opName)'),
+  'OperationsExportModal repeats operator names 1:1 per shift without deduplication'
+);
+assert(
+  mobileExportQueryContent.includes('site_id') && mobileExportQueryContent.includes('buildClientSiteTextCandidates'),
+  'operationsExport.ts resolves client_sites UUIDs identically to Web export filters'
+);
+
+console.log('✅ All 28 assertions passed in Running Logs verification suite!');

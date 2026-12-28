@@ -82,13 +82,13 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
       {/* Header: Date, Client & Conflict */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--color-hairline)] pb-2">
         <div className="flex items-center gap-1.5 font-mono font-bold text-sm text-[var(--color-ink)]">
-          <Calendar size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+          <Calendar size={14} className="text-sky-700 dark:text-sky-400 shrink-0" />
           <span>{group.formattedDate}</span>
           {hasBreakdown && group.remarksDisplay && (
             <button
               type="button"
               onClick={() => setIsRemarksOpen((prev) => !prev)}
-              className="p-0.5 text-sky-600 dark:text-sky-400 hover:text-sky-700 cursor-pointer"
+              className="p-0.5 text-sky-700 dark:text-sky-400 hover:text-sky-700 cursor-pointer"
               title="Toggle breakdown remarks"
             >
               <MessageSquare size={13} className="shrink-0" />
@@ -123,11 +123,28 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap max-w-full">
+          <div className="flex items-center gap-1.5 flex-wrap max-w-full" title={group.operatorsDisplay}>
             <span className="text-xs text-[var(--color-mute)]">Operator:</span>
-            <span className="font-semibold text-[var(--color-ink)] text-xs" title={group.operatorsDisplay}>
-              <Highlight text={group.operatorsDisplay} query={searchTerm} />
-            </span>
+            {group.operatorNames && group.operatorNames.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                {group.operatorNames.map((name, opIdx) => {
+                  const shiftLabel = resolveShiftCode(group.logs[opIdx] || ({} as MachineHourLog));
+                  return (
+                    <span
+                      key={`${group.logs[opIdx]?.id ?? opIdx}-${opIdx}-${name}`}
+                      title={`Shift ${shiftLabel}: ${name}`}
+                      className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--color-canvas)] border border-[var(--color-hairline)] font-semibold text-[var(--color-ink)] text-[11px]"
+                    >
+                      <Highlight text={name} query={searchTerm} />
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <span className="font-semibold text-[var(--color-ink)] text-xs">
+                <Highlight text={group.operatorsDisplay} query={searchTerm} />
+              </span>
+            )}
           </div>
         </div>
 
@@ -135,7 +152,7 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
         <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--color-hairline)]/60 font-mono text-center tabular-nums">
           <div className="p-2 rounded-lg bg-[var(--color-hairline-soft-surface)]">
             <span className="text-[10px] sm:text-xs text-[var(--color-mute)] block font-sans font-bold">M/C RT</span>
-            <span className="font-bold text-sky-600 dark:text-sky-400 text-sm tabular-nums">
+            <span className="font-bold text-sky-700 dark:text-sky-400 text-sm tabular-nums">
               {formatHoursWithUnit(group.totalRunningHours)}
             </span>
           </div>
@@ -192,7 +209,7 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
             <button
               type="button"
               onClick={() => setIsRemarksOpen((prev) => !prev)}
-              className="flex items-center gap-1.5 text-xs text-sky-600 dark:text-sky-400 font-medium cursor-pointer"
+              className="flex items-center gap-1.5 text-xs text-sky-700 dark:text-sky-400 font-medium cursor-pointer"
             >
               <MessageSquare size={12} className="shrink-0" />
               <span>
@@ -257,7 +274,7 @@ export const OperationsDailyLogMobileCard = React.memo(function OperationsDailyL
                                     )}
                                   </div>
                                   <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-mute)]">
-                                    <Clock size={11} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                                    <Clock size={11} className="text-sky-700 dark:text-sky-400 shrink-0" />
                                     <span>{timing.timeRange || "(Time unrecorded)"}</span>
                                     <span>•</span>
                                     <span>Duration: {formatBreakdownMinutes(logBdMin)}</span>
@@ -410,7 +427,7 @@ export const OperationsLogsMobileList = React.memo(function OperationsLogsMobile
                   </span>
                   <span>
                     <span className="font-sans text-[10px] uppercase font-bold">M/C RT: </span>
-                    <strong className="text-sky-600 dark:text-sky-400 font-mono">{formatHoursWithUnit(mGroup.sumDayRT)}</strong>
+                    <strong className="text-sky-700 dark:text-sky-400 font-mono">{formatHoursWithUnit(mGroup.sumDayRT)}</strong>
                   </span>
                   <span>
                     <span className="font-sans text-[10px] uppercase font-bold">WH: </span>
@@ -441,7 +458,7 @@ export const OperationsLogsMobileList = React.memo(function OperationsLogsMobile
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
                   <div className="p-1.5 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
                     <span className="text-[10px] text-[var(--color-mute)] block font-sans">Total Day RT</span>
-                    <span className="font-bold text-sky-600 dark:text-sky-400 text-sm">
+                    <span className="font-bold text-sky-700 dark:text-sky-400 text-sm">
                       {formatHoursWithUnit(mGroup.sumDayRT)}
                     </span>
                   </div>
@@ -495,7 +512,7 @@ export const OperationsLogsMobileList = React.memo(function OperationsLogsMobile
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <div className="p-1.5 rounded-lg bg-[var(--color-canvas)] border border-[var(--color-hairline)]">
                   <span className="text-xs text-[var(--color-mute)] block font-sans">Total Day RT</span>
-                  <span className="font-bold text-sky-600 dark:text-sky-400 text-sm">
+                  <span className="font-bold text-sky-700 dark:text-sky-400 text-sm">
                     {formatHoursWithUnit(sumDayRT)}
                   </span>
                 </div>

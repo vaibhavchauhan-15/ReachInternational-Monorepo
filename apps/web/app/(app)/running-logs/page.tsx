@@ -77,7 +77,7 @@ async function RunningLogsContent({
 
   const rawPageSize = searchParams?.pageSize ? parseInt(searchParams.pageSize, 10) : undefined;
   const effectivePageSize =
-    rawPageSize && !isNaN(rawPageSize) && rawPageSize > 0 ? rawPageSize : 500;
+    rawPageSize && !isNaN(rawPageSize) && rawPageSize > 0 ? rawPageSize : 1000;
 
   const expanded = searchParams?.expanded;
 

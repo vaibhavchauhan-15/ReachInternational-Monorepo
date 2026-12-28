@@ -246,7 +246,7 @@ export function ClientSelect({
                 {clientDisplayName}
               </span>
               {(selectedClient.client_id || selectedClient.code) && (
-                <span className="text-[10px] font-mono text-sky-600 dark:text-sky-400 font-semibold truncate leading-tight">
+                <span className="text-[10px] font-mono text-sky-700 dark:text-sky-400 font-semibold truncate leading-tight">
                   {selectedClient.client_id || selectedClient.code}
                   {showLocation && clientLocationStr ? ` • ${clientLocationStr}` : ""}
                 </span>
@@ -368,7 +368,7 @@ export function ClientSelect({
                     onPointerDown={(e) => e.stopPropagation()}
                     className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
                       isAllSelected
-                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
+                        ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 font-semibold"
                         : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                     }`}
                   >
@@ -379,7 +379,7 @@ export function ClientSelect({
                       </span>
                     </div>
                     {isAllSelected && (
-                      <AnimatedCheck size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      <AnimatedCheck size={14} className="text-sky-700 dark:text-sky-400 shrink-0" />
                     )}
                   </button>
                 )}
@@ -409,7 +409,7 @@ export function ClientSelect({
                         onPointerDown={(e) => e.stopPropagation()}
                         className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs text-left transition-colors cursor-pointer min-h-[44px] ${
                           isSelected
-                            ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold"
+                            ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 font-semibold"
                             : "hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
                         }`}
                       >
@@ -419,7 +419,7 @@ export function ClientSelect({
                           </div>
                           <div className="flex items-center gap-2 text-[10px] text-[var(--color-mute)] font-mono truncate mt-0.5">
                             {(c.client_id || c.code) && (
-                              <span className="font-semibold text-sky-600 dark:text-sky-400">
+                              <span className="font-semibold text-sky-700 dark:text-sky-400">
                                 {c.client_id || c.code}
                               </span>
                             )}
@@ -431,7 +431,7 @@ export function ClientSelect({
                           </div>
                         </div>
                         {isSelected && (
-                          <AnimatedCheck size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                          <AnimatedCheck size={14} className="text-sky-700 dark:text-sky-400 shrink-0" />
                         )}
                       </button>
                     );

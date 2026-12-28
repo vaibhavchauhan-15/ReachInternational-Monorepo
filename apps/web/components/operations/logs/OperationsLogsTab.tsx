@@ -150,7 +150,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   user,
   totalLogsCount,
   currentPage = 1,
-  logsPageSize = 500,
+  logsPageSize = 1000,
   logsSummary,
   initialViewMode,
   initialMachineId,
@@ -280,7 +280,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   );
   const [activeTotalCount, setActiveTotalCount] = useState<number>(totalLogsCount || 0);
   const [activeCurrentPage, setActiveCurrentPage] = useState<number>(currentPage || 1);
-  const [activeLogsPageSize, setActiveLogsPageSize] = useState<number>(logsPageSize || 500);
+  const [activeLogsPageSize, setActiveLogsPageSize] = useState<number>(logsPageSize || 1000);
   const [activeMachinesList, setActiveMachinesList] = useState<Machine[]>(machines);
   const [activeDbClients, setActiveDbClients] = useState<CRMClient[]>(dbClients);
   const [activeOperatorsList, setActiveOperatorsList] = useState<User[]>(operators || []);
@@ -303,6 +303,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     dbClients?: CRMClient[];
     operators?: User[];
     selectedId: string;
+    selectedSite?: string;
+    selectedClientMachineId?: string;
+    filterKey: string;
   }
 
   const subTabCacheRef = useRef<Record<"machine" | "client" | "operator", SubTabCacheData | null>>({
@@ -403,7 +406,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     setActiveSummary(logsSummary || { totalRunHours: 0, totalOtHours: 0, totalBreakdowns: 0, loggedDaysCount: 0 });
     setActiveTotalCount(totalLogsCount || 0);
     setActiveCurrentPage(currentPage || 1);
-    setActiveLogsPageSize(logsPageSize || 500);
+    setActiveLogsPageSize(logsPageSize || 1000);
     setActiveMachinesList(machines);
     setActiveDbClients(dbClients);
     if (operators && operators.length > 0) {
@@ -415,16 +418,29 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     }
 
     const mode = initialViewMode || logsViewMode || "machine";
+    const resolvedInitialMonth = initialMonth || getCurrentMonthValue();
+    const resolvedInitialFilterKey = [
+      resolvedInitialMonth,
+      resolvedInitialMonth === "custom" ? initialCustomStart || "" : "",
+      resolvedInitialMonth === "custom" ? initialCustomEnd || "" : "",
+      initialSearch || "",
+      initialSort || "date-desc",
+      logsPageSize || 1000,
+    ].join("|");
+
     subTabCacheRef.current[mode] = {
       hourLogs,
       logsSummary: logsSummary || { totalRunHours: 0, totalOtHours: 0, totalBreakdowns: 0, loggedDaysCount: 0 },
       totalLogsCount: totalLogsCount || 0,
       currentPage: currentPage || 1,
-      logsPageSize: logsPageSize || 500,
+      logsPageSize: logsPageSize || 1000,
       machines,
       dbClients,
       operators: operators || [],
       selectedId: mode === "machine" ? (initialMachineId || "") : mode === "client" ? (initialClientId || "") : (initialOperatorId || ""),
+      selectedSite: mode === "client" ? (initialSite || "") : "",
+      selectedClientMachineId: mode === "client" ? (initialMachineId || "all") : "all",
+      filterKey: resolvedInitialFilterKey,
     };
 
     // Seed Phase 9 normalized query cache
@@ -440,7 +456,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       search: initialSearch,
       sort: initialSort,
       page: currentPage || 1,
-      pageSize: logsPageSize || 500,
+      pageSize: logsPageSize || 1000,
     });
     const initialKey = serializeNormalizedOperationsFilter(initialNormalized);
     queryCacheRef.current.set(initialKey, {
@@ -448,7 +464,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       logsSummary: logsSummary || { totalRunHours: 0, totalOtHours: 0, totalBreakdowns: 0, loggedDaysCount: 0 },
       totalLogsCount: totalLogsCount || 0,
       currentPage: currentPage || 1,
-      logsPageSize: logsPageSize || 500,
+      logsPageSize: logsPageSize || 1000,
       machines,
       dbClients,
       operators: operators || [],
@@ -483,6 +499,15 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     if (targetMode === logsViewMode) return;
 
     const reqId = ++subTabRequestSeqRef.current;
+    const effectivePageSize = activeLogsPageSize || 1000;
+    const currentFilterKey = [
+      logsSelectedMonth,
+      logsSelectedMonth === "custom" ? logsCustomStartDate : "",
+      logsSelectedMonth === "custom" ? logsCustomEndDate : "",
+      committedSearch || "",
+      activeSort || "date-desc",
+      effectivePageSize,
+    ].join("|");
 
     // 1. Stash current tab state into subTabCacheRef before leaving
     subTabCacheRef.current[logsViewMode] = {
@@ -490,7 +515,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       logsSummary: activeSummary,
       totalLogsCount: activeTotalCount,
       currentPage: activeCurrentPage,
-      logsPageSize: activeLogsPageSize,
+      logsPageSize: effectivePageSize,
       machines: activeMachinesList,
       dbClients: activeDbClients,
       operators: activeOperatorsList,
@@ -500,14 +525,17 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           : logsViewMode === "client"
           ? logsSelectedClientId
           : logsSelectedOperatorId,
+      selectedSite: logsViewMode === "client" ? logsSelectedSite : "",
+      selectedClientMachineId: logsViewMode === "client" ? logsSelectedClientMachineId : "all",
+      filterKey: currentFilterKey,
     };
 
     // Switch view mode urgently so the ink pill & directional transition glide immediately (0ms lag)
     setLogsViewMode(targetMode);
 
-    // 2. Check if target tab data is already in cache
+    // 2. Check if target tab data is already in cache for the SAME active month/search/sort filters
     const cached = subTabCacheRef.current[targetMode];
-    if (cached) {
+    if (cached && cached.filterKey === currentFilterKey) {
       // Instant restore from cache (0ms latency, zero refetches!)
       startTransition(() => {
         setActiveLogs(cached.hourLogs);
@@ -523,26 +551,38 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           if (targetMode === "client") setLogsSelectedClientId(cached.selectedId);
           if (targetMode === "operator") setLogsSelectedOperatorId(cached.selectedId);
         }
+        if (targetMode === "client") {
+          setLogsSelectedSite(cached.selectedSite || "");
+          setLogsSelectedClientMachineId(cached.selectedClientMachineId || "all");
+        } else {
+          setLogsSelectedSite("");
+        }
       });
 
       // Silent URL sync without full-page server re-render
       const params = new URLSearchParams(window.location.search);
       params.delete("tab");
       params.set("view", targetMode);
-      if (cached.selectedId) {
-        if (targetMode === "machine") {
-          params.set("machine", cached.selectedId);
-          params.delete("client");
-          params.delete("operator");
-        } else if (targetMode === "client") {
-          params.set("client", cached.selectedId);
+      if (targetMode === "machine") {
+        if (cached.selectedId) params.set("machine", cached.selectedId);
+        params.delete("client");
+        params.delete("operator");
+        params.delete("site");
+      } else if (targetMode === "client") {
+        if (cached.selectedId) params.set("client", cached.selectedId);
+        if (cached.selectedClientMachineId && cached.selectedClientMachineId !== "all") {
+          params.set("machine", cached.selectedClientMachineId);
+        } else {
           params.delete("machine");
-          params.delete("operator");
-        } else if (targetMode === "operator") {
-          params.set("operator", cached.selectedId);
-          params.delete("machine");
-          params.delete("client");
         }
+        if (cached.selectedSite) params.set("site", cached.selectedSite);
+        else params.delete("site");
+        params.delete("operator");
+      } else if (targetMode === "operator") {
+        if (cached.selectedId) params.set("operator", cached.selectedId);
+        params.delete("machine");
+        params.delete("client");
+        params.delete("site");
       }
       window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
       setIsClientDataLoading(false);
@@ -552,10 +592,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
 
     setLogsLoadError(null);
 
-    // 3. Not in cache: only then execute client query!
+    // 3. Not in cache (or global filters like Month/Search/Sort changed): fetch fresh data for target tab
     if (targetMode === "client") {
       setIsClientDataLoading(true);
-      // Clean slate for client view: reset client machine & site to avoid leaking machine tab filters
       setLogsSelectedClientMachineId("all");
       setLogsSelectedSite("");
 
@@ -574,14 +613,14 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         const res = await getOperationsClientLogsAction({
           clientId: targetClient,
           month: logsSelectedMonth,
-          customStart: logsCustomStartDate,
-          customEnd: logsCustomEndDate,
+          customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
+          customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           site: undefined,
           machineId: undefined,
           search: committedSearch || undefined,
           sort: (activeSort as any) || "date-desc",
           page: 1,
-          pageSize: activeLogsPageSize || 500,
+          pageSize: effectivePageSize,
           fetchLogs: true,
         });
 
@@ -602,6 +641,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             dbClients: d.dbClients as any,
             machines: d.machines,
             selectedId: targetId,
+            selectedSite: "",
+            selectedClientMachineId: "all",
+            filterKey: currentFilterKey,
           };
           subTabCacheRef.current["client"] = newCache;
 
@@ -610,14 +652,14 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             viewMode: "client",
             clientId: targetId,
             month: logsSelectedMonth,
-            customStart: logsCustomStartDate,
-            customEnd: logsCustomEndDate,
+            customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
+            customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
             site: undefined,
             machineId: undefined,
             search: committedSearch || undefined,
             sort: (activeSort as any) || "date-desc",
             page: 1,
-            pageSize: activeLogsPageSize || 500,
+            pageSize: effectivePageSize,
           });
           queryCacheRef.current.set(serializeNormalizedOperationsFilter(normalized), {
             hourLogs: d.hourLogs,
@@ -685,13 +727,13 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         const res = await getOperationsMachineLogsAction({
           machineId: targetMachine,
           month: logsSelectedMonth,
-          customStart: logsCustomStartDate,
-          customEnd: logsCustomEndDate,
+          customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
+          customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           site: undefined,
           search: committedSearch || undefined,
-          sort: (initialSort as any) || "date-desc",
+          sort: (activeSort as any) || "date-desc",
           page: 1,
-          pageSize: activeLogsPageSize || 500,
+          pageSize: effectivePageSize,
         });
 
         if (subTabRequestSeqRef.current !== reqId) return;
@@ -708,6 +750,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             logsPageSize: d.logsPageSize,
             machines: d.machines as any,
             selectedId: targetId,
+            filterKey: currentFilterKey,
           };
           subTabCacheRef.current["machine"] = newCache;
 
@@ -762,9 +805,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
           customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           search: committedSearch || undefined,
-          sort: (initialSort as any) || "date-desc",
+          sort: (activeSort as any) || "date-desc",
           page: 1,
-          pageSize: activeLogsPageSize || 500,
+          pageSize: effectivePageSize,
         });
 
         if (subTabRequestSeqRef.current !== reqId) return;
@@ -786,6 +829,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             dbClients: activeDbClients,
             operators: (d.operators && d.operators.length > 0 ? d.operators : activeOperatorsList) as any,
             selectedId: targetId,
+            filterKey: currentFilterKey,
           };
           subTabCacheRef.current["operator"] = newCache;
 
@@ -814,7 +858,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       }
       return;
     }
-  }, [logsViewMode, activeLogs, activeSummary, activeTotalCount, activeCurrentPage, activeLogsPageSize, activeMachinesList, activeDbClients, logsSelectedMachineId, logsSelectedClientId, logsSelectedOperatorId, logsSelectedMonth, logsCustomStartDate, logsCustomEndDate, logsSelectedSite, logsSelectedClientMachineId, committedSearch, isClientSummaryExpanded, initialSort, operators, activeSort]);
+  }, [logsViewMode, activeLogs, activeSummary, activeTotalCount, activeCurrentPage, activeLogsPageSize, activeMachinesList, activeDbClients, logsSelectedMachineId, logsSelectedClientId, logsSelectedOperatorId, logsSelectedMonth, logsCustomStartDate, logsCustomEndDate, logsSelectedSite, logsSelectedClientMachineId, committedSearch, isClientSummaryExpanded, initialSort, operators, activeSort, activeOperatorsList, pathname, toast]);
 
   // Ref to hold latest filter state so callbacks remain referentially stable across re-renders
   const filterStateRef = useRef({
@@ -829,7 +873,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     logsCustomEndDate,
     logsSelectedSite,
     committedSearch,
-    initialSort,
+    activeSort,
     currentLogsPageSize,
     isClientSummaryExpanded,
     activeMachinesList,
@@ -847,7 +891,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     logsCustomEndDate,
     logsSelectedSite,
     committedSearch,
-    initialSort,
+    activeSort,
     currentLogsPageSize,
     isClientSummaryExpanded,
     activeMachinesList,
@@ -898,20 +942,21 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         ? (updates.search ? String(updates.search) : undefined)
         : (s.committedSearch || undefined);
 
-      const nextSort = updates.sort !== undefined ? String(updates.sort) : (s.initialSort || "date-desc");
+      const nextSort = updates.sort !== undefined ? String(updates.sort) : (s.activeSort || "date-desc");
       const nextPg = isExplicitPageChange && updates.page !== undefined ? Math.max(1, Number(updates.page)) : 1;
-      const nextPgSize = updates.pageSize !== undefined ? Math.max(1, Number(updates.pageSize)) : (s.currentLogsPageSize || 500);
+      const nextPgSize = updates.pageSize !== undefined ? Math.max(1, Number(updates.pageSize)) : (s.currentLogsPageSize || 1000);
 
       // Update local filter selection states
       if (updates.month !== undefined) setLogsSelectedMonth(String(updates.month));
       if (updates.start !== undefined) setLogsCustomStartDate(String(updates.start));
       if (updates.end !== undefined) setLogsCustomEndDate(String(updates.end));
+      if (updates.sort !== undefined) setActiveSort(String(updates.sort));
       if (isClientChanging) {
         setLogsSelectedClientMachineId("all");
         setLogsSelectedSite("");
       } else {
         if (updates.site !== undefined) setLogsSelectedSite(updates.site === "all" ? "" : String(updates.site));
-        if (targetView === "client" && updates.machine !== undefined) setLogsSelectedClientMachineId(String(updates.machine));
+        if (targetView === "client" && updates.machine !== undefined) setLogsSelectedClientMachineId(String(updates.machine || "all"));
       }
       if (updates.search !== undefined) setCommittedSearch(updates.search ? String(updates.search) : "");
 
@@ -964,13 +1009,21 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       if (normalized.search) currentParams.set("search", normalized.search); else currentParams.delete("search");
       if (normalized.sort && normalized.sort !== "date-desc") currentParams.set("sort", normalized.sort); else currentParams.delete("sort");
       if (normalized.page > 1) currentParams.set("page", String(normalized.page)); else currentParams.delete("page");
-      if (normalized.pageSize && normalized.pageSize !== 500) currentParams.set("pageSize", String(normalized.pageSize)); else currentParams.delete("pageSize");
+      if (normalized.pageSize && normalized.pageSize !== 1000) currentParams.set("pageSize", String(normalized.pageSize)); else currentParams.delete("pageSize");
 
       window.history.replaceState(null, "", `${pathname}?${currentParams.toString()}`);
 
       // 5. Query Cache Lookup (0ms instant hits, zero redundant database roundtrips)
       const cacheKey = serializeNormalizedOperationsFilter(normalized);
       const cached = queryCacheRef.current.get(cacheKey);
+      const activeFilterKey = [
+        nextMonth,
+        nextMonth === "custom" ? nextStart || "" : "",
+        nextMonth === "custom" ? nextEnd || "" : "",
+        nextSearch || "",
+        nextSort || "date-desc",
+        nextPgSize || 1000,
+      ].join("|");
 
       if (cached && Date.now() - cached.timestamp < OPERATIONS_CACHE_TTLS.machineLogs * 1000) {
         setActiveLogs(cached.hourLogs);
@@ -994,10 +1047,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             machineId: normalized.machineId,
             site: normalized.locationId,
             month: nextMonth,
-            customStart: normalized.startDate,
-            customEnd: normalized.endDate,
-            startDate: normalized.startDate,
-            endDate: normalized.endDate,
+            customStart: nextMonth === "custom" ? normalized.startDate : undefined,
+            customEnd: nextMonth === "custom" ? normalized.endDate : undefined,
             search: normalized.search,
             sort: normalized.sort,
             page: normalized.page,
@@ -1027,6 +1078,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
               logsPageSize: d.logsPageSize,
               machines: d.machines as any,
               selectedId: targetId,
+              filterKey: activeFilterKey,
             };
             subTabCacheRef.current["machine"] = newSubCache;
 
@@ -1048,10 +1100,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             site: normalized.locationId,
             machineId: nextMachine,
             month: nextMonth,
-            customStart: normalized.startDate,
-            customEnd: normalized.endDate,
-            startDate: normalized.startDate,
-            endDate: normalized.endDate,
+            customStart: nextMonth === "custom" ? normalized.startDate : undefined,
+            customEnd: nextMonth === "custom" ? normalized.endDate : undefined,
             search: normalized.search,
             sort: normalized.sort,
             page: normalized.page,
@@ -1084,6 +1134,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
               dbClients: d.dbClients as any,
               machines: d.machines,
               selectedId: targetId,
+              selectedSite: normalized.locationId || "",
+              selectedClientMachineId: nextMachine || "all",
+              filterKey: activeFilterKey,
             };
             subTabCacheRef.current["client"] = newSubCache;
 
@@ -1104,10 +1157,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           const res = await getOperationsOperatorLogsAction({
             operatorId: normalized.operatorId,
             month: nextMonth,
-            customStart: normalized.startDate,
-            customEnd: normalized.endDate,
-            startDate: normalized.startDate,
-            endDate: normalized.endDate,
+            customStart: nextMonth === "custom" ? normalized.startDate : undefined,
+            customEnd: nextMonth === "custom" ? normalized.endDate : undefined,
             search: normalized.search,
             sort: normalized.sort,
             page: normalized.page,
@@ -1142,6 +1193,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
               dbClients: s.activeDbClients,
               operators: (d.operators && d.operators.length > 0 ? d.operators : s.operators) as any,
               selectedId: targetId,
+              filterKey: activeFilterKey,
             };
             subTabCacheRef.current["operator"] = newSubCache;
 
@@ -1452,10 +1504,10 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     );
   }, [logsViewMode, currentLogs, activeClientId, activeClientName]);
 
-  // Derived machines rented by active selected client
+  // Derived machines rented or historically logged by active selected client
   const clientMachines = useMemo(() => {
     if (logsViewMode !== "client" || (!activeClientId && !activeClientName)) return [];
-    return currentMachines.filter((m) => {
+    const matched = currentMachines.filter((m) => {
       if (activeClientId && m.client_id === activeClientId) return true;
       if (activeClientId && (m as any).client?.id === activeClientId) return true;
       const mClientName =
@@ -1468,7 +1520,29 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       if (clientMachineIdsFromLogs.includes(m.id)) return true;
       return false;
     });
-  }, [logsViewMode, currentMachines, activeClientId, activeClientName, clientMachineIdsFromLogs]);
+
+    const knownIds = new Set(matched.map((m) => m.id));
+    for (const log of currentLogs) {
+      if (!log.machine_id || knownIds.has(log.machine_id)) continue;
+      const matchesClient =
+        (activeClientId && (log.client_id === activeClientId || (log as any)?.client?.id === activeClientId)) ||
+        clientMachineIdsFromLogs.includes(log.machine_id);
+      if (matchesClient) {
+        const mObj = (log.machine || {}) as any;
+        knownIds.add(log.machine_id);
+        matched.push({
+          ...mObj,
+          id: log.machine_id,
+          machine_id: mObj.machine_id || mObj.machine_code || (log as any).machine_code || log.machine_id,
+          machine_code: mObj.machine_code || mObj.machine_id || (log as any).machine_code || log.machine_id,
+          model: mObj.model || "Equipment",
+          client_id: activeClientId,
+        } as Machine);
+      }
+    }
+
+    return matched;
+  }, [logsViewMode, currentMachines, currentLogs, activeClientId, activeClientName, clientMachineIdsFromLogs]);
 
   // Derived unique site locations for active selected client (only in client view)
   const clientSites = useMemo(() => {
@@ -1613,7 +1687,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         month: logsSelectedMonth,
         sort: activeSort || "date-desc",
         page: "1",
-        pageSize: String(Math.min(100, Math.max(25, currentLogsPageSize || 25))),
+        pageSize: String(Math.max(1000, currentLogsPageSize || 1000)),
         fetchLogs: "true",
       });
       if (logsViewMode === "machine" && logsSelectedMachineId && logsSelectedMachineId !== "all") {
@@ -1837,13 +1911,15 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
     setLogsSelectedSite("");
     setLogsSelectedClientMachineId("all");
     setLogsSelectedMonth(currentMonthValue);
+    setLogsCustomStartDate("");
+    setLogsCustomEndDate("");
     setActiveSort("date-desc");
     handleFilterChange({
-      site: undefined,
-      machine: logsViewMode === "client" ? undefined : undefined,
+      site: "all",
+      machine: logsViewMode === "client" ? "all" : undefined,
       month: currentMonthValue,
-      start: undefined,
-      end: undefined,
+      start: "",
+      end: "",
       search: "",
       sort: "date-desc",
       page: 1,
@@ -1950,6 +2026,16 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
             machines: d.machines,
             dbClients: d.dbClients as any,
             selectedId: activeClientId,
+            selectedSite: s.logsSelectedSite || "",
+            selectedClientMachineId: clientMachineFilter || "all",
+            filterKey: [
+              s.logsSelectedMonth,
+              s.logsSelectedMonth === "custom" ? s.logsCustomStartDate : "",
+              s.logsSelectedMonth === "custom" ? s.logsCustomEndDate : "",
+              s.committedSearch || "",
+              activeSort || "date-desc",
+              d.logsPageSize || 1000,
+            ].join("|"),
           };
           setLogsLoadError(null);
         } else {
@@ -2005,12 +2091,10 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           month: logsSelectedMonth,
           customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
           customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
-          startDate: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
-          endDate: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           search: committedSearch || undefined,
           sort: (activeSort as any) || "date-desc",
           page: nextPage,
-          pageSize: currentLogsPageSize || 500,
+          pageSize: currentLogsPageSize || 1000,
         });
         if (res.success && res.data) {
           nextLogs = res.data.hourLogs || [];
@@ -2029,12 +2113,10 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           month: logsSelectedMonth,
           customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
           customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
-          startDate: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
-          endDate: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           search: committedSearch || undefined,
           sort: (activeSort as any) || "date-desc",
           page: nextPage,
-          pageSize: currentLogsPageSize || 500,
+          pageSize: currentLogsPageSize || 1000,
           fetchLogs: true,
         });
         if (res.success && res.data) {
@@ -2049,12 +2131,10 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           month: logsSelectedMonth,
           customStart: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
           customEnd: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
-          startDate: logsSelectedMonth === "custom" ? logsCustomStartDate : undefined,
-          endDate: logsSelectedMonth === "custom" ? logsCustomEndDate : undefined,
           search: committedSearch || undefined,
           sort: (activeSort as any) || "date-desc",
           page: nextPage,
-          pageSize: currentLogsPageSize || 500,
+          pageSize: currentLogsPageSize || 1000,
         });
         if (res.success && res.data) {
           nextLogs = res.data.hourLogs || [];
@@ -2187,8 +2267,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                           handleFilterChange({
                             view: "client",
                             client: nextId,
-                            machine: undefined,
-                            site: undefined,
+                            machine: "all",
+                            site: "all",
                             page: 1,
                           });
                         }}
@@ -2204,9 +2284,9 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                         count={dbSites.length}
                         value={effectiveSelectedSite}
                         onChange={(val) => {
-                          const nextSite = val === "all" ? "" : val;
+                          const nextSite = !val || val === "all" ? "" : val;
                           setLogsSelectedSite(nextSite);
-                          handleFilterChange({ site: nextSite || undefined, page: 1 });
+                          handleFilterChange({ site: nextSite || "all", page: 1 });
                         }}
                         options={[
                           { value: "all", label: "All Sites & Locations" },
@@ -2228,7 +2308,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                         onChange={(mId) => {
                           const next = mId || "all";
                           setLogsSelectedClientMachineId(next);
-                          handleFilterChange({ machine: next === "all" ? undefined : next, page: 1 });
+                          handleFilterChange({ machine: next, page: 1 });
                         }}
                         machines={clientMachines}
                         allowAll={true}
@@ -2253,8 +2333,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                           } else {
                             handleFilterChange({
                               month: val,
-                              start: undefined,
-                              end: undefined,
+                              start: "",
+                              end: "",
                               page: 1,
                             });
                           }
@@ -2316,8 +2396,8 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                           } else {
                             handleFilterChange({
                               month: val,
-                              start: undefined,
-                              end: undefined,
+                              start: "",
+                              end: "",
                               page: 1,
                             });
                           }
@@ -2331,6 +2411,32 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                     </div>
                   </div>
                 )}
+
+                {/* Mobile Sort Strip (100% Web-Mobile Parity with Native Sort Filter) */}
+                <div className="flex sm:hidden flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--color-hairline)]">
+                  <span className="text-[11px] font-semibold text-[var(--color-mute)] mr-1">Sort:</span>
+                  {[
+                    { id: "date-desc", label: "Newest First" },
+                    { id: "date-asc", label: "Oldest First" },
+                    { id: "hours-desc", label: "Highest Hours" },
+                  ].map((opt) => {
+                    const active = (activeSort || "date-desc") === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSortChange(opt.id)}
+                        className={`min-h-[44px] px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                          active
+                            ? "bg-sky-700 text-white border-sky-700"
+                            : "bg-[var(--color-canvas)] text-[var(--color-ink)] border-[var(--color-hairline)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
                 {/* Custom Date Range Picker */}
                 {logsSelectedMonth === "custom" && (
@@ -2552,10 +2658,17 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           }
           selectedClientId={activeClientId}
           selectedClientName={activeClientName}
+          selectedClientRecord={activeClient}
           selectedMachineId={activeMachineId}
           selectedOperatorId={activeOperatorId}
+          selectedOperatorRecord={activeOperatorObj}
           selectedMonthValue={logsSelectedMonth}
           selectedSite={effectiveSelectedSite}
+          selectedSiteRecord={
+            logsViewMode === "client" && effectiveSelectedSite !== "all"
+              ? dbSites.find((s) => s.id === effectiveSelectedSite) || null
+              : null
+          }
           selectedClientMachineId={effectiveSelectedClientMachineId}
           machines={currentMachines}
           clientSites={clientSites}

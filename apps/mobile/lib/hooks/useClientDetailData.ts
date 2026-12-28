@@ -66,7 +66,21 @@ export interface ClientMachineItem {
   manufacturer: string | null;
   year_of_mfg: string | null;
   hour_meter: number | null;
+  site_id?: string | null;
+  current_supervisor_id?: string | null;
+  supervisor_ids?: string[] | null;
   updated_at: string;
+}
+
+export interface AssignableMachineCandidateItem {
+  id: string;
+  machine_id: string;
+  model: string;
+  serial_number: string | null;
+  status: string;
+  health_status: string;
+  client_id: string | null;
+  client_name: string | null;
 }
 
 export interface ClientSiteItem {
@@ -393,14 +407,14 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
   });
 
-  // 3. Tab: Machines Query (Lazy on tab active)
+  // 3. Tab: Machines Query (Lazy on machines OR assignments tab so AssignOperatorDrawer has client fleet ready)
   const {
     data: machines = [],
     isLoading: isMachinesLoading,
     refetch: refetchMachines,
   } = useQuery<ClientMachineItem[]>({
     queryKey: ['clientDetail', clientId, 'machines'],
-    enabled: Boolean(clientId) && activeTab === 'machines',
+    enabled: Boolean(clientId) && (activeTab === 'machines' || activeTab === 'assignments'),
     staleTime: 30 * 1000,
     queryFn: async () => {
       if (!clientId) return [];
@@ -416,6 +430,9 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
           manufacturer,
           year_of_mfg,
           hour_meter,
+          site_id,
+          current_supervisor_id,
+          supervisor_ids,
           updated_at
         `)
         .eq('client_id', clientId)
@@ -432,6 +449,9 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
         manufacturer: m.manufacturer,
         year_of_mfg: m.year_of_mfg ? String(m.year_of_mfg) : null,
         hour_meter: m.hour_meter !== null ? Number(m.hour_meter) : null,
+        site_id: m.site_id || null,
+        current_supervisor_id: m.current_supervisor_id || null,
+        supervisor_ids: Array.isArray(m.supervisor_ids) ? m.supervisor_ids : null,
         updated_at: m.updated_at,
       }));
     },
@@ -1245,6 +1265,111 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     },
   });
 
+  // 13d. Mutation: Batch-assign machines to this client
+  const assignMachinesToClientMutation = useMutation({
+    mutationFn: async (payload: { machineIds: string[]; siteId?: string | null }) => {
+      if (!clientId) throw new Error('No client selected');
+      const uniqueIds = Array.from(new Set(payload.machineIds.filter(isValidUuid)));
+      if (uniqueIds.length === 0) {
+        throw new Error('Select at least one machine to assign.');
+      }
+      const validSiteId = payload.siteId && isValidUuid(payload.siteId) ? payload.siteId : null;
+      const nowIso = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from('machines')
+        .update({
+          client_id: clientId,
+          site_id: validSiteId,
+          status: 'rented',
+          updated_at: nowIso,
+        })
+        .in('id', uniqueIds)
+        .select(
+          'id, machine_id, model, status, health_status, serial_number, manufacturer, year_of_mfg, hour_meter, site_id, updated_at'
+        );
+
+      if (error) throw error;
+      return (data || []).map((m: any) => ({
+        id: m.id,
+        machine_id: m.machine_id,
+        model: m.model,
+        status: m.status,
+        health_status: m.health_status,
+        serial_number: m.serial_number,
+        manufacturer: m.manufacturer,
+        year_of_mfg: m.year_of_mfg ? String(m.year_of_mfg) : null,
+        hour_meter: m.hour_meter !== null ? Number(m.hour_meter) : null,
+        site_id: m.site_id || null,
+        updated_at: m.updated_at,
+      })) as ClientMachineItem[];
+    },
+    onSuccess: (assigned) => {
+      queryClient.setQueryData<ClientMachineItem[]>(
+        ['clientDetail', clientId, 'machines'],
+        (prev = []) => {
+          const map = new Map(prev.map((m) => [m.id, m]));
+          for (const item of assigned) {
+            map.set(item.id, item);
+          }
+          return Array.from(map.values()).sort((a, b) =>
+            (a.machine_id || '').localeCompare(b.machine_id || '')
+          );
+        }
+      );
+      queryClient.invalidateQueries({ queryKey: ['clientDetail'] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+      queryClient.invalidateQueries({ queryKey: ['assignableMachinesForClient'] });
+    },
+  });
+
+  // 13e. Mutation: Unassign a machine from this client
+  const unassignMachineFromClientMutation = useMutation({
+    mutationFn: async (payload: { machineId: string }) => {
+      if (!clientId) throw new Error('No client selected');
+      if (!isValidUuid(payload.machineId)) throw new Error('Invalid machine ID.');
+      const { error } = await supabase
+        .from('machines')
+        .update({
+          client_id: null,
+          site_id: null,
+          status: 'available',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payload.machineId)
+        .eq('client_id', clientId);
+
+      if (error) throw error;
+      return payload.machineId;
+    },
+    onMutate: async (payload) => {
+      await queryClient.cancelQueries({ queryKey: ['clientDetail', clientId, 'machines'] });
+      const previousMachines =
+        queryClient.getQueryData<ClientMachineItem[]>(['clientDetail', clientId, 'machines']) || [];
+      queryClient.setQueryData<ClientMachineItem[]>(
+        ['clientDetail', clientId, 'machines'],
+        previousMachines.filter((m) => m.id !== payload.machineId)
+      );
+      return { previousMachines };
+    },
+    onError: (_err, _payload, context) => {
+      if (context?.previousMachines) {
+        queryClient.setQueryData(['clientDetail', clientId, 'machines'], context.previousMachines);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientDetail'] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+      queryClient.invalidateQueries({ queryKey: ['assign-personnel-modal-data'] });
+      queryClient.invalidateQueries({ queryKey: ['assignableMachinesForClient'] });
+    },
+  });
+
   // 14. Combined Invalidation & Refresh Helper
   const refetchAll = useCallback(async () => {
     await Promise.all([
@@ -1319,6 +1444,10 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
     isAssigningClientOperator: assignClientOperatorMutation.isPending,
     removeClientOperator: removeClientOperatorMutation.mutateAsync,
     isRemovingClientOperator: removeClientOperatorMutation.isPending,
+    assignMachinesToClient: assignMachinesToClientMutation.mutateAsync,
+    isAssigningMachinesToClient: assignMachinesToClientMutation.isPending,
+    unassignMachineFromClient: unassignMachineFromClientMutation.mutateAsync,
+    isUnassigningMachineFromClient: unassignMachineFromClientMutation.isPending,
   };
 }
 
@@ -1441,6 +1570,111 @@ export function useEligibleClientOperators(clientId?: string) {
             assigned_machines: isSameTargetClient || !assigned ? [] : Array.from(assigned.machines),
           };
         });
+    },
+  });
+}
+
+/**
+ * Lazy hook to fetch active operational sites for a client when AssignClientMachineModal opens.
+ * Shares cache key `['client-sites', clientId]` with the Sites tab.
+ */
+export function useClientActiveSites(clientId?: string, enabled = false) {
+  return useQuery<ClientSiteItem[]>({
+    queryKey: ['client-sites', clientId],
+    enabled: Boolean(clientId && isValidUuid(clientId) && enabled),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      if (!clientId) return [];
+      const { data, error } = await supabase
+        .from('client_sites')
+        .select(`
+          id,
+          client_id,
+          site_code,
+          site_name,
+          street,
+          city,
+          district,
+          state_id,
+          pincode,
+          status,
+          created_at,
+          updated_at,
+          states!inner(name)
+        `)
+        .eq('client_id', clientId)
+        .order('site_code', { ascending: true });
+
+      if (error) throw error;
+      return (data || []).map((s: any) => ({
+        id: s.id,
+        client_id: s.client_id,
+        site_code: s.site_code,
+        site_name: s.site_name,
+        street: s.street,
+        city: s.city,
+        district: s.district,
+        state_id: s.state_id,
+        state_name: s.states?.name || '',
+        pincode: s.pincode,
+        status: s.status,
+        created_at: s.created_at,
+        updated_at: s.updated_at,
+      }));
+    },
+  });
+}
+
+/**
+ * Lazy on-demand hook to fetch assignable fleet machinery for AssignClientMachineModal.
+ * Uses single-roundtrip `get_assignable_machines_slim` RPC with safe table fallback.
+ */
+export function useAssignableMachinesForClient(enabled = false) {
+  return useQuery<AssignableMachineCandidateItem[]>({
+    queryKey: ['assignableMachinesForClient'],
+    enabled,
+    staleTime: 15 * 1000,
+    queryFn: async () => {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('get_assignable_machines_slim', {
+        p_limit: 1000,
+      });
+
+      if (!rpcErr && rpcRes && Array.isArray((rpcRes as any).machines)) {
+        return (rpcRes as any).machines.map((m: any) => ({
+          id: m.id,
+          machine_id: m.machine_id,
+          model: m.model || '',
+          serial_number: m.serial_number || null,
+          status: m.status || 'available',
+          health_status: m.health_status || 'active',
+          client_id: m.client_id || null,
+          client_name: m.client_name || m.client?.company_name || null,
+        }));
+      }
+
+      const { data, error } = await supabase
+        .from('machines')
+        .select(
+          'id, machine_id, model, serial_number, status, health_status, client_id, client:clients(company_name)'
+        )
+        .not('status', 'in', '("decommissioned","scrapped")')
+        .order('machine_id', { ascending: true })
+        .limit(1000);
+
+      if (error) throw error;
+      return (data || []).map((m: any) => {
+        const cl = Array.isArray(m.client) ? m.client[0] : m.client;
+        return {
+          id: m.id,
+          machine_id: m.machine_id,
+          model: m.model || '',
+          serial_number: m.serial_number || null,
+          status: m.status || 'available',
+          health_status: m.health_status || 'active',
+          client_id: m.client_id || null,
+          client_name: cl?.company_name || null,
+        };
+      });
     },
   });
 }

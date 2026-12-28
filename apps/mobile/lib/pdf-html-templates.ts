@@ -88,11 +88,9 @@ export function buildPdfHtmlStyles(options: PdfHtmlTemplateOptions = {}): string
       padding-bottom: 4px;
     }
     .header-repeated {
-      border-bottom: 2px solid #171717;
-      padding-bottom: 4px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-end;
       gap: 8px;
     }
     .header-repeated-title {
@@ -131,6 +129,16 @@ export function buildPdfHtmlStyles(options: PdfHtmlTemplateOptions = {}): string
       font-size: 12px;
       margin-bottom: 1px;
     }
+    .title--prominent {
+      font-size: ${orientation === 'landscape' ? '20px' : '17px'};
+      font-weight: 900;
+      text-transform: none;
+      letter-spacing: -0.2px;
+      line-height: 1.15;
+    }
+    .header--compact .title--prominent {
+      font-size: 14.5px;
+    }
     .subtitle {
       font-size: 9px;
       font-weight: 700;
@@ -140,6 +148,17 @@ export function buildPdfHtmlStyles(options: PdfHtmlTemplateOptions = {}): string
       text-transform: uppercase;
       line-height: 1.25;
       word-break: break-word;
+    }
+    .subtitle--prominent {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: none;
+      color: #404040;
+      margin-bottom: 3px;
+    }
+    .header--compact .subtitle--prominent {
+      font-size: 9.5px;
+      margin-bottom: 2px;
     }
     .header--compact .subtitle {
       font-size: 8px;
@@ -357,8 +376,9 @@ export function buildPdfHtmlHeader(params: {
   subtitle?: string;
   metaItems: PdfMetaItem[];
   compact?: boolean;
+  prominentTitle?: boolean;
 }): string {
-  const { title, subtitle, metaItems, compact = false } = params;
+  const { title, subtitle, metaItems, compact = false, prominentTitle = false } = params;
 
   const metaItemsHtml = metaItems
     .map((item) => `<div><strong>${item.label}:</strong> ${item.value}</div>`)
@@ -366,8 +386,8 @@ export function buildPdfHtmlHeader(params: {
 
   return `
     <div class="header${compact ? ' header--compact' : ''}">
-      <h1 class="title">${title}</h1>
-      ${subtitle ? `<div class="subtitle">${subtitle}</div>` : ''}
+      <h1 class="title${prominentTitle ? ' title--prominent' : ''}">${title}</h1>
+      ${subtitle ? `<div class="subtitle${prominentTitle ? ' subtitle--prominent' : ''}">${subtitle}</div>` : ''}
       <div class="meta-grid">
         ${metaItemsHtml}
       </div>

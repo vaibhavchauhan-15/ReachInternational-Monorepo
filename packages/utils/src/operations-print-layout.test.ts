@@ -11,7 +11,9 @@ import {
   calculateA4PrintLayout,
   calculateA4RowHeight,
   chunkRowsForA4Pages,
+  formatAssignedSupervisorDisplay,
   formatBreakdownCellModel,
+  formatReportCityState,
   paginateClientMachineGroups,
   paginateSupervisorLogGroups,
   type ClientMachineInputGroup,
@@ -211,4 +213,27 @@ test("formatBreakdownCellModel formats zero, maintenance, mixed, and pure breakd
     kind: "breakdown",
     text: "2h 30m",
   });
+});
+
+test("formatReportCityState formats strictly city and state without street or district", () => {
+  assert.equal(formatReportCityState("Thane", "Maharashtra"), "Thane, Maharashtra");
+  assert.equal(formatReportCityState("  Pune  ", "  Maharashtra "), "Pune, Maharashtra");
+  assert.equal(formatReportCityState("Delhi", "Delhi"), "Delhi");
+  assert.equal(formatReportCityState("Mumbai", null), "Mumbai");
+  assert.equal(formatReportCityState("", "Gujarat"), "Gujarat");
+  assert.equal(formatReportCityState(null, undefined), "");
+});
+
+test("formatAssignedSupervisorDisplay never falls back to exporter and formats lists cleanly", () => {
+  assert.equal(formatAssignedSupervisorDisplay(undefined, true), "Loading…");
+  assert.equal(formatAssignedSupervisorDisplay([], false), "—");
+  assert.equal(formatAssignedSupervisorDisplay(["Vikram Singh"], false), "Vikram Singh");
+  assert.equal(
+    formatAssignedSupervisorDisplay(["Vikram Singh", "Rajesh Rao"], false),
+    "Vikram Singh, Rajesh Rao"
+  );
+  assert.equal(
+    formatAssignedSupervisorDisplay(["Vikram Singh", "Rajesh Rao", "Amit Das"], false),
+    "Vikram Singh +2"
+  );
 });

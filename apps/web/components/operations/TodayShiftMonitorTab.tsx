@@ -34,6 +34,7 @@ import {
   buildMonitorShiftOptions,
   buildMonitorStatusOptions,
   mergeMonitorMachines,
+  type MonitorClientOptionSource,
 } from "@/lib/operations/monitor-options";
 import type {
   TodayShiftMonitorPage,
@@ -69,6 +70,8 @@ export interface TodayShiftMonitorProps {
   state: MonitorUrlState;
   /** The exact server window for `state` (50 rows) plus the day-wide KPI summary. */
   page: TodayShiftMonitorPage;
+  /** Active database clients so the Client filter always includes every client in DB. */
+  clients?: MonitorClientOptionSource[];
 }
 
 /**
@@ -87,6 +90,7 @@ export function TodayShiftMonitorTab({
   operators = [],
   state,
   page,
+  clients = [],
 }: TodayShiftMonitorProps) {
   const { toast } = useToast();
   const router = useRouter();
@@ -418,7 +422,10 @@ export function TodayShiftMonitorTab({
   }, [page.hasMore, page.page, isPending, write]);
 
   const optionSourceRows = baseSnapshot ? baseSnapshot.rows : rows;
-  const clientOptions = useMemo(() => buildMonitorClientOptions(optionSourceRows), [optionSourceRows]);
+  const clientOptions = useMemo(
+    () => buildMonitorClientOptions(optionSourceRows, clients),
+    [optionSourceRows, clients]
+  );
   const shiftOptions = useMemo(() => buildMonitorShiftOptions(optionSourceRows), [optionSourceRows]);
   const statusOptions = useMemo(() => buildMonitorStatusOptions(page.summary), [page.summary]);
   const combinedMachines = useMemo(() => mergeMonitorMachines(machines, rows), [machines, rows]);

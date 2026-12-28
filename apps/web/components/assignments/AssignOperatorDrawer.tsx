@@ -436,10 +436,17 @@ export function AssignOperatorDrawer({
   }, [operators]);
 
   useEffect(() => {
+    if (lockMachinesToProp) {
+      const scoped = filterMachinesForCaller(machines || []);
+      setAvailableMachines(scoped);
+      fleetMachineCountRef.current = scoped.length;
+      setFleetMachineCount(scoped.length);
+      return;
+    }
     if (machines && machines.length > 0 && !hasHydratedAssignableMachinesRef.current) {
       setAvailableMachines(filterMachinesForCaller(machines));
     }
-  }, [machines, filterMachinesForCaller]);
+  }, [machines, filterMachinesForCaller, lockMachinesToProp]);
 
   // Reset transient UI state cleanly on open/close while keeping warm session TTL cache intact
   useEffect(() => {
@@ -459,8 +466,11 @@ export function AssignOperatorDrawer({
       if (lockMachinesToProp) {
         const initialList = filterMachinesForCaller(machines || []);
         const targetId =
-          effectiveSeedMachineId || (initialList.length > 0 ? initialList[0]?.id : "") || "";
-        if (targetId) setSelectedMachineId(targetId);
+          (effectiveSeedMachineId && initialList.some((m) => m.id === effectiveSeedMachineId)
+            ? effectiveSeedMachineId
+            : initialList[0]?.id) || "";
+        setAvailableMachines(initialList);
+        setSelectedMachineId(targetId);
         hasHydratedAssignableMachinesRef.current = true;
         fleetMachineCountRef.current = initialList.length;
         setFleetMachineCount(initialList.length);
@@ -581,7 +591,7 @@ export function AssignOperatorDrawer({
         setFleetMachineCount(data.machine_count);
       }
 
-      if (Array.isArray(data.machines)) {
+      if (Array.isArray(data.machines) && !lockMachinesToProp) {
         hasHydratedAssignableMachinesRef.current = true;
         const tagged = data.machines.map((m: any) => ({
           ...m,
@@ -600,7 +610,9 @@ export function AssignOperatorDrawer({
               data.machine?.client?.shift_type || data.client_shift_type || data.machine?.client_shift_type || null,
             _supervisorAuthorized: true,
           };
-          if (!exists) return filterMachinesForCaller([...prev, enriched]);
+          if (!exists) {
+            return lockMachinesToProp ? prev : filterMachinesForCaller([...prev, enriched]);
+          }
           return prev.map((m) =>
             m.id === data.machine.id
               ? {
@@ -2019,8 +2031,12 @@ export function AssignOperatorDrawer({
   };
 
   const isSingleMachineFixed = Boolean(
-    machine?.id && (!availableMachines || availableMachines.length <= 1) && !machines?.length
+    !lockMachinesToProp &&
+      machine?.id &&
+      (!availableMachines || availableMachines.length <= 1) &&
+      !machines?.length
   );
+  const isLockedClientEmpty = Boolean(lockMachinesToProp && availableMachines.length === 0);
   const drawerTitle = hasConfiguredShifts
     ? "Assign Operator to Shift"
     : "Assign Operator to Machinery";
@@ -2094,7 +2110,7 @@ export function AssignOperatorDrawer({
         ) : (
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center justify-between gap-2 select-none">
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 shrink-0">
                 <Truck className="h-3.5 w-3.5 text-[var(--color-primary)]" />
                 Equipment
                 {(fleetMachineCount ?? availableMachines.length) > 0 && (
@@ -2104,15 +2120,17 @@ export function AssignOperatorDrawer({
                 )}
               </span>
               {clientName ? (
-                <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400 truncate">
+                <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400 truncate min-w-0">
                   Rented to {clientName}
                 </span>
               ) : clientId ? (
-                <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400">
+                <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400 shrink-0">
                   Client Deployed
                 </span>
+              ) : lockMachinesToProp ? (
+                <span className="text-[11px] text-[var(--color-mute)] shrink-0">Client Fleet</span>
               ) : (
-                <span className="text-[11px] text-[var(--color-mute)]">Yard / Unallocated</span>
+                <span className="text-[11px] text-[var(--color-mute)] shrink-0">Yard / Unallocated</span>
               )}
             </label>
             <MachineSelect
@@ -2127,11 +2145,20 @@ export function AssignOperatorDrawer({
               onOpenChange={handleEquipmentDropdownOpenChange}
               isLoading={isLoadingMachinesPool}
               expectedCount={fleetMachineCount ?? undefined}
-              placeholder="Search and select machinery equipment..."
+              placeholder={
+                isLockedClientEmpty
+                  ? "No machines assigned to this client..."
+                  : "Search and select machinery equipment..."
+              }
               showClientMeta={false}
               showStatusBadge
-              disabled={isSaving || isActivatingMachine}
+              disabled={isSaving || isActivatingMachine || isLockedClientEmpty}
             />
+            {isLockedClientEmpty && (
+              <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                No machines are currently assigned to this client. Assign a machine to this client first before assigning operators.
+              </p>
+            )}
           </div>
         )}
 

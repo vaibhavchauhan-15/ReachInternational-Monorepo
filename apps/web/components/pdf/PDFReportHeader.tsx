@@ -24,6 +24,8 @@ export interface PDFReportHeaderProps {
   centeredLayout?: boolean;
   /** Tighten vertical chrome for dense single-page (23–32 row) A4 reports */
   compact?: boolean;
+  /** Render a large prominent primary title + crisp bold subtitle (entity-first header) */
+  prominentTitle?: boolean;
 }
 
 export function PDFReportHeader({
@@ -35,9 +37,24 @@ export function PDFReportHeader({
   logoClassName,
   centeredLayout = false,
   compact = false,
+  prominentTitle = false,
 }: PDFReportHeaderProps) {
   if (centeredLayout) {
     // Supervisor-style: Logo absolute-left, title centered spanning full width
+    const titleSizeClass = prominentTitle
+      ? compact
+        ? "text-[14px] sm:text-[16px] tracking-tight"
+        : "text-[15px] sm:text-[19px] tracking-tight"
+      : compact
+      ? "text-[11px] sm:text-[12px] tracking-wider uppercase"
+      : "text-[12px] sm:text-[13px] tracking-wider uppercase";
+
+    const subtitleSizeClass = prominentTitle
+      ? compact
+        ? "text-[9.5px] sm:text-[10.5px] font-bold text-neutral-700"
+        : "text-[10.5px] sm:text-[12px] font-bold text-neutral-700"
+      : "text-[9px] sm:text-[10px] text-neutral-600 font-semibold uppercase tracking-tight";
+
     return (
       <div
         className={`pdf-report-header border-b-2 border-neutral-900 ${
@@ -46,7 +63,7 @@ export function PDFReportHeader({
       >
         <div
           className={`relative flex items-center justify-center w-full ${
-            compact ? "min-h-[30px] sm:min-h-[34px]" : "min-h-[36px] sm:min-h-[42px]"
+            compact ? "min-h-[32px] sm:min-h-[36px]" : "min-h-[38px] sm:min-h-[46px]"
           }`}
         >
           {/* Top Left Logo */}
@@ -59,18 +76,16 @@ export function PDFReportHeader({
           </div>
 
           {/* Report Title (center-aligned across full width) */}
-          <div className="text-center w-full px-16 sm:px-28">
+          <div className="text-center w-full px-14 sm:px-28 min-w-0">
             <h2
-              className={`${
-                compact ? "text-[11px] sm:text-[12px]" : "text-[12px] sm:text-[13px]"
-              } font-black uppercase text-neutral-900 tracking-wider text-center leading-tight`}
+              className={`${titleSizeClass} font-black text-neutral-900 text-center leading-tight break-words`}
             >
               {title}
             </h2>
 
             {/* Plain subtitle (if no parts) */}
             {!subtitleParts && subtitle && (
-              <p className="text-[9px] sm:text-[10px] text-neutral-600 font-semibold uppercase tracking-tight text-center">
+              <p className={`${subtitleSizeClass} text-center leading-tight mt-0.5 break-words`}>
                 {subtitle}
               </p>
             )}
@@ -95,12 +110,12 @@ export function PDFReportHeader({
 
         {/* Metadata Strip */}
         <div
-          className={`flex flex-wrap items-center justify-center sm:justify-between gap-x-4 sm:gap-x-5 gap-y-0.5 text-neutral-900 font-semibold leading-tight border-t border-neutral-300 ${
-            compact ? "text-[8px] sm:text-[8.5px] pt-0.5" : "text-[9px] sm:text-[9.5px] pt-1"
+          className={`flex flex-wrap items-center justify-center sm:justify-between gap-x-2.5 sm:gap-x-3 gap-y-0.5 text-neutral-900 font-semibold leading-tight border-t border-neutral-300 ${
+            compact ? "text-[7.5px] sm:text-[8px] pt-0.5" : "text-[8px] sm:text-[8.5px] pt-1"
           }`}
         >
           {metadataItems.map((item, idx) => (
-            <div key={idx}>
+            <div key={idx} className="whitespace-nowrap">
               <strong className="font-black text-black">{item.label}:</strong>{" "}
               <span className="font-bold text-neutral-800">{item.value}</span>
             </div>

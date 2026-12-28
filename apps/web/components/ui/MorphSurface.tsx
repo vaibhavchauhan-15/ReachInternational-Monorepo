@@ -422,14 +422,50 @@ export interface MorphOverlaySurfaceProps
  * - Synchronous trigger handoff + guaranteed restore on interrupt, unmount, or off-screen scroll
  */
 export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfaceProps>(
-  function MorphOverlaySurface(
-    {
+  function MorphOverlaySurface(props, forwardedRef) {
+    const {
       origin,
-      targetBorderRadius = morphMotion.overlay.targetBorderRadius,
       fallbackInitial,
       fallbackAnimate,
       fallbackExit,
       fallbackTransition,
+      className,
+      style,
+      children,
+      targetBorderRadius: _targetBorderRadius,
+      ...rest
+    } = props;
+
+    if (!origin) {
+      return (
+        <motion.div
+          ref={forwardedRef}
+          initial={fallbackInitial}
+          animate={fallbackAnimate}
+          exit={fallbackExit}
+          transition={fallbackTransition}
+          className={className}
+          style={style}
+          {...rest}
+        >
+          {children}
+        </motion.div>
+      );
+    }
+
+    return <MorphOverlayWithOrigin ref={forwardedRef} {...props} origin={origin} />;
+  }
+);
+
+const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfaceProps>(
+  function MorphOverlayWithOrigin(
+    {
+      origin,
+      targetBorderRadius = morphMotion.overlay.targetBorderRadius,
+      fallbackInitial: _fallbackInitial,
+      fallbackAnimate: _fallbackAnimate,
+      fallbackExit: _fallbackExit,
+      fallbackTransition: _fallbackTransition,
       className,
       style,
       children,
@@ -861,23 +897,6 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
       safeToRemove,
       stopActiveControls,
     ]);
-
-    if (!hasOrigin) {
-      return (
-        <motion.div
-          ref={setMergedRef}
-          initial={fallbackInitial}
-          animate={fallbackAnimate}
-          exit={fallbackExit}
-          transition={fallbackTransition}
-          className={className}
-          style={style}
-          {...props}
-        >
-          {children}
-        </motion.div>
-      );
-    }
 
     return (
       <motion.div

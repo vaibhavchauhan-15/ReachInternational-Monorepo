@@ -66,7 +66,7 @@ export function FilterDropdown({
     popoverRef,
     onClose: () => setIsOpen(false),
     minWidth: 220,
-    maxHeightCap: 288,
+    maxHeightCap: 340,
     matchTriggerWidth: true,
     align,
   });
@@ -128,7 +128,12 @@ export function FilterDropdown({
         } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label={ariaLabel || `${label} filter`}
+        aria-label={
+          ariaLabel ||
+          `${label}: ${selectedOption?.label || label}${
+            selectedOption?.count !== undefined ? ` (${selectedOption.count})` : ""
+          } (${label} filter)`
+        }
       >
         <div className="flex items-center gap-1.5 truncate min-w-0">
           <span className="text-[var(--color-mute)] font-medium shrink-0">{label}:</span>
@@ -217,8 +222,6 @@ export function FilterDropdown({
                     : "top left",
               }}
               className={`rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-2xl overflow-hidden flex flex-col backdrop-blur-md ${dropdownClassName}`}
-              role="listbox"
-              aria-label={ariaLabel || `${label} options`}
             >
               {/* Fixed Search Header */}
               {hasSearch && (
@@ -265,7 +268,11 @@ export function FilterDropdown({
               )}
 
               {/* Scrollable Options List */}
-              <div className="overflow-y-auto overscroll-contain p-1 flex-1 min-h-0">
+              <div
+                className="overflow-y-auto overscroll-contain p-1 flex-1 min-h-0"
+                role="listbox"
+                aria-label={ariaLabel || `${label} options`}
+              >
                 {filteredOptions.length === 0 ? (
                   <div className="py-4 px-2 text-center text-xs text-[var(--color-mute)] italic">
                     No matching {label.toLowerCase()} found
