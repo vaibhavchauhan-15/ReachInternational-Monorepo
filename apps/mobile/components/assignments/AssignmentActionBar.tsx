@@ -22,6 +22,7 @@ import { Button } from '../ui/Button';
 import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { AlertCircle, Check } from '../ui/icon';
+import { MotionCollapsible, useRetainedValue } from '../ui/MotionCollapsible';
 import { haptics } from '../../lib/haptics';
 
 export interface AssignmentActionBarProps {
@@ -46,36 +47,42 @@ export const AssignmentActionBar: React.FC<AssignmentActionBarProps> = ({
   error,
 }) => {
   const { theme, isDark } = useTheme();
+  const retainedError = useRetainedValue(error);
 
   return (
     <View style={styles.container}>
-      {/* Error Callout Banner */}
-      {Boolean(error) ? (
-        <View
-          style={[
-            styles.errorBanner,
-            {
-              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#fef2f2',
-              borderColor: isDark ? '#b91c1c' : '#fecaca',
-            },
-          ]}
-        >
-          <AlertCircle size={14} color="#ef4444" style={{ marginTop: 1 }} />
-          <Text variant="caption" style={[styles.errorText, { color: isDark ? '#fca5a5' : '#b91c1c' }]}>
-            {error}
-          </Text>
-        </View>
-      ) : null}
+      <View>
+        {/* Error Callout Banner — smooth UI-thread grow/shrink */}
+        <MotionCollapsible expanded={Boolean(error)} spacingBottom={spacingNumeric.sm}>
+          {retainedError ? (
+            <View
+              accessibilityRole="alert"
+              style={[
+                styles.errorBanner,
+                {
+                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#fef2f2',
+                  borderColor: isDark ? '#b91c1c' : '#fecaca',
+                },
+              ]}
+            >
+              <AlertCircle size={14} color="#ef4444" style={{ marginTop: 1 }} />
+              <Text variant="caption" style={[styles.errorText, { color: isDark ? '#fca5a5' : '#b91c1c' }]}>
+                {retainedError}
+              </Text>
+            </View>
+          ) : null}
+        </MotionCollapsible>
 
-      {/* Unsaved Changes Indicator */}
-      {Boolean(hasUnsavedChanges && !error) ? (
-        <View style={styles.unsavedRow}>
-          <View style={[styles.unsavedDot, { backgroundColor: '#f59e0b' }]} />
-          <Text variant="micro" weight="medium" style={{ color: '#f59e0b' }}>
-            Unsaved assignment changes
-          </Text>
-        </View>
-      ) : null}
+        {/* Unsaved Changes Indicator */}
+        <MotionCollapsible expanded={Boolean(hasUnsavedChanges && !error)} spacingBottom={spacingNumeric.sm}>
+          <View style={styles.unsavedRow}>
+            <View style={[styles.unsavedDot, { backgroundColor: '#f59e0b' }]} />
+            <Text variant="micro" weight="medium" style={{ color: '#f59e0b' }}>
+              Unsaved assignment changes
+            </Text>
+          </View>
+        </MotionCollapsible>
+      </View>
 
       {/* Action Buttons Row */}
       <View style={styles.buttonsRow}>
@@ -105,7 +112,6 @@ export const AssignmentActionBar: React.FC<AssignmentActionBarProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacingNumeric.sm,
   },
   errorBanner: {
     flexDirection: 'row',

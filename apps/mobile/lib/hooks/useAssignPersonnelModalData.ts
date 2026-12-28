@@ -11,7 +11,7 @@
  * - Preserves server-side supervisor scoping & client shift code caching
  */
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { supabase } from '../supabase';
 import {
@@ -121,10 +121,13 @@ export interface UseAssignPersonnelModalDataOptions {
   isMachineDropdownOpen?: boolean;
   isSupervisorDropdownOpen?: boolean;
   isAddOperatorOpen?: boolean;
+  isOperatorDropdownOpen?: boolean;
   hasOpenedMachineDropdown?: boolean;
   machineSearch?: string;
   supervisorSearch?: string;
   operatorSearch?: string;
+  candidateLimit?: number;
+  userRole?: string | null;
   relevantSupervisorIds?: string[];
   relevantOperatorIds?: string[];
   initialMachineId?: string;
@@ -151,6 +154,9 @@ export interface MachineAssignCandidatesResult {
   operators: OperatorOptionItem[];
   fleetAssignments: FleetAssignmentItem[];
   clientAssignments: FleetClientAssignmentItem[];
+  totalCount: number | null;
+  hasMore: boolean;
+  operatorsSkipped?: boolean;
 }
 
 function isRpcUnavailableError(err: any): boolean {
@@ -190,7 +196,7 @@ export function useMachineAssignBootstrap(
       includeMachineCount ? 'with-count' : 'no-count',
     ],
     enabled,
-    staleTime: 30_000,
+    staleTime: 45_000,
     gcTime: 5 * 60_000,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_machine_assign_drawer_bootstrap', {
@@ -253,13 +259,23 @@ export function useMachineAssignBootstrap(
 }
 
 /**
- * Phase 3 RPC Hook: Single-roundtrip active operator candidates + date-scoped fleet conflicts
- * Triggers ONLY when the user taps "+ Assign Operator".
+ * Step 4 RPC Hook: Single-roundtrip searchable, paginated active operators + date-scoped fleet conflicts.
+ * Keyed without machineId because other_assignments & client_assignments span the full authorized fleet,
+ * allowing instant 0ms reuse when switching machines on the same date.
  */
 export function useMachineAssignCandidates(
   enabled: boolean,
   machineId?: string | null,
-  assignmentDate?: string | null
+  assignmentDate?: string | null,
+  options?: {
+    search?: string;
+    limit?: number;
+    offset?: number;
+    skipOperators?: boolean;
+    cachedOperators?: OperatorOptionItem[];
+    userId?: string | null;
+    userRole?: string | null;
+  }
 ) {
   const { today } = getAssignmentDateWindow();
   const targetDate =
@@ -267,21 +283,41 @@ export function useMachineAssignCandidates(
       ? assignmentDate
       : today;
 
+  const normalizedSearch = (options?.search || '').trim();
+  const pageLimit = options?.limit ?? 60;
+  const pageOffset = options?.offset ?? 0;
+  const cachedOperators = options?.cachedOperators;
+  const shouldSkipOperators = Boolean(
+    options?.skipOperators &&
+      !normalizedSearch &&
+      pageOffset === 0 &&
+      Array.isArray(cachedOperators) &&
+      cachedOperators.length > 0
+  );
+
   return useQuery<MachineAssignCandidatesResult | null>({
     queryKey: [
       'assign-personnel-modal-data',
       'candidates-rpc',
-      machineId || 'any',
+      options?.userId || 'anon',
+      options?.userRole || 'unknown',
       targetDate,
+      normalizedSearch,
+      pageLimit,
+      pageOffset,
     ],
     enabled,
-    staleTime: 30_000,
+    staleTime: 45_000,
     gcTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_machine_assign_candidates', {
         p_machine_id: machineId || null,
         p_assignment_date: targetDate,
-        p_skip_operators: false,
+        p_skip_operators: shouldSkipOperators,
+        p_search: normalizedSearch || null,
+        p_limit: pageLimit,
+        p_offset: pageOffset,
       });
 
       if (error) {
@@ -294,6 +330,12 @@ export function useMachineAssignCandidates(
       }
 
       const raw = data as any;
+      const operators = Array.isArray(raw.operators)
+        ? (raw.operators as OperatorOptionItem[])
+        : shouldSkipOperators && Array.isArray(cachedOperators)
+          ? cachedOperators
+          : [];
+
       const otherList: any[] = Array.isArray(raw.other_assignments) ? raw.other_assignments : [];
       const mappedFleet: FleetAssignmentItem[] = otherList.map((oa) => ({
         id: oa.id,
@@ -326,10 +368,16 @@ export function useMachineAssignCandidates(
         client: ca.clientId ? { id: ca.clientId, company_name: ca.clientName || null } : null,
       }));
 
+      const totalCount =
+        typeof raw.total_count === 'number' ? raw.total_count : operators.length;
+
       return {
-        operators: Array.isArray(raw.operators) ? (raw.operators as OperatorOptionItem[]) : [],
+        operators,
         fleetAssignments: mappedFleet,
         clientAssignments: mappedClientAssignments,
+        totalCount,
+        hasMore: Boolean(raw.has_more),
+        operatorsSkipped: shouldSkipOperators,
       };
     },
   });
@@ -473,7 +521,6 @@ export function useAssignPersonnelMachines({
       'machines',
       isSupervisorRole ? supervisorId : 'all',
       isFullFleetMode ? 'full' : `single:${initialMachineId}`,
-      isFullFleetMode ? (search || '') : '',
     ],
     enabled: isEnabled,
     staleTime: 60_000,
@@ -482,7 +529,7 @@ export function useAssignPersonnelMachines({
     queryFn: async ({ signal }) => {
       if (isFullFleetMode) {
         const { data: rpcRes, error: rpcErr } = await supabase.rpc('get_assignable_machines_slim', {
-          p_search: search?.trim() || null,
+          p_search: null,
           p_limit: 500,
           p_client_id: null,
         });
@@ -624,7 +671,7 @@ export function useAssignPersonnelSupervisors({
       'assign-personnel-modal-data',
       'supervisors',
       supervisorIdsKey,
-      search || '',
+      isSupervisorDropdownOpen ? '' : (search || ''),
     ],
     enabled: isEnabled,
     staleTime: 60_000,
@@ -742,10 +789,13 @@ export function useAssignPersonnelModalData({
   isMachineDropdownOpen,
   isSupervisorDropdownOpen,
   isAddOperatorOpen,
+  isOperatorDropdownOpen,
   hasOpenedMachineDropdown,
   machineSearch,
   supervisorSearch,
   operatorSearch,
+  candidateLimit = 60,
+  userRole,
   relevantSupervisorIds,
   relevantOperatorIds,
   initialMachineId,
@@ -756,23 +806,36 @@ export function useAssignPersonnelModalData({
 }: UseAssignPersonnelModalDataOptions) {
   const effectiveMachineId = selectedMachineId || initialMachineId;
   const fullFleetWanted = !lockMachinesToProp && Boolean(isMachineDropdownOpen || hasOpenedMachineDropdown);
-  const candidatesWanted = Boolean(visible && isAddOperatorOpen);
+  const operatorDropdownRequested =
+    isOperatorDropdownOpen !== undefined ? isOperatorDropdownOpen : isAddOperatorOpen;
+  const candidatesWanted = Boolean(visible && operatorDropdownRequested);
 
-  // ⚡ Phase 1 (On Open): Single-roundtrip SQL bootstrap (zero full-fleet or operator downloads)
+  // Cache last complete operator pool across date switches so skip_operators skips redundant payloads
+  const completeOperatorsCacheRef = useRef<{ scopeKey: string; operators: OperatorOptionItem[] }>({
+    scopeKey: '',
+    operators: EMPTY_ARRAY as OperatorOptionItem[],
+  });
+  const opScopeKey = `${supervisorId || 'anon'}:${userRole || (isSupervisorRole ? 'supervisor' : 'staff')}`;
+  const cachedCompleteOps =
+    completeOperatorsCacheRef.current.scopeKey === opScopeKey
+      ? completeOperatorsCacheRef.current.operators
+      : undefined;
+
+  // ⚡ Step 1 (On Open): Single-roundtrip SQL bootstrap even when lockMachinesToProp is true
   const bootstrapQuery = useMachineAssignBootstrap(
-    visible && !lockMachinesToProp,
+    visible,
     effectiveMachineId,
     assignmentDate,
     !lockMachinesToProp
   );
 
   const bootstrapUnavailable = Boolean(
-    !lockMachinesToProp && !bootstrapQuery.isLoading && bootstrapQuery.data === null
+    !bootstrapQuery.isLoading && bootstrapQuery.data === null
   );
 
-  // Legacy single-machine/roster fallbacks ONLY activate if locked fleet or RPC unavailable
+  // Legacy single-machine/roster fallbacks ONLY activate if bootstrap RPC returned null (unavailable)
   const rosterQuery = useMachineRosterForDate(
-    visible && (Boolean(lockMachinesToProp) || bootstrapUnavailable),
+    visible && bootstrapUnavailable,
     effectiveMachineId,
     assignmentDate
   );
@@ -784,22 +847,48 @@ export function useAssignPersonnelModalData({
     isMachineDropdownOpen: fullFleetWanted,
     initialMachineId: bootstrapUnavailable ? effectiveMachineId : undefined,
     search: machineSearch,
-    enabled: fullFleetWanted || bootstrapUnavailable,
+    enabled: fullFleetWanted || (!lockMachinesToProp && bootstrapUnavailable),
   });
 
   const machineCountQuery = useAssignableMachineCount({
     visible,
     isSupervisorRole,
     supervisorId,
-    enabled: Boolean(bootstrapUnavailable && effectiveMachineId && !fullFleetWanted),
+    enabled: Boolean(bootstrapUnavailable && !lockMachinesToProp && effectiveMachineId && !fullFleetWanted),
   });
 
-  // ⚡ Phase 3 (On "+ Assign Operator" Click): Single-roundtrip candidates + fleet conflicts RPC
+  // ⚡ Step 4 (On Select Operator tap / search / load more): Single-roundtrip paginated candidates RPC
+  // If full pool already loaded (cachedCompleteOps exists), search runs at 0ms in-memory!
+  const effectiveCandidateSearch =
+    cachedCompleteOps && cachedCompleteOps.length > 0 ? '' : (operatorSearch || '').trim();
+
   const candidatesRpcQuery = useMachineAssignCandidates(
     candidatesWanted,
     effectiveMachineId,
-    assignmentDate
+    assignmentDate,
+    {
+      search: effectiveCandidateSearch,
+      limit: candidateLimit,
+      offset: 0,
+      skipOperators: Boolean(cachedCompleteOps && cachedCompleteOps.length > 0),
+      cachedOperators: cachedCompleteOps,
+      userId: supervisorId || null,
+      userRole: userRole || (isSupervisorRole ? 'supervisor' : 'staff'),
+    }
   );
+
+  if (
+    candidatesRpcQuery.data &&
+    !candidatesRpcQuery.data.hasMore &&
+    !effectiveCandidateSearch &&
+    candidatesRpcQuery.data.operators.length > 0 &&
+    !candidatesRpcQuery.data.operatorsSkipped
+  ) {
+    completeOperatorsCacheRef.current = {
+      scopeKey: opScopeKey,
+      operators: candidatesRpcQuery.data.operators,
+    };
+  }
 
   const candidatesRpcUnavailable = Boolean(
     candidatesWanted && !candidatesRpcQuery.isLoading && candidatesRpcQuery.data === null
@@ -808,18 +897,20 @@ export function useAssignPersonnelModalData({
   const fleetQuery = useFleetAssignments(candidatesRpcUnavailable, assignmentDate);
   const clientAssignmentsQuery = useFleetClientOperatorAssignments(candidatesRpcUnavailable);
 
-  // Supervisor dropdown remains strictly lazy-gated; bootstrap already resolved assigned supervisors for Phase 1
+  // Supervisor dropdown remains strictly lazy-gated; never race while bootstrapQuery is loading
   const supervisorsQuery = useAssignPersonnelSupervisors({
-    visible,
+    visible: visible && !bootstrapQuery.isLoading,
     isSupervisorDropdownOpen,
     relevantSupervisorIds:
-      bootstrapQuery.data && !isSupervisorDropdownOpen ? EMPTY_ARRAY : relevantSupervisorIds,
+      (bootstrapQuery.data || bootstrapQuery.isLoading) && !isSupervisorDropdownOpen
+        ? EMPTY_ARRAY
+        : relevantSupervisorIds,
     search: supervisorSearch,
   });
 
   const operatorsQuery = useAssignPersonnelOperators({
     visible,
-    isAddOperatorOpen: candidatesRpcUnavailable && isAddOperatorOpen,
+    isAddOperatorOpen: candidatesRpcUnavailable && operatorDropdownRequested,
     relevantOperatorIds,
     search: operatorSearch,
     isSupervisorRole,
@@ -850,14 +941,14 @@ export function useAssignPersonnelModalData({
   }, [lockMachinesToProp, seedMachines, fullFleetWanted, machinesQuery.data, bootstrapQuery.data?.machine]);
 
   const resolvedRoster = useMemo<MachineRosterRowItem[]>(() => {
-    if (lockMachinesToProp || bootstrapUnavailable) {
+    if (bootstrapUnavailable) {
       return rosterQuery.data ?? (EMPTY_ARRAY as MachineRosterRowItem[]);
     }
     if (bootstrapQuery.data) {
       return bootstrapQuery.data.roster;
     }
     return rosterQuery.data ?? (EMPTY_ARRAY as MachineRosterRowItem[]);
-  }, [lockMachinesToProp, bootstrapUnavailable, bootstrapQuery.data, rosterQuery.data]);
+  }, [bootstrapUnavailable, bootstrapQuery.data, rosterQuery.data]);
 
   const resolvedSupervisors = useMemo<SupervisorItem[]>(() => {
     const map = new Map<string, SupervisorItem>();
@@ -900,16 +991,13 @@ export function useAssignPersonnelModalData({
         machineCountQuery.data ??
         resolvedMachines.length);
 
-  // Initial drawer blocking skeleton ONLY while waiting for first Phase 1 bootstrap (no loaded machine yet)
+  // Fix TanStack Query v5 boolean bug: disabled machinesQuery has isLoading === false
   const isLoading =
-    !lockMachinesToProp &&
-    bootstrapQuery.isLoading &&
-    resolvedMachines.length === 0 &&
-    machinesQuery.isLoading;
+    (!lockMachinesToProp && bootstrapQuery.isLoading && resolvedMachines.length === 0) ||
+    (Boolean(lockMachinesToProp) && bootstrapQuery.isLoading && resolvedRoster.length === 0) ||
+    (!lockMachinesToProp && bootstrapUnavailable && machinesQuery.isLoading && resolvedMachines.length === 0);
 
-  const isLoadingRoster = !lockMachinesToProp
-    ? bootstrapQuery.isFetching
-    : rosterQuery.isFetching;
+  const isLoadingRoster = bootstrapUnavailable ? rosterQuery.isFetching : bootstrapQuery.isFetching;
 
   const data = useMemo(
     () => ({
@@ -937,15 +1025,21 @@ export function useAssignPersonnelModalData({
       data,
       isLoading,
       isLoadingRoster,
+      isBootstrapLoading: bootstrapQuery.isLoading,
+      bootstrapUnavailable,
       isLoadingMachines: fullFleetWanted && machinesQuery.isFetching,
       isLoadingOperators:
-        Boolean(isAddOperatorOpen) &&
+        Boolean(operatorDropdownRequested) &&
         (candidatesRpcQuery.isFetching ||
           (candidatesRpcUnavailable && (operatorsQuery.isFetching || fleetQuery.isFetching))),
+      isOperatorsPlaceholderData: Boolean(candidatesRpcQuery.isPlaceholderData),
+      candidatesTotalCount: candidatesRpcQuery.data?.totalCount ?? null,
+      candidatesHasMore: Boolean(candidatesRpcQuery.data?.hasMore),
+      candidatesIsCompletePool: Boolean(cachedCompleteOps && cachedCompleteOps.length > 0),
       isLoadingSupervisors: Boolean(isSupervisorDropdownOpen) && supervisorsQuery.isFetching,
       isFetching: isLoadingRoster || (fullFleetWanted && machinesQuery.isFetching),
-      bootstrapShifts: !lockMachinesToProp ? (bootstrapQuery.data?.clientShifts ?? null) : null,
-      bootstrapShiftType: !lockMachinesToProp ? (bootstrapQuery.data?.clientShiftType ?? null) : null,
+      bootstrapShifts: bootstrapQuery.data?.clientShifts ?? null,
+      bootstrapShiftType: bootstrapQuery.data?.clientShiftType ?? null,
       machineRoster: data.machineRoster,
       machineTotalCount: data.machineTotalCount,
       fleetAssignments: data.fleetAssignments,
@@ -958,12 +1052,17 @@ export function useAssignPersonnelModalData({
       data,
       isLoading,
       isLoadingRoster,
+      bootstrapQuery.isLoading,
+      bootstrapUnavailable,
       fullFleetWanted,
-      isAddOperatorOpen,
+      operatorDropdownRequested,
       isSupervisorDropdownOpen,
-      lockMachinesToProp,
       machinesQuery.isFetching,
       candidatesRpcQuery.isFetching,
+      candidatesRpcQuery.isPlaceholderData,
+      candidatesRpcQuery.data?.totalCount,
+      candidatesRpcQuery.data?.hasMore,
+      cachedCompleteOps,
       candidatesRpcUnavailable,
       operatorsQuery.isFetching,
       fleetQuery.isFetching,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useTheme, Text, Badge } from '../ui';
+import { useTheme, Text, Badge, MotionCollapsible } from '../ui';
 import { Pressable } from '../ui/touch/Pressable';
 import {
   ShieldAlert,
@@ -39,9 +39,179 @@ export function OperationsConflictBanner({
     return null;
   }
 
-  const displayedConflicts = showAllConflicts
-    ? pendingConflicts
-    : pendingConflicts.slice(0, 2);
+  const primaryConflicts = pendingConflicts.slice(0, 2);
+  const overflowConflicts = pendingConflicts.slice(2);
+
+  const renderConflictCard = (cLog: HourLogRecord) => {
+    const parsed = parseConflictReason(cLog.conflict_reason, {
+      machineCode: cLog.machine_code,
+      machineModel: cLog.machine?.model,
+      operatorName: cLog.operator?.full_name,
+      startTime: cLog.start_time,
+      endTime: cLog.end_time,
+      runningHours: cLog.running_hours,
+      overtimeHours: cLog.overtime_hours,
+      logDate: cLog.log_date,
+    });
+
+    return (
+      <View
+        key={cLog.id}
+        style={[
+          styles.cleanConflictCard,
+          {
+            backgroundColor: theme.colors.canvasElevated,
+            borderColor: theme.colors.hairline,
+            borderLeftColor: isDark ? '#fbbf24' : '#d97706',
+          },
+        ]}
+      >
+        {/* Top Tier: Machine Code & Model (Left) | Conflict Badge & Review Button (Right) */}
+        <View style={styles.cleanConflictCardHeader}>
+          <View style={styles.machineIdentityWrap}>
+            <View
+              style={[
+                styles.cleanMachineIconBox,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(255,255,255,0.06)'
+                    : '#f3f4f6',
+                },
+              ]}
+            >
+              <Truck size={13} color={theme.colors.ink} />
+            </View>
+            <Text variant="body" style={{ color: theme.colors.ink }}>
+              {cLog.machine_code}
+            </Text>
+            {cLog.machine?.model ? (
+              <Text variant="caption" style={{ color: theme.colors.mute }}>
+                ({cLog.machine.model})
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.actionsWrap}>
+            <Badge
+              variant="warning"
+              size="sm"
+              label={parsed.badgeText || 'DUAL MACHINE CONFLICT'}
+            />
+            <Pressable
+              variant="buttonSecondary"
+              hitSlopToMin48
+              onPress={() => onOpenConflictModal(cLog)}
+              style={[
+                styles.cleanReviewBtn,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(245, 158, 11, 0.16)'
+                    : 'rgba(245, 158, 11, 0.12)',
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Review conflict for machine ${cLog.machine_code}`}
+            >
+              <ShieldAlert
+                size={12}
+                color={isDark ? '#fbbf24' : '#b45309'}
+                style={{ marginRight: 4 }}
+              />
+              <Text
+                variant="caption"
+                style={{ color: isDark ? '#fbbf24' : '#b45309' }}
+              >
+                Review
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Bottom Tier: 4-Column High-Density Info Grid */}
+        <View
+          style={[
+            styles.cleanInfoStrip,
+            {
+              borderTopColor: isDark
+                ? 'rgba(255,255,255,0.08)'
+                : theme.colors.hairline,
+            },
+          ]}
+        >
+          {/* 1. Operator */}
+          <View style={styles.cleanInfoItem}>
+            <Text variant="caption" style={{ color: theme.colors.mute }}>
+              OPERATOR
+            </Text>
+            <View style={styles.cleanInfoValueRow}>
+              <User size={12} color={theme.colors.mute} />
+              <Text
+                variant="caption"
+                style={{ color: theme.colors.ink }}
+                numberOfLines={1}
+              >
+                {cLog.operator?.full_name || 'Operator'}
+              </Text>
+            </View>
+          </View>
+
+          {/* 2. Shift Date */}
+          <View style={styles.cleanInfoItem}>
+            <Text variant="caption" style={{ color: theme.colors.mute }}>
+              SHIFT DATE
+            </Text>
+            <View style={styles.cleanInfoValueRow}>
+              <Calendar size={12} color={theme.colors.mute} />
+              <Text variant="caption" style={{ color: theme.colors.ink }}>
+                {formatDate(cLog.log_date)}
+              </Text>
+            </View>
+          </View>
+
+          {/* 3. Shift Time & Overtime */}
+          <View style={styles.cleanInfoItem}>
+            <Text variant="caption" style={{ color: theme.colors.mute }}>
+              SHIFT & OVERTIME
+            </Text>
+            <View style={styles.cleanInfoValueRow}>
+              <Clock size={12} color={theme.colors.mute} />
+              <Text variant="mono" style={{ color: theme.colors.ink }}>
+                {formatShiftTimingRange(cLog.start_time, cLog.end_time)}
+              </Text>
+              {cLog.overtime_hours ? (
+                <Badge
+                  variant="warning"
+                  size="sm"
+                  label={`+${cLog.overtime_hours}h OT`}
+                />
+              ) : null}
+            </View>
+          </View>
+
+          {/* 4. Conflict With */}
+          <View style={styles.cleanInfoItemConflict}>
+            <Text
+              variant="caption"
+              style={{ color: isDark ? '#f87171' : '#dc2626' }}
+            >
+              CONFLICTS WITH
+            </Text>
+            <View style={styles.cleanInfoValueRow}>
+              <AlertTriangle
+                size={12}
+                color={isDark ? '#f87171' : '#dc2626'}
+              />
+              <Badge
+                variant="error"
+                size="sm"
+                label={parsed.conflictingEntity || 'Subsequent Shift Roster'}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   return (
     <View
@@ -89,176 +259,16 @@ export function OperationsConflictBanner({
       </View>
 
       {/* Clean, Structured Conflict Cards */}
-      {displayedConflicts.map((cLog) => {
-        const parsed = parseConflictReason(cLog.conflict_reason, {
-          machineCode: cLog.machine_code,
-          machineModel: cLog.machine?.model,
-          operatorName: cLog.operator?.full_name,
-          startTime: cLog.start_time,
-          endTime: cLog.end_time,
-          runningHours: cLog.running_hours,
-          overtimeHours: cLog.overtime_hours,
-          logDate: cLog.log_date,
-        });
-
-        return (
-          <View
-            key={cLog.id}
-            style={[
-              styles.cleanConflictCard,
-              {
-                backgroundColor: theme.colors.canvasElevated,
-                borderColor: theme.colors.hairline,
-                borderLeftColor: isDark ? '#fbbf24' : '#d97706',
-              },
-            ]}
-          >
-            {/* Top Tier: Machine Code & Model (Left) | Conflict Badge & Review Button (Right) */}
-            <View style={styles.cleanConflictCardHeader}>
-              <View style={styles.machineIdentityWrap}>
-                <View
-                  style={[
-                    styles.cleanMachineIconBox,
-                    {
-                      backgroundColor: isDark
-                        ? 'rgba(255,255,255,0.06)'
-                        : '#f3f4f6',
-                    },
-                  ]}
-                >
-                  <Truck size={13} color={theme.colors.ink} />
-                </View>
-                <Text variant="body" style={{ color: theme.colors.ink }}>
-                  {cLog.machine_code}
-                </Text>
-                {cLog.machine?.model ? (
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>
-                    ({cLog.machine.model})
-                  </Text>
-                ) : null}
-              </View>
-
-              <View style={styles.actionsWrap}>
-                <Badge
-                  variant="warning"
-                  size="sm"
-                  label={parsed.badgeText || 'DUAL MACHINE CONFLICT'}
-                />
-                <Pressable
-                  variant="buttonSecondary"
-                  hitSlopToMin48
-                  onPress={() => onOpenConflictModal(cLog)}
-                  style={[
-                    styles.cleanReviewBtn,
-                    {
-                      backgroundColor: isDark
-                        ? 'rgba(245, 158, 11, 0.16)'
-                        : 'rgba(245, 158, 11, 0.12)',
-                    },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Review conflict for machine ${cLog.machine_code}`}
-                >
-                  <ShieldAlert
-                    size={12}
-                    color={isDark ? '#fbbf24' : '#b45309'}
-                    style={{ marginRight: 4 }}
-                  />
-                  <Text
-                    variant="caption"
-                    style={{ color: isDark ? '#fbbf24' : '#b45309' }}
-                  >
-                    Review
-                  </Text>
-                </Pressable>
-              </View>
+      <View style={styles.cardsStack}>
+        {primaryConflicts.map(renderConflictCard)}
+        {overflowConflicts.length > 0 && (
+          <MotionCollapsible expanded={showAllConflicts} spacingTop={8}>
+            <View style={styles.cardsStack}>
+              {overflowConflicts.map(renderConflictCard)}
             </View>
-
-            {/* Bottom Tier: 4-Column High-Density Info Grid */}
-            <View
-              style={[
-                styles.cleanInfoStrip,
-                {
-                  borderTopColor: isDark
-                    ? 'rgba(255,255,255,0.08)'
-                    : theme.colors.hairline,
-                },
-              ]}
-            >
-              {/* 1. Operator */}
-              <View style={styles.cleanInfoItem}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  OPERATOR
-                </Text>
-                <View style={styles.cleanInfoValueRow}>
-                  <User size={12} color={theme.colors.mute} />
-                  <Text
-                    variant="caption"
-                    style={{ color: theme.colors.ink }}
-                    numberOfLines={1}
-                  >
-                    {cLog.operator?.full_name || 'Operator'}
-                  </Text>
-                </View>
-              </View>
-
-              {/* 2. Shift Date */}
-              <View style={styles.cleanInfoItem}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  SHIFT DATE
-                </Text>
-                <View style={styles.cleanInfoValueRow}>
-                  <Calendar size={12} color={theme.colors.mute} />
-                  <Text variant="caption" style={{ color: theme.colors.ink }}>
-                    {formatDate(cLog.log_date)}
-                  </Text>
-                </View>
-              </View>
-
-              {/* 3. Shift Time & Overtime */}
-              <View style={styles.cleanInfoItem}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  SHIFT & OVERTIME
-                </Text>
-                <View style={styles.cleanInfoValueRow}>
-                  <Clock size={12} color={theme.colors.mute} />
-                  <Text variant="mono" style={{ color: theme.colors.ink }}>
-                    {formatShiftTimingRange(cLog.start_time, cLog.end_time)}
-                  </Text>
-                  {cLog.overtime_hours ? (
-                    <Badge
-                      variant="warning"
-                      size="sm"
-                      label={`+${cLog.overtime_hours}h OT`}
-                    />
-                  ) : null}
-                </View>
-              </View>
-
-              {/* 4. Conflict With */}
-              <View style={styles.cleanInfoItemConflict}>
-                <Text
-                  variant="caption"
-                  style={{ color: isDark ? '#f87171' : '#dc2626' }}
-                >
-                  CONFLICTS WITH
-                </Text>
-                <View style={styles.cleanInfoValueRow}>
-                  <AlertTriangle
-                    size={12}
-                    color={isDark ? '#f87171' : '#dc2626'}
-                  />
-                  <Badge
-                    variant="error"
-                    size="sm"
-                    label={parsed.conflictingEntity || 'Subsequent Shift Roster'}
-                  />
-                </View>
-              </View>
-            </View>
-          </View>
-        );
-      })}
+          </MotionCollapsible>
+        )}
+      </View>
     </View>
   );
 }
@@ -275,6 +285,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  cardsStack: {
+    gap: 8,
   },
   conflictBannerTitleWrap: {
     flexDirection: 'row',

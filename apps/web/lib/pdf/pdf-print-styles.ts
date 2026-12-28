@@ -75,8 +75,12 @@ export function getPrintStylesheet(
             vertical-align: middle !important;
             background-color: #f3f4f6 !important;
             border: 1px solid #171717 !important;
-            padding: 3px 2px !important;
-            font-size: 8.5px !important;
+            padding: var(--print-th-py, 3px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-th-font, 8.2pt) !important;
+            line-height: 1.1 !important;
+          }
+          #${previewId} .print-table tbody tr {
+            height: var(--print-row-h, auto);
           }
           #${previewId} .print-table tbody td {
             background-color: #ffffff !important;
@@ -84,24 +88,41 @@ export function getPrintStylesheet(
             text-align: center !important;
             vertical-align: middle !important;
             border: 1px solid #d4d4d4 !important;
-            padding: 3px 2px !important;
-            font-size: 8.5px !important;
-            line-height: 1.2 !important;
+            padding: var(--print-row-py, 3px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-row-font, 8.5pt) !important;
+            line-height: var(--print-row-lh, 1.2) !important;
+            height: var(--print-row-h, auto);
             word-break: break-word !important;
             overflow-wrap: break-word !important;
           }
           #${previewId} .print-table tbody td * {
             text-align: center !important;
           }
+          #${previewId} .print-table tfoot tr {
+            height: var(--print-tfoot-h, auto);
+          }
           #${previewId} .print-table tfoot td {
             background-color: #f3f4f6 !important;
             color: #171717 !important;
             text-align: center !important;
             vertical-align: middle !important;
+            padding: var(--print-row-py, 3px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-row-font, 8.5pt) !important;
+            line-height: var(--print-row-lh, 1.15) !important;
+            height: var(--print-tfoot-h, auto);
           }
           #${previewId} .day-group {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+          }
+          @media screen and (max-width: 639px) {
+            #${previewId} .print-document-container {
+              width: max-content !important;
+              min-width: 100% !important;
+            }
+            #${previewId} .print-page {
+              min-width: 640px !important;
+            }
           }`
       : "";
 
@@ -229,9 +250,12 @@ export function getPrintStylesheet(
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             border: 1px solid #171717 !important;
-            padding: 2.5px 2px !important;
-            font-size: 8pt !important;
+            padding: var(--print-th-py, 2.5px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-th-font, 8pt) !important;
             line-height: 1.1 !important;
+          }
+          .print-table tbody tr {
+            height: var(--print-row-h, auto);
           }
           .print-table tbody td {
             background-color: #ffffff !important;
@@ -239,20 +263,28 @@ export function getPrintStylesheet(
             text-align: center !important;
             vertical-align: middle !important;
             border: 1px solid #d4d4d4 !important;
-            padding: 3px 2px !important;
-            font-size: 8.5pt !important;
-            line-height: 1.2 !important;
+            padding: var(--print-row-py, 3px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-row-font, 8.5pt) !important;
+            line-height: var(--print-row-lh, 1.2) !important;
+            height: var(--print-row-h, auto);
             word-break: break-word !important;
             overflow-wrap: break-word !important;
           }
           .print-table tbody td * {
             text-align: center !important;
           }
+          .print-table tfoot tr {
+            height: var(--print-tfoot-h, auto);
+          }
           .print-table tfoot td {
             background-color: #f3f4f6 !important;
             color: #171717 !important;
             text-align: center !important;
             vertical-align: middle !important;
+            padding: var(--print-row-py, 3px) var(--print-row-px, 2px) !important;
+            font-size: var(--print-row-font, 8.5pt) !important;
+            line-height: var(--print-row-lh, 1.15) !important;
+            height: var(--print-tfoot-h, auto);
           }${kpiStripPrintStyles}
           .day-group {
             page-break-inside: avoid !important;

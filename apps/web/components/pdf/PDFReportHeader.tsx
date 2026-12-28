@@ -18,8 +18,12 @@ export interface PDFReportHeaderProps {
   metadataItems: { label: string; value: string }[];
   /** Logo image source (default: /pdf-logo.png) */
   logoSrc?: string;
+  /** Optional custom Tailwind height classes for the header logo */
+  logoClassName?: string;
   /** Whether to use the centered layout (supervisor-style) vs grid layout */
   centeredLayout?: boolean;
+  /** Tighten vertical chrome for dense single-page (23–32 row) A4 reports */
+  compact?: boolean;
 }
 
 export function PDFReportHeader({
@@ -28,39 +32,41 @@ export function PDFReportHeader({
   subtitleParts,
   metadataItems,
   logoSrc = PDF_BRANDING.logoSrc,
+  logoClassName,
   centeredLayout = false,
+  compact = false,
 }: PDFReportHeaderProps) {
   if (centeredLayout) {
     // Supervisor-style: Logo absolute-left, title centered spanning full width
     return (
-      <div className="pdf-report-header pb-1.5 border-b-2 border-neutral-900 space-y-1">
-        <div className="relative flex items-center justify-center min-h-[38px] sm:min-h-[44px] w-full">
+      <div
+        className={`pdf-report-header border-b-2 border-neutral-900 ${
+          compact ? "pb-1 space-y-0.5" : "pb-1.5 space-y-1"
+        }`}
+      >
+        <div
+          className={`relative flex items-center justify-center w-full ${
+            compact ? "min-h-[30px] sm:min-h-[34px]" : "min-h-[36px] sm:min-h-[42px]"
+          }`}
+        >
           {/* Top Left Logo */}
           <div className="absolute left-0 top-1/2 -translate-y-1/2 flex items-center shrink-0">
             <img
               src={logoSrc}
               alt={PDF_BRANDING.logoAlt}
-              className="h-8 sm:h-10 w-auto object-contain"
+              className={`${logoClassName ?? (compact ? "h-6 sm:h-7.5" : "h-8 sm:h-10")} w-auto object-contain`}
             />
           </div>
 
-          {/* Report Title & Subheading (center-aligned across full width) */}
-          <div className="text-center w-full px-20 sm:px-28">
-            <h2 className="text-[12px] sm:text-[13px] font-black uppercase text-neutral-900 tracking-wider text-center leading-tight">
+          {/* Report Title (center-aligned across full width) */}
+          <div className="text-center w-full px-16 sm:px-28">
+            <h2
+              className={`${
+                compact ? "text-[11px] sm:text-[12px]" : "text-[12px] sm:text-[13px]"
+              } font-black uppercase text-neutral-900 tracking-wider text-center leading-tight`}
+            >
               {title}
             </h2>
-
-            {/* Pipe-separated subtitle parts */}
-            {subtitleParts && subtitleParts.length > 0 && (
-              <div className="text-[9.5px] sm:text-[10px] font-extrabold uppercase text-neutral-900 tracking-tight pt-0.5 text-center whitespace-nowrap overflow-hidden text-ellipsis flex items-center justify-center gap-2 max-w-full">
-                {subtitleParts.map((part, idx) => (
-                  <React.Fragment key={idx}>
-                    {idx > 0 && <span className="text-neutral-400 font-normal">|</span>}
-                    <span>{part}</span>
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
 
             {/* Plain subtitle (if no parts) */}
             {!subtitleParts && subtitle && (
@@ -71,8 +77,28 @@ export function PDFReportHeader({
           </div>
         </div>
 
+        {/* Pipe-separated subtitle parts span full width so tablet/mobile never clip */}
+        {subtitleParts && subtitleParts.length > 0 && (
+          <div
+            className={`${
+              compact ? "text-[8px] sm:text-[8.5px]" : "text-[9px] sm:text-[9.5px]"
+            } font-extrabold uppercase text-neutral-900 tracking-tight text-center flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 max-w-full leading-tight`}
+          >
+            {subtitleParts.map((part, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span className="text-neutral-400 font-normal">|</span>}
+                <span className="whitespace-nowrap">{part}</span>
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+
         {/* Metadata Strip */}
-        <div className="flex flex-wrap items-center justify-center sm:justify-between gap-x-4 sm:gap-x-5 gap-y-0.5 text-[9px] sm:text-[9.5px] text-neutral-900 font-semibold leading-tight pt-1 border-t border-neutral-300">
+        <div
+          className={`flex flex-wrap items-center justify-center sm:justify-between gap-x-4 sm:gap-x-5 gap-y-0.5 text-neutral-900 font-semibold leading-tight border-t border-neutral-300 ${
+            compact ? "text-[8px] sm:text-[8.5px] pt-0.5" : "text-[9px] sm:text-[9.5px] pt-1"
+          }`}
+        >
           {metadataItems.map((item, idx) => (
             <div key={idx}>
               <strong className="font-black text-black">{item.label}:</strong>{" "}
@@ -93,7 +119,7 @@ export function PDFReportHeader({
           <img
             src={logoSrc}
             alt={PDF_BRANDING.logoAlt}
-            className="h-9 sm:h-11 w-auto object-contain"
+            className={`${logoClassName ?? "h-9 sm:h-11"} w-auto object-contain`}
           />
         </div>
 

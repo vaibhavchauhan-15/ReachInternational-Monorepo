@@ -10,6 +10,7 @@ import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useThemeColor } from './ThemeProvider';
 import { Text } from './Text';
 import { AlertCircle } from './icon';
+import { MotionCollapsible, useRetainedValue } from './MotionCollapsible';
 
 export interface FormErrorProps {
   message?: string | null;
@@ -23,25 +24,34 @@ export const FormError: React.FC<FormErrorProps> = ({
   testID = 'form-field-error',
 }) => {
   const errorColor = useThemeColor('error');
-
-  if (!message) return null;
+  const retainedMessage = useRetainedValue(message);
 
   return (
-    <View
-      style={[styles.errorRow, style]}
-      accessibilityRole="alert"
-      accessibilityLabel={message}
-      testID={testID}
+    <MotionCollapsible
+      expanded={Boolean(message)}
+      openDurationMs={200}
+      closeDurationMs={160}
+      slideOffset={3}
+      spacingTop={4}
     >
-      <AlertCircle size={12} color={errorColor} style={styles.errorIcon} />
-      <Text
-        variant="caption"
-        style={[styles.errorText, { color: errorColor }]}
-        numberOfLines={2}
-      >
-        {message}
-      </Text>
-    </View>
+      {retainedMessage ? (
+        <View
+          style={[styles.errorRow, style]}
+          accessibilityRole="alert"
+          accessibilityLabel={retainedMessage}
+          testID={testID}
+        >
+          <AlertCircle size={12} color={errorColor} style={styles.errorIcon} />
+          <Text
+            variant="caption"
+            style={[styles.errorText, { color: errorColor }]}
+            numberOfLines={2}
+          >
+            {retainedMessage}
+          </Text>
+        </View>
+      ) : null}
+    </MotionCollapsible>
   );
 };
 
@@ -49,7 +59,6 @@ const styles = StyleSheet.create({
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 4,
     gap: 4,
   },
   errorIcon: {

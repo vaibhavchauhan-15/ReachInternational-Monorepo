@@ -106,6 +106,8 @@ function extractRunningLogSearchFields(log: MachineHourLog) {
 }
 
 const getRunningLogId = (log: MachineHourLog) => log.id;
+const FILTER_DROPDOWN_TRIGGER_CLASS =
+  "h-[52px] min-h-[52px] sm:h-[52px] sm:min-h-[52px] px-3 sm:px-3.5 py-1.5 text-xs sm:text-[13px] border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 hover:border-neutral-400 dark:hover:border-neutral-600";
 
 export interface OperationsLogsTabProps {
   machines: Machine[];
@@ -2145,16 +2147,17 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         }
         activeFilterCount={logsActiveFilterCount}
         onResetFilters={handleResetLogsFilters}
+        actionsPosition="top-mobile"
         actions={
           <SegmentedToggle<"machine" | "client" | "operator">
             value={logsViewMode}
             onChange={(mode) => handleSubTabClick(mode)}
             layoutIdPrefix="running-logs-view"
-            tone="ink"
+            tone="brand"
             size="sm"
-            responsive={false}
             ariaLabel="Daily running logs view switcher"
             className="max-w-full"
+            itemClassName="min-h-[44px] sm:min-h-[36px]"
             items={[
               { id: "machine", label: "Machine" },
               { id: "client", label: "Clients" },
@@ -2191,6 +2194,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                         }}
                         clients={allClientsList}
                         placeholder="Select Client..."
+                        triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
 
@@ -2212,6 +2216,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                             description: (s as any).address_full || s.city,
                           })),
                         ]}
+                        triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
 
@@ -2228,6 +2233,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                         machines={clientMachines}
                         allowAll={true}
                         allLabel="All Machines"
+                        triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
 
@@ -2257,6 +2263,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                           value: m.value,
                           label: m.label,
                         }))}
+                        triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
                   </div>
@@ -2273,6 +2280,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                             handleFilterChange({ machine: mId, page: 1 });
                           }}
                           machines={orderedMachines}
+                          triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                         />
                       )}
 
@@ -2287,6 +2295,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                             handleFilterChange({ operator: opId, page: 1 });
                           }}
                           users={orderedOperators}
+                          triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                         />
                       )}
                     </div>
@@ -2317,6 +2326,7 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                           value: m.value,
                           label: m.label,
                         }))}
+                        triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
                   </div>
@@ -2516,6 +2526,14 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
           open={true}
           onClose={() => setShowSupervisorPrintModal(false)}
           logs={renderedLogs}
+          totalLogsCount={renderedTotalCount}
+          preloadedSummary={{
+            totalRunHours: totalFilteredRunHours,
+            totalOtHours: totalFilteredOtHours,
+            totalWorkingHours: totalFilteredWorkingHours,
+            totalBreakdowns: totalFilteredBreakdowns,
+            loggedDaysCount,
+          }}
           user={user!}
           viewMode={logsViewMode}
           selectedEntityId={

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { MotionCollapse, useRetainedValue } from "@/components/ui/Motion";
 import { Button } from "@/components/ui/Button";
 import { AnimatedAlertCircle } from "@/components/ui/animated-icons";
 import { AlertCircle } from "lucide-react";
@@ -33,27 +33,25 @@ export function AssignmentActions({
   className,
 }: AssignmentActionsProps) {
   const isButtonDisabled = disabled || isSaving;
-  const shouldReduceMotion = useReducedMotion();
+  const retainedErrorMessage = useRetainedValue(errorMessage);
 
   return (
-    <div className={cn("w-full space-y-2.5", className)}>
-      {/* Inline Error Notice */}
-      <AnimatePresence initial={false}>
-        {errorMessage && (
-          <motion.div
-            key="assignment-error-banner"
+    <div className={cn("w-full", className)}>
+      {/* Inline Error Notice — smooth 0fr ↔ 1fr grow/shrink (spacing inside track = zero unmount jump) */}
+      <MotionCollapse
+        open={Boolean(errorMessage)}
+        innerClassName="pb-2.5"
+      >
+        {retainedErrorMessage && (
+          <div
             role="alert"
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-medium leading-relaxed"
           >
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-            <span className="flex-1 break-words">{errorMessage}</span>
-          </motion.div>
+            <span className="flex-1 break-words">{retainedErrorMessage}</span>
+          </div>
         )}
-      </AnimatePresence>
+      </MotionCollapse>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         {/* Unsaved Changes Indicator (hidden unless showDirtyNotice is explicitly true) */}

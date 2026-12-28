@@ -36,7 +36,61 @@ import { useOverlayHost } from './overlay/OverlayHost';
 import { MotionPopoverSurface, usePopoverSurfaceMotion } from './overlay/MotionPopoverSurface';
 import { ChevronDown, Search, X, Check } from './icon';
 import { Badge } from './Badge';
+import { Skeleton } from './Skeleton';
 import { filterItemsBySearch } from '@reachinternational/utils';
+
+const OPTION_SKELETON_WIDTHS: ReadonlyArray<`${number}%`> = ['58%', '46%', '64%', '50%'];
+
+function computeOptionSkeletonCount(
+  isLoading: boolean,
+  loadedCount: number,
+  expectedCount?: number
+): number {
+  if (!isLoading) return 0;
+  if (typeof expectedCount === 'number' && expectedCount >= 0) {
+    const remaining = expectedCount - loadedCount;
+    if (remaining <= 0) return loadedCount === 0 ? 3 : 0;
+    return Math.min(remaining, 4);
+  }
+  return 3;
+}
+
+const SelectOptionSkeletonRows: React.FC<{
+  count: number;
+  compactText: boolean;
+  borderColor: string;
+  isModal?: boolean;
+}> = ({ count, compactText, borderColor, isModal = false }) => {
+  if (count <= 0) return null;
+  return (
+    <View
+      accessibilityState={{ busy: true }}
+      accessibilityLabel="Loading options"
+    >
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={`select-opt-skeleton-${idx}`}
+          style={[
+            isModal ? styles.itemRow : styles.dropdownItemRow,
+            { borderBottomColor: borderColor },
+          ]}
+        >
+          <View style={styles.skeletonCol}>
+            <View style={styles.skeletonTitleRow}>
+              <Skeleton
+                width={OPTION_SKELETON_WIDTHS[idx % OPTION_SKELETON_WIDTHS.length]}
+                height={compactText ? 12 : 14}
+                borderRadius={4}
+              />
+              <Skeleton width={56} height={16} borderRadius={9999} />
+            </View>
+            <Skeleton width="38%" height={compactText ? 9 : 10} borderRadius={4} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+};
 
 function extractSelectOptionFields(opt: SelectOption) {
   return [opt.label, opt.description, opt.code, opt.badge, opt.value];
@@ -75,6 +129,8 @@ export interface SearchableSelectProps {
   inlineDescription?: boolean;
   compactText?: boolean;
   surface?: 'canvas' | 'elevated';
+  isLoading?: boolean;
+  expectedCount?: number;
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -99,6 +155,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   inlineDescription = false,
   compactText = false,
   surface = 'canvas',
+  isLoading = false,
+  expectedCount,
 }) => {
   const instanceId = useId();
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
@@ -148,7 +206,17 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     return filterItemsBySearch(options, searchQuery, extractSelectOptionFields);
   }, [options, searchQuery]);
 
-  const showSearch = searchable && options.length > 4;
+  const showSearch =
+    searchable &&
+    (options.length > 4 ||
+      (isLoading && typeof expectedCount === 'number' && expectedCount > 4) ||
+      Boolean(searchQuery));
+
+  const skeletonCount = computeOptionSkeletonCount(
+    isLoading,
+    searchQuery.trim() ? options.length : filteredOptions.length,
+    expectedCount
+  );
 
   // Track keyboard height on native
   useEffect(() => {
@@ -526,13 +594,22 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 keyboardShouldPersistTaps="handled"
               >
                 {filteredOptions.length === 0 ? (
-                  <View style={styles.emptyContainer}>
-                    <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
-                      No options found
-                    </Text>
-                  </View>
+                  isLoading ? (
+                    <SelectOptionSkeletonRows
+                      count={skeletonCount > 0 ? skeletonCount : 3}
+                      compactText={compactText}
+                      borderColor={colors.hairlineSoft}
+                    />
+                  ) : (
+                    <View style={styles.emptyContainer}>
+                      <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
+                        No options found
+                      </Text>
+                    </View>
+                  )
                 ) : (
-                  filteredOptions.map((item) => {
+                  <>
+                  {filteredOptions.map((item) => {
                     const isSelected = item.value === value;
                     return (
                       <Touchable
@@ -603,7 +680,15 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                         {isSelected && <Icon name={Check} variant="body" color="#0284c7" strokeWidth={2.5} />}
                       </Touchable>
                     );
-                  })
+                  })}
+                  {skeletonCount > 0 ? (
+                    <SelectOptionSkeletonRows
+                      count={skeletonCount}
+                      compactText={compactText}
+                      borderColor={colors.hairlineSoft}
+                    />
+                  ) : null}
+                  </>
                 )}
               </ScrollView>
               </MotionPopoverSurface>
@@ -756,11 +841,30 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   );
                 }}
                 ListEmptyComponent={
-                  <View style={styles.emptyContainer}>
-                    <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
-                      No options found
-                    </Text>
-                  </View>
+                  isLoading ? (
+                    <SelectOptionSkeletonRows
+                      count={skeletonCount > 0 ? skeletonCount : 3}
+                      compactText={compactText}
+                      borderColor={isDark ? '#262626' : '#f0f0f0'}
+                      isModal
+                    />
+                  ) : (
+                    <View style={styles.emptyContainer}>
+                      <Text variant="body" style={[styles.emptyText, { color: colors.mute }]}>
+                        No options found
+                      </Text>
+                    </View>
+                  )
+                }
+                ListFooterComponent={
+                  isLoading && filteredOptions.length > 0 && skeletonCount > 0 ? (
+                    <SelectOptionSkeletonRows
+                      count={skeletonCount}
+                      compactText={compactText}
+                      borderColor={isDark ? '#262626' : '#f0f0f0'}
+                      isModal
+                    />
+                  ) : undefined
                 }
               />
             </View>
@@ -1003,4 +1107,13 @@ const styles: any = StyleSheet.create({
     alignItems: 'center',
   },
   emptyText: {},
+  skeletonCol: {
+    flex: 1,
+    gap: 6,
+  },
+  skeletonTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
 });

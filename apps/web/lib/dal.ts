@@ -4,15 +4,202 @@ import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasSupabaseConfig } from "@/lib/env/client";
+import { hasSupabaseConfig, getSupabaseUrl, getSupabasePublishableKey } from "@/lib/env/client";
 import { hasSupabaseSecretKey } from "@/lib/env/server";
 import { CACHE_TAGS } from "@/lib/cache";
 import type { User, UserRole } from "@/lib/types/database";
 import { roleHasPermission, getRoleHomeRoute } from "@reachinternational/permissions";
 
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { createServerClient } from "@supabase/ssr";
+import { createResilientSupabaseFetch } from "@reachinternational/utils";
 import { verifyInternalUser } from "@/lib/security/internal-auth-token";
+
+const API_AUTH_BURST_TTL_MS = 8_000;
+const API_AUTH_BURST_MAX = 200;
+interface ApiSessionBurstEntry {
+  userId: string;
+  email: string;
+  expiresAt: number;
+}
+const apiAuthBurstCache = new Map<string, ApiSessionBurstEntry>();
+const apiAuthInFlight = new Map<string, Promise<{ userId: string; email: string } | null>>();
+
+const dalResilientFetch = createResilientSupabaseFetch({
+  timeoutMs: 5_000,
+  maxRetries: 1,
+  logPrefix: "[DAL Auth]",
+});
+
+async function hashAuthCookies(cookiesList: Array<{ name: string; value: string }>): Promise<string> {
+  const normalized = cookiesList
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((c) => `${c.name}=${c.value}`)
+    .join(";");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export const verifyApiSessionBurst = cache(async () => {
+  // 1. Check signed edge-verified user headers first if available
+  try {
+    const headersList = await headers();
+    const edgeUserId = headersList.get("x-internal-user-id");
+    const edgeUserEmail = headersList.get("x-internal-user-email") || "";
+    const edgeUserSig = headersList.get("x-internal-user-sig");
+
+    if (edgeUserId && edgeUserSig) {
+      const isValid = await verifyInternalUser(edgeUserId, edgeUserEmail, edgeUserSig);
+      if (isValid) {
+        return { isAuth: true, userId: edgeUserId, email: edgeUserEmail };
+      }
+    }
+  } catch {
+    // Fall through to cookie-hash burst verification
+  }
+
+  const cookieStore = await cookies();
+  const allCookies = cookieStore.getAll();
+  const sbCookies = allCookies.filter((c) => c.name.startsWith("sb-"));
+  if (sbCookies.length === 0) {
+    redirect("/login");
+  }
+
+  const cookieHash = await hashAuthCookies(sbCookies);
+  const now = Date.now();
+  const cached = apiAuthBurstCache.get(cookieHash);
+  if (cached && cached.expiresAt > now) {
+    return { isAuth: true, userId: cached.userId, email: cached.email };
+  }
+
+  let pending = apiAuthInFlight.get(cookieHash);
+  if (!pending) {
+    pending = (async () => {
+      let didRefresh = false;
+      const supabase = createServerClient(getSupabaseUrl(), getSupabasePublishableKey(), {
+        global: { fetch: dalResilientFetch },
+        cookies: {
+          getAll() {
+            return allCookies;
+          },
+          setAll(cookiesToSet) {
+            if (cookiesToSet.length > 0) didRefresh = true;
+            try {
+              cookiesToSet.forEach(({ name, value, options }) =>
+                cookieStore.set(name, value, options)
+              );
+            } catch {
+              // Ignore in read-only cookie contexts
+            }
+          },
+        },
+      });
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (error || !data?.user) return null;
+        const resolved = { userId: data.user.id, email: data.user.email || "" };
+        if (!didRefresh) {
+          if (apiAuthBurstCache.size >= API_AUTH_BURST_MAX) {
+            const oldestKey = apiAuthBurstCache.keys().next().value;
+            if (oldestKey) apiAuthBurstCache.delete(oldestKey);
+          }
+          apiAuthBurstCache.set(cookieHash, {
+            userId: resolved.userId,
+            email: resolved.email,
+            expiresAt: Date.now() + API_AUTH_BURST_TTL_MS,
+          });
+        }
+        return resolved;
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      apiAuthInFlight.delete(cookieHash);
+    });
+    apiAuthInFlight.set(cookieHash, pending);
+  }
+
+  const resolved = await pending;
+  if (!resolved) {
+    redirect("/login");
+  }
+  return { isAuth: true, userId: resolved.userId, email: resolved.email };
+});
+
+const getCachedUserAuthMeta = unstable_cache(
+  async (userId: string): Promise<{ id: string; role: UserRole; status: string } | null> => {
+    const supabase = tryCreateSupabaseAdminClient();
+    if (!supabase) {
+      throw new Error("[DAL] Admin client unavailable for auth meta lookup.");
+    }
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, role, status")
+      .eq("id", userId)
+      .single();
+
+    if (error) {
+      if (error.code === "PGRST116") return null;
+      throw new Error(`Failed to fetch auth meta: ${error.message || error.code}`);
+    }
+    return data ? { id: data.id, role: data.role as UserRole, status: data.status } : null;
+  },
+  ["dal-user-auth-meta-v1"],
+  { revalidate: 60, tags: [CACHE_TAGS.users] }
+);
+
+/**
+ * Slim, PII-free user meta resolver for read-only capability API routes.
+ * Uses the 8s cookie-hash burst cache and selects ONLY `id, role, status`.
+ */
+export const getCurrentUserAuthMeta = cache(
+  async (): Promise<Pick<User, "id" | "role" | "status" | "email"> | null> => {
+    const session = await verifyApiSessionBurst();
+    if (!session?.userId) return null;
+
+    let meta: { id: string; role: UserRole; status: string } | null = null;
+    let cacheErrored = false;
+    if (hasSupabaseSecretKey()) {
+      try {
+        meta = await getCachedUserAuthMeta(session.userId);
+      } catch {
+        cacheErrored = true;
+      }
+    }
+
+    if (!meta && (!hasSupabaseSecretKey() || cacheErrored)) {
+      const serverClient = await createSupabaseServerClient();
+      const { data: rowData, error: rowError } = await serverClient
+        .from("users")
+        .select("id, role, status")
+        .eq("id", session.userId)
+        .single();
+      if (rowError) {
+        if (rowError.code === "PGRST116") return null;
+        throw new Error(`Failed to load user auth meta: ${rowError.message}`);
+      }
+      if (rowData) {
+        meta = {
+          id: rowData.id,
+          role: rowData.role as UserRole,
+          status: rowData.status,
+        };
+      }
+    }
+
+    if (!meta) return null;
+    return {
+      id: meta.id,
+      role: meta.role,
+      status: meta.status as User["status"],
+      email: session.email,
+    };
+  }
+);
 
 export const verifySession = cache(async () => {
   // 1. Fast-path: Check cryptographically signed edge-verified user headers

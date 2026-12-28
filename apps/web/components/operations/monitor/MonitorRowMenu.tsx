@@ -131,7 +131,18 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
 
   if (isCardMenu) {
     return (
-      <>
+      <div
+        onTouchStart={() => {
+          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+            m.prefetchAssignDrawer()
+          );
+        }}
+        onMouseEnter={() => {
+          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+            m.prefetchAssignDrawer()
+          );
+        }}
+      >
         <ActionDrawerTrigger
           triggerRef={triggerRef}
           ariaLabel={`More ${drawerConfig.ariaLabel.replace(/^Actions/, "actions")}`}
@@ -145,7 +156,7 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
           onAction={handleDrawerAction}
           anchorRef={triggerRef}
         />
-      </>
+      </div>
     );
   }
 
@@ -165,6 +176,16 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
     return (
       <Button
         variant={isBreakdown ? "ghost" : "primary"}
+        onMouseEnter={() => {
+          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+            m.prefetchAssignDrawer()
+          );
+        }}
+        onFocus={() => {
+          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+            m.prefetchAssignDrawer()
+          );
+        }}
         onClick={(e) => {
           e.stopPropagation();
           onInitiateAssign(row);

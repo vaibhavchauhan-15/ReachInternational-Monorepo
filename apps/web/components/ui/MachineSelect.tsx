@@ -12,6 +12,74 @@ import {
 import { Search, ChevronDown } from "lucide-react";
 import { filterItemsBySearch } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+import { Skeleton } from "./Skeleton";
+import { cn } from "@/lib/utils";
+
+const INITIAL_VISIBLE_MACHINES = 60;
+const SKELETON_TITLE_WIDTHS = [
+  "w-32 max-w-[55%]",
+  "w-28 max-w-[48%]",
+  "w-36 max-w-[60%]",
+  "w-24 max-w-[42%]",
+];
+
+function computeMachineSkeletonCount(
+  isLoading: boolean,
+  loadedCount: number,
+  expectedCount?: number
+): number {
+  if (!isLoading) return 0;
+  if (typeof expectedCount === "number" && expectedCount >= 0) {
+    const remaining = expectedCount - loadedCount;
+    if (remaining <= 0) return loadedCount === 0 ? 3 : 0;
+    return Math.min(remaining, 4);
+  }
+  return 3;
+}
+
+function MachineOptionSkeletonRows({
+  count,
+  showClientMeta,
+  label,
+}: {
+  count: number;
+  showClientMeta: boolean;
+  label: string;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div
+      className="space-y-0.5"
+      aria-busy="true"
+      aria-label={label}
+      data-dropdown-skeleton="true"
+    >
+      <span className="sr-only" role="status">
+        {label}
+      </span>
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={`machine-skeleton-${idx}`}
+          className="w-full px-2.5 py-2 min-h-[42px] sm:min-h-[40px] rounded-lg flex flex-col justify-center gap-1.5"
+          aria-hidden="true"
+        >
+          <div className="flex items-center gap-1.5 min-w-0 w-full">
+            <Skeleton
+              className={`h-3.5 rounded ${SKELETON_TITLE_WIDTHS[idx % SKELETON_TITLE_WIDTHS.length]} motion-reduce:animate-none`}
+            />
+            <Skeleton className="h-3 w-16 max-w-[26%] rounded motion-reduce:animate-none" />
+          </div>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Skeleton className="h-4 w-16 rounded-full motion-reduce:animate-none" />
+            {showClientMeta && (
+              <Skeleton className="h-2.5 w-24 max-w-[40%] rounded motion-reduce:animate-none" />
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function extractMachineOptionFields(m: MachineSelectItem) {
   return [
@@ -96,9 +164,11 @@ export interface MachineSelectProps {
   showClientMeta?: boolean;
   showStatusBadge?: boolean;
   isLoading?: boolean;
+  expectedCount?: number;
   onOpenChange?: (open: boolean) => void;
   error?: string;
   className?: string;
+  triggerClassName?: string;
 }
 
 export function MachineSelect({
@@ -117,12 +187,12 @@ export function MachineSelect({
   showClientMeta = true,
   showStatusBadge,
   isLoading = false,
+  expectedCount,
   onOpenChange,
   error,
   className = "",
+  triggerClassName = "",
 }: MachineSelectProps) {
-const INITIAL_VISIBLE_MACHINES = 60;
-
   const shouldShowStatusBadge = showStatusBadge ?? showClientMeta;
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -180,6 +250,19 @@ const INITIAL_VISIBLE_MACHINES = 60;
     return filteredMachines.slice(0, visibleLimit);
   }, [filteredMachines, visibleLimit]);
 
+  const showSearchHeader =
+    machines.length > 3 ||
+    (isLoading && typeof expectedCount === "number" && expectedCount > 3) ||
+    Boolean(searchQuery);
+
+  const skeletonRowCount = isOpen
+    ? computeMachineSkeletonCount(
+        isLoading,
+        searchQuery.trim() ? machines.length : filteredMachines.length,
+        expectedCount
+      )
+    : 0;
+
   const handleOpenToggle = () => {
     if (disabled) return;
     haptics.tap();
@@ -234,12 +317,12 @@ const INITIAL_VISIBLE_MACHINES = 60;
       onKeyDown={handleKeyDown}
     >
       {label && (
-        <label className="block text-[12px] sm:text-[13px] font-semibold text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
+        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
           <span className="flex items-center gap-1.5">
             {label} {required && <span className="text-rose-500 font-semibold">*</span>}
           </span>
           {count !== undefined && (
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
+            <span className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
               {count} Total
             </span>
           )}
@@ -252,15 +335,17 @@ const INITIAL_VISIBLE_MACHINES = 60;
         type="button"
         disabled={disabled}
         onClick={handleOpenToggle}
-        className={`w-full px-2.5 sm:px-3.5 rounded-lg border text-left text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none ${
-          compact ? "min-h-[40px] sm:min-h-[38px] py-1.5" : "min-h-[44px] py-1.5"
-        } ${
+        className={cn(
+          "w-full px-3 sm:px-3.5 rounded-lg border text-left text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none",
+          compact ? "min-h-[40px] sm:min-h-[38px] py-1.5" : "min-h-[44px] py-1.5",
           error
             ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"
             : isOpen
             ? "border-sky-500 dark:border-sky-400 bg-[var(--color-canvas)] ring-2 ring-sky-500/15"
-            : "border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] hover:border-neutral-400 dark:hover:border-neutral-600"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            : "border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] hover:border-neutral-400 dark:hover:border-neutral-600",
+          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+          triggerClassName
+        )}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
@@ -293,7 +378,7 @@ const INITIAL_VISIBLE_MACHINES = 60;
                     )}
                   </span>
                   {!compact && selectedCode && (
-                    <span className="px-2 py-[1.5px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/70 text-[#525252]/80 dark:text-[#d4d4d4]/75 font-mono text-[9.5px] shrink-0 font-medium whitespace-nowrap leading-tight">
+                    <span className="px-2 py-[1.5px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)] text-[#525252] dark:text-[#d4d4d4] font-mono text-[9.5px] shrink-0 font-medium whitespace-nowrap leading-tight">
                       {selectedCode}
                     </span>
                   )}
@@ -381,8 +466,8 @@ const INITIAL_VISIBLE_MACHINES = 60;
               }}
               className="rounded-xl border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas-elevated)] shadow-2xl overflow-hidden flex flex-col backdrop-blur-md"
             >
-              {/* Search Header (shown when > 3 machines or search active) */}
-              {(machines.length > 3 || Boolean(searchQuery)) && (
+              {/* Search Header (shown when > 3 machines, expected > 3 while loading, or search active) */}
+              {showSearchHeader && (
                 <div className="px-2.5 py-2 border-b border-[var(--color-hairline)] flex items-center gap-2 bg-[var(--color-canvas)] shrink-0">
                   <Search className="h-3.5 w-3.5 text-[var(--color-mute)] shrink-0" />
                   <input
@@ -410,6 +495,7 @@ const INITIAL_VISIBLE_MACHINES = 60;
 
               {/* Listbox — Touch-optimized scrolling with hardware acceleration & zero dialog scroll chaining */}
               <div
+                aria-busy={isLoading || undefined}
                 className="overflow-y-auto overscroll-contain p-1 sm:p-1.5 space-y-0.5 flex-1 min-h-0 touch-pan-y"
                 style={{ WebkitOverflowScrolling: "touch" }}
               >
@@ -435,28 +521,31 @@ const INITIAL_VISIBLE_MACHINES = 60;
                   </button>
                 )}
 
-                {isLoading && filteredMachines.length === 0 ? (
-                  <div className="p-2 space-y-1.5" aria-busy="true" aria-label="Loading equipment">
-                    <div className="h-10 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
-                    <div className="h-10 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
-                  </div>
-                ) : filteredMachines.length === 0 ? (
-                  <div className="py-4 px-3 text-center text-[11px] text-[var(--color-mute)] space-y-1">
-                    <p>
-                      {searchQuery.trim()
-                        ? `No equipment matching "${searchQuery.trim()}"`
-                        : "No machinery available"}
-                    </p>
-                    {searchQuery.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                      >
-                        Clear search
-                      </button>
-                    )}
-                  </div>
+                {filteredMachines.length === 0 ? (
+                  isLoading ? (
+                    <MachineOptionSkeletonRows
+                      count={skeletonRowCount > 0 ? skeletonRowCount : 3}
+                      showClientMeta={showClientMeta}
+                      label="Loading equipment"
+                    />
+                  ) : (
+                    <div className="py-4 px-3 text-center text-[11px] text-[var(--color-mute)] space-y-1">
+                      <p>
+                        {searchQuery.trim()
+                          ? `No equipment matching "${searchQuery.trim()}"`
+                          : "No machinery available"}
+                      </p>
+                      {searchQuery.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          Clear search
+                        </button>
+                      )}
+                    </div>
+                  )
                 ) : (
                   <>
                     {visibleMachines.map((m) => {
@@ -495,7 +584,7 @@ const INITIAL_VISIBLE_MACHINES = 60;
                             (showClientMeta && ((m.client?.company_name || m.client_name) || m.city))) && (
                             <div className="flex items-center gap-1.5 min-w-0">
                               {(m.machine_code || m.machine_id) && (
-                                <span className="font-mono text-[9.5px] text-[#525252]/80 dark:text-[#d4d4d4]/75 bg-[var(--color-hairline-soft-surface)]/70 px-2 py-[1.5px] rounded-full shrink-0 border border-[var(--color-hairline)] font-medium whitespace-nowrap leading-tight">
+                                <span className="font-mono text-[9.5px] text-[#525252] dark:text-[#d4d4d4] bg-[var(--color-hairline-soft-surface)] px-2 py-[1.5px] rounded-full shrink-0 border border-[var(--color-hairline)] font-medium whitespace-nowrap leading-tight">
                                   {m.machine_code || m.machine_id}
                                 </span>
                               )}
@@ -518,6 +607,13 @@ const INITIAL_VISIBLE_MACHINES = 60;
                       </button>
                     );
                   })}
+                    {skeletonRowCount > 0 && (
+                      <MachineOptionSkeletonRows
+                        count={skeletonRowCount}
+                        showClientMeta={showClientMeta}
+                        label="Loading remaining equipment"
+                      />
+                    )}
                     {filteredMachines.length > visibleMachines.length && (
                       <button
                         type="button"

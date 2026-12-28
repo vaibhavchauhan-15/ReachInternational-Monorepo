@@ -73,24 +73,14 @@ export function RunningLogsClient(props: RunningLogsClientProps) {
     return () => window.removeEventListener("reach:import-logsheet", handler);
   }, []);
 
-  // Register typed page actions for mobile viewport header
+  // Register a single direct Export button on mobile (< md); inside the modal users choose Excel, CSV, or PDF/Print.
   useRegisterPageActions(
     useMemo(
       () => ({
         onPrint: handleOpenPrintModal,
-        customActions: canImport
-          ? [
-              {
-                id: "import-logsheet",
-                label: "Import Logsheet (Excel)",
-                run: () => {
-                  window.dispatchEvent(new CustomEvent("reach:import-logsheet"));
-                },
-              },
-            ]
-          : [],
+        unifiedExportAction: true,
       }),
-      [canImport, handleOpenPrintModal]
+      [handleOpenPrintModal]
     )
   );
 

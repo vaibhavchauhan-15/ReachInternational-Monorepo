@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Modal, Button } from "@/components/ui";
+import { Modal, Button, MotionCollapse, useRetainedValue } from "@/components/ui";
 import { MachineSelect, type MachineSelectItem } from "@/components/ui/MachineSelect";
 import { useToast } from "@/components/ui/Toast";
 import { Trash2, AlertTriangle, Truck } from "lucide-react";
@@ -530,6 +530,10 @@ export function OperationsEditLogModal({
     ]
   );
 
+  const activeOverlapError =
+    machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage || null : null;
+  const retainedOverlapError = useRetainedValue(activeOverlapError);
+
   return (
     <Modal
       open={isOpen}
@@ -591,7 +595,7 @@ export function OperationsEditLogModal({
       >
         {/* Admin-Only Machine Change Selector */}
         {isAdmin && (
-          <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2">
+          <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
             <MachineSelect
               label={
                 <span className="inline-flex items-center gap-1.5">
@@ -604,18 +608,24 @@ export function OperationsEditLogModal({
               onChange={(machineId) => {
                 if (machineId) setSelectedMachineId(machineId);
               }}
+              isLoading={loadingFleet}
               placeholder={loadingFleet ? "Loading operational machines..." : "Search or select machine..."}
               error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}
               compact
             />
-            {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
-              <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
-                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
-                  {machineOverlapCheck.errorMessage}
+            <MotionCollapse open={Boolean(activeOverlapError)} innerClassName="pt-2">
+              {retainedOverlapError && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+                >
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                  <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
+                    {retainedOverlapError}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </MotionCollapse>
           </div>
         )}
 

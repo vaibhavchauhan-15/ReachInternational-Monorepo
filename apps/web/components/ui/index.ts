@@ -221,6 +221,9 @@ export {
 export {
   captureMorphOrigin,
   resolveMorphOriginRect,
+  hideMorphSourceElement,
+  restoreMorphSourceElement,
+  restoreAllMorphSourceElements,
   useMorphOrigin,
   MorphOverlaySurface,
   MorphPopoverSurface,

@@ -14,7 +14,7 @@ import {
 } from "@reachinternational/permissions";
 import type { UserRole } from "@reachinternational/types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { getCurrentUser } from "@/lib/dal";
+import { getCurrentUser, getCurrentUserAuthMeta } from "@/lib/dal";
 import type { User } from "@/lib/types/database";
 
 export { MACHINE_CAPABILITIES, MACHINE_FORBIDDEN_CODE, canAccessMachinesRoute };
@@ -65,13 +65,21 @@ export function isMachineForbiddenError(error: unknown): error is MachineForbidd
 /**
  * Action-level guard. Unlike requireRole(), this never redirects: server actions
  * and API routes must answer with a 403-class result, not a login/home redirect.
+ * Pass `{ readOnly: true }` from read-only GET API routes to use the PII-free
+ * auth meta lookup + 8s cookie-hash burst cache.
  */
 export async function requireMachineCapability(
-  capability: MachineCapability | string
+  capability: MachineCapability | string,
+  options?: { readOnly?: boolean }
 ): Promise<{ user: User; auth: MachineAuthorization }> {
-  const user = await getCurrentUser();
+  const user = options?.readOnly
+    ? ((await getCurrentUserAuthMeta()) as User | null)
+    : await getCurrentUser();
   if (!user) {
     throw new MachineForbiddenError(capability, "Unauthorized: authentication required.");
+  }
+  if (user.status !== "active") {
+    throw new MachineForbiddenError(capability, "Forbidden: account is not active.");
   }
   const auth = getMachineAuthorization(user.role);
   if (!auth.can(capability)) {

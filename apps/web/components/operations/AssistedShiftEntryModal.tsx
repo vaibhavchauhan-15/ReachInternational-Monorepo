@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Modal, Button, useToast, Badge } from "@/components/ui";
+import { Modal, Button, useToast, Badge, MotionCollapse, useRetainedValue } from "@/components/ui";
 import { MachineSelect, type MachineSelectItem } from "@/components/ui/MachineSelect";
 import { HMRInputs } from "@/components/operations/entry/HMRInputs";
 import { ShiftInputs } from "@/components/operations/entry/ShiftInputs";
@@ -1057,6 +1057,10 @@ export function AssistedShiftEntryModal({
     }
   };
 
+  const activeOverlapError =
+    machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage || null : null;
+  const retainedOverlapError = useRetainedValue(activeOverlapError);
+
   return (
     <Modal
       open={open}
@@ -1127,7 +1131,7 @@ export function AssistedShiftEntryModal({
 
             {/* Admin-Only Machine Change Selector when Editing Entered Shift */}
             {isEditMode && isAdmin && (
-              <div className="pt-2 border-t border-[var(--color-hairline)]/60 space-y-2">
+              <div className="pt-2 border-t border-[var(--color-hairline)]/60">
                 <MachineSelect
                   label="Machine (Admin Edit)"
                   machines={machineSelectItems}
@@ -1135,18 +1139,27 @@ export function AssistedShiftEntryModal({
                   onChange={(machineId) => {
                     if (machineId) setSelectedMachineId(machineId);
                   }}
+                  isLoading={loadingFleetMachines}
                   placeholder={loadingFleetMachines ? "Loading operational machines..." : "Search or select machine..."}
                   error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}
                   compact
                 />
-                {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
-                  <div className="p-2 sm:p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
-                    <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                    <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
-                      {machineOverlapCheck.errorMessage}
+                <MotionCollapse
+                  open={Boolean(activeOverlapError)}
+                  innerClassName="pt-2"
+                >
+                  {retainedOverlapError && (
+                    <div
+                      role="alert"
+                      className="p-2 sm:p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+                    >
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                      <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
+                        {retainedOverlapError}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </MotionCollapse>
               </div>
             )}
 

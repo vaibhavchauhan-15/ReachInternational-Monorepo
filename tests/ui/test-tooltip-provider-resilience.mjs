@@ -39,7 +39,19 @@ assert.ok(
   tooltipContent.includes("<TooltipPrimitive.Provider delayDuration={200}>"),
   "Tooltip must provide self-healing fallback TooltipPrimitive.Provider when rendered standalone"
 );
-console.log("✔ Tooltip.tsx implements self-healing provider fallback");
+assert.ok(
+  !tooltipContent.includes("open={enabled ? undefined : false}"),
+  "SidebarTooltip must never toggle Tooltip `open` between undefined and boolean"
+);
+assert.ok(
+  tooltipContent.includes("open={enabled && open}"),
+  "SidebarTooltip must always pass a controlled boolean `open` prop"
+);
+assert.ok(
+  tooltipContent.includes("onOpenChange={handleOpenChange}"),
+  "SidebarTooltip must wire controlled `onOpenChange` handler"
+);
+console.log("✔ Tooltip.tsx implements self-healing provider fallback and stable controlled SidebarTooltip");
 
 // 3. Runtime Verification of React rendering
 // Use require from apps/web context

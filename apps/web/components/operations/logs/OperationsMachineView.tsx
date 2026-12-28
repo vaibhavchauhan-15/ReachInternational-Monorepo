@@ -3,7 +3,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Badge } from "@/components/ui";
-import { ChevronDown, History } from "lucide-react";
+import { ChevronDown, History, Clock, AlertTriangle } from "lucide-react";
 
 export interface OperationsMachineViewProps {
   machine: any;
@@ -45,8 +45,8 @@ export const OperationsMachineView = React.memo(function OperationsMachineView({
         }}
         className="flex items-center justify-between gap-2 cursor-pointer select-none"
       >
-        <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="text-base font-extrabold text-[var(--color-ink)]">
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <h3 className="text-sm sm:text-base font-extrabold text-[var(--color-ink)] min-w-0 break-words">
             {model && serialNo ? (
               <>
                 <span>{model}</span>
@@ -68,7 +68,7 @@ export const OperationsMachineView = React.memo(function OperationsMachineView({
                 ? "warning"
                 : "neutral"
             }
-            className="font-bold text-[10px]"
+            className="font-bold text-[10px] shrink-0"
           >
             {activeMachineObj.status
               ? activeMachineObj.status.replace("_", " ").toUpperCase()
@@ -76,7 +76,7 @@ export const OperationsMachineView = React.memo(function OperationsMachineView({
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
           {onOpenHistoryModal && (
             <button
               type="button"
@@ -114,46 +114,58 @@ export const OperationsMachineView = React.memo(function OperationsMachineView({
             className="overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="pt-2.5 mt-2.5 border-t border-[var(--color-hairline)]">
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
-                <div>
-                  <span className="text-[10px] font-semibold text-[var(--color-mute)] block uppercase">
+            <div className="pt-3 mt-3 border-t border-[var(--color-hairline)]">
+              <div className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-5 gap-2 sm:gap-2.5 text-xs">
+                <div className="min-w-0 sm:col-span-2 lg:col-span-1 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] flex flex-col justify-between gap-1">
+                  <span className="text-[10px] sm:text-xs font-bold tracking-wider text-[var(--color-mute)] uppercase">
                     Manufacturer
                   </span>
-                  <span className="font-bold text-[var(--color-ink)]">
+                  <span className="font-bold text-xs sm:text-sm text-[var(--color-ink)] break-words">
                     {activeMachineObj.manufacturer || "—"}
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] font-semibold text-[var(--color-mute)] block uppercase">
+                <div className="min-w-0 sm:col-span-2 lg:col-span-1 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] flex flex-col justify-between gap-1">
+                  <span className="text-[10px] sm:text-xs font-bold tracking-wider text-[var(--color-mute)] uppercase">
                     Model
                   </span>
-                  <span className="font-bold text-[var(--color-ink)]">
+                  <span className="font-bold text-xs sm:text-sm text-[var(--color-ink)] break-words">
                     {activeMachineObj.model || "—"}
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] font-semibold text-[var(--color-mute)] block uppercase">
-                    Serial No / Code
+                <div className="min-w-0 col-span-2 sm:col-span-2 lg:col-span-1 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] flex flex-col justify-between gap-1">
+                  <span className="text-[10px] sm:text-xs font-bold tracking-wider text-[var(--color-mute)] uppercase">
+                    Serial No
                   </span>
-                  <span className="font-bold font-mono text-[var(--color-ink)]">
-                    {activeMachineObj.serial_number || activeMachineObj.machine_code || "—"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-semibold text-[var(--color-mute)] block uppercase">
-                    Total Run Hours
-                  </span>
-                  <span className="font-bold font-mono text-sky-600 dark:text-sky-400">
-                    {Math.round(totalFilteredRunHours * 10) / 10} hrs
+                  <span className="font-bold font-mono text-xs sm:text-sm text-[var(--color-ink)] break-words">
+                    {activeMachineObj.serial_number || "—"}
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] font-semibold text-[var(--color-mute)] block uppercase">
-                    Breakdown Events
+                <div className="min-w-0 sm:col-span-3 lg:col-span-1 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] flex flex-col justify-between gap-1">
+                  <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
+                    <Clock size={13} className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                    <span className="text-[10px] sm:text-xs font-bold tracking-wider uppercase">
+                      Total Running Hours
+                    </span>
+                  </div>
+                  <span className="font-extrabold font-mono text-sm sm:text-base text-sky-600 dark:text-sky-400 tabular-nums">
+                    {Math.round(totalFilteredRunHours * 10) / 10}{" "}
+                    <span className="text-[11px] font-semibold text-[var(--color-mute)]">
+                      hrs
+                    </span>
                   </span>
-                  <span className="font-bold font-mono text-rose-600 dark:text-rose-400">
-                    {totalFilteredBreakdowns} Events
+                </div>
+                <div className="min-w-0 sm:col-span-3 lg:col-span-1 p-2.5 sm:p-3 rounded-xl bg-[var(--color-hairline-soft-surface)] flex flex-col justify-between gap-1">
+                  <div className="flex items-center gap-1.5 text-[var(--color-mute)]">
+                    <AlertTriangle size={13} className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span className="text-[10px] sm:text-xs font-bold tracking-wider uppercase">
+                      Breakdown Events
+                    </span>
+                  </div>
+                  <span className="font-extrabold font-mono text-sm sm:text-base text-rose-600 dark:text-rose-400 tabular-nums">
+                    {totalFilteredBreakdowns}{" "}
+                    <span className="text-[11px] font-semibold text-[var(--color-mute)]">
+                      {totalFilteredBreakdowns === 1 ? "Event" : "Events"}
+                    </span>
                   </span>
                 </div>
               </div>

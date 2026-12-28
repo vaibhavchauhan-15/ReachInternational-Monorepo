@@ -533,3 +533,185 @@ export function MotionDirectionalContent({
 }
 
 export { AnimatePresence };
+
+/**
+ * Retains the last truthy value so error/warning banners keep their exact text,
+ * icon, and tone while `MotionCollapse` smoothly shrinks them to 0px.
+ */
+export function useRetainedValue<T>(value: T): T {
+  const isPresent =
+    value !== null && value !== undefined && value !== false && value !== "";
+  const [retained, setRetained] = useState<T>(value);
+
+  if (isPresent && !Object.is(retained, value)) {
+    setRetained(value);
+  }
+
+  return isPresent ? value : retained;
+}
+
+const COLLAPSE_OPEN_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const COLLAPSE_CLOSE_EASE = "cubic-bezier(0.4, 0, 0.2, 1)";
+const COLLAPSE_CONTENT_CLOSE_EASE = "cubic-bezier(0.4, 0, 1, 1)";
+
+export interface MotionCollapseProps {
+  open: boolean;
+  /** Open duration in ms (default 260ms). */
+  openDurationMs?: number;
+  /** Close duration in ms (default 200ms). */
+  closeDurationMs?: number;
+  /** Allow overflow once fully expanded (useful for nested popovers or focus rings). */
+  allowOverflowWhenOpen?: boolean;
+  /** Animate open even when initially mounted with `open={true}`. Default false. */
+  animateOnMount?: boolean;
+  /** Outer grid wrapper className (use e.g. `!mt-0` inside `space-y-*` parents). */
+  className?: string;
+  /** Inner content wrapper className (place spacing/padding here so 0fr collapses to true 0px). */
+  innerClassName?: string;
+  /** Optional subtle vertical translate offset in px while entering/exiting (default 4). */
+  slideOffset?: number;
+  children: ReactNode;
+}
+
+/**
+ * Smooth, layout-safe expand/collapse container using CSS Grid `0fr ↔ 1fr`.
+ * Avoids Framer Motion `PopChild`/`PopChildMeasure` layout jumps and padding snaps
+ * across mobile, tablet, desktop, and dynamic font scales.
+ */
+export function MotionCollapse({
+  open,
+  openDurationMs = 260,
+  closeDurationMs = 200,
+  allowOverflowWhenOpen = false,
+  animateOnMount = false,
+  className = "",
+  innerClassName = "",
+  slideOffset = 4,
+  children,
+}: MotionCollapseProps) {
+  const reduceMotion = Boolean(useReducedMotion());
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  const [shouldRender, setShouldRender] = useState(open);
+  const [isExpanded, setIsExpanded] = useState(
+    open && (!animateOnMount || reduceMotion)
+  );
+  const [allowOverflow, setAllowOverflow] = useState(
+    open && allowOverflowWhenOpen && (!animateOnMount || reduceMotion)
+  );
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setShouldRender(true);
+      setAllowOverflow(false);
+      if (reduceMotion) {
+        setIsExpanded(true);
+      } else if (!shouldRender) {
+        setIsExpanded(false);
+      } else {
+        // Re-opening mid-exit: flip straight back toward 1fr for seamless reversal.
+        setIsExpanded(true);
+      }
+    } else {
+      setIsExpanded(false);
+      setAllowOverflow(false);
+      if (reduceMotion) {
+        setShouldRender(false);
+      }
+    }
+  }
+
+  // Commit frame 1 at `0fr` before expanding to `1fr` on all browsers (incl. iOS Safari).
+  useEffect(() => {
+    if (!open || !shouldRender || isExpanded || reduceMotion) return;
+    let innerRaf = 0;
+    const outerRaf = requestAnimationFrame(() => {
+      innerRaf = requestAnimationFrame(() => {
+        setIsExpanded(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outerRaf);
+      if (innerRaf) cancelAnimationFrame(innerRaf);
+    };
+  }, [open, shouldRender, isExpanded, reduceMotion]);
+
+  // Safety unmount in case `transitionend` is skipped (background tab / reduced motion CSS).
+  useEffect(() => {
+    if (open || !shouldRender) return;
+    const timer = window.setTimeout(() => {
+      setShouldRender(false);
+    }, (reduceMotion ? 0 : closeDurationMs) + 80);
+    return () => window.clearTimeout(timer);
+  }, [open, shouldRender, closeDurationMs, reduceMotion]);
+
+  if (!shouldRender) return null;
+
+  const isClosing = !open;
+  const gridDuration = reduceMotion
+    ? 0
+    : isExpanded
+      ? openDurationMs
+      : closeDurationMs;
+  const contentDuration = reduceMotion
+    ? 0
+    : isExpanded
+      ? Math.max(140, openDurationMs - 50)
+      : Math.max(110, closeDurationMs - 60);
+
+  return (
+    <div
+      ref={gridRef}
+      aria-hidden={isClosing || undefined}
+      inert={isClosing || undefined}
+      data-motion-collapse={isExpanded ? "open" : "closed"}
+      onTransitionEnd={(e) => {
+        if (e.target !== gridRef.current || e.propertyName !== "grid-template-rows") {
+          return;
+        }
+        if (open && allowOverflowWhenOpen) {
+          setAllowOverflow(true);
+        } else if (!open) {
+          setShouldRender(false);
+        }
+      }}
+      style={{
+        display: "grid",
+        gridTemplateRows: isExpanded ? "1fr" : "0fr",
+        transitionProperty: reduceMotion ? "none" : "grid-template-rows",
+        transitionDuration: `${gridDuration}ms`,
+        transitionTimingFunction: isExpanded
+          ? COLLAPSE_OPEN_EASE
+          : COLLAPSE_CLOSE_EASE,
+        willChange: reduceMotion || (isExpanded && allowOverflow) ? "auto" : "grid-template-rows",
+      }}
+      className={`motion-reduce:transition-none ${isClosing ? "pointer-events-none" : ""} ${className}`}
+    >
+      <div
+        className={`min-h-0 ${allowOverflow && open && isExpanded ? "overflow-visible" : "overflow-hidden"}`}
+      >
+        <div
+          style={{
+            opacity: isExpanded ? 1 : 0,
+            transform: reduceMotion
+              ? "none"
+              : isExpanded
+                ? "translate3d(0, 0, 0)"
+                : `translate3d(0, -${slideOffset}px, 0)`,
+            transitionProperty: reduceMotion ? "none" : "opacity, transform",
+            transitionDuration: `${contentDuration}ms`,
+            transitionDelay: !reduceMotion && isExpanded ? "30ms" : "0ms",
+            transitionTimingFunction: isExpanded
+              ? COLLAPSE_OPEN_EASE
+              : COLLAPSE_CONTENT_CLOSE_EASE,
+          }}
+          className={`motion-reduce:transition-none motion-reduce:transform-none ${innerClassName}`}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

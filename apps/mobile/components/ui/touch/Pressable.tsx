@@ -42,7 +42,7 @@ const PressProgressContext = createContext<SharedValue<number> | null>(null);
  */
 export const usePressProgress = () => useContext(PressProgressContext);
 
-export interface PressableProps extends Omit<RNPressableProps, 'style' | 'children' | 'onPressIn' | 'onPressOut' | 'android_ripple'> {
+export interface PressableProps extends Omit<RNPressableProps, 'style' | 'children' | 'android_ripple'> {
   className?: string;
   variant?: TouchVariant;
   /** Explicit haptic override. false = completely silent */
@@ -111,6 +111,8 @@ export const Pressable = memo(
       style,
       children,
       onPress,
+      onPressIn: onPressInProp,
+      onPressOut: onPressOutProp,
       onLongPress,
       accessibilityRole,
       accessibilityState,
@@ -210,9 +212,10 @@ export const Pressable = memo(
         ? (accessibilityRole === 'button' ? undefined : accessibilityRole)
         : (accessibilityRole ?? 'button');
 
-    const handlePressIn = (_e: GestureResponderEvent) => {
+    const handlePressIn = (e: GestureResponderEvent) => {
       if (!isInteractive || pressedRef.current) return;
       pressedRef.current = true;
+      onPressInProp?.(e);
       if (hasPressedCallback) {
         setIsPressed(true);
       }
@@ -240,7 +243,8 @@ export const Pressable = memo(
       }
     };
 
-    const handlePressOut = (_e: GestureResponderEvent) => {
+    const handlePressOut = (e: GestureResponderEvent) => {
+      onPressOutProp?.(e);
       releasePress();
     };
 

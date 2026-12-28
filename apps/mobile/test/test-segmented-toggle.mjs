@@ -243,7 +243,7 @@ const runningLogsSource = fs.readFileSync(
 );
 assert.ok(
   runningLogsSource.includes('<SegmentedToggle') &&
-    runningLogsSource.includes('tone="ink"') &&
+    runningLogsSource.includes('tone="brand"') &&
     !runningLogsSource.includes('tabOptionBtn') &&
     !runningLogsSource.includes('<ToggleSwitch') &&
     runningLogsSource.includes('setLogsViewMode') &&

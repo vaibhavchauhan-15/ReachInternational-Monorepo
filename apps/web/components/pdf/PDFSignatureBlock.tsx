@@ -21,34 +21,62 @@ export interface PDFSignatureColumn {
 export interface PDFSignatureBlockProps {
   /** Array of 3 signature columns */
   columns: PDFSignatureColumn[];
+  /** Tighten vertical spacing for dense single-page (23–32 row) A4 reports */
+  compact?: boolean;
 }
 
-export function PDFSignatureBlock({ columns }: PDFSignatureBlockProps) {
+export function PDFSignatureBlock({ columns, compact = false }: PDFSignatureBlockProps) {
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2 border-t border-neutral-300 text-center text-[9px] text-neutral-600 print-signature-block">
+    <div
+      className={`grid grid-cols-3 gap-2 sm:gap-3 border-t border-neutral-300 text-center text-[9px] text-neutral-600 print-signature-block ${
+        compact ? "pt-1.5" : "pt-2"
+      }`}
+    >
       {columns.map((col, idx) => (
         <div key={idx} className="flex flex-col items-center space-y-0.5">
-          <span className="font-extrabold text-neutral-900 text-[9.5px] uppercase tracking-wider">
+          <span
+            className={`font-extrabold text-neutral-900 uppercase tracking-wider ${
+              compact ? "text-[8.5px]" : "text-[9.5px]"
+            }`}
+          >
             {col.heading}
           </span>
           <div
-            className={`w-28 sm:w-36 border-b border-neutral-400 mb-0.5 min-h-6 flex items-end justify-center text-neutral-900 text-center px-1 ${
+            className={`w-full max-w-[190px] border-b border-neutral-400 mb-0.5 flex items-end justify-center text-neutral-900 text-center px-1 leading-tight ${
+              compact ? "min-h-4 pb-0" : "min-h-6 pb-0.5"
+            } ${
               col.nameUppercase
-                ? "font-sans text-[9.5px] font-extrabold tracking-wider"
+                ? compact
+                  ? "font-sans text-[8.5px] font-extrabold tracking-wider"
+                  : "font-sans text-[9.5px] font-extrabold tracking-wider"
+                : compact
+                ? "font-serif text-[9.5px] italic font-bold"
                 : "font-serif text-[10.5px] italic font-bold"
             }`}
           >
             {col.name}
           </div>
-          <span className="font-bold text-neutral-800 text-[8.5px] text-center max-w-[170px] truncate">
+          <span
+            className={`font-bold text-neutral-800 text-center max-w-[200px] truncate ${
+              compact ? "text-[7.5px]" : "text-[8.5px]"
+            }`}
+          >
             {col.role}
           </span>
           {col.detail && (
-            <span className="font-bold text-neutral-800 text-[8.5px] text-center max-w-[170px] truncate">
+            <span
+              className={`font-bold text-neutral-800 text-center max-w-[200px] truncate ${
+                compact ? "text-[7.5px]" : "text-[8.5px]"
+              }`}
+            >
               {col.detail}
             </span>
           )}
-          <div className="flex items-center justify-between w-full max-w-[135px] text-[8px] text-neutral-700 pt-1 font-mono">
+          <div
+            className={`flex items-center justify-between w-full max-w-[135px] text-neutral-700 font-mono ${
+              compact ? "text-[7.5px] pt-0.5" : "text-[8px] pt-1"
+            }`}
+          >
             <span>Sign: _______</span>
             <span>Date: _______</span>
           </div>

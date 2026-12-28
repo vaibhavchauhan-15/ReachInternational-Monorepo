@@ -33,8 +33,6 @@ export function BreakdownSection({
       collapsedClassName="p-3.5 sm:p-4 border-transparent bg-[var(--color-canvas)]"
       expandedClassName="p-3.5 sm:p-4 border-rose-500/25 bg-rose-500/[0.06]"
       bodyClassName="mt-3 pt-3 border-t border-rose-500/20 space-y-3"
-      openDurationMs={260}
-      closeDurationMs={200}
       header={
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">

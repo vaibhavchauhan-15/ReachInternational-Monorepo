@@ -99,6 +99,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     client_name?: string | null;
     client_shift_type?: 'fixed' | 'variable';
   }>>([]);
+  const [loadingFleetMachines, setLoadingFleetMachines] = useState<boolean>(false);
   const [overlapMachineLogs, setOverlapMachineLogs] = useState<ShiftLogOverlapCandidate[]>([]);
   const [overlapOperatorLogs, setOverlapOperatorLogs] = useState<ShiftLogOverlapCandidate[]>([]);
 
@@ -215,9 +216,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   useEffect(() => {
     if (!visible || !isEditMode) {
       setFleetMachines([]);
+      setLoadingFleetMachines(false);
       return;
     }
     let active = true;
+    setLoadingFleetMachines(true);
     void (async () => {
       try {
         const { data } = await supabase
@@ -244,6 +247,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         );
       } catch {
         if (active) setFleetMachines([]);
+      } finally {
+        if (active) setLoadingFleetMachines(false);
       }
     })();
     return () => {
@@ -1642,7 +1647,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                   }
                 }
               }}
-              placeholder="Select machine..."
+              isLoading={loadingFleetMachines}
+              placeholder={loadingFleetMachines ? 'Loading operational machines...' : 'Select machine...'}
               modalTitle="Select Machine"
               leftIcon={<Truck size={15} color={theme.colors.link} />}
               error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}

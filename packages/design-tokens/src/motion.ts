@@ -117,42 +117,70 @@ export const deleteMotion = {
 export type DeleteMotionToken = typeof deleteMotion;
 
 /**
- * Shared Origin-Morph / Container-Transform motion tokens consumed by both Web
- * (`apps/web`) and Native Mobile (`apps/mobile`) for same-element expand/shrink
- * transitions across dialogs, tablet/desktop drawers, popovers, menus, and inline cards.
+ * Shared Container-Transform (Origin-Morph) motion tokens consumed by both Web
+ * (`apps/web`, Framer Motion) and Native Mobile (`apps/mobile`, Reanimated 4).
+ *
+ * Calibrated by ACTUAL settle time rather than nominal parameter numbers:
+ * Reanimated `withSpring({ duration })` takes ~1.5x perceptual duration to settle,
+ * while Framer Motion `visualDuration` settles slightly faster at restDelta 0.002:
+ * - Overlay Open:  ~300ms actual settle (Reanimated 200ms / Framer visualDuration 0.17s)
+ * - Overlay Close: ~250ms actual settle (Reanimated 165ms / Framer visualDuration 0.13s)
+ * - Popover Open:  ~280ms actual settle (Reanimated 185ms / Framer visualDuration 0.16s)
+ * - Popover Close: ~235ms actual settle (Reanimated 155ms / Framer visualDuration 0.125s)
  */
 export const morphMotion = {
   overlay: {
-    openDurationMs: 280,
-    closeDurationMs: 220,
-    openEasing: [0.32, 0.72, 0, 1] as const,
-    closeEasing: [0.4, 0, 0.2, 1] as const,
-    minScale: 0.36,
-    maxScale: 0.94,
-    initialOpacity: 0.2,
-    backdropOpenMs: 200,
-    backdropCloseMs: 180,
+    targetOpenSettleMs: 300,
+    targetCloseSettleMs: 250,
+    reanimatedOpenDurationMs: 200,
+    reanimatedCloseDurationMs: 165,
+    reanimatedOpenDampingRatio: 0.96,
+    reanimatedCloseDampingRatio: 0.98,
+    webOpenSpring: { visualDuration: 0.17, bounce: 0.02, restDelta: 0.002 } as const,
+    webCloseSpring: { visualDuration: 0.13, bounce: 0, restDelta: 0.002 } as const,
+    targetBorderRadius: 16,
+    ghostFadeEnd: 0.28,
+    contentFadeStart: 0.16,
+    contentFadeEnd: 0.78,
+    contentScaleFrom: 0.96,
+    scrimMaxOpacity: 0.42,
+    fallbackBorderRadius: 16,
   },
   popover: {
-    openDurationMs: 200,
-    closeDurationMs: 150,
-    openEasing: [0.32, 0.72, 0, 1] as const,
-    closeEasing: [0.4, 0, 0.2, 1] as const,
-    scaleFrom: 0.84,
-    initialOpacity: 0,
+    targetOpenSettleMs: 280,
+    targetCloseSettleMs: 235,
+    reanimatedOpenDurationMs: 185,
+    reanimatedCloseDurationMs: 155,
+    reanimatedOpenDampingRatio: 0.96,
+    reanimatedCloseDampingRatio: 1.0,
+    webOpenSpring: { visualDuration: 0.16, bounce: 0.02, restDelta: 0.002 } as const,
+    webCloseSpring: { visualDuration: 0.125, bounce: 0, restDelta: 0.002 } as const,
+    targetBorderRadius: 14,
+    ghostFadeEnd: 0.24,
+    contentFadeStart: 0.14,
+    contentFadeEnd: 0.72,
+    contentScaleFrom: 0.96,
     offsetPx: 6,
   },
   inline: {
-    openDurationMs: 260,
-    closeDurationMs: 200,
-    openEasing: [0.32, 0.72, 0, 1] as const,
-    closeEasing: [0.4, 0, 0.2, 1] as const,
-    spring: { stiffness: 380, damping: 32, mass: 0.85 } as const,
+    targetOpenSettleMs: 290,
+    targetCloseSettleMs: 240,
+    reanimatedOpenDurationMs: 195,
+    reanimatedCloseDurationMs: 160,
+    reanimatedOpenDampingRatio: 0.98,
+    reanimatedCloseDampingRatio: 1.0,
+    webOpenSpring: { visualDuration: 0.17, bounce: 0.02, restDelta: 0.002 } as const,
+    webCloseSpring: { visualDuration: 0.135, bounce: 0, restDelta: 0.002 } as const,
+    contentFadeStart: 0.18,
+    contentFadeEnd: 0.85,
+    contentSlidePx: 6,
+    contentScaleFrom: 0.985,
   },
   reduced: {
-    durationMs: 110,
+    durationMs: 120,
     easing: [0, 0, 1, 1] as const,
   },
+  offscreenFadeMs: 150,
 } as const;
 
 export type MorphMotionToken = typeof morphMotion;

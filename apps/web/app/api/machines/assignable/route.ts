@@ -14,6 +14,13 @@ const NO_CACHE_HEADERS = {
   Expires: "0",
 };
 
+const PRIVATE_REF_CACHE_HEADERS = {
+  "Cache-Control": "private, max-age=20, stale-while-revalidate=40",
+  "CDN-Cache-Control": "no-store",
+  "Vercel-CDN-Cache-Control": "no-store",
+  Vary: "Cookie",
+};
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function isAuthRedirect(err: unknown): boolean {
@@ -36,14 +43,18 @@ function isAuthRedirect(err: unknown): boolean {
  */
 export async function GET(req: NextRequest) {
   try {
-    const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
+    const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR, {
+      readOnly: true,
+    });
     const supabase = createSupabaseAdminClient();
     const summaryOnly = req.nextUrl.searchParams.get("summary_only") === "1";
+    const nocache = req.nextUrl.searchParams.get("nocache") === "1";
     const searchQuery = req.nextUrl.searchParams.get("q")?.trim() || null;
     const rawLimit = Number(req.nextUrl.searchParams.get("limit"));
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(2000, Math.floor(rawLimit)) : 500;
     const rawClientId = req.nextUrl.searchParams.get("client_id");
     const filterClientId = rawClientId && UUID_REGEX.test(rawClientId.trim()) ? rawClientId.trim() : null;
+    const responseHeaders = nocache || summaryOnly ? NO_CACHE_HEADERS : PRIVATE_REF_CACHE_HEADERS;
 
     // ⚡ Single-roundtrip RPC path
     if (!summaryOnly) {
@@ -64,7 +75,7 @@ export async function GET(req: NextRequest) {
             totalCount: typeof rpcRes.totalCount === "number" ? rpcRes.totalCount : 0,
             machines: Array.isArray(rpcRes.machines) ? rpcRes.machines : [],
           },
-          { status: 200, headers: NO_CACHE_HEADERS }
+          { status: 200, headers: responseHeaders }
         );
       }
 
@@ -192,7 +203,7 @@ export async function GET(req: NextRequest) {
         totalCount,
         machines,
       },
-      { status: 200, headers: NO_CACHE_HEADERS }
+      { status: 200, headers: responseHeaders }
     );
   } catch (err: unknown) {
     if (isAuthRedirect(err)) {

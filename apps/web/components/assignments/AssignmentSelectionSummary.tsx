@@ -2,6 +2,7 @@
 
 import React from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { MotionCollapse, useRetainedValue } from "@/components/ui/Motion";
 import { Users, Trash2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -66,50 +67,61 @@ export function AssignmentSelectionSummary({
   const currentCount = items.length;
   const isFull = currentCount >= maxCapacity;
   const shouldReduceMotion = useReducedMotion();
+  const retainedConflictMessage = useRetainedValue(conflictMessage);
 
   return (
     <div className={cn("space-y-3", className)}>
-      {/* Header with Capacity Badge & Progress Indicator */}
-      <div className="flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-bold text-[var(--color-ink)]">{capacityLabel}</span>
-          {showCapacityBadge && (
-            <span
-              className={cn(
-                "font-mono text-[10px] px-2 py-0.5 rounded-full font-bold border",
-                isFull
-                  ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                  : "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
-              )}
+      <div>
+        {/* Header with Capacity Badge & Progress Indicator */}
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-[var(--color-ink)]">{capacityLabel}</span>
+            {showCapacityBadge && (
+              <span
+                className={cn(
+                  "font-mono text-[10px] px-2 py-0.5 rounded-full font-bold border",
+                  isFull
+                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                    : "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                )}
+              >
+                {currentCount} / {maxCapacity} shifts
+              </span>
+            )}
+          </div>
+
+          {/* Mini progress dots */}
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            {Array.from({ length: maxCapacity }).map((_, idx) => (
+              <span
+                key={idx}
+                className={cn(
+                  "h-2 w-2 rounded-full transition-colors",
+                  idx < currentCount
+                    ? "bg-[var(--color-primary)]"
+                    : "bg-[var(--color-hairline)]"
+                )}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Global Conflict Warning — smooth 0fr ↔ 1fr grow/shrink (zero gap snap) */}
+        <MotionCollapse
+          open={Boolean(conflictMessage)}
+          innerClassName="pt-3"
+        >
+          {retainedConflictMessage && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 p-3 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300 font-medium"
             >
-              {currentCount} / {maxCapacity} shifts
-            </span>
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>{retainedConflictMessage}</span>
+            </div>
           )}
-        </div>
-
-        {/* Mini progress dots */}
-        <div className="flex items-center gap-1.5" aria-hidden="true">
-          {Array.from({ length: maxCapacity }).map((_, idx) => (
-            <span
-              key={idx}
-              className={cn(
-                "h-2 w-2 rounded-full transition-colors",
-                idx < currentCount
-                  ? "bg-[var(--color-primary)]"
-                  : "bg-[var(--color-hairline)]"
-              )}
-            />
-          ))}
-        </div>
+        </MotionCollapse>
       </div>
-
-      {/* Global Conflict Warning */}
-      {conflictMessage && (
-        <div className="flex items-center gap-2 p-3 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300 font-medium">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-          <span>{conflictMessage}</span>
-        </div>
-      )}
 
       {/* Loading Skeleton */}
       {isLoading ? (
@@ -147,15 +159,26 @@ export function AssignmentSelectionSummary({
                 <motion.div
                   key={itemKey}
                   layout={!shouldReduceMotion}
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0, overflow: "hidden" }}
-                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                  className={cn(
-                    "flex items-center justify-between gap-3 p-3 transition-colors hover:bg-[var(--color-hairline-soft-surface)]/30",
-                    item.conflict && "bg-rose-50/60 dark:bg-rose-950/30"
-                  )}
+                  initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
+                  animate={
+                    shouldReduceMotion
+                      ? { opacity: 1 }
+                      : { opacity: 1, height: "auto" }
+                  }
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, height: 0 }
+                  }
+                  transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                  className="overflow-hidden"
                 >
+                  <div
+                    className={cn(
+                      "flex items-center justify-between gap-3 p-3 transition-colors hover:bg-[var(--color-hairline-soft-surface)]/30",
+                      item.conflict && "bg-rose-50/60 dark:bg-rose-950/30"
+                    )}
+                  >
                   {/* Left Identity + Shift info */}
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     {/* Current Avatar */}
@@ -225,6 +248,7 @@ export function AssignmentSelectionSummary({
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  </div>
                 </motion.div>
               );
             })}

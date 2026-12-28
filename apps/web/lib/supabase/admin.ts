@@ -10,6 +10,8 @@ const adminResilientFetch = createResilientSupabaseFetch({
   logPrefix: "[SupabaseAdmin]",
 });
 
+const adminClientCache = new Map<string, SupabaseClient>();
+
 /**
  * Admin Supabase client using the service role key.
  * Bypasses Row Level Security — use ONLY on the server for
@@ -19,8 +21,11 @@ const adminResilientFetch = createResilientSupabaseFetch({
 export function createSupabaseAdminClient(): SupabaseClient {
   const supabaseUrl = getSupabaseUrl();
   const secretKey = getSupabaseSecretKey();
+  const cacheKey = `${supabaseUrl}:${secretKey.slice(-12)}`;
+  const cached = adminClientCache.get(cacheKey);
+  if (cached) return cached;
 
-  return createClient(supabaseUrl, secretKey, {
+  const client = createClient(supabaseUrl, secretKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -29,6 +34,11 @@ export function createSupabaseAdminClient(): SupabaseClient {
       fetch: adminResilientFetch,
     },
   });
+  if (adminClientCache.size >= 4) {
+    adminClientCache.clear();
+  }
+  adminClientCache.set(cacheKey, client);
+  return client;
 }
 
 /**

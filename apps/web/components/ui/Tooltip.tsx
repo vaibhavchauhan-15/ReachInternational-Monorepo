@@ -172,6 +172,8 @@ export function MetricTooltip({
  * SidebarTooltip for collapsed navigation items.
  * Keeps a stable Tooltip + TooltipTrigger fiber tree across collapsed/expanded toggles
  * so child controls, icons, and NotificationBell never unmount or drop CSS transitions.
+ * Always passes a controlled boolean `open` prop so Radix never switches between
+ * controlled and uncontrolled modes when `enabled` changes.
  */
 export function SidebarTooltip({
   content,
@@ -184,10 +186,28 @@ export function SidebarTooltip({
   enabled?: boolean;
   delayMs?: number;
 }) {
+  const [open, setOpen] = React.useState(false);
+
+  // Reset stored open state immediately when disabled so re-enabling cannot reopen a stale tooltip.
+  if (!enabled && open) {
+    setOpen(false);
+  }
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      setOpen(enabled ? nextOpen : false);
+    },
+    [enabled]
+  );
+
   if (!content) return <>{children}</>;
 
   return (
-    <Tooltip delayDuration={delayMs} open={enabled ? undefined : false}>
+    <Tooltip
+      delayDuration={delayMs}
+      open={enabled && open}
+      onOpenChange={handleOpenChange}
+    >
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side="right"

@@ -118,6 +118,7 @@ export const DialogContent = React.forwardRef<
       showCloseButton = true,
       zClassName = "z-50",
       scrimClassName,
+      style,
       onPointerDownOutside,
       onInteractOutside,
       onEscapeKeyDown,
@@ -144,7 +145,7 @@ export const DialogContent = React.forwardRef<
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className={cn("fixed inset-0 bg-black/40 backdrop-blur-sm", scrimClassName, zClassName)}
+                className={cn("fixed inset-0 bg-black/40 sm:backdrop-blur-[2px]", scrimClassName, zClassName)}
               />
             </DialogPrimitive.Overlay>
 
@@ -195,6 +196,7 @@ export const DialogContent = React.forwardRef<
                   }
                   fallbackTransition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   data-portal-container="true"
+                  style={{ borderRadius: "var(--radius-lg)", ...style }}
                   className={cn(
                     "relative z-10 w-full card-elevated flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] rounded-2xl focus:outline-none",
                     className
@@ -229,7 +231,7 @@ export const DialogHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-1.5 px-5 py-3.5 sm:px-6 sm:py-4 border-b border-[var(--color-hairline)] shrink-0 bg-[var(--color-canvas-elevated)]",
+      "flex flex-col space-y-1.5 px-5 py-3.5 sm:px-6 sm:py-4 border-b border-[var(--color-hairline)] shrink-0 rounded-t-[calc(1rem-1px)] bg-[var(--color-canvas-elevated)]",
       className
     )}
     {...props}
@@ -243,7 +245,7 @@ export const DialogFooter = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end gap-3 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[var(--color-hairline)] shrink-0 bg-[var(--color-canvas)]",
+      "flex flex-col-reverse sm:flex-row sm:justify-end gap-3 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[var(--color-hairline)] shrink-0 rounded-b-[calc(1rem-1px)] bg-[var(--color-canvas)]",
       className
     )}
     {...props}

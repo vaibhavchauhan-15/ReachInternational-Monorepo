@@ -1837,6 +1837,7 @@ export async function updateMachinePersonnelWithCaller(
     revalidateTag(TAGS.machineDetail(machineId), { expire: 0 });
     revalidateTag(TAGS.machinesList, { expire: 0 });
     revalidateTag(TAGS.machines, { expire: 0 });
+    revalidateTag(TAGS.machinesKpis, { expire: 0 });
     revalidateTag(TAGS.machinesMeta, { expire: 0 });
     revalidateTag(TAGS.clients, { expire: 0 });
     revalidateTag(TAGS.clientsList, { expire: 0 });

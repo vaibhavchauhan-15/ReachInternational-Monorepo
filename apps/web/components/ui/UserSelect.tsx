@@ -12,6 +12,74 @@ import {
 import { Search, ChevronDown, Clock } from "lucide-react";
 import { filterItemsBySearch, formatEmployeeId } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+import { Skeleton } from "./Skeleton";
+import { cn } from "@/lib/utils";
+
+const INITIAL_VISIBLE_USERS = 60;
+const USER_SKELETON_NAME_WIDTHS = [
+  "w-28 max-w-[48%]",
+  "w-36 max-w-[56%]",
+  "w-24 max-w-[42%]",
+  "w-32 max-w-[52%]",
+];
+
+function computeUserSkeletonCount(
+  isLoading: boolean,
+  loadedCount: number,
+  expectedCount?: number
+): number {
+  if (!isLoading) return 0;
+  if (typeof expectedCount === "number" && expectedCount >= 0) {
+    const remaining = expectedCount - loadedCount;
+    if (remaining <= 0) return loadedCount === 0 ? 3 : 0;
+    return Math.min(remaining, 4);
+  }
+  return loadedCount === 0 ? 3 : 2;
+}
+
+function UserOptionSkeletonRows({
+  count,
+  compactMetaRow,
+  label,
+}: {
+  count: number;
+  compactMetaRow: boolean;
+  label: string;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div
+      className="space-y-1.5"
+      aria-busy="true"
+      aria-label={label}
+      data-dropdown-skeleton="true"
+    >
+      <span className="sr-only" role="status">
+        {label}
+      </span>
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={`user-skeleton-${idx}`}
+          className="w-full p-2.5 sm:p-2 rounded-lg min-h-[48px] sm:min-h-[44px] border border-neutral-200/70 dark:border-neutral-800/70 bg-[var(--color-canvas)]/40 flex flex-col justify-center gap-1.5"
+          aria-hidden="true"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Skeleton
+              className={`h-3.5 rounded ${USER_SKELETON_NAME_WIDTHS[idx % USER_SKELETON_NAME_WIDTHS.length]} motion-reduce:animate-none`}
+            />
+            <Skeleton className="h-3 w-16 max-w-[26%] rounded motion-reduce:animate-none" />
+            {compactMetaRow && idx % 2 === 0 && (
+              <Skeleton className="h-3 w-7 rounded motion-reduce:animate-none" />
+            )}
+          </div>
+          {!compactMetaRow && (
+            <Skeleton className="h-2.5 w-40 max-w-[68%] rounded motion-reduce:animate-none" />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export interface UserSelectItem {
   id: string;
@@ -50,9 +118,16 @@ export interface UserSelectProps {
   compactMetaRow?: boolean;
   roleFilter?: string[];
   isLoading?: boolean;
+  expectedCount?: number;
   onOpenChange?: (open: boolean) => void;
+  onSearchChange?: (query: string) => void;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
+  isLoadingMore?: boolean;
+  totalCount?: number;
   error?: string;
   className?: string;
+  triggerClassName?: string;
 }
 
 function formatRoleLabel(role?: string | null): string {
@@ -110,12 +185,17 @@ export function UserSelect({
   compactMetaRow = false,
   roleFilter,
   isLoading = false,
+  expectedCount,
   onOpenChange,
+  onSearchChange,
+  hasMore = false,
+  onLoadMore,
+  isLoadingMore = false,
+  totalCount,
   error,
   className = "",
+  triggerClassName = "",
 }: UserSelectProps) {
-const INITIAL_VISIBLE_USERS = 60;
-
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_USERS);
@@ -188,6 +268,14 @@ const INITIAL_VISIBLE_USERS = 60;
     return filteredUsers.slice(0, visibleLimit);
   }, [filteredUsers, visibleLimit]);
 
+  const effectiveExpectedCount = expectedCount ?? totalCount;
+  // Server-backed search replaces stale rows with skeletons while loading so users never tap outdated matches.
+  const replaceWithSkeleton = isLoading && (filteredUsers.length === 0 || Boolean(onSearchChange));
+  const inlineSkeletonCount =
+    isOpen && !replaceWithSkeleton
+      ? computeUserSkeletonCount(isLoading, filteredUsers.length, effectiveExpectedCount)
+      : 0;
+
   const handleOpenToggle = () => {
     if (disabled) return;
     haptics.tap();
@@ -245,12 +333,12 @@ const INITIAL_VISIBLE_USERS = 60;
       onKeyDown={handleKeyDown}
     >
       {label && (
-        <label className="block text-[12px] sm:text-[13px] font-semibold text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
+        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
           <span className="flex items-center gap-1.5">
             {label} {required && <span className="text-rose-500 font-semibold">*</span>}
           </span>
           {count !== undefined && (
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
+            <span className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
               {count} Total
             </span>
           )}
@@ -263,15 +351,17 @@ const INITIAL_VISIBLE_USERS = 60;
         type="button"
         disabled={disabled}
         onClick={handleOpenToggle}
-        className={`w-full px-3 sm:px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none ${
-          compact ? "h-[40px] min-h-[40px] sm:h-[38px] sm:min-h-[38px] py-1.5" : "h-[46px] min-h-[46px] sm:h-[44px] sm:min-h-[44px]"
-        } ${
+        className={cn(
+          "w-full px-3 sm:px-3.5 rounded-lg border text-xs sm:text-[13px] font-medium text-[var(--color-ink)] flex items-center justify-between motion-press shadow-2xs select-none",
+          compact ? "h-[40px] min-h-[40px] sm:h-[38px] sm:min-h-[38px] py-1.5" : "h-[46px] min-h-[46px] sm:h-[44px] sm:min-h-[44px]",
           error
             ? "border-rose-500 dark:border-rose-400 bg-rose-500/5 dark:bg-rose-500/10 focus:border-rose-500"
             : isOpen
             ? "border-sky-500 dark:border-sky-400 bg-[var(--color-canvas)] ring-2 ring-sky-500/15"
-            : "border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] hover:border-neutral-400 dark:hover:border-neutral-600"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            : "border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] hover:border-neutral-400 dark:hover:border-neutral-600",
+          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+          triggerClassName
+        )}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
@@ -372,7 +462,14 @@ const INITIAL_VISIBLE_USERS = 60;
 
       {/* Popover Menu rendered via Portal with Dynamic Viewport Positioning & Smooth Transitions */}
       {mounted && portalTarget && createPortal(
-        <AnimatePresence onExitComplete={() => setSearchQuery("")}>
+        <AnimatePresence
+          onExitComplete={() => {
+            if (searchQuery) {
+              setSearchQuery("");
+              onSearchChange?.("");
+            }
+          }}
+        >
           {isOpen && isPositioned && (
             <motion.div
               ref={popoverRef}
@@ -428,8 +525,10 @@ const INITIAL_VISIBLE_USERS = 60;
                   type="text"
                   value={searchQuery}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    const nextQuery = e.target.value;
+                    setSearchQuery(nextQuery);
                     setVisibleLimit(INITIAL_VISIBLE_USERS);
+                    onSearchChange?.(nextQuery);
                   }}
                   placeholder="Search by name, ID, role..."
                   className="w-full bg-transparent text-base sm:text-xs text-[var(--color-ink)] focus:outline-none placeholder:text-[var(--color-mute)] py-1"
@@ -437,7 +536,11 @@ const INITIAL_VISIBLE_USERS = 60;
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
+                    onClick={() => {
+                      setSearchQuery("");
+                      setVisibleLimit(INITIAL_VISIBLE_USERS);
+                      onSearchChange?.("");
+                    }}
                     className="text-[var(--color-mute)] hover:text-[var(--color-ink)] p-1.5 rounded-md hover:bg-[var(--color-hairline-soft-surface)] cursor-pointer touch-manipulation"
                   >
                     <AnimatedX size={14} />
@@ -447,6 +550,7 @@ const INITIAL_VISIBLE_USERS = 60;
 
               {/* Listbox — Touch-optimized scrolling with hardware acceleration & zero dialog scroll chaining */}
               <div
+                aria-busy={isLoading || isLoadingMore || undefined}
                 className="overflow-y-auto overscroll-contain p-1.5 space-y-1.5 flex-1 min-h-0 touch-pan-y"
                 style={{ WebkitOverflowScrolling: "touch" }}
               >
@@ -472,12 +576,14 @@ const INITIAL_VISIBLE_USERS = 60;
                   </button>
                 )}
 
-                {isLoading && filteredUsers.length === 0 ? (
-                  <div className="p-2 space-y-1.5" aria-busy="true" aria-label="Loading operators">
-                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
-                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
-                    <div className="h-11 rounded-lg bg-[var(--color-hairline-soft-surface)] animate-pulse" />
-                  </div>
+                {replaceWithSkeleton ? (
+                  <UserOptionSkeletonRows
+                    count={
+                      computeUserSkeletonCount(true, 0, effectiveExpectedCount) || 3
+                    }
+                    compactMetaRow={compactMetaRow}
+                    label="Loading users"
+                  />
                 ) : filteredUsers.length === 0 ? (
                   <div className="py-5 px-3 text-center text-xs text-[var(--color-mute)] space-y-1.5">
                     <p>
@@ -595,13 +701,40 @@ const INITIAL_VISIBLE_USERS = 60;
                       </button>
                     );
                   })}
-                    {filteredUsers.length > visibleUsers.length && (
+                    {inlineSkeletonCount > 0 && (
+                      <UserOptionSkeletonRows
+                        count={inlineSkeletonCount}
+                        compactMetaRow={compactMetaRow}
+                        label="Loading remaining users"
+                      />
+                    )}
+                    {isLoadingMore && (
+                      <UserOptionSkeletonRows
+                        count={2}
+                        compactMetaRow={compactMetaRow}
+                        label="Loading more users"
+                      />
+                    )}
+                    {(filteredUsers.length > visibleUsers.length || hasMore) && (
                       <button
                         type="button"
-                        onClick={() => setVisibleLimit((prev) => prev + INITIAL_VISIBLE_USERS)}
-                        className="w-full py-2 px-2.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-[var(--color-canvas)] rounded-lg text-center transition-colors cursor-pointer touch-manipulation"
+                        disabled={Boolean(isLoadingMore)}
+                        onClick={() => {
+                          if (filteredUsers.length > visibleUsers.length) {
+                            setVisibleLimit((prev) => prev + INITIAL_VISIBLE_USERS);
+                          } else if (hasMore && onLoadMore) {
+                            onLoadMore();
+                          }
+                        }}
+                        className="w-full py-2 px-2.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-[var(--color-canvas)] rounded-lg text-center transition-colors cursor-pointer touch-manipulation disabled:opacity-60"
                       >
-                        Show more operators ({filteredUsers.length - visibleUsers.length} remaining)
+                        {isLoadingMore
+                          ? "Loading more operators..."
+                          : filteredUsers.length > visibleUsers.length
+                          ? `Show more operators (${filteredUsers.length - visibleUsers.length} remaining)`
+                          : typeof totalCount === "number" && totalCount > eligibleUsers.length
+                          ? `Load more operators (${eligibleUsers.length} of ${totalCount})`
+                          : "Load more operators"}
                       </button>
                     )}
                   </>

@@ -3,13 +3,15 @@
 import React, { useMemo } from "react";
 import type { User, MachineHourLog } from "@/lib/types/database";
 import {
+  buildA4PrintCssVars,
   formatDate,
-  formatOperationsExportFilterSummaryText,
 } from "@reachinternational/utils";
 import {
   PDFKPIStrip,
   PDFSignatureBlock,
   PDFTableWrapper,
+  type PDFKPIItem,
+  type PDFSignatureColumn,
 } from "@/components/pdf";
 import { formatExportDateTimeSlug, MONTH_NAMES } from "@/lib/pdf/pdf-config";
 import {
@@ -18,10 +20,11 @@ import {
   calculateShiftWorkingHours,
 } from "../logs/OperationsLogsTable";
 import {
-  calculateA4RowHeight,
+  calculateA4PrintLayout,
   formatBreakdownCellModel,
   paginateClientMachineGroups,
   paginateSupervisorLogGroups,
+  type A4PrintLayoutMetrics,
   type PrintableDailyGroup,
   type PrintableMachineInfo,
 } from "./print-pagination";
@@ -63,23 +66,366 @@ function BreakdownCellContent({
   );
 
   if (model.kind === "zero") {
-    return <span style={{ color: "#9ca3af" }}>{model.text}</span>;
+    return <span className="text-neutral-400">{model.text}</span>;
   }
   if (model.kind === "maintenance") {
-    return (
-      <span style={{ color: "#b45309", fontWeight: "bold" }}>{model.text}</span>
-    );
+    return <span className="text-amber-700 font-bold">{model.text}</span>;
   }
   if (model.kind === "mixed") {
     return (
       <span>
-        <span style={{ color: "#b45309" }}>{model.maintText}</span> /{" "}
-        <span style={{ color: "#be123c" }}>{model.bdText}</span>
+        <span className="text-amber-700">{model.maintText}</span> /{" "}
+        <span className="text-rose-700">{model.bdText}</span>
       </span>
     );
   }
-  return <span style={{ color: "#be123c" }}>{model.text}</span>;
+  return <span className="text-rose-700">{model.text}</span>;
 }
+
+interface PrintLogTableBannerProps {
+  machineObj: PrintableMachineInfo;
+  rowCount: number;
+  sumDayRT: number;
+  sumWorkingHours: number;
+  sumBreakdownHours: number;
+  compact: boolean;
+}
+
+const PrintMachineBanner = React.memo(function PrintMachineBanner({
+  machineObj,
+  rowCount,
+  sumDayRT,
+  sumWorkingHours,
+  sumBreakdownHours,
+  compact,
+}: PrintLogTableBannerProps) {
+  const serialOrCode = machineObj.serial_number || machineObj.machine_code;
+  const badgeCode = machineObj.machine_id || machineObj.machine_code;
+
+  return (
+    <div
+      data-machine-banner="true"
+      className={`bg-neutral-100 border-b border-neutral-900 flex items-center justify-between gap-2 font-bold select-none ${
+        compact ? "px-1.5 py-1 text-[9px]" : "p-1.5 sm:p-2 text-[10px] sm:text-[10.5px]"
+      }`}
+    >
+      <div className="flex items-center gap-1.5 min-w-0 truncate">
+        <span
+          className={`font-black text-black tracking-wide truncate ${
+            compact ? "text-[9.5px]" : "text-[10.5px] sm:text-[11px]"
+          }`}
+        >
+          EQUIPMENT: {String(machineObj.model || "Machine").toUpperCase()}
+        </span>
+        {serialOrCode && (
+          <span className="font-mono font-bold text-neutral-800 text-[9px] shrink-0">
+            (SN: {String(serialOrCode)})
+          </span>
+        )}
+        {badgeCode && (
+          <span className="font-mono font-black px-1.5 py-0.5 bg-white border border-neutral-800 rounded text-[8px] text-neutral-900 shrink-0">
+            {String(badgeCode)}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-2.5 sm:gap-3 font-mono text-[8.5px] sm:text-[9.5px] shrink-0">
+        <span>
+          Days: <strong className="font-black text-neutral-900">{rowCount}</strong>
+        </span>
+        <span>
+          M/C RT:{" "}
+          <strong className="font-black text-sky-800">
+            {formatHoursWithUnit(sumDayRT)}
+          </strong>
+        </span>
+        <span>
+          WH:{" "}
+          <strong className="font-black text-neutral-900">
+            {formatHoursWithUnit(sumWorkingHours)}
+          </strong>
+        </span>
+        {sumBreakdownHours > 0 && (
+          <span className="text-rose-700">
+            B/D:{" "}
+            <strong className="font-black text-rose-700">
+              {formatHoursWithUnit(sumBreakdownHours)}
+            </strong>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+});
+PrintMachineBanner.displayName = "PrintMachineBanner";
+
+interface PrintLogDataTableProps {
+  rows: PrintableDailyGroup[];
+  viewMode: "all" | "machine" | "client" | "operator";
+  pageIndex: number;
+  rowKeyPrefix: string;
+  layout: A4PrintLayoutMetrics;
+  showTotals: boolean;
+  totalDaysCount: number;
+  sumDayRT: number;
+  sumWorkingHours: number;
+  sumBreakdownHours: number;
+  machineBanner?: {
+    machineObj: PrintableMachineInfo;
+    rowCount: number;
+    sumDayRT: number;
+    sumWorkingHours: number;
+    sumBreakdownHours: number;
+  };
+}
+
+/**
+ * Single reusable A4 log table shared across ALL running-logs tabs
+ * (`machine`, `client`, `operator`, and `all`).
+ *
+ * Applies row height, padding, font size, and line height via CSS custom
+ * properties on `<table>` once per page instead of thousands of inline cell
+ * style objects, keeping render & print layout ultra-fast.
+ */
+const PrintLogDataTable = React.memo(function PrintLogDataTable({
+  rows,
+  viewMode,
+  pageIndex,
+  rowKeyPrefix,
+  layout,
+  showTotals,
+  totalDaysCount,
+  sumDayRT,
+  sumWorkingHours,
+  sumBreakdownHours,
+  machineBanner,
+}: PrintLogDataTableProps) {
+  const isClientView = viewMode === "client";
+  const isOperatorView = viewMode === "operator";
+  const colCount = isClientView ? 6 : 7;
+
+  const tableCssVars = useMemo(
+    () => buildA4PrintCssVars(layout) as React.CSSProperties,
+    [layout]
+  );
+
+  const tableBody = (
+    <PDFTableWrapper className={machineBanner ? "border-0" : undefined}>
+      <table
+        className={`w-full text-center border-collapse print-table table-fixed min-w-[700px] sm:min-w-0 mx-auto ${
+          machineBanner ? "" : "border border-neutral-900"
+        }`}
+        style={tableCssVars}
+        data-density={layout.density}
+        data-row-count={rows.length}
+        data-row-height-mm={layout.rowHeightMm}
+      >
+        <thead>
+          <tr className="bg-neutral-100 text-black font-black uppercase tracking-wider border-b-2 border-neutral-900">
+            <th className="border border-neutral-900 w-[12%] font-mono text-center align-middle">
+              Date
+            </th>
+            {!isClientView && (
+              <th className="border border-neutral-900 w-[17%] text-center align-middle">
+                {isOperatorView ? "Machine" : "Client"}
+              </th>
+            )}
+            <th className="border border-neutral-900 w-[8%] font-mono text-center align-middle">
+              Shift
+            </th>
+            <th
+              className={`border border-neutral-900 text-center align-middle ${
+                isClientView ? "w-[51%]" : "w-[34%]"
+              }`}
+            >
+              OPERATOR NAME
+            </th>
+            <th className="border border-neutral-900 w-[9%] font-mono text-center align-middle">
+              M/C RT
+            </th>
+            <th className="border border-neutral-900 w-[9%] font-mono text-center align-middle">
+              WH
+            </th>
+            <th className="border border-neutral-900 w-[11%] font-mono text-center align-middle">
+              B/D
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length > 0 ? (
+            rows.map((group) => {
+              const machineOrClient = isOperatorView
+                ? group.machineModel
+                  ? `${group.machineModel}${
+                      group.machineSerial ? ` (${group.machineSerial})` : ""
+                    }`
+                  : group.clientName || "Machine"
+                : group.clientName || "—";
+
+              return (
+                <tr
+                  key={`${rowKeyPrefix}-${pageIndex}-${group.date}-${group.shiftsDisplay}`}
+                  className="bg-white border-b border-neutral-300"
+                >
+                  <td className="border border-neutral-300 font-mono font-bold text-center align-middle whitespace-nowrap">
+                    {group.formattedDate}
+                  </td>
+                  {!isClientView && (
+                    <td className="border border-neutral-300 text-center align-middle font-semibold whitespace-normal break-words">
+                      {machineOrClient}
+                    </td>
+                  )}
+                  <td className="border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap">
+                    {group.shiftsDisplay}
+                  </td>
+                  <td className="border border-neutral-300 text-center align-middle font-medium whitespace-normal break-words">
+                    {group.operatorsDisplay || "Unassigned"}
+                  </td>
+                  <td className="border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap">
+                    {formatHoursWithUnit(group.totalRunningHours)}
+                  </td>
+                  <td className="border border-neutral-300 font-mono font-bold text-neutral-900 text-center align-middle whitespace-nowrap">
+                    {formatHoursWithUnit(group.totalWorkingHours)}
+                  </td>
+                  <td className="border border-neutral-300 font-mono font-bold text-center align-middle whitespace-normal">
+                    <BreakdownCellContent
+                      totalBreakdownHours={group.totalBreakdownHours}
+                      totalMaintenanceMinutes={group.totalMaintenanceMinutes}
+                    />
+                  </td>
+                </tr>
+              );
+            })
+          ) : (
+            <tr className="bg-white">
+              <td
+                colSpan={colCount}
+                className="p-3 border border-neutral-300 text-center align-middle text-neutral-500 font-medium"
+              >
+                No machine running hour logs found for the active filter selection.
+              </td>
+            </tr>
+          )}
+        </tbody>
+        {showTotals && rows.length > 0 && (
+          <tfoot className="border-t-2 border-neutral-900 border-b-2 bg-neutral-100 font-bold select-none">
+            <tr className="font-mono font-bold">
+              <td
+                colSpan={isClientView ? 3 : 4}
+                className="border border-neutral-900 font-sans font-black text-center align-middle uppercase tracking-wide"
+              >
+                Total ({totalDaysCount} {totalDaysCount === 1 ? "day" : "days"})
+              </td>
+              <td className="border border-neutral-900 text-center align-middle font-black text-sky-800 whitespace-nowrap">
+                {formatHoursWithUnit(sumDayRT)}
+              </td>
+              <td className="border border-neutral-900 text-center align-middle font-black text-neutral-900 whitespace-nowrap">
+                {formatHoursWithUnit(sumWorkingHours)}
+              </td>
+              <td className="border border-neutral-900 text-center align-middle font-black whitespace-nowrap">
+                {formatHoursWithUnit(sumBreakdownHours)}
+              </td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </PDFTableWrapper>
+  );
+
+  if (!machineBanner) return tableBody;
+
+  return (
+    <div className="w-full border border-neutral-900 rounded overflow-hidden">
+      <PrintMachineBanner
+        machineObj={machineBanner.machineObj}
+        rowCount={machineBanner.rowCount}
+        sumDayRT={machineBanner.sumDayRT}
+        sumWorkingHours={machineBanner.sumWorkingHours}
+        sumBreakdownHours={machineBanner.sumBreakdownHours}
+        compact={layout.isCompactChrome}
+      />
+      {tableBody}
+    </div>
+  );
+});
+PrintLogDataTable.displayName = "PrintLogDataTable";
+
+interface PrintReportPageFrameProps {
+  pageIndex: number;
+  dataMachineIdx?: number;
+  reportTitle: string;
+  subtitleParts: string[];
+  metadataItems: { label: string; value: string }[];
+  pageNumber: number;
+  totalPages: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+  kpiItems?: PDFKPIItem[];
+  signatureColumns: PDFSignatureColumn[];
+  layout: A4PrintLayoutMetrics;
+  children: React.ReactNode;
+}
+
+const PrintReportPageFrame = React.memo(function PrintReportPageFrame({
+  pageIndex,
+  dataMachineIdx,
+  reportTitle,
+  subtitleParts,
+  metadataItems,
+  pageNumber,
+  totalPages,
+  isFirstPage,
+  isLastPage,
+  kpiItems,
+  signatureColumns,
+  layout,
+  children,
+}: PrintReportPageFrameProps) {
+  return (
+    <div
+      data-page-idx={pageIndex}
+      data-machine-idx={dataMachineIdx}
+      data-density={layout.density}
+      className={`print-page bg-white text-black rounded-lg border border-neutral-300 shadow-md flex flex-col justify-between text-xs font-sans max-w-[210mm] min-w-[640px] sm:min-w-0 w-full min-h-[297mm] sm:min-h-[287mm] mx-auto print:min-w-0 print:p-0 print:border-none print:shadow-none print:rounded-none ${
+        layout.isCompactChrome ? "p-2.5 sm:p-3.5" : "p-4 sm:p-5"
+      }`}
+    >
+      <div
+        className="flex flex-col"
+        style={{ gap: `${layout.sectionGapMm}mm` }}
+      >
+        <SupervisorPrintHeader
+          reportTitle={reportTitle}
+          subtitleParts={subtitleParts}
+          metadataItems={metadataItems}
+          pageNumber={pageNumber}
+          totalPages={totalPages}
+          isFirstPage={isFirstPage}
+          compact={layout.isCompactChrome}
+        />
+
+        {isFirstPage && kpiItems && kpiItems.length > 0 && (
+          <PDFKPIStrip
+            variant="light"
+            density={layout.isCompactChrome ? "ultra" : "thin"}
+            items={kpiItems}
+          />
+        )}
+
+        {children}
+      </div>
+
+      {isLastPage && (
+        <div className={layout.isCompactChrome ? "pt-1" : "pt-2"}>
+          <PDFSignatureBlock
+            columns={signatureColumns}
+            compact={layout.isCompactChrome}
+          />
+        </div>
+      )}
+    </div>
+  );
+});
+PrintReportPageFrame.displayName = "PrintReportPageFrame";
 
 export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
   logs,
@@ -154,62 +500,79 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
     ((logs[0]?.client as Record<string, unknown> | undefined)?.city as string) ||
     "";
 
-  const subtitleParts: string[] = [];
-  if (viewMode === "client") {
-    subtitleParts.push(`CLIENT: ${(cleanClientName || "ALL CLIENTS").toUpperCase()}`);
-    if (clientMachineObj) {
-      const cMachName =
-        (clientMachineObj.machine_name as string) ||
-        (clientMachineObj.model as string) ||
-        selectedClientMachineId ||
+  const subtitleParts = useMemo(() => {
+    const parts: string[] = [];
+    if (viewMode === "client") {
+      parts.push(`CLIENT: ${(cleanClientName || "ALL CLIENTS").toUpperCase()}`);
+      if (clientMachineObj) {
+        const cMachName =
+          (clientMachineObj.machine_name as string) ||
+          (clientMachineObj.model as string) ||
+          selectedClientMachineId ||
+          "";
+        parts.push(`MACHINE: ${cMachName.toUpperCase()}`);
+      }
+      parts.push(
+        `LOCATION: ${(
+          (selectedSite && selectedSite !== "all"
+            ? selectedSite
+            : resolvedClientLocation) || "ALL SITES"
+        ).toUpperCase()}`
+      );
+    } else if (viewMode === "machine") {
+      const mMfr =
+        (selectedMachineObj?.manufacturer as string) ||
+        ((logs[0]?.machine as Record<string, unknown> | undefined)?.manufacturer as string) ||
         "";
-      subtitleParts.push(`MACHINE: ${cMachName.toUpperCase()}`);
+      const mModel =
+        (selectedMachineObj?.model as string) ||
+        ((logs[0]?.machine as Record<string, unknown> | undefined)?.model as string) ||
+        "MACHINE";
+      const mSerial =
+        (selectedMachineObj?.serial_number as string) ||
+        (selectedMachineObj?.machine_code as string) ||
+        "N/A";
+      const machDisplay =
+        selectedEntityId !== "all"
+          ? `${mMfr ? `${mMfr} ` : ""}${mModel}`
+          : "ALL FLEET MACHINES";
+      parts.push(`EQUIPMENT: ${machDisplay.toUpperCase()}`);
+      if (selectedEntityId !== "all") {
+        parts.push(`SERIAL NO.: ${mSerial.toUpperCase()}`);
+      }
+      parts.push(
+        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
+      );
+    } else if (isOperatorView) {
+      const opDisplay = selectedEntityId !== "all" ? operatorName : "ALL OPERATORS";
+      parts.push(`OPERATOR: ${opDisplay.toUpperCase()}`);
+      if (selectedEntityId !== "all" && operatorPhone) {
+        parts.push(`CONTACT: ${operatorPhone}`);
+      }
+      parts.push(
+        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
+      );
+    } else {
+      parts.push("SCOPE: ALL FLEET OPERATIONS");
+      parts.push(
+        `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
+      );
     }
-    subtitleParts.push(
-      `LOCATION: ${(
-        (selectedSite && selectedSite !== "all" ? selectedSite : resolvedClientLocation) ||
-        "ALL SITES"
-      ).toUpperCase()}`
-    );
-  } else if (viewMode === "machine") {
-    const mMfr =
-      (selectedMachineObj?.manufacturer as string) ||
-      ((logs[0]?.machine as Record<string, unknown> | undefined)?.manufacturer as string) ||
-      "";
-    const mModel =
-      (selectedMachineObj?.model as string) ||
-      ((logs[0]?.machine as Record<string, unknown> | undefined)?.model as string) ||
-      "MACHINE";
-    const mSerial =
-      (selectedMachineObj?.serial_number as string) ||
-      (selectedMachineObj?.machine_code as string) ||
-      "N/A";
-    const machDisplay =
-      selectedEntityId !== "all"
-        ? `${mMfr ? `${mMfr} ` : ""}${mModel}`
-        : "ALL FLEET MACHINES";
-    subtitleParts.push(`EQUIPMENT: ${machDisplay.toUpperCase()}`);
-    if (selectedEntityId !== "all") {
-      subtitleParts.push(`SERIAL NO.: ${mSerial.toUpperCase()}`);
-    }
-    subtitleParts.push(
-      `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
-    );
-  } else if (isOperatorView) {
-    const opDisplay = selectedEntityId !== "all" ? operatorName : "ALL OPERATORS";
-    subtitleParts.push(`OPERATOR: ${opDisplay.toUpperCase()}`);
-    if (selectedEntityId !== "all" && operatorPhone) {
-      subtitleParts.push(`CONTACT: ${operatorPhone}`);
-    }
-    subtitleParts.push(
-      `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
-    );
-  } else {
-    subtitleParts.push("SCOPE: ALL FLEET OPERATIONS");
-    subtitleParts.push(
-      `LOCATION: ${(resolvedClientLocation || "ALL SITES").toUpperCase()}`
-    );
-  }
+    return parts;
+  }, [
+    viewMode,
+    cleanClientName,
+    clientMachineObj,
+    selectedClientMachineId,
+    selectedSite,
+    resolvedClientLocation,
+    selectedMachineObj,
+    logs,
+    selectedEntityId,
+    isOperatorView,
+    operatorName,
+    operatorPhone,
+  ]);
 
   const monthOption = MONTH_NAMES.find((m) => m.value === selectedMonth);
   const periodLabel =
@@ -217,89 +580,93 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
       ? `${formatDate(customStartDate)} - ${formatDate(customEndDate)}`
       : monthOption?.label || selectedMonth;
 
-  const { displayDateTime } = formatExportDateTimeSlug();
+  const { displayDateTime } = useMemo(() => formatExportDateTimeSlug(), []);
 
-  const filterSummaryText = useMemo(
-    () =>
-      formatOperationsExportFilterSummaryText({
-        viewMode,
-        entityName:
-          viewMode === "client"
-            ? cleanClientName
-            : viewMode === "machine"
-            ? ((selectedMachineObj?.machine_name as string) ||
-                (selectedMachineObj?.model as string) ||
-                selectedEntityName)
-            : viewMode === "operator"
-            ? operatorName
-            : "All Operations Fleet",
-        clientName: cleanClientName,
-        site: selectedSite,
-        machineName:
-          clientMachineObj
-            ? ((clientMachineObj.machine_id as string) ||
-                (clientMachineObj.machine_code as string) ||
-                (clientMachineObj.model as string))
-            : undefined,
-        month: selectedMonth,
-        monthLabel: monthOption?.label,
-        customStartDate,
-        customEndDate,
-        condition,
-        search,
-        sort,
-      }),
-    [
-      viewMode,
-      cleanClientName,
-      selectedMachineObj,
-      selectedEntityName,
-      operatorName,
-      selectedSite,
-      clientMachineObj,
-      selectedMonth,
-      monthOption?.label,
-      customStartDate,
-      customEndDate,
-      condition,
-      search,
-      sort,
-    ]
-  );
+  const metadataItems = useMemo(() => {
+    const items: { label: string; value: string }[] = [];
+    const activeLocation =
+      viewMode === "client" && selectedSite && selectedSite !== "all"
+        ? selectedSite
+        : resolvedClientLocation;
 
-  const metadataItems: { label: string; value: string }[] = [];
-  if (isOperatorView) {
-    metadataItems.push({ label: "Operator", value: operatorName });
-    if (operatorPhone) metadataItems.push({ label: "Number", value: operatorPhone });
-    if (user.id !== selectedEntityId && user.role !== "operator") {
-      metadataItems.push({ label: "Supervisor", value: supervisorName });
-      if (supervisorPhone) {
-        metadataItems.push({ label: "Supervisor Number", value: supervisorPhone });
+    if (isOperatorView) {
+      items.push({
+        label: "Operator",
+        value: selectedEntityId !== "all" ? operatorName : "All Operators",
+      });
+      if (selectedEntityId !== "all" && operatorPhone) {
+        items.push({ label: "Number", value: operatorPhone });
       }
+      if (user.id !== selectedEntityId && user.role !== "operator") {
+        items.push({ label: "Supervisor", value: supervisorName });
+        if (supervisorPhone) {
+          items.push({ label: "Supervisor Number", value: supervisorPhone });
+        }
+      }
+    } else if (viewMode === "client") {
+      items.push({ label: "Client", value: cleanClientName || "All Clients" });
+      if (clientMachineObj) {
+        const cMachName =
+          (clientMachineObj.machine_name as string) ||
+          (clientMachineObj.model as string) ||
+          selectedClientMachineId ||
+          "";
+        if (cMachName) items.push({ label: "Machine", value: cMachName });
+      }
+      items.push({ label: "Supervisor", value: supervisorName });
+      if (supervisorPhone) items.push({ label: "Number", value: supervisorPhone });
+    } else if (viewMode === "machine") {
+      if (selectedEntityId !== "all") {
+        items.push({
+          label: "Manufacturer",
+          value: (selectedMachineObj?.manufacturer as string) || "N/A",
+        });
+        items.push({
+          label: "Model",
+          value: (selectedMachineObj?.model as string) || "N/A",
+        });
+        items.push({
+          label: "Serial No.",
+          value: (selectedMachineObj?.serial_number as string) || "N/A",
+        });
+      } else {
+        items.push({ label: "Scope", value: "All Fleet Machines" });
+      }
+    } else {
+      items.push({ label: "Scope", value: "All Fleet Operations" });
+      items.push({ label: "Supervisor", value: supervisorName });
+      if (supervisorPhone) items.push({ label: "Number", value: supervisorPhone });
     }
-  } else if (viewMode !== "machine") {
-    metadataItems.push({ label: "Supervisor", value: supervisorName });
-    if (supervisorPhone) metadataItems.push({ label: "Number", value: supervisorPhone });
-  } else if (selectedEntityId !== "all") {
-    metadataItems.push({
-      label: "Manufacturer",
-      value: (selectedMachineObj?.manufacturer as string) || "N/A",
-    });
-    metadataItems.push({
-      label: "Model",
-      value: (selectedMachineObj?.model as string) || "N/A",
-    });
-    metadataItems.push({
-      label: "Serial No.",
-      value: (selectedMachineObj?.serial_number as string) || "N/A",
-    });
-  }
 
-  metadataItems.push({
-    label: selectedMonth === "custom" ? "Date Range" : "Period",
-    value: periodLabel,
-  });
-  metadataItems.push({ label: "Export Date", value: displayDateTime });
+    if (activeLocation) {
+      items.push({ label: "Location", value: activeLocation });
+    }
+    items.push({
+      label: selectedMonth === "custom" ? "Date Range" : "Period",
+      value: periodLabel,
+    });
+    items.push({ label: "Export Date", value: displayDateTime });
+    return items;
+  }, [
+    isOperatorView,
+    operatorName,
+    operatorPhone,
+    user.id,
+    user.role,
+    selectedEntityId,
+    supervisorName,
+    supervisorPhone,
+    viewMode,
+    cleanClientName,
+    clientMachineObj,
+    selectedClientMachineId,
+    selectedSite,
+    resolvedClientLocation,
+    selectedMachineObj,
+    selectedMonth,
+    periodLabel,
+    displayDateTime,
+  ]);
 
   const clientLocationText =
     selectedSite && selectedSite !== "all"
@@ -308,32 +675,92 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
       ? `Site: ${resolvedClientLocation}`
       : "All Operational Sites";
 
-  const signatureColumns = [
-    {
-      heading: "Prepared By",
-      name: isOperatorView ? operatorName : supervisorName,
-      role: isOperatorView ? "(Machine Operator)" : "(Operations Supervisor)",
-    },
-    {
-      heading: "Client Details & Sign-off",
-      name: cleanClientName || "Client Representative",
-      role: clientLocationText,
-      nameUppercase: true,
-    },
-    {
-      heading: "Verified & Approved By",
-      name: "REACH INTERNATIONAL",
-      role: "(Operations / Service Manager)",
-      nameUppercase: true,
-    },
-  ];
+  const signatureColumns: PDFSignatureColumn[] = useMemo(
+    () => [
+      {
+        heading: "Prepared By",
+        name: isOperatorView ? operatorName : supervisorName,
+        role: isOperatorView ? "(Machine Operator)" : "(Operations Supervisor)",
+      },
+      {
+        heading: "Client Details & Sign-off",
+        name: cleanClientName || "Client Representative",
+        role: clientLocationText,
+        nameUppercase: true,
+      },
+      {
+        heading: "Verified & Approved By",
+        name: "REACH INTERNATIONAL",
+        role: "(Operations / Service Manager)",
+        nameUppercase: true,
+      },
+    ],
+    [isOperatorView, operatorName, supervisorName, cleanClientName, clientLocationText]
+  );
 
-  const computedTotalWorkingHours =
-    totalWorkingHours > 0
-      ? totalWorkingHours
-      : logs.reduce((acc, l) => acc + calculateShiftWorkingHours(l), 0);
+  const computedTotalWorkingHours = useMemo(
+    () =>
+      totalWorkingHours > 0
+        ? totalWorkingHours
+        : logs.reduce((acc, l) => acc + calculateShiftWorkingHours(l), 0),
+    [totalWorkingHours, logs]
+  );
 
-  if (viewMode === "client") {
+  const clientKpiItems: PDFKPIItem[] = useMemo(
+    () => [
+      {
+        label: "Total Shifts",
+        value: `${logs.length} ${logs.length === 1 ? "Shift" : "Shifts"}`,
+      },
+      {
+        label: "Operating Hours",
+        value: `${Math.round(totalRunningHours * 10) / 10} hrs`,
+        valueColor: "text-sky-700",
+      },
+      {
+        label: "Total Work Hours",
+        value: `${Math.round(computedTotalWorkingHours * 10) / 10} hrs`,
+        valueColor: "text-emerald-700",
+      },
+      {
+        label: "Breakdown Incidents",
+        value: `${totalBreakdowns} Events`,
+        valueColor: "text-rose-700",
+      },
+    ],
+    [logs.length, totalRunningHours, computedTotalWorkingHours, totalBreakdowns]
+  );
+
+  const standardKpiItems: PDFKPIItem[] = useMemo(
+    () => [
+      { label: "Total Logs", value: `${logs.length} Logs` },
+      {
+        label: "Operating Hours",
+        value: `${Math.round(totalRunningHours * 10) / 10} hrs`,
+        valueColor: "text-sky-700",
+      },
+      {
+        label: "Total Work Hours",
+        value: `${Math.round(computedTotalWorkingHours * 10) / 10} hrs`,
+        valueColor: "text-emerald-700",
+      },
+      {
+        label: "Overtime Hours",
+        value: `${Math.round(totalOtHours * 10) / 10} hrs`,
+        valueColor: "text-amber-700",
+      },
+      {
+        label: "Breakdown Incidents",
+        value: `${totalBreakdowns} Events`,
+        valueColor: "text-rose-700",
+      },
+    ],
+    [logs.length, totalRunningHours, computedTotalWorkingHours, totalOtHours, totalBreakdowns]
+  );
+
+  const clientPages = useMemo(() => {
+    if (viewMode !== "client") return [];
+
     const logsByMachineId = new Map<string, MachineHourLog[]>();
     for (const log of logs) {
       const mId =
@@ -389,41 +816,90 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
       })
       .filter((g) => g.dailyGroups.length > 0);
 
-    if (machineWiseGroups.length === 0) {
+    const totalsByMachineId = new Map<string, number>();
+    for (const mg of machineWiseGroups) {
+      totalsByMachineId.set(mg.machineId, mg.dailyGroups.length);
+    }
+
+    return paginateClientMachineGroups(machineWiseGroups).map((page) => ({
+      ...page,
+      machineTotalDays:
+        totalsByMachineId.get(page.machineId) ?? page.dailyGroups.length,
+    }));
+  }, [viewMode, logs, machines, selectedClientMachineId]);
+
+  const standardPages = useMemo(() => {
+    if (viewMode === "client") {
+      return {
+        groupedLogs: [] as PrintableDailyGroup[],
+        sumDayRT: 0,
+        sumWorkingHours: 0,
+        sumBreakdownHours: 0,
+        pages: [],
+      };
+    }
+
+    const groupedLogs = groupLogsByDate(
+      logs,
+      viewMode
+    ) as unknown as PrintableDailyGroup[];
+
+    return {
+      groupedLogs,
+      sumDayRT: groupedLogs.reduce((acc, g) => acc + g.totalRunningHours, 0),
+      sumWorkingHours: groupedLogs.reduce(
+        (acc, g) => acc + g.totalWorkingHours,
+        0
+      ),
+      sumBreakdownHours: groupedLogs.reduce(
+        (acc, g) => acc + g.totalBreakdownHours,
+        0
+      ),
+      pages: paginateSupervisorLogGroups(groupedLogs),
+    };
+  }, [viewMode, logs]);
+
+  if (viewMode === "client") {
+    if (clientPages.length === 0) {
+      const emptyLayout = calculateA4PrintLayout({
+        rowCount: 1,
+        isFirstPage: true,
+        isLastPage: true,
+        hasKpiStrip: false,
+        hasMachineBanner: false,
+        hasTfoot: false,
+      });
+
       return (
-        <div
-          className="print-document-container w-full"
-          data-page-total={1}
-        >
-          <div
-            data-page-idx={0}
-            className="print-page bg-white text-black p-4 sm:p-5 rounded-lg border border-neutral-300 shadow-md flex flex-col justify-between text-xs font-sans max-w-[210mm] w-full min-h-[297mm] sm:min-h-[287mm] mx-auto print:p-0 print:border-none print:shadow-none print:rounded-none"
+        <div className="print-document-container w-full" data-page-total={1}>
+          <PrintReportPageFrame
+            pageIndex={0}
+            reportTitle={reportTitle}
+            subtitleParts={subtitleParts}
+            metadataItems={metadataItems}
+            pageNumber={1}
+            totalPages={1}
+            isFirstPage
+            isLastPage
+            signatureColumns={signatureColumns}
+            layout={emptyLayout}
           >
-            <div className="flex flex-col gap-y-2">
-              <SupervisorPrintHeader
-                reportTitle={reportTitle}
-                subtitleParts={subtitleParts}
-                metadataItems={metadataItems}
-                filterSummaryText={filterSummaryText}
-                pageNumber={1}
-                totalPages={1}
-                isFirstPage
-              />
-              <PDFTableWrapper>
-                <div className="p-4 text-center text-neutral-500 font-medium text-xs">
-                  No machine running hour logs found for the active filter selection.
-                </div>
-              </PDFTableWrapper>
-            </div>
-            <div className="pt-2">
-              <PDFSignatureBlock columns={signatureColumns} />
-            </div>
-          </div>
+            <PrintLogDataTable
+              rows={[]}
+              viewMode="client"
+              pageIndex={0}
+              rowKeyPrefix="empty"
+              layout={emptyLayout}
+              showTotals={false}
+              totalDaysCount={0}
+              sumDayRT={0}
+              sumWorkingHours={0}
+              sumBreakdownHours={0}
+            />
+          </PrintReportPageFrame>
         </div>
       );
     }
-
-    const clientPages = paginateClientMachineGroups(machineWiseGroups);
 
     return (
       <div
@@ -432,551 +908,102 @@ export const SupervisorPrintTable = React.memo(function SupervisorPrintTable({
         data-page-total={clientPages.length}
       >
         {clientPages.map((page) => {
-          const { rowHeightMm } = calculateA4RowHeight({
+          const showTotals = page.isLastChunkOfMachine && page.dailyGroups.length > 0;
+          const layout = calculateA4PrintLayout({
             rowCount: page.dailyGroups.length,
             isFirstPage: page.isFirstPage,
             isLastPage: page.isLastPage,
             hasKpiStrip: page.isFirstPage,
             hasMachineBanner: true,
-            hasTfoot: false,
+            hasTfoot: showTotals,
           });
 
           return (
-            <div
+            <PrintReportPageFrame
               key={`${page.machineId}-p${page.pageIndex}`}
-              data-machine-idx={page.pageIndex}
-              data-page-idx={page.pageIndex}
-              className="print-page bg-white text-black p-4 sm:p-5 rounded-lg border border-neutral-300 shadow-md flex flex-col justify-between text-xs font-sans max-w-[210mm] w-full min-h-[297mm] sm:min-h-[287mm] mx-auto print:p-0 print:border-none print:shadow-none print:rounded-none"
+              pageIndex={page.pageIndex}
+              dataMachineIdx={page.pageIndex}
+              reportTitle={reportTitle}
+              subtitleParts={subtitleParts}
+              metadataItems={metadataItems}
+              pageNumber={page.pageNumber}
+              totalPages={page.totalPages}
+              isFirstPage={page.isFirstPage}
+              isLastPage={page.isLastPage}
+              kpiItems={page.isFirstPage ? clientKpiItems : undefined}
+              signatureColumns={signatureColumns}
+              layout={layout}
             >
-              <div className="flex flex-col gap-y-2">
-                <SupervisorPrintHeader
-                  reportTitle={reportTitle}
-                  subtitleParts={subtitleParts}
-                  metadataItems={metadataItems}
-                  filterSummaryText={filterSummaryText}
-                  pageNumber={page.pageNumber}
-                  totalPages={page.totalPages}
-                  isFirstPage={page.isFirstPage}
-                />
-
-                {page.isFirstPage && (
-                  <PDFKPIStrip
-                    variant="light"
-                    density="thin"
-                    items={[
-                      {
-                        label: "Total Shifts",
-                        value: `${logs.length} ${logs.length === 1 ? "Shift" : "Shifts"}`,
-                      },
-                      {
-                        label: "Operating Hours",
-                        value: `${Math.round(totalRunningHours * 10) / 10} hrs`,
-                        valueColor: "text-sky-700",
-                      },
-                      {
-                        label: "Total Work Hours",
-                        value: `${Math.round(computedTotalWorkingHours * 10) / 10} hrs`,
-                        valueColor: "text-emerald-700",
-                      },
-                      {
-                        label: "Breakdown Incidents",
-                        value: `${totalBreakdowns} Events`,
-                        valueColor: "text-rose-700",
-                      },
-                    ]}
-                  />
-                )}
-
-                <div className="w-full border border-neutral-900 rounded overflow-hidden">
-                  <div
-                    data-machine-banner="true"
-                    className="p-1.5 sm:p-2 bg-neutral-100 border-b border-neutral-900 flex items-center justify-between text-[10px] sm:text-[10.5px] font-bold select-none"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-black text-[10.5px] sm:text-[11px] tracking-wide">
-                        EQUIPMENT:{" "}
-                        {String(page.machineObj.model || "Machine").toUpperCase()}
-                      </span>
-                      {(page.machineObj.serial_number ||
-                        page.machineObj.machine_code) && (
-                        <span className="font-mono font-bold text-neutral-800 text-[10px]">
-                          (SN:{" "}
-                          {String(
-                            page.machineObj.serial_number ||
-                              page.machineObj.machine_code
-                          )}
-                          )
-                        </span>
-                      )}
-                      {(page.machineObj.machine_id ||
-                        page.machineObj.machine_code) && (
-                        <span className="font-mono font-black px-1.5 py-0.5 bg-white border border-neutral-800 rounded text-[8.5px] text-neutral-900 shadow-2xs">
-                          {String(
-                            page.machineObj.machine_id ||
-                              page.machineObj.machine_code
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3.5 font-mono text-[9.5px] sm:text-[10px]">
-                      <span>
-                        Days:{" "}
-                        <strong className="font-black text-neutral-900">
-                          {page.dailyGroups.length}
-                        </strong>
-                      </span>
-                      <span>
-                        M/C RT:{" "}
-                        <strong className="font-black text-sky-800">
-                          {formatHoursWithUnit(page.sumDayRT)}
-                        </strong>
-                      </span>
-                      <span>
-                        WH:{" "}
-                        <strong className="font-black text-neutral-900">
-                          {formatHoursWithUnit(page.sumWorkingHours)}
-                        </strong>
-                      </span>
-                      {page.sumBreakdownHours > 0 && (
-                        <span className="text-rose-700">
-                          B/D:{" "}
-                          <strong className="font-black text-rose-700">
-                            {formatHoursWithUnit(page.sumBreakdownHours)}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <PDFTableWrapper className="border-0">
-                    <table className="w-full text-center border-collapse print-table table-fixed min-w-[700px] sm:min-w-0 mx-auto">
-                      <thead>
-                        <tr className="bg-neutral-100 text-black font-black text-[8.5px] uppercase tracking-wider border-b-2 border-neutral-900">
-                          <th className="py-1 px-1 border border-neutral-900 w-[12%] font-mono text-center align-middle">
-                            Date
-                          </th>
-                          <th className="py-1 px-0.5 border border-neutral-900 w-[8%] font-mono text-center align-middle">
-                            Shift
-                          </th>
-                          <th className="py-1 px-1 border border-neutral-900 w-[51%] text-center align-middle">
-                            OPERATOR NAME
-                          </th>
-                          <th className="py-1 px-0.5 border border-neutral-900 w-[9%] font-mono text-center align-middle">
-                            M/C RT
-                          </th>
-                          <th className="py-1 px-0.5 border border-neutral-900 w-[9%] font-mono text-center align-middle">
-                            WH
-                          </th>
-                          <th className="py-1 px-0.5 border border-neutral-900 w-[11%] font-mono text-center align-middle">
-                            B/D
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {page.dailyGroups.map((group) => (
-                          <tr
-                            key={`${page.machineId}-${group.date}-${group.shiftsDisplay}`}
-                            className="bg-white border-b border-neutral-300 text-[8.5px]"
-                            style={{
-                              height: `${rowHeightMm}mm`,
-                              minHeight: `${rowHeightMm}mm`,
-                            }}
-                          >
-                            <td
-                              className="px-1 border border-neutral-300 font-mono font-bold text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.formattedDate}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.shiftsDisplay}
-                            </td>
-                            <td
-                              className="px-1 border border-neutral-300 text-center align-middle font-medium leading-tight whitespace-normal break-words"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.operatorsDisplay || "Unassigned"}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {formatHoursWithUnit(group.totalRunningHours)}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-neutral-900 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {formatHoursWithUnit(group.totalWorkingHours)}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-center align-middle leading-tight whitespace-normal"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              <BreakdownCellContent
-                                totalBreakdownHours={group.totalBreakdownHours}
-                                totalMaintenanceMinutes={
-                                  group.totalMaintenanceMinutes
-                                }
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </PDFTableWrapper>
-                </div>
-              </div>
-
-              {page.isLastPage && (
-                <div className="pt-2">
-                  <PDFSignatureBlock columns={signatureColumns} />
-                </div>
-              )}
-            </div>
+              <PrintLogDataTable
+                rows={page.dailyGroups}
+                viewMode="client"
+                pageIndex={page.pageIndex}
+                rowKeyPrefix={page.machineId}
+                layout={layout}
+                showTotals={showTotals}
+                totalDaysCount={page.machineTotalDays}
+                sumDayRT={page.sumDayRT}
+                sumWorkingHours={page.sumWorkingHours}
+                sumBreakdownHours={page.sumBreakdownHours}
+                machineBanner={{
+                  machineObj: page.machineObj,
+                  rowCount: page.machineTotalDays,
+                  sumDayRT: page.sumDayRT,
+                  sumWorkingHours: page.sumWorkingHours,
+                  sumBreakdownHours: page.sumBreakdownHours,
+                }}
+              />
+            </PrintReportPageFrame>
           );
         })}
       </div>
     );
   }
 
-  // Non-client views ("machine" | "operator" | "all")
-  const groupedLogs = groupLogsByDate(
-    logs,
-    viewMode
-  ) as unknown as PrintableDailyGroup[];
-  const sumDayRT = groupedLogs.reduce((acc, g) => acc + g.totalRunningHours, 0);
-  const sumWorkingHours = groupedLogs.reduce(
-    (acc, g) => acc + g.totalWorkingHours,
-    0
-  );
-  const sumBreakdownHours = groupedLogs.reduce(
-    (acc, g) => acc + g.totalBreakdownHours,
-    0
-  );
-
-  const pages = paginateSupervisorLogGroups(groupedLogs);
-
   return (
     <div
       className="print-document-container w-full space-y-6 print:space-y-0"
-      data-page-total={pages.length}
+      data-page-total={standardPages.pages.length}
     >
-      {pages.map((page) => {
-        const { rowHeightMm, footerRowHeightMm } = calculateA4RowHeight({
+      {standardPages.pages.map((page) => {
+        const showTotals = page.isLastPage && standardPages.groupedLogs.length > 0;
+        const layout = calculateA4PrintLayout({
           rowCount: page.rows.length,
           isFirstPage: page.isFirstPage,
           isLastPage: page.isLastPage,
           hasKpiStrip: page.isFirstPage,
           hasMachineBanner: false,
-          hasTfoot: page.isLastPage && groupedLogs.length > 0,
+          hasTfoot: showTotals,
         });
 
         return (
-          <div
+          <PrintReportPageFrame
             key={page.pageIndex}
-            data-page-idx={page.pageIndex}
-            className="print-page bg-white text-black p-4 sm:p-5 rounded-lg border border-neutral-300 shadow-md flex flex-col justify-between text-xs font-sans max-w-[210mm] w-full min-h-[297mm] sm:min-h-[287mm] mx-auto print:p-0 print:border-none print:shadow-none print:rounded-none"
+            pageIndex={page.pageIndex}
+            reportTitle={reportTitle}
+            subtitleParts={subtitleParts}
+            metadataItems={metadataItems}
+            pageNumber={page.pageNumber}
+            totalPages={page.totalPages}
+            isFirstPage={page.isFirstPage}
+            isLastPage={page.isLastPage}
+            kpiItems={page.isFirstPage ? standardKpiItems : undefined}
+            signatureColumns={signatureColumns}
+            layout={layout}
           >
-            <div className="flex flex-col gap-y-2">
-              <SupervisorPrintHeader
-                reportTitle={reportTitle}
-                subtitleParts={subtitleParts}
-                metadataItems={metadataItems}
-                filterSummaryText={filterSummaryText}
-                pageNumber={page.pageNumber}
-                totalPages={page.totalPages}
-                isFirstPage={page.isFirstPage}
-              />
-
-              {page.isFirstPage && (
-                <PDFKPIStrip
-                  variant="light"
-                  items={[
-                    { label: "Total Logs", value: `${logs.length} Logs` },
-                    {
-                      label: "Operating Hours",
-                      value: `${Math.round(totalRunningHours * 10) / 10} hrs`,
-                      valueColor: "text-sky-700",
-                    },
-                    {
-                      label: "Total Work Hours",
-                      value: `${Math.round(computedTotalWorkingHours * 10) / 10} hrs`,
-                      valueColor: "text-emerald-700",
-                    },
-                    {
-                      label: "Overtime Hours",
-                      value: `${Math.round(totalOtHours * 10) / 10} hrs`,
-                      valueColor: "text-amber-700",
-                    },
-                    {
-                      label: "Breakdown Incidents",
-                      value: `${totalBreakdowns} Events`,
-                      valueColor: "text-rose-700",
-                    },
-                  ]}
-                />
-              )}
-
-              <PDFTableWrapper>
-                <table className="w-full text-center border border-neutral-900 border-collapse print-table table-fixed min-w-[700px] sm:min-w-0 mx-auto">
-                  <thead>
-                    <tr className="bg-neutral-100 text-black font-black text-[8.5px] uppercase tracking-wider border-b-2 border-neutral-900">
-                      <th className="py-1 px-1 border border-neutral-900 w-[12%] font-mono text-center align-middle">
-                        Date
-                      </th>
-                      <th className="py-1 px-1 border border-neutral-900 w-[17%] text-center align-middle">
-                        {isOperatorView ? "Machine" : "Client"}
-                      </th>
-                      <th className="py-1 px-0.5 border border-neutral-900 w-[8%] font-mono text-center align-middle">
-                        Shift
-                      </th>
-                      <th className="py-1 px-1 border border-neutral-900 w-[34%] text-center align-middle">
-                        OPERATOR NAME
-                      </th>
-                      <th className="py-1 px-0.5 border border-neutral-900 w-[9%] font-mono text-center align-middle">
-                        M/C RT
-                      </th>
-                      <th className="py-1 px-0.5 border border-neutral-900 w-[9%] font-mono text-center align-middle">
-                        WH
-                      </th>
-                      <th className="py-1 px-0.5 border border-neutral-900 w-[11%] font-mono text-center align-middle">
-                        B/D
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {page.rows.length > 0 ? (
-                      page.rows.map((group) => {
-                        const machineOrClient = isOperatorView
-                          ? group.machineModel
-                            ? `${group.machineModel}${
-                                group.machineSerial
-                                  ? ` (${group.machineSerial})`
-                                  : ""
-                              }`
-                            : group.clientName || "Machine"
-                          : group.clientName || "—";
-
-                        return (
-                          <tr
-                            key={`${page.pageIndex}-${group.date}-${group.shiftsDisplay}`}
-                            className="bg-white border-b border-neutral-300 text-[8.5px]"
-                            style={{
-                              height: `${rowHeightMm}mm`,
-                              minHeight: `${rowHeightMm}mm`,
-                            }}
-                          >
-                            <td
-                              className="px-1 border border-neutral-300 font-mono font-bold text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.formattedDate}
-                            </td>
-                            <td
-                              className="px-1 border border-neutral-300 text-center align-middle font-semibold whitespace-normal break-words leading-tight"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {machineOrClient}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.shiftsDisplay}
-                            </td>
-                            <td
-                              className="px-1 border border-neutral-300 text-center align-middle font-medium leading-tight whitespace-normal break-words"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {group.operatorsDisplay || "Unassigned"}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-sky-800 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {formatHoursWithUnit(group.totalRunningHours)}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-neutral-900 text-center align-middle whitespace-nowrap"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              {formatHoursWithUnit(group.totalWorkingHours)}
-                            </td>
-                            <td
-                              className="px-0.5 border border-neutral-300 font-mono font-bold text-center align-middle leading-tight whitespace-normal"
-                              style={{
-                                height: `${rowHeightMm}mm`,
-                                minHeight: `${rowHeightMm}mm`,
-                                verticalAlign: "middle",
-                              }}
-                            >
-                              <BreakdownCellContent
-                                totalBreakdownHours={group.totalBreakdownHours}
-                                totalMaintenanceMinutes={
-                                  group.totalMaintenanceMinutes
-                                }
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })
-                    ) : (
-                      <tr className="bg-white" style={{ height: "40px" }}>
-                        <td
-                          colSpan={7}
-                          className="p-3 border border-neutral-300 text-center align-middle text-neutral-500 font-medium"
-                        >
-                          No machine running hour logs found for the active filter
-                          selection.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                  {page.isLastPage && groupedLogs.length > 0 && (
-                    <tfoot className="border-t-2 border-neutral-900 bg-neutral-100 font-bold text-[8.5px] select-none">
-                      <tr
-                        style={{
-                          height: `${footerRowHeightMm}mm`,
-                          minHeight: `${footerRowHeightMm}mm`,
-                        }}
-                      >
-                        <td
-                          colSpan={7}
-                          className="px-1 border border-neutral-900 font-black text-center align-middle"
-                          style={{
-                            height: `${footerRowHeightMm}mm`,
-                            minHeight: `${footerRowHeightMm}mm`,
-                            verticalAlign: "middle",
-                          }}
-                        >
-                          Total
-                        </td>
-                      </tr>
-                      <tr
-                        className="border-b-2 border-neutral-900 font-mono font-bold"
-                        style={{
-                          height: `${footerRowHeightMm}mm`,
-                          minHeight: `${footerRowHeightMm}mm`,
-                        }}
-                      >
-                        <td
-                          className="px-1 border border-neutral-900 text-center align-middle"
-                          style={{
-                            height: `${footerRowHeightMm}mm`,
-                            minHeight: `${footerRowHeightMm}mm`,
-                            verticalAlign: "middle",
-                          }}
-                        >
-                          {groupedLogs.length}{" "}
-                          {groupedLogs.length === 1 ? "day" : "days"}
-                        </td>
-                        <td
-                          className="px-1 border border-neutral-900 text-center align-middle"
-                          style={{ height: `${footerRowHeightMm}mm` }}
-                        />
-                        <td
-                          className="px-0.5 border border-neutral-900 text-center align-middle"
-                          style={{ height: `${footerRowHeightMm}mm` }}
-                        />
-                        <td
-                          className="px-1 border border-neutral-900 text-center align-middle"
-                          style={{ height: `${footerRowHeightMm}mm` }}
-                        />
-                        <td
-                          className="px-0.5 border border-neutral-900 text-center align-middle font-bold text-sky-800"
-                          style={{
-                            height: `${footerRowHeightMm}mm`,
-                            minHeight: `${footerRowHeightMm}mm`,
-                            verticalAlign: "middle",
-                          }}
-                        >
-                          {formatHoursWithUnit(sumDayRT)}
-                        </td>
-                        <td
-                          className="px-0.5 border border-neutral-900 text-center align-middle font-bold text-neutral-900"
-                          style={{
-                            height: `${footerRowHeightMm}mm`,
-                            minHeight: `${footerRowHeightMm}mm`,
-                            verticalAlign: "middle",
-                          }}
-                        >
-                          {formatHoursWithUnit(sumWorkingHours)}
-                        </td>
-                        <td
-                          className="px-0.5 border border-neutral-900 text-center align-middle font-bold"
-                          style={{
-                            height: `${footerRowHeightMm}mm`,
-                            minHeight: `${footerRowHeightMm}mm`,
-                            verticalAlign: "middle",
-                          }}
-                        >
-                          {formatHoursWithUnit(sumBreakdownHours)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </PDFTableWrapper>
-            </div>
-
-            {page.isLastPage && (
-              <div className="pt-2">
-                <PDFSignatureBlock columns={signatureColumns} />
-              </div>
-            )}
-          </div>
+            <PrintLogDataTable
+              rows={page.rows}
+              viewMode={viewMode}
+              pageIndex={page.pageIndex}
+              rowKeyPrefix={viewMode}
+              layout={layout}
+              showTotals={showTotals}
+              totalDaysCount={standardPages.groupedLogs.length}
+              sumDayRT={standardPages.sumDayRT}
+              sumWorkingHours={standardPages.sumWorkingHours}
+              sumBreakdownHours={standardPages.sumBreakdownHours}
+            />
+          </PrintReportPageFrame>
         );
       })}
     </div>

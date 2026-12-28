@@ -143,6 +143,7 @@ export function OperatorMachineInfo({
             }
           }}
           label={null}
+          isLoading={isLoading}
           placeholder={isLoading ? "Loading site machinery..." : "Select machine..."}
           disabled={isLoading || isLocked || machineOptions.length === 0}
           required

@@ -92,6 +92,13 @@ export const MonitorTable = React.memo(function MonitorTable({
               return (
                 <tr
                   key={getRowKey(row, idx)}
+                  onMouseEnter={() => {
+                    if (isUnassigned) {
+                      void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                        m.prefetchAssignDrawer()
+                      );
+                    }
+                  }}
                   onClick={() => {
                     if (isUnassigned) onInitiateAssign(row);
                   }}
@@ -153,6 +160,16 @@ export const MonitorTable = React.memo(function MonitorTable({
                   <td className="px-3 py-2">
                     <button
                       type="button"
+                      onMouseEnter={() => {
+                        void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                          m.prefetchAssignDrawer()
+                        );
+                      }}
+                      onFocus={() => {
+                        void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+                          m.prefetchAssignDrawer()
+                        );
+                      }}
                       onClick={(e) => {
                         e.stopPropagation();
                         onInitiateAssign(row);

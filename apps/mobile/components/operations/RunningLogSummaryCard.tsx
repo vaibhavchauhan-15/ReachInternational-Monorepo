@@ -410,17 +410,59 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
 
         <Animated.View style={[styles.collapsibleWrapper, collapsibleAnimatedStyle]}>
           <View style={[styles.expandedContent, { borderTopColor: theme.colors.hairlineSoft }]}>
-            {/* Manufacturer Tag if Available */}
-            {Boolean(machine.manufacturer) && (
-              <View style={styles.metaRow}>
-                <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
-                  Manufacturer:{' '}
-                  <Text variant="caption" weight="bold" style={{ color: theme.colors.ink }}>
-                    {machine.manufacturer}
-                  </Text>
+            {/* Machine specs grid: 2-col mobile (Serial No full-width), 3-col tablet/desktop */}
+            <View style={styles.kpiGrid}>
+              <View
+                style={[
+                  styles.kpiCard,
+                  isTabletOrDesktop ? styles.specCardThird : styles.kpiCardHalf,
+                  {
+                    backgroundColor: theme.colors.hairlineSoft,
+                  },
+                ]}
+              >
+                <Text variant="micro" weight="bold" style={[styles.kpiLabelText, { color: theme.colors.mute }]}>
+                  MANUFACTURER
+                </Text>
+                <Text variant="label" weight="bold" style={{ color: theme.colors.ink }}>
+                  {machine.manufacturer || '—'}
                 </Text>
               </View>
-            )}
+
+              <View
+                style={[
+                  styles.kpiCard,
+                  isTabletOrDesktop ? styles.specCardThird : styles.kpiCardHalf,
+                  {
+                    backgroundColor: theme.colors.hairlineSoft,
+                  },
+                ]}
+              >
+                <Text variant="micro" weight="bold" style={[styles.kpiLabelText, { color: theme.colors.mute }]}>
+                  MODEL
+                </Text>
+                <Text variant="label" weight="bold" style={{ color: theme.colors.ink }}>
+                  {machine.model || '—'}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.kpiCard,
+                  isTabletOrDesktop ? styles.specCardThird : styles.specCardFull,
+                  {
+                    backgroundColor: theme.colors.hairlineSoft,
+                  },
+                ]}
+              >
+                <Text variant="micro" weight="bold" style={[styles.kpiLabelText, { color: theme.colors.mute }]}>
+                  SERIAL NO
+                </Text>
+                <Text variant="mono" weight="bold" style={{ color: theme.colors.ink }}>
+                  {machine.serial_number || '—'}
+                </Text>
+              </View>
+            </View>
 
             {/* Standardized 4-Metric Mini KPI Grid */}
             <View style={styles.kpiGrid}>
@@ -436,7 +478,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 <View style={styles.kpiLabelRow}>
                   <Clock size={13} color={theme.colors.link} />
                   <Text variant="micro" weight="bold" style={[styles.kpiLabelText, { color: theme.colors.mute }]}>
-                    RUN HOURS
+                    TOTAL RUNNING HOURS
                   </Text>
                 </View>
                 <Text variant="title" weight="bold" style={[{ color: theme.colors.link }, styles.tabularValue]}>
@@ -482,7 +524,7 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                 <View style={styles.kpiLabelRow}>
                   <AlertTriangle size={13} color={totalBreakdowns > 0 ? (isDark ? '#f87171' : '#ee0000') : theme.colors.mute} />
                   <Text variant="micro" weight="bold" style={[styles.kpiLabelText, { color: theme.colors.mute }]}>
-                    BREAKDOWNS
+                    BREAKDOWN EVENTS
                   </Text>
                 </View>
                 <Text
@@ -495,7 +537,10 @@ export const RunningLogSummaryCard = React.memo<RunningLogSummaryCardProps>(func
                     styles.tabularValue,
                   ]}
                 >
-                  {totalBreakdowns}
+                  {totalBreakdowns}{' '}
+                  <Text variant="caption" weight="medium" style={{ color: theme.colors.mute }}>
+                    {totalBreakdowns === 1 ? 'Event' : 'Events'}
+                  </Text>
                 </Text>
               </View>
 
@@ -799,6 +844,13 @@ const styles = StyleSheet.create({
   },
   kpiCardHalf: {
     width: '48.5%',
+  },
+  specCardFull: {
+    width: '100%',
+  },
+  specCardThird: {
+    flex: 1,
+    minWidth: 140,
   },
   kpiCardQuarter: {
     flex: 1,

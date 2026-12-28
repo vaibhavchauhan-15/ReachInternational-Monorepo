@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidateTag } from "next/cache";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   MACHINE_CAPABILITIES,
@@ -8,13 +6,10 @@ import {
   requireMachineCapability,
   requireMachineRecordAccess,
 } from "@/lib/machines/authorization";
-import { logAudit } from "@/lib/audit";
-import { TAGS } from "@/lib/cache";
 import {
   getActiveOperatorCandidatesForUser,
   getActiveOperatorMachineAssignments,
 } from "@/lib/data/machines/machine-filters";
-import { DEFAULT_CLIENT_SHIFTS } from "@/components/operations/entry/ShiftInputs";
 import {
   formatTo12Hour,
   getAssignmentDateWindow,
@@ -79,7 +74,9 @@ export async function GET(
 
     // Read access to the roster requires the operator-assignment capability and
     // record scope (supervisor: supervised; operator: assigned; manager tier: all).
-    const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR);
+    const { user } = await requireMachineCapability(MACHINE_CAPABILITIES.ASSIGN_OPERATOR, {
+      readOnly: true,
+    });
 
     const supabase = createSupabaseAdminClient();
 
@@ -168,15 +165,28 @@ export async function GET(
       }
     }
 
-    // ⚡ Single-roundtrip RPC fast-path for Phase 3 ("candidates" - triggered strictly on "+ Assign Operator")
+    // ⚡ Single-roundtrip RPC fast-path for Phase 4 ("candidates" - triggered strictly on Operator dropdown open)
     if (isCandidatesOnly) {
+      const candSearch = req.nextUrl.searchParams.get("q")?.trim() || null;
+      const rawCandLimit = Number(req.nextUrl.searchParams.get("limit"));
+      const candLimit =
+        Number.isFinite(rawCandLimit) && rawCandLimit > 0
+          ? Math.min(500, Math.floor(rawCandLimit))
+          : null;
+      const rawCandOffset = Number(req.nextUrl.searchParams.get("offset"));
+      const candOffset =
+        Number.isFinite(rawCandOffset) && rawCandOffset >= 0 ? Math.floor(rawCandOffset) : 0;
+
       const { data: rpcCand, error: rpcCandErr } = await supabase.rpc(
         "get_machine_assign_candidates",
         {
           p_actor_id: user.id,
-          p_machine_id: id,
+          p_machine_id: isValidUuid(id) ? id : null,
           p_assignment_date: assignmentDate,
           p_skip_operators: skipOperators,
+          p_search: candSearch,
+          p_limit: candLimit,
+          p_offset: candOffset,
         }
       );
 
@@ -201,6 +211,12 @@ export async function GET(
             window: getAssignmentDateWindow(),
             ...(rpcCand.operators !== null && rpcCand.operators !== undefined
               ? { operators: rpcCand.operators }
+              : {}),
+            ...(typeof rpcCand.total_count === "number"
+              ? { totalCount: rpcCand.total_count }
+              : {}),
+            ...(typeof rpcCand.has_more === "boolean"
+              ? { hasMore: rpcCand.has_more }
               : {}),
             other_assignments: Array.isArray(rpcCand.other_assignments) ? rpcCand.other_assignments : [],
             client_assignments: Array.isArray(rpcCand.client_assignments) ? rpcCand.client_assignments : [],
@@ -689,19 +705,8 @@ export async function POST(
       );
     }
 
-    // Revalidate additional route cache tags
-    try {
-      revalidateTag(TAGS.machines, { expire: 0 });
-      revalidateTag(TAGS.machinesList, { expire: 0 });
-      revalidateTag(TAGS.machinesKpis, { expire: 0 });
-      revalidateTag(TAGS.machinesMeta, { expire: 0 });
-      revalidateTag(TAGS.machineDetail(id), { expire: 0 });
-      revalidateTag(TAGS.operationsAssignments, { expire: 0 });
-      revalidateTag(TAGS.clients, { expire: 0 });
-    } catch (tagErr) {
-      console.warn("[api/machines/operators] Cache tag revalidation warning:", tagErr);
-    }
-
+    // Cache tags (machines, machinesList, machinesKpis, machinesMeta, machineDetail, operations, etc.)
+    // are invalidated atomically inside `updateMachinePersonnelWithCaller`.
     return NextResponse.json(
       {
         success: true,

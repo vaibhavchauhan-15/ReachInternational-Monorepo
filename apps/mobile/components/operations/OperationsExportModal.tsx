@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
   Platform,
@@ -13,11 +14,59 @@ import { showToast, type MorphOriginSource } from '../ui';
 import { haptics } from '@/lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { Printer, FileSpreadsheet, X } from '../ui/icon';
+import {
+  formatDate,
+  formatTo12Hour,
+  parseBreakdownString,
+  getISTDateString,
+  buildA4PrintCssVarsString,
+  buildOperationsExportFilterBadges,
+  buildOperationsExportQueryString,
+  calculateA4PrintLayout,
+  formatBreakdownCellModel,
+  formatOperationsExportCountLabel,
+  formatOperationsExportPreviewNotice,
+  formatOperationsExportProgressLabel,
+  formatOperationsExportSuccessToast,
+  formatOperationsExportTooManyRowsMessage,
+  isAbortError,
+  OPERATIONS_EXPORT_COPY,
+  paginateClientMachineGroups,
+  paginateSupervisorLogGroups,
+  serializeOperationsExportCsvHeader,
+  serializeOperationsExportCsvRows,
+  type A4PrintLayoutMetrics,
+  type ClientMachineInputGroup,
+  type OperationsExportRow,
+  type PrintableDailyGroup,
+} from '@reachinternational/utils';
+import { notifyLogsPdfExported, notifyLogsCsvExported } from '../../lib/notifications';
+import {
+  buildPdfHtmlHeader,
+  buildPdfHtmlKpiStrip,
+  buildPdfHtmlSignatureBlock,
+  buildPdfHtmlWrapper,
+  type PdfSignatureColumn,
+} from '../../lib/pdf-html-templates';
+import type { HourLogRecord } from '../../lib/hooks/useOperationsData';
+import {
+  fetchOperationsExportLogs,
+  type MobileExportLogsParams,
+} from '../../lib/queries/operationsExport';
+import {
+  downloadFileOnWeb,
+  sanitizeExportFilename,
+} from '../../lib/utils/fileExport';
+import { getAppUrl } from '../../lib/env';
+import { supabase } from '../../lib/supabase';
+import {
+  OPERATIONS_EXPORT_MAX_ROWS,
+  OPERATIONS_EXPORT_ROW_COUNT_HEADER,
+} from '@reachinternational/validation';
 
 /**
  * Export-only native modules (expo-print / expo-sharing / expo-file-system) are resolved
- * lazily on first export. Importing them at module scope registers their native modules and
- * buffers during app start even though the Operations screen never prints on open.
+ * lazily on first export so Operations screen startup never pays their native registration cost.
  */
 type ExportNativeModules = {
   Print: typeof import('expo-print');
@@ -37,53 +86,19 @@ function loadExportNativeModules(): ExportNativeModules {
   }
   return cachedExportModules;
 }
-import {
-  formatDate,
-  formatTo12Hour,
-  parseBreakdownString,
-  getISTDateString,
-  buildOperationsExportFilterBadges,
-  buildOperationsExportQueryString,
-  formatOperationsExportCountLabel,
-  formatOperationsExportFilterSummaryText,
-  formatOperationsExportPreviewNotice,
-  formatOperationsExportProgressLabel,
-  formatOperationsExportSuccessToast,
-  formatOperationsExportTooManyRowsMessage,
-  isAbortError,
-  OPERATIONS_EXPORT_COPY,
-  serializeOperationsExportCsvHeader,
-  serializeOperationsExportCsvRows,
-  type OperationsExportRow,
-} from '@reachinternational/utils';
-import { notifyLogsPdfExported, notifyLogsCsvExported } from '../../lib/notifications';
-import {
-  buildPdfHtmlHeader,
-  buildPdfHtmlKpiStrip,
-  buildPdfHtmlSignatureBlock,
-  buildPdfHtmlWrapper,
-} from '../../lib/pdf-html-templates';
-import type { HourLogRecord } from '../../lib/hooks/useOperationsData';
-import {
-  fetchOperationsExportLogs,
-  type MobileExportLogsParams,
-} from '../../lib/queries/operationsExport';
-import {
-  downloadFileOnWeb,
-  sanitizeExportFilename,
-} from '../../lib/utils/fileExport';
-import { getAppUrl } from '../../lib/env';
-import { supabase } from '../../lib/supabase';
-import {
-  OPERATIONS_EXPORT_MAX_ROWS,
-  OPERATIONS_EXPORT_ROW_COUNT_HEADER,
-} from '@reachinternational/validation';
 
 export interface OperationsExportModalProps {
   visible: boolean;
   onClose: () => void;
   origin?: MorphOriginSource | null;
+  /**
+   * Already-loaded, filtered logs from the parent screen (e.g. `running-logs.tsx`).
+   * When provided (even `[]`), the modal opens instantaneously with ZERO reload,
+   * hides redundant filter summary chrome, and exports strictly the loaded rows.
+   */
   logs?: HourLogRecord[];
+  /** Optional total server count when parent rows are paginated. */
+  totalLogsCount?: number;
   fetchParams?: MobileExportLogsParams;
   viewMode: 'all' | 'machine' | 'client' | 'operator';
   selectedEntityName: string;
@@ -94,6 +109,15 @@ export interface OperationsExportModalProps {
   totalOtHours?: number;
   totalBreakdowns?: number;
   supervisorName?: string;
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 const formatExcelDate = (dateStr: string): string => {
@@ -116,7 +140,10 @@ const formatExcelDate = (dateStr: string): string => {
 
 const formatHoursWithUnit = (val: number): string => {
   if (val == null || isNaN(val)) return '0h';
-  const rounded = Math.abs(val - Math.round(val)) < 0.05 ? Math.round(val) : Math.round(val * 10) / 10;
+  const rounded =
+    Math.abs(val - Math.round(val)) < 0.05
+      ? Math.round(val)
+      : Math.round(val * 10) / 10;
   return `${rounded}h`;
 };
 
@@ -131,11 +158,7 @@ const calculateShiftWorkHours = (log: HourLogRecord): number => {
       const sMin = sParts[0] * 60 + (sParts[1] || 0);
       let eMin = eParts[0] * 60 + (eParts[1] || 0);
       if (eMin <= sMin) {
-        if (eParts[0] === 23 && (eParts[1] || 0) === 59) {
-          eMin = 1440;
-        } else {
-          eMin += 1440;
-        }
+        eMin = eParts[0] === 23 && (eParts[1] || 0) === 59 ? 1440 : eMin + 1440;
       }
       return (eMin - sMin) / 60;
     }
@@ -145,13 +168,16 @@ const calculateShiftWorkHours = (log: HourLogRecord): number => {
 
 const calculateShiftBreakdownHours = (log: HourLogRecord): number => {
   if (!log.is_breakdown) return 0;
-  if ((log as any).breakdown_hours != null && Number((log as any).breakdown_hours) > 0) {
-    return Number((log as any).breakdown_hours);
+  const logAny = log as unknown as Record<string, unknown>;
+  if (logAny.breakdown_hours != null && Number(logAny.breakdown_hours) > 0) {
+    return Number(logAny.breakdown_hours);
   }
-  if ((log as any).breakdown_minutes != null && Number((log as any).breakdown_minutes) > 0) {
-    return Number((log as any).breakdown_minutes) / 60;
+  if (logAny.breakdown_minutes != null && Number(logAny.breakdown_minutes) > 0) {
+    return Number(logAny.breakdown_minutes) / 60;
   }
-  const parsed = parseBreakdownString((log as any).breakdown_duration || log.remarks);
+  const parsed = parseBreakdownString(
+    (logAny.breakdown_duration as string | undefined) || log.remarks
+  );
   if (parsed?.durationFormatted) {
     const matchH = parsed.durationFormatted.match(/(\d+(?:\.\d+)?)\s*h/i);
     const matchM = parsed.durationFormatted.match(/(\d+)\s*m/i);
@@ -171,11 +197,283 @@ const getShiftOrderWeight = (log: HourLogRecord): number => {
   return 5;
 };
 
+function renderBreakdownHtml(
+  totalBreakdownHours: number,
+  totalMaintenanceMinutes: number
+): string {
+  const model = formatBreakdownCellModel(
+    totalBreakdownHours,
+    totalMaintenanceMinutes
+  );
+  if (model.kind === 'zero') {
+    return `<span style="color:#9ca3af;">${escapeHtml(model.text)}</span>`;
+  }
+  if (model.kind === 'maintenance') {
+    return `<span style="color:#b45309;font-weight:700;">${escapeHtml(model.text)}</span>`;
+  }
+  if (model.kind === 'mixed') {
+    return `<span style="color:#b45309;">${escapeHtml(model.maintText)}</span> / <span style="color:#be123c;">${escapeHtml(model.bdText)}</span>`;
+  }
+  return `<span style="color:#be123c;font-weight:700;">${escapeHtml(model.text)}</span>`;
+}
+
+function groupLogsByDateForPdf(
+  logs: readonly HourLogRecord[],
+  fallbackClientName: string
+): PrintableDailyGroup[] {
+  const sorted = [...logs].sort((a, b) => {
+    const dateA = a.log_date ? new Date(a.log_date).getTime() : 0;
+    const dateB = b.log_date ? new Date(b.log_date).getTime() : 0;
+    if (dateA !== dateB) return dateA - dateB;
+    return getShiftOrderWeight(a) - getShiftOrderWeight(b);
+  });
+
+  const dateMap = new Map<string, HourLogRecord[]>();
+  for (const log of sorted) {
+    const key = log.log_date ? log.log_date.split('T')[0] : 'unknown';
+    const existing = dateMap.get(key);
+    if (existing) existing.push(log);
+    else dateMap.set(key, [log]);
+  }
+
+  const groups: PrintableDailyGroup[] = [];
+  for (const [dateKey, dayLogs] of dateMap.entries()) {
+    let dayRT = 0;
+    let dayWork = 0;
+    let dayBkd = 0;
+    let dayMaintMin = 0;
+    const shifts: string[] = [];
+    const operators: string[] = [];
+
+    for (const l of dayLogs) {
+      const sMtr = Number(l.start_meter ?? 0);
+      const eMtr = Number(l.end_meter ?? sMtr);
+      dayRT += Number(
+        l.running_hours ?? Math.max(0, Math.round((eMtr - sMtr) * 10) / 10)
+      );
+      dayWork += calculateShiftWorkHours(l);
+      dayBkd += calculateShiftBreakdownHours(l);
+      dayMaintMin += Number(
+        (l as unknown as Record<string, unknown>).maintenance_minutes || 0
+      );
+
+      const shiftCode = l.shift_code || l.shift || 'S1';
+      shifts.push(shiftCode);
+
+      const opName = l.operator?.full_name || 'Unassigned';
+      if (!operators.includes(opName)) operators.push(opName);
+    }
+
+    const first = dayLogs[0];
+    groups.push({
+      date: dateKey,
+      formattedDate: formatExcelDate(dateKey),
+      shiftsDisplay: shifts.join('/'),
+      operatorsDisplay: operators.join(', ') || 'Unassigned',
+      clientName:
+        first?.client?.company_name ||
+        first?.client?.client_name ||
+        first?.client?.name ||
+        fallbackClientName ||
+        'Client',
+      machineModel: first?.machine?.model || first?.machine_code || 'Machine',
+      machineSerial: first?.machine?.serial_number || undefined,
+      totalRunningHours: Math.round(dayRT * 10) / 10,
+      totalWorkingHours: Math.round(dayWork * 10) / 10,
+      totalBreakdownHours: Math.round(dayBkd * 10) / 10,
+      totalMaintenanceMinutes: dayMaintMin,
+    });
+  }
+
+  return groups;
+}
+
+/**
+ * Single unified paginated HTML table builder reused across ALL tabs
+ * (`machine`, `client`, `operator`, and `all`) for 100% Web/Mobile parity.
+ */
+function buildUnifiedLogTableHtml(params: {
+  rows: PrintableDailyGroup[];
+  viewMode: 'all' | 'machine' | 'client' | 'operator';
+  layout: A4PrintLayoutMetrics;
+  showTotals: boolean;
+  totalDaysCount: number;
+  sumDayRT: number;
+  sumWorkingHours: number;
+  sumBreakdownHours: number;
+  machineBanner?: {
+    model: string;
+    serial?: string;
+    badge?: string;
+    totalDays: number;
+    sumDayRT: number;
+    sumWorkingHours: number;
+    sumBreakdownHours: number;
+  };
+}): string {
+  const {
+    rows,
+    viewMode,
+    layout,
+    showTotals,
+    totalDaysCount,
+    sumDayRT,
+    sumWorkingHours,
+    sumBreakdownHours,
+    machineBanner,
+  } = params;
+
+  const isClientView = viewMode === 'client';
+  const isOperatorView = viewMode === 'operator';
+  const colCount = isClientView ? 6 : 7;
+
+  const theadHtml = `
+    <tr>
+      <th style="width:12%;">Date</th>
+      ${!isClientView ? `<th style="width:17%;">${isOperatorView ? 'Machine' : 'Client'}</th>` : ''}
+      <th style="width:8%;">Shift</th>
+      <th style="width:${isClientView ? '51%' : '34%'};">OPERATOR NAME</th>
+      <th style="width:9%;">M/C RT</th>
+      <th style="width:9%;">WH</th>
+      <th style="width:11%;">B/D</th>
+    </tr>
+  `;
+
+  const tbodyHtml =
+    rows.length > 0
+      ? rows
+          .map((group) => {
+            const machineOrClient = isOperatorView
+              ? group.machineModel
+                ? `${group.machineModel}${group.machineSerial ? ` (${group.machineSerial})` : ''}`
+                : group.clientName || 'Machine'
+              : group.clientName || '—';
+
+            return `
+              <tr>
+                <td style="font-family:monospace;font-weight:700;white-space:nowrap;">${escapeHtml(group.formattedDate)}</td>
+                ${!isClientView ? `<td style="font-weight:600;">${escapeHtml(machineOrClient)}</td>` : ''}
+                <td style="font-family:monospace;font-weight:700;color:#0369a1;white-space:nowrap;">${escapeHtml(group.shiftsDisplay)}</td>
+                <td style="font-weight:500;">${escapeHtml(group.operatorsDisplay || 'Unassigned')}</td>
+                <td style="font-family:monospace;font-weight:700;color:#0369a1;white-space:nowrap;">${escapeHtml(formatHoursWithUnit(group.totalRunningHours))}</td>
+                <td style="font-family:monospace;font-weight:700;white-space:nowrap;">${escapeHtml(formatHoursWithUnit(group.totalWorkingHours))}</td>
+                <td style="font-family:monospace;font-weight:700;">${renderBreakdownHtml(group.totalBreakdownHours, group.totalMaintenanceMinutes)}</td>
+              </tr>
+            `;
+          })
+          .join('')
+      : `<tr><td colspan="${colCount}" style="padding:12px;color:#737373;">No machine running hour logs found for the active filter selection.</td></tr>`;
+
+  const tfootHtml =
+    showTotals && rows.length > 0
+      ? `
+        <tfoot>
+          <tr>
+            <td colspan="${isClientView ? 3 : 4}" style="text-transform:uppercase;letter-spacing:0.3px;">Total (${totalDaysCount} ${totalDaysCount === 1 ? 'day' : 'days'})</td>
+            <td style="font-family:monospace;color:#0369a1;white-space:nowrap;">${escapeHtml(formatHoursWithUnit(sumDayRT))}</td>
+            <td style="font-family:monospace;white-space:nowrap;">${escapeHtml(formatHoursWithUnit(sumWorkingHours))}</td>
+            <td style="font-family:monospace;white-space:nowrap;">${escapeHtml(formatHoursWithUnit(sumBreakdownHours))}</td>
+          </tr>
+        </tfoot>
+      `
+      : '';
+
+  const tableHtml = `
+    <table style="${buildA4PrintCssVarsString(layout)}">
+      <thead>${theadHtml}</thead>
+      <tbody>${tbodyHtml}</tbody>
+      ${tfootHtml}
+    </table>
+  `;
+
+  if (!machineBanner) return tableHtml;
+
+  const compactClass = layout.isCompactChrome ? ' machine-banner--compact' : '';
+  return `
+    <div class="machine-box">
+      <div class="machine-banner${compactClass}">
+        <div>
+          EQUIPMENT: ${escapeHtml(machineBanner.model.toUpperCase())}
+          ${machineBanner.serial ? ` <span style="font-family:monospace;color:#404040;">(SN: ${escapeHtml(machineBanner.serial)})</span>` : ''}
+          ${machineBanner.badge ? ` <span style="font-family:monospace;padding:1px 4px;border:1px solid #171717;border-radius:3px;background:#fff;font-size:7.5px;">${escapeHtml(machineBanner.badge)}</span>` : ''}
+        </div>
+        <div style="font-family:monospace;white-space:nowrap;">
+          Days: ${machineBanner.totalDays} &nbsp; M/C RT: <span style="color:#0369a1;">${escapeHtml(formatHoursWithUnit(machineBanner.sumDayRT))}</span> &nbsp; WH: ${escapeHtml(formatHoursWithUnit(machineBanner.sumWorkingHours))}
+          ${machineBanner.sumBreakdownHours > 0 ? ` &nbsp; <span style="color:#be123c;">B/D: ${escapeHtml(formatHoursWithUnit(machineBanner.sumBreakdownHours))}</span>` : ''}
+        </div>
+      </div>
+      ${tableHtml}
+    </div>
+  `;
+}
+
+function buildReportPageHtml(params: {
+  reportTitle: string;
+  subtitleHtml: string;
+  metaItems: { label: string; value: string }[];
+  pageNumber: number;
+  totalPages: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+  kpiHtml?: string;
+  signatureColumns: PdfSignatureColumn[];
+  layout: A4PrintLayoutMetrics;
+  bodyHtml: string;
+}): string {
+  const {
+    reportTitle,
+    subtitleHtml,
+    metaItems,
+    pageNumber,
+    totalPages,
+    isFirstPage,
+    isLastPage,
+    kpiHtml,
+    signatureColumns,
+    layout,
+    bodyHtml,
+  } = params;
+
+  const headerHtml = isFirstPage
+    ? buildPdfHtmlHeader({
+        title: reportTitle,
+        metaItems,
+        compact: layout.isCompactChrome,
+      })
+    : `
+      <div class="header-repeated">
+        <div>
+          <div class="header-repeated-title">REACH INTERNATIONAL • ${escapeHtml(reportTitle)}</div>
+          <div class="header-repeated-sub">${subtitleHtml}</div>
+        </div>
+        <span class="page-badge">Page ${pageNumber} of ${totalPages}</span>
+      </div>
+    `;
+
+  const sigHtml = isLastPage
+    ? buildPdfHtmlSignatureBlock(signatureColumns, {
+        compact: layout.isCompactChrome,
+      })
+    : '';
+
+  return `
+    <div class="print-page" data-density="${layout.density}" data-page-idx="${pageNumber - 1}" style="${buildA4PrintCssVarsString(layout)}">
+      <div class="print-page-body">
+        ${headerHtml}
+        ${isFirstPage && kpiHtml ? kpiHtml : ''}
+        ${bodyHtml}
+      </div>
+      ${sigHtml}
+    </div>
+  `;
+}
+
 export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   visible,
   onClose,
   origin,
-  logs: initialLogs = [],
+  logs: initialLogs,
+  totalLogsCount,
   fetchParams,
   viewMode,
   selectedEntityName,
@@ -188,19 +486,20 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   supervisorName = 'Operations Supervisor',
 }) => {
   const { theme } = useTheme();
+  const isPreloadedMode = initialLogs !== undefined;
+
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
   const [streamProgressRows, setStreamProgressRows] = useState(0);
-  // Exact matching row count for the active filter selection. The preview is
-  // bounded, but truncation is always surfaced — never silent.
-  const [matchingCount, setMatchingCount] = useState<number | null>(null);
+  const [remoteMatchingCount, setRemoteMatchingCount] = useState<number | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const downloadResumableRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
   const csvCancelledRef = useRef(false);
 
-  // Dynamic logs state (if fetchParams provided, fetches complete unpaginated dataset)
-  const [fetchedLogs, setFetchedLogs] = useState<HourLogRecord[]>(initialLogs);
-  const [isLoadingLogs, setIsLoadingLogs] = useState<boolean>(Boolean(fetchParams));
+  const [fetchedLogs, setFetchedLogs] = useState<HourLogRecord[]>(initialLogs ?? []);
+  const [isLoadingRemote, setIsLoadingRemote] = useState<boolean>(
+    !isPreloadedMode && Boolean(fetchParams)
+  );
   const [fetchedMetrics, setFetchedMetrics] = useState<{
     totalRunningHours: number;
     totalOtHours: number;
@@ -225,77 +524,95 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       return;
     }
 
+    // Preloaded mode: never re-fetch or stall modal open when logs are already loaded.
+    if (isPreloadedMode) {
+      setIsLoadingRemote(false);
+      return;
+    }
+
     if (fetchParams) {
       let isCancelled = false;
-      setIsLoadingLogs(true);
-      setMatchingCount(null);
+      setIsLoadingRemote(true);
+      setRemoteMatchingCount(null);
 
       fetchOperationsExportLogs(fetchParams)
         .then((res) => {
-          if (!isCancelled) {
-            if (res.success && res.logs) {
-              setFetchedLogs(res.logs);
-              setMatchingCount(
-                typeof res.totalCount === 'number' ? res.totalCount : res.logs.length
-              );
-              setFetchedMetrics({
-                totalRunningHours: res.summary.totalRunningHours,
-                totalOtHours: res.summary.totalOtHours,
-                totalBreakdowns: res.summary.totalBreakdowns,
-                totalWorkingHours: res.summary.totalWorkingHours,
-              });
-            } else {
-              setFetchedLogs(initialLogs);
-              setMatchingCount(initialLogs.length);
-            }
+          if (isCancelled) return;
+          if (res.success && res.logs) {
+            setFetchedLogs(res.logs);
+            setRemoteMatchingCount(
+              typeof res.totalCount === 'number' ? res.totalCount : res.logs.length
+            );
+            setFetchedMetrics({
+              totalRunningHours: res.summary.totalRunningHours,
+              totalOtHours: res.summary.totalOtHours,
+              totalBreakdowns: res.summary.totalBreakdowns,
+              totalWorkingHours: res.summary.totalWorkingHours,
+            });
+          } else {
+            setFetchedLogs([]);
+            setRemoteMatchingCount(0);
           }
+          setIsLoadingRemote(false);
         })
         .catch((err) => {
           console.error('[OperationsExportModal] Fetch export logs error:', err);
           if (!isCancelled) {
-            setFetchedLogs(initialLogs);
-            setMatchingCount(initialLogs.length);
-          }
-        })
-        .finally(() => {
-          if (!isCancelled) {
-            setIsLoadingLogs(false);
+            setFetchedLogs([]);
+            setRemoteMatchingCount(0);
+            setIsLoadingRemote(false);
           }
         });
 
       return () => {
         isCancelled = true;
       };
-    } else {
-      setFetchedLogs(initialLogs);
-      setMatchingCount(initialLogs.length);
-      setIsLoadingLogs(false);
     }
-  }, [visible, fetchParams, initialLogs]);
 
-  const activeLogs = fetchedLogs;
+    setIsLoadingRemote(false);
+  }, [visible, isPreloadedMode, fetchParams]);
+
+  const activeLogs = useMemo(
+    () => (isPreloadedMode ? initialLogs : fetchedLogs),
+    [isPreloadedMode, initialLogs, fetchedLogs]
+  );
+
+  const isLoadingLogs = isPreloadedMode ? false : isLoadingRemote;
+
+  const matchingCount = isPreloadedMode
+    ? totalLogsCount !== undefined
+      ? totalLogsCount
+      : activeLogs.length
+    : remoteMatchingCount;
+
   const countsExceedMaximum =
-    matchingCount !== null && matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
+    !isPreloadedMode &&
+    matchingCount !== null &&
+    matchingCount > OPERATIONS_EXPORT_MAX_ROWS;
   const previewTruncated =
     matchingCount !== null && activeLogs.length < matchingCount;
 
   const filterBadges = useMemo(
     () =>
-      buildOperationsExportFilterBadges({
-        viewMode,
-        entityName: selectedEntityName,
-        clientName: viewMode === 'client' ? selectedEntityName : fetchParams?.clientName,
-        site: selectedLocationLabel || fetchParams?.site,
-        machineName: selectedMachineLabel,
-        month: fetchParams?.month || 'all',
-        monthLabel: selectedMonthLabel,
-        customStartDate: fetchParams?.customStartDate,
-        customEndDate: fetchParams?.customEndDate,
-        condition: fetchParams?.condition,
-        search: fetchParams?.search,
-        sort: fetchParams?.sort,
-      }),
+      isPreloadedMode
+        ? []
+        : buildOperationsExportFilterBadges({
+            viewMode,
+            entityName: selectedEntityName,
+            clientName:
+              viewMode === 'client' ? selectedEntityName : fetchParams?.clientName,
+            site: selectedLocationLabel || fetchParams?.site,
+            machineName: selectedMachineLabel,
+            month: fetchParams?.month || 'all',
+            monthLabel: selectedMonthLabel,
+            customStartDate: fetchParams?.customStartDate,
+            customEndDate: fetchParams?.customEndDate,
+            condition: fetchParams?.condition,
+            search: fetchParams?.search,
+            sort: fetchParams?.sort,
+          }),
     [
+      isPreloadedMode,
       viewMode,
       selectedEntityName,
       fetchParams,
@@ -305,35 +622,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     ]
   );
 
-  const filterSummaryText = useMemo(
-    () =>
-      formatOperationsExportFilterSummaryText({
-        viewMode,
-        entityName: selectedEntityName,
-        clientName: viewMode === 'client' ? selectedEntityName : fetchParams?.clientName,
-        site: selectedLocationLabel || fetchParams?.site,
-        machineName: selectedMachineLabel,
-        month: fetchParams?.month || 'all',
-        monthLabel: selectedMonthLabel,
-        customStartDate: fetchParams?.customStartDate,
-        customEndDate: fetchParams?.customEndDate,
-        condition: fetchParams?.condition,
-        search: fetchParams?.search,
-        sort: fetchParams?.sort,
-      }),
-    [
-      viewMode,
-      selectedEntityName,
-      fetchParams,
-      selectedLocationLabel,
-      selectedMachineLabel,
-      selectedMonthLabel,
-    ]
-  );
-
-  // Aggregate Metrics
   const activeMetrics = useMemo(() => {
-    if (fetchParams && !isLoadingLogs) {
+    if (!isPreloadedMode && fetchParams && !isLoadingLogs) {
       return fetchedMetrics;
     }
 
@@ -342,14 +632,15 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     let breakdowns = 0;
     let workHours = 0;
 
-    activeLogs.forEach((l) => {
+    for (const l of activeLogs) {
       const sMtr = l.start_meter ?? 0;
       const eMtr = l.end_meter ?? sMtr;
-      runHours += l.running_hours ?? Math.max(0, Math.round((eMtr - sMtr) * 10) / 10);
+      runHours +=
+        l.running_hours ?? Math.max(0, Math.round((eMtr - sMtr) * 10) / 10);
       otHours += l.overtime_hours ?? 0;
       workHours += calculateShiftWorkHours(l);
       if (l.is_breakdown) breakdowns += 1;
-    });
+    }
 
     return {
       totalRunningHours: Math.round(runHours * 10) / 10,
@@ -357,9 +648,9 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       totalBreakdowns: breakdowns,
       totalWorkingHours: Math.round(workHours * 10) / 10,
     };
-  }, [activeLogs, fetchParams, isLoadingLogs, fetchedMetrics]);
+  }, [activeLogs, isPreloadedMode, fetchParams, isLoadingLogs, fetchedMetrics]);
 
-  // Generate Base HTML matching PrintableSupervisorLogsModal.tsx & pdf-html-templates.ts
+  // Unified paginated A4 report generator (max 32 rows/page, min-row clamp, dynamic shrink).
   const generateReportHtml = (): string => {
     const reportTitle =
       viewMode === 'operator'
@@ -369,14 +660,20 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         : 'MACHINE RUNNING HOURS REPORT';
 
     const now = new Date();
-    const exportDateTime = `${formatDate(now.toISOString().split('T')[0])}, ${formatTo12Hour(
+    const exportDateTime = `${formatDate(
+      now.toISOString().split('T')[0]
+    )}, ${formatTo12Hour(
       `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
     )}`;
 
     const isUuid = (val?: string | null): boolean =>
-      Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim()));
+      Boolean(
+        val &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            val.trim()
+          )
+      );
 
-    // Resolve client name cleanly
     let cleanClientName = !isUuid(selectedEntityName) ? selectedEntityName : '';
     if (!cleanClientName) {
       const logWithClient = activeLogs.find(
@@ -393,239 +690,304 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     }
 
     cleanClientName = cleanClientName.trim().replace(/^['":\s]+|['":\s]+$/g, '');
-    const cleanLocationLabel = (selectedLocationLabel || '').trim().replace(/[,:\s]+$/, '');
+    const cleanLocationLabel = (selectedLocationLabel || '')
+      .trim()
+      .replace(/[,:\s]+$/, '');
 
-    // Sort logs chronologically by date and shift
-    const sortedLogs = [...activeLogs].sort((a, b) => {
-      const dateA = a.log_date ? new Date(a.log_date).getTime() : 0;
-      const dateB = b.log_date ? new Date(b.log_date).getTime() : 0;
-      if (dateA !== dateB) return dateA - dateB;
-      return getShiftOrderWeight(a) - getShiftOrderWeight(b);
-    });
+    const subtitleHtml =
+      viewMode === 'operator'
+        ? `<span>OPERATOR: <strong>${escapeHtml(selectedEntityName.toUpperCase())}</strong></span>${selectedMachineLabel ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>EQUIPMENT: <strong>${escapeHtml(selectedMachineLabel.toUpperCase())}</strong></span>` : ''}`
+        : viewMode === 'client'
+        ? `<span>CLIENT: <strong>${escapeHtml(cleanClientName.toUpperCase())}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>LOCATION: <strong>${escapeHtml(cleanLocationLabel.toUpperCase())}</strong></span>` : ''}`
+        : `<span>EQUIPMENT: <strong>${escapeHtml(selectedEntityName.toUpperCase())}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3;margin:0 4px;">|</span> <span>LOCATION: <strong>${escapeHtml(cleanLocationLabel.toUpperCase())}</strong></span>` : ''}`;
 
-    let tbodyRowsHtml = '';
-    let sumTotalRT = 0;
-    let sumTotalWork = 0;
-    let sumTotalBkd = 0;
+    const firstMachine = activeLogs[0]?.machine as
+      | { manufacturer?: string | null; model?: string | null; serial_number?: string | null }
+      | undefined;
 
+    const metaItems: { label: string; value: string }[] = [];
     if (viewMode === 'operator') {
-      // Operator Mode: Full individual shift log rows for precise meter & timing transparency
-      tbodyRowsHtml = sortedLogs
-        .map((log, idx) => {
-          const formattedDate = formatExcelDate(log.log_date || '');
-          const sMtr = Number(log.start_meter ?? 0);
-          const eMtr = Number(log.end_meter ?? sMtr);
-          const rt = Number(log.running_hours ?? Math.max(0, Math.round((eMtr - sMtr) * 10) / 10));
-          const wh = calculateShiftWorkHours(log);
-          const bkd = calculateShiftBreakdownHours(log);
-
-          sumTotalRT += rt;
-          sumTotalWork += wh;
-          sumTotalBkd += bkd;
-
-          const machInfo = log.machine?.model
-            ? `${log.machine.model}${log.machine.serial_number ? ` (SN: ${log.machine.serial_number})` : ''}`
-            : log.machine_code || 'Machine';
-
-          const clientInfo = log.client?.company_name || log.client?.client_name || log.client?.name || 'Base Yard';
-          const shiftStr = log.shift_code || log.shift || 'Shift';
-          const timingStr = log.start_time && log.end_time
-            ? `${formatTo12Hour(log.start_time)} – ${formatTo12Hour(log.end_time)}`
-            : '—';
-
-          const bkdMin = Math.round(bkd * 60);
-          const bdCell = bkdMin > 0
-            ? `<span style="color:#be123c; font-weight:bold;">${Math.floor(bkdMin / 60)}h ${bkdMin % 60}m</span>`
-            : `<span style="color:#737373;">0h</span>`;
-
-          return `
-            <tr style="border-bottom: 1px solid #ebebeb; font-size: 8px; line-height: 1.25;">
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: bold;">${formattedDate}</td>
-              <td style="padding: 4px 2px; text-align: left; vertical-align: middle; font-weight: 600;">${machInfo}</td>
-              <td style="padding: 4px 2px; text-align: left; vertical-align: middle; color: #525252;">${clientInfo}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: 700; color: #0369a1;">${shiftStr}</td>
-              <td style="padding: 4px 2px; text-align: right; vertical-align: middle; font-family: monospace;">${sMtr.toFixed(1)}</td>
-              <td style="padding: 4px 2px; text-align: right; vertical-align: middle; font-family: monospace; font-weight: bold;">${eMtr.toFixed(1)}</td>
-              <td style="padding: 4px 2px; text-align: right; vertical-align: middle; font-family: monospace; font-weight: 700; color: #0284c7;">+${rt.toFixed(1)}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace;">${timingStr}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace;">${bdCell}</td>
-            </tr>
-          `;
-        })
-        .join('');
-    } else {
-      // Machine & Client Mode: Date-grouped rows with aggregated RT / WH / BD
-      const dateGroupsMap = new Map<string, HourLogRecord[]>();
-      sortedLogs.forEach((log) => {
-        const key = log.log_date ? log.log_date.split('T')[0] : 'unknown';
-        if (!dateGroupsMap.has(key)) {
-          dateGroupsMap.set(key, []);
-        }
-        dateGroupsMap.get(key)!.push(log);
+      metaItems.push({ label: 'Operator', value: escapeHtml(selectedEntityName) });
+      if (selectedMachineLabel) {
+        metaItems.push({ label: 'Equipment', value: escapeHtml(selectedMachineLabel) });
+      }
+      if (supervisorName) {
+        metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
+      }
+    } else if (viewMode === 'client') {
+      metaItems.push({ label: 'Client', value: escapeHtml(cleanClientName) });
+      if (selectedMachineLabel) {
+        metaItems.push({ label: 'Machine', value: escapeHtml(selectedMachineLabel) });
+      }
+      metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
+    } else if (viewMode === 'machine') {
+      if (firstMachine?.manufacturer) {
+        metaItems.push({ label: 'Manufacturer', value: escapeHtml(firstMachine.manufacturer) });
+      }
+      metaItems.push({
+        label: 'Model',
+        value: escapeHtml(firstMachine?.model || selectedEntityName),
       });
-
-      tbodyRowsHtml = Array.from(dateGroupsMap.entries())
-        .map(([dateKey, groupLogs]) => {
-          const formattedDate = formatExcelDate(dateKey);
-          let dayRT = 0;
-          let dayWork = 0;
-          let dayBkd = 0;
-
-          groupLogs.forEach((l) => {
-            const sMtr = l.start_meter ?? 0;
-            const eMtr = l.end_meter ?? sMtr;
-            dayRT += l.running_hours ?? Math.max(0, Math.round((eMtr - sMtr) * 10) / 10);
-            dayWork += calculateShiftWorkHours(l);
-            dayBkd += calculateShiftBreakdownHours(l);
-          });
-
-          dayRT = Math.round(dayRT * 10) / 10;
-          dayWork = Math.round(dayWork * 10) / 10;
-          dayBkd = Math.round(dayBkd * 10) / 10;
-
-          sumTotalRT += dayRT;
-          sumTotalWork += dayWork;
-          sumTotalBkd += dayBkd;
-
-          const firstLog = groupLogs[0];
-          const clientOrMachine =
-            viewMode === 'client'
-              ? (firstLog?.machine?.model ? `${firstLog.machine.model}${firstLog.machine.serial_number ? ` (${firstLog.machine.serial_number})` : ''}` : firstLog?.machine_code || 'Machine')
-              : (firstLog?.client?.company_name || cleanClientName || 'Client');
-
-          const shiftsStr = groupLogs
-            .map((l) => l.shift_code || l.shift || 'S1')
-            .join('/');
-
-          const operatorsStr = groupLogs
-            .map((l) => l.operator?.full_name || 'Unassigned')
-            .join('/');
-
-          const totalBdMin = Math.round(dayBkd * 60);
-          const bdCellHtml = totalBdMin > 0
-            ? `<span style="color:#be123c; font-weight:bold;">${Math.floor(totalBdMin / 60)}h ${totalBdMin % 60}m</span>`
-            : `<span style="color:#737373;">0h</span>`;
-
-          return `
-            <tr style="border-bottom: 1px solid #ebebeb; font-size: 8px; line-height: 1.25;">
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: bold;">${formattedDate}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-weight: 600;">${clientOrMachine}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: 700; color: #0369a1;">${shiftsStr}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-weight: 500;">${operatorsStr}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: 700; color: #0284c7;">${formatHoursWithUnit(dayRT)}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: 700;">${formatHoursWithUnit(dayWork)}</td>
-              <td style="padding: 4px 2px; text-align: center; vertical-align: middle; font-family: monospace; font-weight: 700;">${bdCellHtml}</td>
-            </tr>
-          `;
-        })
-        .join('');
+      if (firstMachine?.serial_number) {
+        metaItems.push({ label: 'Serial No.', value: escapeHtml(firstMachine.serial_number) });
+      }
+    } else {
+      metaItems.push({ label: 'Scope', value: 'All Fleet Operations' });
+      metaItems.push({ label: 'Supervisor', value: escapeHtml(supervisorName) });
     }
 
-    const headerHtml = buildPdfHtmlHeader({
-      title: reportTitle,
-      subtitle:
-        viewMode === 'operator'
-          ? `<span style="display: inline-block;">OPERATOR: <strong>${selectedEntityName.toUpperCase()}</strong></span>${selectedMachineLabel ? ` <span style="color:#a3a3a3; margin: 0 4px;">|</span> <span>EQUIPMENT: <strong>${selectedMachineLabel.toUpperCase()}</strong></span>` : ''}`
-          : viewMode === 'client'
-          ? `<span style="display: inline-block;">CLIENT: <strong>${cleanClientName.toUpperCase()}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3; margin: 0 4px;">|</span> <span>LOCATION: <strong>${cleanLocationLabel.toUpperCase()}</strong></span>` : ''}`
-          : `<span style="display: inline-block;">EQUIPMENT: <strong>${selectedEntityName.toUpperCase()}</strong></span>${cleanLocationLabel && cleanLocationLabel !== 'all' ? ` <span style="color:#a3a3a3; margin: 0 4px;">|</span> <span>LOCATION: <strong>${cleanLocationLabel.toUpperCase()}</strong></span>` : ''}`,
-      metaItems: [
-        { label: 'Period', value: selectedMonthLabel },
-        { label: viewMode === 'operator' ? 'Operator' : 'Supervisor', value: viewMode === 'operator' ? selectedEntityName : supervisorName },
-        { label: 'Export Date', value: exportDateTime },
-        { label: 'Total Records', value: `${activeLogs.length} Shifts` },
-      ],
-    });
+    if (cleanLocationLabel && cleanLocationLabel !== 'all') {
+      metaItems.push({ label: 'Location', value: escapeHtml(cleanLocationLabel) });
+    }
+    metaItems.push({ label: 'Period', value: escapeHtml(selectedMonthLabel) });
+    metaItems.push({ label: 'Export Date', value: escapeHtml(exportDateTime) });
 
-    const kpiStripHtml = buildPdfHtmlKpiStrip([
-      { label: 'Total Logs', value: `${activeLogs.length} Shifts` },
-      { label: 'Operating Run', value: `${activeMetrics.totalRunningHours} hrs`, color: '#0369a1' },
-      { label: 'Total Overtime', value: `${activeMetrics.totalOtHours} hrs`, color: '#b45309' },
-      { label: 'Breakdown Events', value: String(activeMetrics.totalBreakdowns), color: '#be123c' },
-    ]);
-
-    const tableHeaderHtml =
-      viewMode === 'operator'
-        ? `
-          <tr style="background-color: #f5f5f5; font-size: 8.5px; text-transform: uppercase; font-weight: 800; border-bottom: 2px solid #171717;">
-            <th style="width: 11%; text-align: center; padding: 4px 2px;">Date</th>
-            <th style="width: 18%; text-align: left; padding: 4px 2px;">Machine</th>
-            <th style="width: 17%; text-align: left; padding: 4px 2px;">Client / Site</th>
-            <th style="width: 8%; text-align: center; padding: 4px 2px;">Shift</th>
-            <th style="width: 8%; text-align: right; padding: 4px 2px;">Start</th>
-            <th style="width: 8%; text-align: right; padding: 4px 2px;">End</th>
-            <th style="width: 9%; text-align: right; padding: 4px 2px;">RT (hrs)</th>
-            <th style="width: 13%; text-align: center; padding: 4px 2px;">Timing</th>
-            <th style="width: 8%; text-align: center; padding: 4px 2px;">Fault</th>
-          </tr>
-        `
-        : `
-          <tr style="background-color: #f5f5f5; font-size: 8.5px; text-transform: uppercase; font-weight: 800; border-bottom: 2px solid #171717;">
-            <th style="width: 12%; text-align: center; padding: 4px 2px;">Date</th>
-            <th style="width: 18%; text-align: center; padding: 4px 2px;">${viewMode === 'client' ? 'Machine' : 'Client'}</th>
-            <th style="width: 9%; text-align: center; padding: 4px 2px;">Shift</th>
-            <th style="width: 35%; text-align: center; padding: 4px 2px;">OPERATOR NAME</th>
-            <th style="width: 9%; text-align: center; padding: 4px 2px;">M/C RT</th>
-            <th style="width: 9%; text-align: center; padding: 4px 2px;">WH</th>
-            <th style="width: 8%; text-align: center; padding: 4px 2px;">B/D</th>
-          </tr>
-        `;
-
-    const colspan = viewMode === 'operator' ? 9 : 7;
-
-    const tableHtml = `
-      <table>
-        <thead>
-          ${tableHeaderHtml}
-        </thead>
-        <tbody>
-          ${tbodyRowsHtml || `<tr><td colspan="${colspan}" style="text-align:center; padding: 16px; color:#737373;">No machine shift logs found for active filters.</td></tr>`}
-        </tbody>
-        ${activeLogs.length > 0 ? `
-        <tfoot>
-          <tr style="border-top: 2px solid #171717; font-weight: 800; font-size: 8px;">
-            <td colspan="${colspan}" style="padding: 4px 2px; text-align: center; vertical-align: middle;">Total Operational Summary</td>
-          </tr>
-          <tr style="border-bottom: 2px solid #171717; font-family: monospace; font-weight: 700; font-size: 8px;">
-            <td style="padding: 4px 2px; text-align: center;">${activeLogs.length} shifts</td>
-            <td></td>
-            <td></td>
-            <td></td>
-            ${viewMode === 'operator' ? '<td></td><td></td>' : ''}
-            <td style="padding: 4px 2px; text-align: right; color: #0369a1;">${formatHoursWithUnit(sumTotalRT)}</td>
-            <td style="padding: 4px 2px; text-align: center;">${formatHoursWithUnit(sumTotalWork)}</td>
-            <td style="padding: 4px 2px; text-align: center;">${formatHoursWithUnit(sumTotalBkd)}</td>
-          </tr>
-        </tfoot>
-        ` : ''}
-      </table>
-    `;
-
-    const signaturesHtml = buildPdfHtmlSignatureBlock([
+    const signatureColumns: PdfSignatureColumn[] = [
       {
         title: 'Prepared By',
-        name: `<span style="font-style: italic; font-weight: bold;">${viewMode === 'operator' ? selectedEntityName : supervisorName}</span>`,
-        subtitle: viewMode === 'operator' ? '(Machine Operator)' : '(Operations Supervisor)',
+        name: `<span style="font-style:italic;font-weight:bold;">${escapeHtml(
+          viewMode === 'operator' ? selectedEntityName : supervisorName
+        )}</span>`,
+        subtitle:
+          viewMode === 'operator'
+            ? '(Machine Operator)'
+            : '(Operations Supervisor)',
       },
       {
         title: 'Client Details &amp; Sign-off',
-        name: cleanClientName,
-        subtitle: cleanLocationLabel && cleanLocationLabel !== 'all' ? `Site: ${cleanLocationLabel}` : 'Site Representative',
+        name: escapeHtml(cleanClientName),
+        subtitle:
+          cleanLocationLabel && cleanLocationLabel !== 'all'
+            ? `Site: ${escapeHtml(cleanLocationLabel)}`
+            : 'Site Representative',
       },
       {
         title: 'Verified &amp; Approved By',
         name: 'REACH INTERNATIONAL',
         subtitle: '(Operations / Service Manager)',
       },
-    ]);
+    ];
+
+    const kpiItems =
+      viewMode === 'client'
+        ? [
+            { label: 'Total Shifts', value: `${activeLogs.length} Shifts` },
+            {
+              label: 'Operating Run',
+              value: `${activeMetrics.totalRunningHours} hrs`,
+              color: '#0369a1',
+            },
+            {
+              label: 'Work Hours',
+              value: `${activeMetrics.totalWorkingHours} hrs`,
+              color: '#047857',
+            },
+            {
+              label: 'Breakdown Events',
+              value: String(activeMetrics.totalBreakdowns),
+              color: '#be123c',
+            },
+          ]
+        : [
+            { label: 'Total Logs', value: `${activeLogs.length} Shifts` },
+            {
+              label: 'Operating Run',
+              value: `${activeMetrics.totalRunningHours} hrs`,
+              color: '#0369a1',
+            },
+            {
+              label: 'Total Overtime',
+              value: `${activeMetrics.totalOtHours} hrs`,
+              color: '#b45309',
+            },
+            {
+              label: 'Breakdown Events',
+              value: String(activeMetrics.totalBreakdowns),
+              color: '#be123c',
+            },
+          ];
+
+    let pagesHtml = '';
+
+    if (viewMode === 'client') {
+      const logsByMachine = new Map<string, HourLogRecord[]>();
+      for (const l of activeLogs) {
+        const mId = l.machine_id || l.machine?.id || 'unassigned';
+        const existing = logsByMachine.get(mId);
+        if (existing) existing.push(l);
+        else logsByMachine.set(mId, [l]);
+      }
+
+      const machineInputs: ClientMachineInputGroup<PrintableDailyGroup>[] = [];
+      for (const [mId, mLogs] of logsByMachine.entries()) {
+        const first = mLogs[0];
+        const dailyGroups = groupLogsByDateForPdf(mLogs, cleanClientName);
+        if (dailyGroups.length === 0) continue;
+        machineInputs.push({
+          machineId: mId,
+          machineObj: {
+            id: mId,
+            machine_id: first?.machine_code || first?.machine?.machine_id || null,
+            model: first?.machine?.model || first?.machine_code || 'Equipment',
+            serial_number: first?.machine?.serial_number || null,
+          },
+          dailyGroups,
+          sumDayRT: dailyGroups.reduce((acc, g) => acc + g.totalRunningHours, 0),
+          sumWorkingHours: dailyGroups.reduce(
+            (acc, g) => acc + g.totalWorkingHours,
+            0
+          ),
+          sumBreakdownHours: dailyGroups.reduce(
+            (acc, g) => acc + g.totalBreakdownHours,
+            0
+          ),
+        });
+      }
+
+      if (machineInputs.length === 0) {
+        const emptyLayout = calculateA4PrintLayout({
+          rowCount: 1,
+          isFirstPage: true,
+          isLastPage: true,
+          hasKpiStrip: false,
+          hasTfoot: false,
+        });
+        pagesHtml = buildReportPageHtml({
+          reportTitle,
+          subtitleHtml,
+          metaItems,
+          pageNumber: 1,
+          totalPages: 1,
+          isFirstPage: true,
+          isLastPage: true,
+          signatureColumns,
+          layout: emptyLayout,
+          bodyHtml: buildUnifiedLogTableHtml({
+            rows: [],
+            viewMode: 'client',
+            layout: emptyLayout,
+            showTotals: false,
+            totalDaysCount: 0,
+            sumDayRT: 0,
+            sumWorkingHours: 0,
+            sumBreakdownHours: 0,
+          }),
+        });
+      } else {
+        const totalDaysByMachine = new Map<string, number>();
+        for (const m of machineInputs) {
+          totalDaysByMachine.set(m.machineId, m.dailyGroups.length);
+        }
+        const clientPages = paginateClientMachineGroups(machineInputs);
+        pagesHtml = clientPages
+          .map((page) => {
+            const showTotals =
+              page.isLastChunkOfMachine && page.dailyGroups.length > 0;
+            const totalDays =
+              totalDaysByMachine.get(page.machineId) ?? page.dailyGroups.length;
+            const layout = calculateA4PrintLayout({
+              rowCount: page.dailyGroups.length,
+              isFirstPage: page.isFirstPage,
+              isLastPage: page.isLastPage,
+              hasKpiStrip: page.isFirstPage,
+              hasMachineBanner: true,
+              hasTfoot: showTotals,
+            });
+            return buildReportPageHtml({
+              reportTitle,
+              subtitleHtml,
+              metaItems,
+              pageNumber: page.pageNumber,
+              totalPages: page.totalPages,
+              isFirstPage: page.isFirstPage,
+              isLastPage: page.isLastPage,
+              kpiHtml: page.isFirstPage
+                ? buildPdfHtmlKpiStrip(kpiItems, {
+                    compact: layout.isCompactChrome,
+                  })
+                : undefined,
+              signatureColumns,
+              layout,
+              bodyHtml: buildUnifiedLogTableHtml({
+                rows: page.dailyGroups,
+                viewMode: 'client',
+                layout,
+                showTotals,
+                totalDaysCount: totalDays,
+                sumDayRT: page.sumDayRT,
+                sumWorkingHours: page.sumWorkingHours,
+                sumBreakdownHours: page.sumBreakdownHours,
+                machineBanner: {
+                  model: String(page.machineObj.model || 'Equipment'),
+                  serial: page.machineObj.serial_number || undefined,
+                  badge: page.machineObj.machine_id || undefined,
+                  totalDays,
+                  sumDayRT: page.sumDayRT,
+                  sumWorkingHours: page.sumWorkingHours,
+                  sumBreakdownHours: page.sumBreakdownHours,
+                },
+              }),
+            });
+          })
+          .join('\n');
+      }
+    } else {
+      const groupedLogs = groupLogsByDateForPdf(activeLogs, cleanClientName);
+      const sumDayRT = groupedLogs.reduce((acc, g) => acc + g.totalRunningHours, 0);
+      const sumWorkingHours = groupedLogs.reduce(
+        (acc, g) => acc + g.totalWorkingHours,
+        0
+      );
+      const sumBreakdownHours = groupedLogs.reduce(
+        (acc, g) => acc + g.totalBreakdownHours,
+        0
+      );
+      const pages = paginateSupervisorLogGroups(groupedLogs);
+
+      pagesHtml = pages
+        .map((page) => {
+          const showTotals = page.isLastPage && groupedLogs.length > 0;
+          const layout = calculateA4PrintLayout({
+            rowCount: page.rows.length,
+            isFirstPage: page.isFirstPage,
+            isLastPage: page.isLastPage,
+            hasKpiStrip: page.isFirstPage,
+            hasMachineBanner: false,
+            hasTfoot: showTotals,
+          });
+          return buildReportPageHtml({
+            reportTitle,
+            subtitleHtml,
+            metaItems,
+            pageNumber: page.pageNumber,
+            totalPages: page.totalPages,
+            isFirstPage: page.isFirstPage,
+            isLastPage: page.isLastPage,
+            kpiHtml: page.isFirstPage
+              ? buildPdfHtmlKpiStrip(kpiItems, {
+                  compact: layout.isCompactChrome,
+                })
+              : undefined,
+            signatureColumns,
+            layout,
+            bodyHtml: buildUnifiedLogTableHtml({
+              rows: page.rows,
+              viewMode,
+              layout,
+              showTotals,
+              totalDaysCount: groupedLogs.length,
+              sumDayRT,
+              sumWorkingHours,
+              sumBreakdownHours,
+            }),
+          });
+        })
+        .join('\n');
+    }
 
     return buildPdfHtmlWrapper({
-      title: reportTitle,
-      bodyContent: `${headerHtml}
-      <div style="margin:6px 0;padding:4px 8px;background:#f3f4f6;border:1px solid #d4d4d4;border-radius:4px;font-size:8.5px;color:#171717;">
-        <strong>Active Filters:</strong> ${filterSummaryText}
-      </div>
-      ${kpiStripHtml}\n${tableHtml}\n${signaturesHtml}`,
+      title: escapeHtml(reportTitle),
+      bodyContent: pagesHtml,
     });
   };
 
@@ -634,7 +996,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     return sanitizeExportFilename(rawName, extension);
   };
 
-  // Handler 1: Export PDF & Share (Web & Native Resilient)
   const handleExportPdf = async () => {
     try {
       setIsExportingPdf(true);
@@ -643,13 +1004,14 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       const { Print, Sharing, FileSystem } = loadExportNativeModules();
 
       if (Platform.OS === 'web') {
-        // On Web: launch the print dialog directly with "Save as PDF" capability
         await Print.printAsync({ html });
-        notifyLogsPdfExported(activeLogs.length, new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size);
+        notifyLogsPdfExported(
+          activeLogs.length,
+          new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size
+        );
         await haptics.confirm();
         onClose();
       } else {
-        // On Native (iOS / Android): compile PDF file, copy to cache, and open system Share sheet
         const { uri } = await Print.printToFileAsync({ html });
         const filename = getExportFilename('pdf');
         const targetUri = `${FileSystem.cacheDirectory}${filename}`;
@@ -666,14 +1028,19 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         } else {
           showToast('success', 'PDF Ready', `Report file created:\n${targetUri}`);
         }
-        notifyLogsPdfExported(activeLogs.length, new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size);
+        notifyLogsPdfExported(
+          activeLogs.length,
+          new Set(activeLogs.map((l) => l.machine_id || l.machine_code)).size
+        );
         await haptics.confirm();
         onClose();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       await haptics.reject();
       console.error('[OperationsExportModal] PDF export error:', err);
-      showToast('error', 'Export Error', err?.message || 'Failed to generate PDF document.');
+      const message =
+        err instanceof Error ? err.message : 'Failed to generate PDF document.';
+      showToast('error', 'Export Error', message);
     } finally {
       setIsExportingPdf(false);
     }
@@ -686,8 +1053,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     void downloadResumableRef.current?.cancelAsync().catch(() => {});
   }, []);
 
-  // Server-streamed CSV export used by both platforms so web and native clients
-  // always emit the identical row set for the identical filters.
   const exportCsvViaApi = async (): Promise<'done' | 'cancelled' | 'fallback'> => {
     if (!fetchParams) return 'fallback';
     const appUrl = getAppUrl();
@@ -705,7 +1070,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     const controller = new AbortController();
     streamAbortRef.current = controller;
 
-    // Preflight: exact count + loud failure instead of a silently truncated file.
     const head = await fetch(url, {
       method: 'HEAD',
       headers: { ...authHeaders, 'Cache-Control': 'no-store' },
@@ -725,7 +1089,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       head.headers.get(OPERATIONS_EXPORT_ROW_COUNT_HEADER)
     );
     if (Number.isFinite(headerCount)) {
-      setMatchingCount(headerCount);
+      setRemoteMatchingCount(headerCount);
     }
 
     const filename = getExportFilename('csv');
@@ -790,7 +1154,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       return 'done';
     }
 
-    // Native iOS / Android: cancelable resumable download with live progress + Share sheet.
     const { Sharing, FileSystem } = loadExportNativeModules();
     const targetUri = `${FileSystem.cacheDirectory}${filename}`;
     const resumable = FileSystem.createDownloadResumable(
@@ -800,12 +1163,13 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       (dp) => {
         if (csvCancelledRef.current) return;
         const expectedBytes = dp.totalBytesExpectedToWrite;
-        const totalHint = Number.isFinite(headerCount) ? headerCount : matchingCount;
+        const totalHint = Number.isFinite(headerCount)
+          ? headerCount
+          : remoteMatchingCount;
         if (expectedBytes > 0 && totalHint && totalHint > 0) {
           const ratio = Math.min(1, dp.totalBytesWritten / expectedBytes);
           setStreamProgressRows(Math.round(ratio * totalHint));
         } else if (dp.totalBytesWritten > 0) {
-          // Estimate ~180 bytes per row when Content-Length is omitted for chunked streaming
           setStreamProgressRows(Math.max(1, Math.round(dp.totalBytesWritten / 180)));
         }
       }
@@ -838,7 +1202,6 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     return 'done';
   };
 
-  // Handler 2: Export CSV Spreadsheet (Web & Native Resilient)
   const handleExportCsv = async () => {
     csvCancelledRef.current = false;
     setStreamProgressRows(0);
@@ -847,27 +1210,30 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       setIsExportingCsv(true);
       haptics.select();
 
-      const apiOutcome = await exportCsvViaApi();
-      if (apiOutcome === 'cancelled' || csvCancelledRef.current) {
-        showToast(
-          'warning',
-          OPERATIONS_EXPORT_COPY.cancelSuccessTitle,
-          OPERATIONS_EXPORT_COPY.cancelSuccessDescription
-        );
-        return;
+      // Only stream from server when logs were NOT already preloaded by parent.
+      if (!isPreloadedMode) {
+        const apiOutcome = await exportCsvViaApi();
+        if (apiOutcome === 'cancelled' || csvCancelledRef.current) {
+          showToast(
+            'warning',
+            OPERATIONS_EXPORT_COPY.cancelSuccessTitle,
+            OPERATIONS_EXPORT_COPY.cancelSuccessDescription
+          );
+          return;
+        }
+
+        if (apiOutcome === 'done') {
+          const finalCount = matchingCount ?? activeLogs.length;
+          const toastMsg = formatOperationsExportSuccessToast(finalCount);
+          notifyLogsCsvExported(finalCount);
+          showToast('success', toastMsg.title, toastMsg.description);
+          await haptics.confirm();
+          onClose();
+          return;
+        }
       }
 
-      if (apiOutcome === 'done') {
-        const finalCount = matchingCount ?? activeLogs.length;
-        const toastMsg = formatOperationsExportSuccessToast(finalCount);
-        notifyLogsCsvExported(finalCount);
-        showToast('success', toastMsg.title, toastMsg.description);
-        await haptics.confirm();
-        onClose();
-        return;
-      }
-
-      // Offline fallback ONLY: emit the identical 31-column RFC 4180 CSV schema.
+      // Preloaded mode (or offline fallback): emit the identical 31-column RFC 4180 CSV.
       const sortedLogsForCsv = [...activeLogs].sort((a, b) => {
         const dateA = a.log_date ? new Date(a.log_date).getTime() : 0;
         const dateB = b.log_date ? new Date(b.log_date).getTime() : 0;
@@ -875,46 +1241,57 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         return getShiftOrderWeight(a) - getShiftOrderWeight(b);
       });
 
-      const exportRows: OperationsExportRow[] = sortedLogsForCsv.map((log) => ({
-        id: log.id,
-        log_date: log.log_date,
-        machine_code: log.machine_code || log.machine?.machine_id || '',
-        machine_model: log.machine?.model || '',
-        serial_number: log.machine?.serial_number || '',
-        client_name:
-          log.client?.company_name ||
-          (viewMode === 'client' ? selectedEntityName : '') ||
-          null,
-        client_code: (log.client as any)?.code || null,
-        operator_name:
-          log.operator?.full_name ||
-          (log as any).operator_name ||
-          (viewMode === 'operator' ? selectedEntityName : null),
-        operator_phone: (log.operator as any)?.phone || null,
-        supervisor_name: (log as any).supervisor?.full_name || supervisorName || null,
-        shift: log.shift || null,
-        shift_code: log.shift_code || null,
-        start_meter: log.start_meter ?? null,
-        end_meter: log.end_meter ?? null,
-        running_hours: log.running_hours ?? null,
-        overtime_hours: log.overtime_hours ?? null,
-        normal_working_hours: log.normal_working_hours ?? null,
-        start_time: log.start_time || null,
-        end_time: log.end_time || null,
-        location: log.location || log.client?.city || selectedLocationLabel || null,
-        site: log.location || selectedLocationLabel || null,
-        machine_condition: (log as any).machine_condition || null,
-        is_breakdown: Boolean(log.is_breakdown),
-        breakdown_start_time: (log as any).breakdown_start_time || null,
-        breakdown_end_time: (log as any).breakdown_end_time || null,
-        breakdown_duration: (log as any).breakdown_duration || null,
-        breakdown_hours: (log as any).breakdown_hours ?? null,
-        breakdown_minutes: (log as any).breakdown_minutes ?? null,
-        maintenance_minutes: (log as any).maintenance_minutes ?? null,
-        remarks: log.remarks || null,
-        idempotency_key: (log as any).idempotency_key || null,
-        created_at: log.created_at || null,
-      }));
+      const exportRows: OperationsExportRow[] = sortedLogsForCsv.map((log) => {
+        const logAny = log as unknown as Record<string, unknown>;
+        return {
+          id: log.id,
+          log_date: log.log_date,
+          machine_code: log.machine_code || log.machine?.machine_id || '',
+          machine_model: log.machine?.model || '',
+          serial_number: log.machine?.serial_number || '',
+          client_name:
+            log.client?.company_name ||
+            (viewMode === 'client' ? selectedEntityName : '') ||
+            null,
+          client_code:
+            ((log.client as unknown as Record<string, unknown> | undefined)
+              ?.code as string) || null,
+          operator_name:
+            log.operator?.full_name ||
+            (logAny.operator_name as string) ||
+            (viewMode === 'operator' ? selectedEntityName : null),
+          operator_phone:
+            ((log.operator as unknown as Record<string, unknown> | undefined)
+              ?.phone as string) || null,
+          supervisor_name:
+            ((logAny.supervisor as Record<string, unknown> | undefined)
+              ?.full_name as string) ||
+            supervisorName ||
+            null,
+          shift: log.shift || null,
+          shift_code: log.shift_code || null,
+          start_meter: log.start_meter ?? null,
+          end_meter: log.end_meter ?? null,
+          running_hours: log.running_hours ?? null,
+          overtime_hours: log.overtime_hours ?? null,
+          normal_working_hours: log.normal_working_hours ?? null,
+          start_time: log.start_time || null,
+          end_time: log.end_time || null,
+          location: log.location || log.client?.city || selectedLocationLabel || null,
+          site: log.location || selectedLocationLabel || null,
+          machine_condition: (logAny.machine_condition as string) || null,
+          is_breakdown: Boolean(log.is_breakdown),
+          breakdown_start_time: (logAny.breakdown_start_time as string) || null,
+          breakdown_end_time: (logAny.breakdown_end_time as string) || null,
+          breakdown_duration: (logAny.breakdown_duration as string) || null,
+          breakdown_hours: (logAny.breakdown_hours as number | null) ?? null,
+          breakdown_minutes: (logAny.breakdown_minutes as number | null) ?? null,
+          maintenance_minutes: (logAny.maintenance_minutes as number | null) ?? null,
+          remarks: log.remarks || null,
+          idempotency_key: (logAny.idempotency_key as string) || null,
+          created_at: log.created_at || null,
+        };
+      });
 
       const filename = getExportFilename('csv');
       const csvContent =
@@ -963,7 +1340,7 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
         await haptics.confirm();
         onClose();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (csvCancelledRef.current || isAbortError(err)) {
         showToast(
           'warning',
@@ -973,11 +1350,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
       } else {
         await haptics.reject();
         console.error('[OperationsExportModal] CSV export error:', err);
-        showToast(
-          'error',
-          OPERATIONS_EXPORT_COPY.exportErrorTitle,
-          err?.message || 'Failed to generate spreadsheet file.'
-        );
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Failed to generate spreadsheet file.';
+        showToast('error', OPERATIONS_EXPORT_COPY.exportErrorTitle, message);
       }
     } finally {
       streamAbortRef.current = null;
@@ -986,80 +1363,86 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
     }
   };
 
+  const countStatusLabel = isPreloadedMode
+    ? previewTruncated && matchingCount !== null
+      ? `${activeLogs.length.toLocaleString('en-IN')} loaded of ${matchingCount.toLocaleString('en-IN')} rows`
+      : formatOperationsExportCountLabel(activeLogs.length)
+    : formatOperationsExportCountLabel(matchingCount);
+
   return (
-    <AppModal visible={visible} onClose={onClose} origin={origin} variant="center">
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.colors.canvasElevated,
-            borderColor: theme.colors.hairline,
-          },
-        ]}
-      >
-        {/* Header */}
-        <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
-          <Text variant="heading" style={{ color: theme.colors.ink }}>
-            {OPERATIONS_EXPORT_COPY.modalTitle}
-          </Text>
-          <Touchable
-            preset="icon"
-            onPress={onClose}
-            style={[styles.closeBtn, { backgroundColor: theme.colors.canvas }]}
-            accessibilityLabel="Close"
-          >
-            <X size={16} color={theme.colors.mute} />
-          </Touchable>
-        </View>
-
-        {/* Active Filters Summary + Pre-Export Count */}
-        <View
-          style={[
-            styles.filtersBox,
-            {
-              backgroundColor: theme.colors.canvas,
-              borderColor: theme.colors.hairline,
-            },
-          ]}
+    <AppModal
+      visible={visible}
+      onClose={onClose}
+      origin={origin}
+      variant="center"
+      panelStyle={styles.dialogSurface}
+    >
+      {/* Header */}
+      <View style={[styles.headerRow, { borderBottomColor: theme.colors.hairline }]}>
+        <Text variant="heading" style={{ color: theme.colors.ink }}>
+          {OPERATIONS_EXPORT_COPY.modalTitle}
+        </Text>
+        <Touchable
+          preset="icon"
+          onPress={onClose}
+          style={[styles.closeBtn, { backgroundColor: theme.colors.canvas }]}
+          accessibilityLabel="Close"
         >
-          <View style={styles.filtersTopRow}>
-            <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-              {OPERATIONS_EXPORT_COPY.activeFiltersTitle}
-            </Text>
-            <Text
-              variant="mono"
-              weight="semibold"
-              style={{
-                color: countsExceedMaximum ? theme.colors.error : theme.colors.ink,
-              }}
-            >
-              {formatOperationsExportCountLabel(matchingCount)}
-            </Text>
-          </View>
-          <View style={styles.filterPillsRow}>
-            {filterBadges.map((badge) => (
-              <View
-                key={badge.key}
-                style={[
-                  styles.filterPill,
-                  {
-                    backgroundColor: theme.colors.canvasElevated,
-                    borderColor: theme.colors.hairline,
-                  },
-                ]}
-              >
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  {badge.label}:{' '}
-                </Text>
-                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
-                  {badge.value}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
+          <X size={16} color={theme.colors.mute} />
+        </Touchable>
+      </View>
 
-        {/* Loading Indicator or Actions */}
+      <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+        {/* Hide redundant Active Filters summary in preloaded mode (filters already applied on screen). */}
+        {!isPreloadedMode && (
+          <View
+            style={[
+              styles.filtersBox,
+              {
+                backgroundColor: theme.colors.canvas,
+                borderColor: theme.colors.hairline,
+              },
+            ]}
+          >
+            <View style={styles.filtersTopRow}>
+              <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+                {OPERATIONS_EXPORT_COPY.activeFiltersTitle}
+              </Text>
+              <Text
+                variant="mono"
+                weight="semibold"
+                style={{
+                  color: countsExceedMaximum ? theme.colors.error : theme.colors.ink,
+                }}
+              >
+                {countStatusLabel}
+              </Text>
+            </View>
+            <View style={styles.filterPillsRow}>
+              {filterBadges.map((badge) => (
+                <View
+                  key={badge.key}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: theme.colors.canvasElevated,
+                      borderColor: theme.colors.hairline,
+                    },
+                  ]}
+                >
+                  <Text variant="caption" style={{ color: theme.colors.mute }}>
+                    {badge.label}:{' '}
+                  </Text>
+                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+                    {badge.value}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Loading Indicator (only in remote-fetch mode) or Direct Export Actions */}
         {isLoadingLogs ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="small" color={theme.colors.link} />
@@ -1069,8 +1452,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
           </View>
         ) : (
           <View style={styles.actionsWrap}>
-            {/* Streaming Progress + Cancel Control */}
-            {isExportingCsv && (
+            {/* Streaming Progress + Cancel Control (remote-fetch mode only) */}
+            {isExportingCsv && !isPreloadedMode && (
               <View
                 style={[
                   styles.progressBox,
@@ -1087,7 +1470,10 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                     weight="semibold"
                     style={{ color: theme.colors.ink, flex: 1 }}
                   >
-                    {formatOperationsExportProgressLabel(streamProgressRows, matchingCount)}
+                    {formatOperationsExportProgressLabel(
+                      streamProgressRows,
+                      matchingCount
+                    )}
                   </Text>
                 </View>
                 <Touchable
@@ -1103,7 +1489,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                   accessibilityLabel={OPERATIONS_EXPORT_COPY.cancelExportLabel}
                 >
                   <X size={14} color={theme.colors.error} style={{ marginRight: 6 }} />
-                  <Text variant="caption" weight="semibold" style={{ color: theme.colors.error }}>
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: theme.colors.error }}
+                  >
                     {OPERATIONS_EXPORT_COPY.cancelExportLabel}
                   </Text>
                 </Touchable>
@@ -1129,7 +1519,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                 <ActivityIndicator size="small" color={theme.colors.onPrimary} />
               ) : (
                 <>
-                  <Printer size={16} color={theme.colors.onPrimary} style={{ marginRight: 8 }} />
+                  <Printer
+                    size={16}
+                    color={theme.colors.onPrimary}
+                    style={{ marginRight: 8 }}
+                  />
                   <Text variant="label" style={{ color: theme.colors.onPrimary }}>
                     {Platform.OS === 'web'
                       ? OPERATIONS_EXPORT_COPY.printLabel
@@ -1154,7 +1548,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                 {
                   backgroundColor: theme.colors.canvas,
                   borderColor: theme.colors.hairline,
-                  opacity: activeLogs.length === 0 || countsExceedMaximum ? 0.5 : 1,
+                  opacity:
+                    activeLogs.length === 0 || countsExceedMaximum ? 0.5 : 1,
                 },
               ]}
               accessibilityLabel="Export CSV File"
@@ -1168,7 +1563,11 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                 </View>
               ) : (
                 <>
-                  <FileSpreadsheet size={16} color={theme.colors.success} style={{ marginRight: 8 }} />
+                  <FileSpreadsheet
+                    size={16}
+                    color={theme.colors.success}
+                    style={{ marginRight: 8 }}
+                  />
                   <Text variant="label" style={{ color: theme.colors.ink }}>
                     {OPERATIONS_EXPORT_COPY.exportCsvLabel}
                   </Text>
@@ -1181,11 +1580,13 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
                 variant="caption"
                 style={[styles.countNote, { color: theme.colors.mute }]}
               >
-                {formatOperationsExportPreviewNotice(
-                  activeLogs.length,
-                  matchingCount,
-                  OPERATIONS_EXPORT_MAX_ROWS
-                )}
+                {isPreloadedMode
+                  ? `Showing and exporting ${activeLogs.length.toLocaleString('en-IN')} loaded rows of ${matchingCount.toLocaleString('en-IN')} total matching rows.`
+                  : formatOperationsExportPreviewNotice(
+                      activeLogs.length,
+                      matchingCount,
+                      OPERATIONS_EXPORT_MAX_ROWS
+                    )}
               </Text>
             )}
             {countsExceedMaximum && matchingCount !== null && (
@@ -1203,23 +1604,16 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
             )}
           </View>
         )}
-      </View>
+      </ScrollView>
     </AppModal>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
+  dialogSurface: {
     width: '100%',
     maxWidth: 440,
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
     padding: spacingNumeric.lg,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 10,
   },
   headerRow: {
     flexDirection: 'row',
@@ -1262,7 +1656,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loadingBox: {
-    paddingVertical: spacingNumeric.xl,
+    minHeight: 132,
+    paddingVertical: spacingNumeric.lg,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,

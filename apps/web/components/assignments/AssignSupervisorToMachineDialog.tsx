@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { MotionCollapse } from "@/components/ui/Motion";
 import {
   Shield,
   Truck,
@@ -606,7 +606,7 @@ export function AssignSupervisorToMachineDialog({
 
         {/* ─── SECTION 3: Clean Add Supervisor Interaction (ONLY role = supervisor) ─── */}
         <div className="pt-1">
-          {!isAddingSupervisor ? (
+          <MotionCollapse open={!isAddingSupervisor} openDurationMs={260} closeDurationMs={260}>
             <button
               type="button"
               onClick={() => setIsAddingSupervisor(true)}
@@ -631,68 +631,59 @@ export function AssignSupervisorToMachineDialog({
                 </span>
               ) : null}
             </button>
-          ) : (
-            <AnimatePresence initial={false}>
-              <motion.div
-                key="add-supervisor-form"
-                initial={{ opacity: 0, height: 0, y: -8 }}
-                animate={{ opacity: 1, height: "auto", y: 0 }}
-                exit={{ opacity: 0, height: 0, y: -8 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden"
-              >
-                <div className="p-3 sm:p-4 rounded-xl border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1.5">
-                      <Plus className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                      Select Supervisor
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsAddingSupervisor(false);
-                        setSelectedCandidateId("");
-                      }}
-                      className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-95 transition-all cursor-pointer"
-                      title="Close"
-                      aria-label="Close supervisor selection"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
+          </MotionCollapse>
 
-                  {candidateUserSelectItems.length === 0 ? (
-                    <div className="p-3.5 rounded-xl border border-dashed border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/40 text-center space-y-1">
-                      <p className="text-xs font-semibold text-[var(--color-ink)]">
-                        {lazySupervisors.length === 0
-                          ? "No Active Supervisors Registered"
-                          : "All Registered Supervisors Assigned"}
-                      </p>
-                      <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
-                        {lazySupervisors.length === 0
-                          ? "There are no users with the supervisor role registered in the system."
-                          : "Every active registered supervisor is already assigned to this machinery equipment."}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="pt-0.5">
-                      <UserSelect
-                        users={candidateUserSelectItems}
-                        value={selectedCandidateId}
-                        onChange={(supId) => {
-                          setSelectedCandidateId(supId);
-                          handleSelectCandidate(supId);
-                        }}
-                        placeholder="Search and select supervisor by name, employee ID..."
-                        roleFilter={["supervisor"]}
-                        disabled={isSaving}
-                      />
-                    </div>
-                  )}
+          <MotionCollapse open={isAddingSupervisor} openDurationMs={260} closeDurationMs={260}>
+            <div className="p-3 sm:p-4 rounded-xl border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1.5">
+                  <Plus className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  Select Supervisor
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingSupervisor(false);
+                    setSelectedCandidateId("");
+                  }}
+                  className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-95 transition-all cursor-pointer"
+                  title="Close"
+                  aria-label="Close supervisor selection"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {candidateUserSelectItems.length === 0 ? (
+                <div className="p-3.5 rounded-xl border border-dashed border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)]/40 text-center space-y-1">
+                  <p className="text-xs font-semibold text-[var(--color-ink)]">
+                    {lazySupervisors.length === 0
+                      ? "No Active Supervisors Registered"
+                      : "All Registered Supervisors Assigned"}
+                  </p>
+                  <p className="text-[11px] text-[var(--color-mute)] leading-relaxed">
+                    {lazySupervisors.length === 0
+                      ? "There are no users with the supervisor role registered in the system."
+                      : "Every active registered supervisor is already assigned to this machinery equipment."}
+                  </p>
                 </div>
-              </motion.div>
-            </AnimatePresence>
-          )}
+              ) : (
+                <div className="pt-0.5">
+                  <UserSelect
+                    users={candidateUserSelectItems}
+                    value={selectedCandidateId}
+                    onChange={(supId) => {
+                      setSelectedCandidateId(supId);
+                      handleSelectCandidate(supId);
+                    }}
+                    placeholder="Search and select supervisor by name, employee ID..."
+                    roleFilter={["supervisor"]}
+                    disabled={isSaving}
+                  />
+                </div>
+              )}
+            </div>
+          </MotionCollapse>
         </div>
       </div>
     </AssignmentDialog>

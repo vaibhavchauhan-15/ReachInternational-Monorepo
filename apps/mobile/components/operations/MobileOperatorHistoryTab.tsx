@@ -20,6 +20,7 @@ import {
   Platform,
   RefreshControl,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
 import {
@@ -679,15 +680,16 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                   </Text>
                 </Pressable>
 
-                <View
-                  ref={printMorph.triggerRef}
+                <Animated.View
+                  ref={printMorph.animatedRef}
                   collapsable={false}
-                  onLayout={() => printMorph.onPressIn()}
+                  style={printMorph.sourceAnimatedStyle}
                 >
                   <Pressable
                     variant="buttonSecondary"
                     haptic="tap"
                     hitSlopToMin48
+                    onPressIn={printMorph.onPressIn}
                     onPress={handleOpenPrintModal}
                     style={[
                       styles.actionPillBtn,
@@ -706,7 +708,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
                       Print
                     </Text>
                   </Pressable>
-                </View>
+                </Animated.View>
               </View>
             </View>
 

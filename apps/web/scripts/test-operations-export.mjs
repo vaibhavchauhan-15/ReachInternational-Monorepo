@@ -127,30 +127,38 @@ assert.match(printTable, /data-page-total/);
 assert.match(printHeader, /Page \{pageNumber\} of \{totalPages\}/);
 assert.match(printHeader, /data-print-repeated-header/);
 assert.match(printHeader, /isFirstPage \?/);
-assert.match(printTable, /PDFSignatureBlock columns=\{signatureColumns\}/);
+assert.doesNotMatch(printHeader, /data-print-filter-summary/);
+assert.doesNotMatch(printHeader, /subtitleParts=\{subtitleParts\}/);
+assert.match(printTable, /PDFSignatureBlock\s+columns=\{signatureColumns\}/);
 assert.match(printHeader, /subtitleParts/);
 assert.match(printHeader, /metadataItems/);
 assert.match(printStyles, /@media print/);
 assert.match(printStyles, /color-scheme: light !important/);
 assert.match(printStyles, /thead \{[\s\S]{0,120}table-header-group/);
 assert.match(printStyles, /page-break-after: always/);
-console.log('  ✓ A4 page breaking with repeated header, Page X of Y, filter summary, signature block and forced light tokens');
+console.log('  ✓ A4 page breaking with repeated header, Page X of Y, clean metadata header, signature block and forced light tokens');
 
-// 9. Web UI: count preflight, truncation/cap notices, streaming CSV button.
+// 9. Web UI: preloaded zero-reload mode, removed duplicate filters/footer count, alert notices, streaming fallback.
 assert.match(printModal, /method: "HEAD"/);
 assert.match(printModal, /OPERATIONS_EXPORT_ROW_COUNT_HEADER/);
-assert.match(printControls, /formatOperationsExportCountLabel/);
+assert.doesNotMatch(printModal, /formatOperationsExportCountLabel/);
+assert.match(printModal, /isPreloadedMode/);
 assert.match(printControls, /formatOperationsExportTooManyRowsMessage/);
 assert.match(printControls, /formatOperationsExportPreviewNotice/);
+assert.doesNotMatch(printControls, /Export Period:/);
+assert.doesNotMatch(printControls, /Shift Condition/);
+assert.doesNotMatch(printControls, /activeFiltersTitle/);
+assert.match(printTable, /PrintLogDataTable/);
+assert.match(printTable, /calculateA4PrintLayout/);
 assert.match(printModal, /OPERATIONS_EXPORT_COPY\.exportCsvLabel/);
 assert.match(serializer, /exportCsvLabel: "Export CSV"/);
 assert.match(serializer, /Narrow the filters and try again/);
 assert.match(printModal, /countsExceedMaximum/);
 assert.match(printModal, /previewTruncated/);
 assert.match(printModal, /\/api\/operations\/export\?/);
-console.log('  ✓ Pre-export exact count, truncation + over-cap notices, streamed CSV download, Excel guarded');
+console.log('  ✓ Preloaded zero-reload mode, streamlined controls, unified 32-row table, and streaming fallback intact');
 
-// 10. Native parity — same contract, same route, native share/save sheet.
+// 10. Native parity — same contract, same 32-row print engine, preloaded mode, native share/save sheet.
 assert.match(mobileQuery, /OPERATIONS_EXPORT_PREVIEW_ROWS/);
 assert.doesNotMatch(mobileQuery, /limit\(5000\)/);
 assert.match(mobileQuery, /totalMatchingCount/);
@@ -164,8 +172,14 @@ assert.match(mobileModal, /downloadFileOnWeb/);
 assert.match(mobileModal, /formatOperationsExportCountLabel/);
 assert.match(mobileModal, /formatOperationsExportPreviewNotice/);
 assert.match(mobileModal, /formatOperationsExportTooManyRowsMessage/);
+assert.match(mobileModal, /isPreloadedMode/);
+assert.doesNotMatch(mobileModal, /filter-bar/);
+assert.match(mobileModal, /calculateA4PrintLayout/);
+assert.match(mobileModal, /paginateClientMachineGroups/);
+assert.match(mobileModal, /paginateSupervisorLogGroups/);
+assert.match(mobileModal, /escapeHtml/);
 assert.match(mobileFileExport, /export function downloadUrlOnWeb/);
-console.log('  ✓ Native query mirrors the shared bound and the modal streams the same route into the native share sheet');
+console.log('  ✓ Native query mirrors the shared bound and modal shares the 32-row A4 engine + preloaded mode');
 
 // 11. Zero drift on the filter contract used by both platforms.
 const filterFields = [

@@ -20,6 +20,9 @@ export function useMonitorRevalidation(
     const supabase = createSupabaseBrowserClient();
     const channel = supabase.channel("operations-roster");
     const triggerRefresh = () => {
+      void import("@/lib/cache/assign-drawer-cache").then((m) =>
+        m.invalidateAssignDrawerCache({ keepStatic: true })
+      );
       if (broadcastDebounceRef.current) clearTimeout(broadcastDebounceRef.current);
       broadcastDebounceRef.current = setTimeout(() => {
         // A local mutation already refreshed the roster; skip its own broadcast echo.

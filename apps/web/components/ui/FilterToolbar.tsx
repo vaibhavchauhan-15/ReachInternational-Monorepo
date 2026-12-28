@@ -28,6 +28,8 @@ export interface FilterToolbarProps {
   onResetFilters?: () => void;
   /** Optional custom action elements on the search row */
   actions?: React.ReactNode;
+  /** Placement of `actions` on mobile viewports (<640px): inline (default) or full-width row at the top above search & filter */
+  actionsPosition?: "inline" | "top-mobile";
   /** Filter options/pills/dropdowns content rendered inside the expandable filter panel */
   children?: React.ReactNode;
   /** Optional default state for filter panel open/closed */
@@ -57,6 +59,7 @@ export function FilterToolbar({
   activeFilterCount = 0,
   onResetFilters,
   actions,
+  actionsPosition = "inline",
   children,
   defaultOpen = false,
   variant = "default",
@@ -145,7 +148,12 @@ export function FilterToolbar({
       } rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xs transition-shadow duration-200 ${className}`}
     >
       {/* Top Toolbar Row: Search Input + Filter Toggle Button + Actions */}
-      <form onSubmit={handleFormSubmit} className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5">
+      <form
+        onSubmit={handleFormSubmit}
+        className={`flex flex-wrap ${
+          actionsPosition === "top-mobile" ? "lg:flex-nowrap" : "sm:flex-nowrap"
+        } items-center gap-2 sm:gap-2.5`}
+      >
         {/* Instant Search Input Bar */}
         <div className="relative flex-1 min-w-0 group">
           {isLoading ? (
@@ -253,7 +261,14 @@ export function FilterToolbar({
         )}
 
         {/* Custom Actions (e.g. View Switcher / Custom Buttons) */}
-        {actions}
+        {actions &&
+          (actionsPosition === "top-mobile" ? (
+            <div className="order-first sm:order-none w-full lg:w-auto shrink-0">
+              {actions}
+            </div>
+          ) : (
+            actions
+          ))}
 
         {/* Quick Reset Filters Button */}
         {activeFilterCount > 0 && onResetFilters && (

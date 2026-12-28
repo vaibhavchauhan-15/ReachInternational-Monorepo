@@ -195,10 +195,15 @@ async function main() {
     assert.doesNotMatch(content, /AssignmentDialog/);
   });
 
-  check("AssignOperatorDrawer wraps both add-operator states in AnimatePresence with useReducedMotion", () => {
+  check("AssignOperatorDrawer wraps restriction, error, and add-operator transitions in smooth MotionCollapse with useReducedMotion", () => {
     const content = fs.readFileSync(path.join(webRoot, "components/assignments/AssignOperatorDrawer.tsx"), "utf8");
-    assert.match(content, /useReducedMotion/);
-    assert.match(content, /<AnimatePresence mode="wait" initial=\{false\}>/);
+    const motion = fs.readFileSync(path.join(webRoot, "components/ui/Motion.tsx"), "utf8");
+    assert.match(motion, /export function MotionCollapse\(/);
+    assert.match(motion, /useReducedMotion/);
+    assert.match(motion, /gridTemplateRows/);
+    assert.match(content, /<MotionCollapse[\s\S]*activeMachineRestriction/);
+    assert.match(content, /<MotionCollapse[\s\S]*addCandidateError/);
+    assert.match(content, /<MotionCollapse open=\{isAddingToShift\}/);
   });
 
   // ── 5. Mobile Parity Checks ──────────────────────────────────────────────────

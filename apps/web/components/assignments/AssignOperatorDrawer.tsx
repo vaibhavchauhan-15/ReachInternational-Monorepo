@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { MotionCollapse, useRetainedValue } from "@/components/ui/Motion";
 import {
   AlertCircle,
   AlertTriangle,
@@ -16,7 +16,13 @@ import { Drawer } from "@/components/ui/Drawer";
 import { AssignmentSelectionSummary, type SelectedAssignmentSummaryItem } from "./AssignmentSelectionSummary";
 import { AssignmentShiftPicker } from "./AssignmentShiftPicker";
 import { AssignmentActions } from "./AssignmentActions";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { AssignOperatorConflictDialogs } from "./AssignOperatorConflictDialogs";
+import {
+  ASSIGN_CANDIDATES_PAGE_SIZE,
+  hydrateCandidateConflicts,
+  mergeUniqueById,
+  type CandidatesCacheRecord,
+} from "./assign-drawer-helpers";
 import { MachineSelect } from "@/components/ui/MachineSelect";
 import { UserSelect } from "@/components/ui/UserSelect";
 import { CustomDatePicker } from "@/components/ui/CustomDatePicker";
@@ -36,7 +42,6 @@ import {
   ASSIGNMENT_DATE_WINDOW_PAST_DAYS,
   ASSIGNMENT_DATE_WINDOW_FUTURE_DAYS,
   findOperatorOtherClientConflicts,
-  formatOperatorClientConflictMessage,
   type OperatorOtherClientConflict,
   type OperatorClientAssignmentRef,
 } from "@reachinternational/utils";
@@ -50,6 +55,18 @@ import {
   getCachedClientShifts,
   setCachedClientShifts,
 } from "@/lib/cache/client-shifts-cache";
+import {
+  buildCandidatesCacheKey,
+  buildMachinesPoolCacheKey,
+  buildRosterCacheKey,
+  getCachedAssignCandidates,
+  getCachedAssignMachinesPool,
+  getCachedAssignRoster,
+  invalidateAssignDrawerCache,
+  setCachedAssignCandidates,
+  setCachedAssignMachinesPool,
+  setCachedAssignRoster,
+} from "@/lib/cache/assign-drawer-cache";
 
 /** Normalize any time string (12h e.g. "06:00 AM", 24h "06:00:00", or "Flexible") into 24h SQL format. */
 export function to24HourTimeString(timeStr?: string | null, fallback = "08:00:00"): string {
@@ -158,7 +175,6 @@ export function AssignOperatorDrawer({
   onMachineUpdated,
 }: AssignOperatorDrawerProps) {
   const { toast } = useToast();
-  const shouldReduceMotion = useReducedMotion();
   const isSupervisorRole = userRole === "supervisor";
   const effectiveSeedMachineId = machine?.id || propMachineId || initialMachineId || "";
 
@@ -200,6 +216,10 @@ export function AssignOperatorDrawer({
   const [isLoadingMachinePersonnel, setIsLoadingMachinePersonnel] = useState(false);
   const [isLoadingMachinesPool, setIsLoadingMachinesPool] = useState(false);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
+  const [isLoadingMoreCandidates, setIsLoadingMoreCandidates] = useState(false);
+  const [candidatesTotalCount, setCandidatesTotalCount] = useState<number | null>(null);
+  const [candidatesHasMore, setCandidatesHasMore] = useState(false);
+  const [candidateSearchQuery, setCandidateSearchQuery] = useState("");
   const [fleetMachineCount, setFleetMachineCount] = useState<number | null>(() =>
     lockMachinesToProp && machines?.length ? machines.length : null
   );
@@ -217,21 +237,15 @@ export function AssignOperatorDrawer({
   const prevIsOpenRef = useRef(false);
   const userExplicitlySelectedMachineRef = useRef(false);
   const hasLoadedServerOperatorsRef = useRef(false);
+  const candidatesIsCompletePoolRef = useRef(false);
   const hasHydratedAssignableMachinesRef = useRef(Boolean(lockMachinesToProp));
   const savingRef = useRef(false);
   const rosterCacheRef = useRef<Map<string, any>>(new Map());
   const rosterInFlightRef = useRef<Map<string, Promise<any>>>(new Map());
-  const candidatesCacheRef = useRef<
-    Map<
-      string,
-      {
-        operators: any[];
-        otherAssignments: ActiveOperatorOtherAssignment[];
-        clientAssignments: OperatorClientAssignmentRef[];
-      }
-    >
-  >(new Map());
+  const candidatesCacheRef = useRef<Map<string, CandidatesCacheRecord>>(new Map());
   const candidatesInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const candidatesAbortRef = useRef<AbortController | null>(null);
+  const candidateSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const machinesInFlightRef = useRef<Promise<void> | null>(null);
   const summaryInFlightRef = useRef<Promise<any> | null>(null);
 
@@ -427,53 +441,136 @@ export function AssignOperatorDrawer({
     }
   }, [machines, filterMachinesForCaller]);
 
-  // Reset state ONLY when drawer transitions closed -> open (or closes)
+  // Reset transient UI state cleanly on open/close while keeping warm session TTL cache intact
   useEffect(() => {
     if (isOpen && !prevIsOpenRef.current) {
       userExplicitlySelectedMachineRef.current = false;
-      hasLoadedServerOperatorsRef.current = Boolean(operators && operators.length > 0);
-      hasHydratedAssignableMachinesRef.current = Boolean(lockMachinesToProp);
-      setHasLoadedServerOperators(Boolean(operators && operators.length > 0));
+      const openDate = resolveAssignmentDate(initialAssignmentDate);
       setAddCandidateError(null);
       setSubmitError(null);
       setIsAddingToShift(false);
       setSelectedCandidateId("");
+      setCandidateSearchQuery("");
       setUnassignOtherClientsConfirmed(false);
       setPendingCandidateConflict(null);
       setPendingSaveConflict(null);
-      cachedOperatorsRef.current = operators && operators.length > 0 ? operators : [];
-      setAssignmentDate(resolveAssignmentDate(initialAssignmentDate));
-      const initialList = filterMachinesForCaller(machines || []);
-      const targetId =
-        effectiveSeedMachineId || (initialList.length > 0 ? initialList[0]?.id : "") || "";
-      if (targetId) setSelectedMachineId(targetId);
+      setAssignmentDate(openDate);
+
       if (lockMachinesToProp) {
+        const initialList = filterMachinesForCaller(machines || []);
+        const targetId =
+          effectiveSeedMachineId || (initialList.length > 0 ? initialList[0]?.id : "") || "";
+        if (targetId) setSelectedMachineId(targetId);
+        hasHydratedAssignableMachinesRef.current = true;
         fleetMachineCountRef.current = initialList.length;
         setFleetMachineCount(initialList.length);
       } else {
-        fleetMachineCountRef.current = null;
-        setFleetMachineCount(null);
+        const warmPool = getCachedAssignMachinesPool<{
+          machines: any[];
+          totalCount: number;
+        }>(buildMachinesPoolCacheKey(userId, userRole));
+
+        if (warmPool && Array.isArray(warmPool.machines) && warmPool.machines.length > 0) {
+          hasHydratedAssignableMachinesRef.current = true;
+          const filtered = filterMachinesForCaller(warmPool.machines);
+          setAvailableMachines(filtered);
+          fleetMachineCountRef.current = warmPool.totalCount;
+          setFleetMachineCount(warmPool.totalCount);
+          const targetId =
+            effectiveSeedMachineId || (filtered.length > 0 ? filtered[0]?.id : "") || "";
+          if (targetId) setSelectedMachineId(targetId);
+        } else {
+          hasHydratedAssignableMachinesRef.current = false;
+          const initialList = filterMachinesForCaller(machines || []);
+          let targetId =
+            effectiveSeedMachineId || (initialList.length > 0 ? initialList[0]?.id : "") || "";
+          if (!targetId) {
+            const warmBoot = getCachedAssignRoster<any>(
+              buildRosterCacheKey(userId, userRole, "__bootstrap__", openDate, true)
+            );
+            if (warmBoot?.machine?.id) {
+              targetId = warmBoot.machine.id;
+              if (typeof warmBoot.machine_count === "number") {
+                fleetMachineCountRef.current = warmBoot.machine_count;
+                setFleetMachineCount(warmBoot.machine_count);
+              }
+            }
+          }
+          if (targetId) {
+            setSelectedMachineId(targetId);
+          } else {
+            fleetMachineCountRef.current = null;
+            setFleetMachineCount(null);
+          }
+        }
+      }
+
+      if (operators && operators.length > 0) {
+        hasLoadedServerOperatorsRef.current = true;
+        candidatesIsCompletePoolRef.current = true;
+        setHasLoadedServerOperators(true);
+        cachedOperatorsRef.current = operators;
+      } else {
+        const warmCands = getCachedAssignCandidates<CandidatesCacheRecord>(
+          buildCandidatesCacheKey(
+            userId,
+            userRole,
+            openDate,
+            "",
+            ASSIGN_CANDIDATES_PAGE_SIZE,
+            0,
+            "fleet"
+          )
+        );
+        if (warmCands) {
+          hasLoadedServerOperatorsRef.current = true;
+          candidatesIsCompletePoolRef.current = !warmCands.hasMore;
+          cachedOperatorsRef.current = warmCands.operators;
+          setHasLoadedServerOperators(true);
+          setLazyOperators(warmCands.operators);
+          setOtherAssignments(warmCands.otherAssignments);
+          setClientAssignments(warmCands.clientAssignments);
+          setCandidatesTotalCount(warmCands.totalCount);
+          setCandidatesHasMore(warmCands.hasMore);
+        } else {
+          hasLoadedServerOperatorsRef.current = false;
+          candidatesIsCompletePoolRef.current = false;
+          setHasLoadedServerOperators(false);
+          setCandidatesTotalCount(null);
+          setCandidatesHasMore(false);
+        }
       }
     }
     if (!isOpen) {
       userExplicitlySelectedMachineRef.current = false;
-      hasLoadedServerOperatorsRef.current = false;
-      hasHydratedAssignableMachinesRef.current = Boolean(lockMachinesToProp);
-      cachedOperatorsRef.current = [];
-      setHasLoadedServerOperators(false);
+      candidatesAbortRef.current?.abort();
+      candidatesAbortRef.current = null;
+      if (candidateSearchDebounceRef.current) {
+        clearTimeout(candidateSearchDebounceRef.current);
+        candidateSearchDebounceRef.current = null;
+      }
       setIsLoadingMachinesPool(false);
       setIsLoadingCandidates(false);
+      setIsLoadingMoreCandidates(false);
       setPendingCandidateConflict(null);
       setPendingSaveConflict(null);
-      rosterCacheRef.current.clear();
       rosterInFlightRef.current.clear();
-      candidatesCacheRef.current.clear();
       candidatesInFlightRef.current.clear();
       machinesInFlightRef.current = null;
       summaryInFlightRef.current = null;
     }
     prevIsOpenRef.current = isOpen;
-  }, [isOpen, effectiveSeedMachineId, initialAssignmentDate, filterMachinesForCaller, machines, operators, lockMachinesToProp]);
+  }, [
+    isOpen,
+    effectiveSeedMachineId,
+    initialAssignmentDate,
+    filterMachinesForCaller,
+    machines,
+    operators,
+    lockMachinesToProp,
+    userId,
+    userRole,
+  ]);
 
   const applyRosterResponse = useCallback(
     (data: any) => {
@@ -486,14 +583,21 @@ export function AssignOperatorDrawer({
 
       if (Array.isArray(data.machines)) {
         hasHydratedAssignableMachinesRef.current = true;
-        const tagged = data.machines.map((m: any) => ({ ...m, _supervisorAuthorized: true }));
+        const tagged = data.machines.map((m: any) => ({
+          ...m,
+          client_name: m?.client?.company_name || m?.client_name || null,
+          client_shift_type: m?.client?.shift_type || m?.client_shift_type || null,
+          _supervisorAuthorized: true,
+        }));
         setAvailableMachines(filterMachinesForCaller(tagged));
       } else if (data.machine?.id) {
         setAvailableMachines((prev) => {
           const exists = prev.some((m) => m.id === data.machine.id);
           const enriched = {
             ...data.machine,
-            client_name: data.machine?.client?.company_name || null,
+            client_name: data.machine?.client?.company_name || data.machine?.client_name || null,
+            client_shift_type:
+              data.machine?.client?.shift_type || data.client_shift_type || data.machine?.client_shift_type || null,
             _supervisorAuthorized: true,
           };
           if (!exists) return filterMachinesForCaller([...prev, enriched]);
@@ -502,7 +606,13 @@ export function AssignOperatorDrawer({
               ? {
                   ...m,
                   ...enriched,
-                  client_name: data.machine?.client?.company_name || m.client_name || null,
+                  client_name:
+                    data.machine?.client?.company_name || m.client_name || null,
+                  client_shift_type:
+                    data.machine?.client?.shift_type ||
+                    data.client_shift_type ||
+                    m.client_shift_type ||
+                    null,
                 }
               : m
           );
@@ -592,15 +702,34 @@ export function AssignOperatorDrawer({
   );
 
   // Lazy Phase 2: Load assignable equipment pool ONLY when Equipment dropdown opens
+  // Lazy Phase 2: Load assignable machinery list ONLY when user clicks Equipment dropdown (or hit warm TTL cache)
   const loadAssignableMachinesPool = useCallback(async () => {
     if (lockMachinesToProp || hasHydratedAssignableMachinesRef.current) return;
+
+    const poolKey = buildMachinesPoolCacheKey(userId, userRole);
+    const cachedPool = getCachedAssignMachinesPool<{ machines: any[]; totalCount: number }>(
+      poolKey
+    );
+    if (cachedPool && Array.isArray(cachedPool.machines)) {
+      hasHydratedAssignableMachinesRef.current = true;
+      const filtered = filterMachinesForCaller(cachedPool.machines);
+      setAvailableMachines(filtered);
+      setFleetMachineCount(cachedPool.totalCount);
+      if (!userExplicitlySelectedMachineRef.current) {
+        setSelectedMachineId((prev) =>
+          prev && filtered.some((m) => m.id === prev) ? prev : filtered[0]?.id || ""
+        );
+      }
+      return;
+    }
+
     if (machinesInFlightRef.current) {
       await machinesInFlightRef.current;
       return;
     }
 
     setIsLoadingMachinesPool(true);
-    const reqPromise = fetch("/api/machines/assignable", { cache: "no-store" })
+    const reqPromise = fetch("/api/machines/assignable")
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
@@ -609,10 +738,17 @@ export function AssignOperatorDrawer({
       .then((json) => {
         if (!json?.success || !Array.isArray(json.machines)) return;
         hasHydratedAssignableMachinesRef.current = true;
-        const tagged = json.machines.map((m: any) => ({ ...m, _supervisorAuthorized: true }));
+        const tagged = json.machines.map((m: any) => ({
+          ...m,
+          client_name: m?.client?.company_name || m?.client_name || null,
+          client_shift_type: m?.client?.shift_type || m?.client_shift_type || null,
+          _supervisorAuthorized: true,
+        }));
         const filtered = filterMachinesForCaller(tagged);
+        const total = typeof json.totalCount === "number" ? json.totalCount : filtered.length;
+        setCachedAssignMachinesPool(poolKey, { machines: tagged, totalCount: total });
         setAvailableMachines(filtered);
-        setFleetMachineCount(typeof json.totalCount === "number" ? json.totalCount : filtered.length);
+        setFleetMachineCount(total);
         if (!userExplicitlySelectedMachineRef.current) {
           setSelectedMachineId((prev) =>
             prev && filtered.some((m) => m.id === prev) ? prev : filtered[0]?.id || ""
@@ -629,80 +765,198 @@ export function AssignOperatorDrawer({
 
     machinesInFlightRef.current = reqPromise;
     await reqPromise;
-  }, [lockMachinesToProp, filterMachinesForCaller]);
+  }, [lockMachinesToProp, filterMachinesForCaller, userId, userRole]);
 
-  // Lazy Phase 3: Load active operators & date-scoped fleet conflict data ONLY when "+ Assign Operator" opens
+  // Lazy Step 4: Load paginated & slim candidate operators ONLY when user opens/searches Select Operator dropdown
   const loadCandidatesForDate = useCallback(
-    async (targetDate: string, machineIdOverride?: string) => {
-      const mId = machineIdOverride || selectedMachineId;
+    async (
+      targetDate: string,
+      options?: {
+        machineIdOverride?: string;
+        searchQuery?: string;
+        offset?: number;
+        append?: boolean;
+      }
+    ) => {
+      const mId = options?.machineIdOverride || selectedMachineId;
       if (!mId) return;
 
-      const cached = candidatesCacheRef.current.get(targetDate);
-      if (cached) {
+      const normalizedSearch = (options?.searchQuery ?? "").trim();
+      const reqOffset = options?.offset ?? 0;
+      const isAppend = Boolean(options?.append);
+
+      const cacheBucketMachine = candidatesIsCompletePoolRef.current && !normalizedSearch ? "fleet" : mId;
+      const cacheKey = buildCandidatesCacheKey(
+        userId,
+        userRole,
+        targetDate,
+        normalizedSearch,
+        ASSIGN_CANDIDATES_PAGE_SIZE,
+        reqOffset,
+        cacheBucketMachine
+      );
+
+      const cached =
+        getCachedAssignCandidates<CandidatesCacheRecord>(cacheKey) ||
+        getCachedAssignCandidates<CandidatesCacheRecord>(
+          buildCandidatesCacheKey(
+            userId,
+            userRole,
+            targetDate,
+            normalizedSearch,
+            ASSIGN_CANDIDATES_PAGE_SIZE,
+            reqOffset,
+            "fleet"
+          )
+        ) ||
+        candidatesCacheRef.current.get(cacheKey);
+
+      if (cached && !isAppend) {
         hasLoadedServerOperatorsRef.current = true;
+        candidatesIsCompletePoolRef.current = !cached.hasMore && !normalizedSearch && reqOffset === 0;
         setHasLoadedServerOperators(true);
         setLazyOperators(cached.operators);
         setOtherAssignments(cached.otherAssignments);
         setClientAssignments(cached.clientAssignments);
+        setCandidatesTotalCount(cached.totalCount);
+        setCandidatesHasMore(cached.hasMore);
         return;
       }
 
-      const existingFlight = candidatesInFlightRef.current.get(targetDate);
+      const existingFlight = candidatesInFlightRef.current.get(cacheKey);
       if (existingFlight) {
         await existingFlight;
         return;
       }
 
-      const shouldSkipOperators = hasLoadedServerOperatorsRef.current && cachedOperatorsRef.current.length > 0;
+      if (!isAppend) {
+        candidatesAbortRef.current?.abort();
+      }
+      const abortController = new AbortController();
+      candidatesAbortRef.current = abortController;
+
+      const shouldSkipOperators =
+        !normalizedSearch &&
+        reqOffset === 0 &&
+        candidatesIsCompletePoolRef.current &&
+        hasLoadedServerOperatorsRef.current &&
+        cachedOperatorsRef.current.length > 0;
+
       const candParams = new URLSearchParams();
       candParams.set("scope", "candidates");
       candParams.set("date", targetDate);
+      candParams.set("limit", String(ASSIGN_CANDIDATES_PAGE_SIZE));
+      candParams.set("offset", String(reqOffset));
+      if (normalizedSearch) {
+        candParams.set("q", normalizedSearch);
+      }
       if (shouldSkipOperators) {
         candParams.set("skip_operators", "1");
       }
 
-      setIsLoadingCandidates(true);
-      const flight = fetch(
-        `/api/machines/${mId}/operators?${candParams.toString()}`,
-        { cache: "no-store" }
-      )
+      if (isAppend) {
+        setIsLoadingMoreCandidates(true);
+      } else {
+        setIsLoadingCandidates(true);
+      }
+
+      const flight = fetch(`/api/machines/${mId}/operators?${candParams.toString()}`, {
+        cache: "no-store",
+        signal: abortController.signal,
+      })
         .then(async (res) => {
           const json = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
           return json;
         })
         .then((data) => {
-          if (!data?.success) return;
-          const resolvedOperators = Array.isArray(data.operators)
+          if (!data?.success || abortController.signal.aborted) return;
+          const incomingOps = Array.isArray(data.operators)
             ? data.operators
             : cachedOperatorsRef.current;
-          if (Array.isArray(data.operators)) {
+
+          const nextOperators = isAppend
+            ? mergeUniqueById(lazyOperators, incomingOps)
+            : incomingOps;
+
+          const hasMore = Boolean(data.hasMore);
+          const totalCount =
+            typeof data.totalCount === "number" ? data.totalCount : nextOperators.length;
+
+          if (!normalizedSearch && !isAppend && Array.isArray(data.operators) && !hasMore) {
             cachedOperatorsRef.current = data.operators;
+            candidatesIsCompletePoolRef.current = true;
+          } else if (isAppend && !hasMore && !normalizedSearch) {
+            cachedOperatorsRef.current = nextOperators;
+            candidatesIsCompletePoolRef.current = true;
           }
-          const payload = {
-            operators: resolvedOperators,
-            otherAssignments: Array.isArray(data.other_assignments) ? data.other_assignments : [],
-            clientAssignments: Array.isArray(data.client_assignments) ? data.client_assignments : [],
+
+          const hydrated = hydrateCandidateConflicts(
+            nextOperators,
+            data.other_assignments,
+            data.client_assignments
+          );
+
+          const mergedOther = isAppend
+            ? [...otherAssignments, ...hydrated.otherAssignments]
+            : hydrated.otherAssignments;
+          const mergedClientRefs = isAppend
+            ? [...clientAssignments, ...hydrated.clientAssignments]
+            : hydrated.clientAssignments;
+
+          const record: CandidatesCacheRecord = {
+            operators: nextOperators,
+            otherAssignments: mergedOther,
+            clientAssignments: mergedClientRefs,
+            totalCount,
+            hasMore,
           };
-          candidatesCacheRef.current.set(targetDate, payload);
+
+          const resolvedBucket = !hasMore && !normalizedSearch && reqOffset === 0 ? "fleet" : mId;
+          const resolvedKey = buildCandidatesCacheKey(
+            userId,
+            userRole,
+            targetDate,
+            normalizedSearch,
+            ASSIGN_CANDIDATES_PAGE_SIZE,
+            reqOffset,
+            resolvedBucket
+          );
+          setCachedAssignCandidates(resolvedKey, record);
+          candidatesCacheRef.current.set(cacheKey, record);
+
           hasLoadedServerOperatorsRef.current = true;
           setHasLoadedServerOperators(true);
-          setLazyOperators(payload.operators);
-          setOtherAssignments(payload.otherAssignments);
-          setClientAssignments(payload.clientAssignments);
+          setLazyOperators(nextOperators);
+          setOtherAssignments(mergedOther);
+          setClientAssignments(mergedClientRefs);
+          setCandidatesTotalCount(totalCount);
+          setCandidatesHasMore(hasMore);
         })
         .catch((err) => {
+          if (err?.name === "AbortError") return;
           setAddCandidateError(err?.message || "Failed to load eligible active operators.");
         })
         .finally(() => {
-          candidatesInFlightRef.current.delete(targetDate);
+          candidatesInFlightRef.current.delete(cacheKey);
+          if (candidatesAbortRef.current === abortController) {
+            candidatesAbortRef.current = null;
+          }
           setIsLoadingCandidates(false);
+          setIsLoadingMoreCandidates(false);
         });
 
-      candidatesInFlightRef.current.set(targetDate, flight);
+      candidatesInFlightRef.current.set(cacheKey, flight);
       await flight;
     },
-    [selectedMachineId]
+    [
+      selectedMachineId,
+      userId,
+      userRole,
+      lazyOperators,
+      otherAssignments,
+      clientAssignments,
+    ]
   );
 
   // Lazy Phase 1 Bootstrap (only if drawer opened with zero initial machines / no selectedMachineId):
@@ -713,6 +967,27 @@ export function AssignOperatorDrawer({
 
     let mounted = true;
     const bootDate = assignmentDate;
+    const warmBoot = getCachedAssignRoster<any>(
+      buildRosterCacheKey(userId, userRole, "__bootstrap__", bootDate, true)
+    );
+    if (warmBoot?.success) {
+      if (warmBoot.machine?.id) {
+        const cacheKey = `${warmBoot.machine.id}:${bootDate}`;
+        rosterCacheRef.current.set(cacheKey, warmBoot);
+        applyRosterResponse(warmBoot);
+        if (!userExplicitlySelectedMachineRef.current) {
+          setSelectedMachineId(warmBoot.machine.id);
+        }
+      } else {
+        fleetMachineCountRef.current =
+          typeof warmBoot.machine_count === "number" ? warmBoot.machine_count : 0;
+        setFleetMachineCount(fleetMachineCountRef.current);
+        setRoster([]);
+      }
+      setIsLoadingMachinePersonnel(false);
+      return;
+    }
+
     const bootParams = new URLSearchParams({
       scope: "roster",
       include_machine_count: "1",
@@ -739,9 +1014,17 @@ export function AssignOperatorDrawer({
     req
       .then((json) => {
         if (!mounted || !json?.success) return;
+        setCachedAssignRoster(
+          buildRosterCacheKey(userId, userRole, "__bootstrap__", bootDate, true),
+          json
+        );
         if (json.machine?.id) {
           const cacheKey = `${json.machine.id}:${bootDate}`;
           rosterCacheRef.current.set(cacheKey, json);
+          setCachedAssignRoster(
+            buildRosterCacheKey(userId, userRole, json.machine.id, bootDate, true),
+            json
+          );
           applyRosterResponse(json);
           if (!userExplicitlySelectedMachineRef.current) {
             setSelectedMachineId(json.machine.id);
@@ -762,9 +1045,18 @@ export function AssignOperatorDrawer({
     return () => {
       mounted = false;
     };
-  }, [isOpen, selectedMachineId, availableMachines.length, lockMachinesToProp, assignmentDate, applyRosterResponse]);
+  }, [
+    isOpen,
+    selectedMachineId,
+    availableMachines.length,
+    lockMachinesToProp,
+    assignmentDate,
+    applyRosterResponse,
+    userId,
+    userRole,
+  ]);
 
-  // Lazy Phase 1: Fetch ONLY single-machine date-scoped roster (deduplicated & cached per open session)
+  // Lazy Phase 1: Fetch ONLY single-machine date-scoped roster (deduplicated & warm TTL cached)
   useEffect(() => {
     if (!isOpen || !selectedMachineId) {
       setRoster([]);
@@ -780,9 +1072,23 @@ export function AssignOperatorDrawer({
     setAddCandidateError(null);
     setSubmitError(null);
 
+    const includeCount = !lockMachinesToProp && fleetMachineCountRef.current === null;
+    const warmKey = buildRosterCacheKey(
+      userId,
+      userRole,
+      selectedMachineId,
+      assignmentDate,
+      includeCount
+    );
     const cacheKey = `${selectedMachineId}:${assignmentDate}`;
-    const cachedRoster = rosterCacheRef.current.get(cacheKey);
+    const cachedRoster =
+      rosterCacheRef.current.get(cacheKey) ||
+      getCachedAssignRoster<any>(warmKey) ||
+      getCachedAssignRoster<any>(
+        buildRosterCacheKey(userId, userRole, selectedMachineId, assignmentDate, !includeCount)
+      );
     if (cachedRoster) {
+      rosterCacheRef.current.set(cacheKey, cachedRoster);
       applyRosterResponse(cachedRoster);
       setIsLoadingMachinePersonnel(false);
       return;
@@ -830,6 +1136,16 @@ export function AssignOperatorDrawer({
       .then((data) => {
         if (!mounted || !data?.success) return;
         rosterCacheRef.current.set(cacheKey, data);
+        setCachedAssignRoster(
+          buildRosterCacheKey(
+            userId,
+            userRole,
+            selectedMachineId,
+            assignmentDate,
+            includeCount
+          ),
+          data
+        );
         applyRosterResponse(data);
       })
       .catch((err) => {
@@ -925,7 +1241,7 @@ export function AssignOperatorDrawer({
     return () => {
       mounted = false;
     };
-  }, [isOpen, selectedMachineId, assignmentDate, lockMachinesToProp, applyRosterResponse]);
+  }, [isOpen, selectedMachineId, assignmentDate, lockMachinesToProp, applyRosterResponse, userId, userRole]);
 
   const handleEquipmentDropdownOpenChange = useCallback(
     (open: boolean) => {
@@ -939,11 +1255,47 @@ export function AssignOperatorDrawer({
   const handleOperatorDropdownOpenChange = useCallback(
     (open: boolean) => {
       if (open) {
-        void loadCandidatesForDate(assignmentDate);
+        void loadCandidatesForDate(assignmentDate, {
+          searchQuery: candidateSearchQuery,
+          offset: 0,
+        });
       }
+    },
+    [loadCandidatesForDate, assignmentDate, candidateSearchQuery]
+  );
+
+  const handleCandidateSearchChange = useCallback(
+    (query: string) => {
+      setCandidateSearchQuery(query);
+      if (candidatesIsCompletePoolRef.current) return;
+      if (candidateSearchDebounceRef.current) {
+        clearTimeout(candidateSearchDebounceRef.current);
+      }
+      candidateSearchDebounceRef.current = setTimeout(() => {
+        void loadCandidatesForDate(assignmentDate, {
+          searchQuery: query,
+          offset: 0,
+        });
+      }, 220);
     },
     [loadCandidatesForDate, assignmentDate]
   );
+
+  const handleLoadMoreCandidates = useCallback(() => {
+    if (!candidatesHasMore || isLoadingMoreCandidates) return;
+    void loadCandidatesForDate(assignmentDate, {
+      searchQuery: candidateSearchQuery,
+      offset: lazyOperators.length,
+      append: true,
+    });
+  }, [
+    candidatesHasMore,
+    isLoadingMoreCandidates,
+    loadCandidatesForDate,
+    assignmentDate,
+    candidateSearchQuery,
+    lazyOperators.length,
+  ]);
 
   // Map of taken shift codes on this machine
   const takenShiftCodes = useMemo(() => {
@@ -1604,6 +1956,11 @@ export function AssignOperatorDrawer({
 
       rosterCacheRef.current.clear();
       candidatesCacheRef.current.clear();
+      invalidateAssignDrawerCache({
+        keepStatic: true,
+        machineId: selectedMachineId,
+        assignmentDate,
+      });
       toast(
         "success",
         isTodayAssignment
@@ -1668,6 +2025,10 @@ export function AssignOperatorDrawer({
     ? "Assign Operator to Shift"
     : "Assign Operator to Machinery";
 
+  const activeMachineRestriction = !isPastAssignment ? machineRestriction : null;
+  const retainedMachineRestriction = useRetainedValue(activeMachineRestriction);
+  const retainedAddCandidateError = useRetainedValue(addCandidateError);
+
   return (
     <>
       <Drawer
@@ -1702,8 +2063,9 @@ export function AssignOperatorDrawer({
           />
         }
       >
-        {/* SECTION 1: Equipment Header / Selector */}
-        {isSingleMachineFixed ? (
+        <div>
+          {/* SECTION 1: Equipment Header / Selector */}
+          {isSingleMachineFixed ? (
           <div className="flex items-center gap-2.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3 py-2.5">
             <div className="h-8 w-8 rounded-lg bg-[var(--color-hairline-soft-surface)] border border-[var(--color-hairline)] flex items-center justify-center shrink-0">
               <Truck className="h-4 w-4 text-[var(--color-primary)]" />
@@ -1764,6 +2126,7 @@ export function AssignOperatorDrawer({
               }}
               onOpenChange={handleEquipmentDropdownOpenChange}
               isLoading={isLoadingMachinesPool}
+              expectedCount={fleetMachineCount ?? undefined}
               placeholder="Search and select machinery equipment..."
               showClientMeta={false}
               showStatusBadge
@@ -1772,20 +2135,18 @@ export function AssignOperatorDrawer({
           </div>
         )}
 
-        {/* Machine Operational Restriction Notice */}
-        <AnimatePresence initial={false}>
-          {machineRestriction && !isPastAssignment && (
-            <motion.div
-              key={`machine-restriction-${machineRestriction.kind}`}
+        {/* Machine Operational Restriction Notice — smooth 0fr ↔ 1fr grow/shrink (zero gap snap) */}
+        <MotionCollapse
+          open={Boolean(activeMachineRestriction)}
+          innerClassName="pt-3.5"
+        >
+          {retainedMachineRestriction && (
+            <div
               role="alert"
-              initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               className={`rounded-xl border p-3 text-xs space-y-2 ${
-                machineRestriction.tone === "rose"
+                retainedMachineRestriction.tone === "rose"
                   ? "border-rose-200 dark:border-rose-900/80 bg-rose-50/80 dark:bg-rose-950/35 text-rose-800 dark:text-rose-200"
-                  : machineRestriction.tone === "cyan"
+                  : retainedMachineRestriction.tone === "cyan"
                     ? "border-cyan-200 dark:border-cyan-900/80 bg-cyan-50/80 dark:bg-cyan-950/35 text-cyan-900 dark:text-cyan-200"
                     : "border-amber-200 dark:border-amber-900/80 bg-amber-50/80 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200"
               }`}
@@ -1793,9 +2154,9 @@ export function AssignOperatorDrawer({
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <div className="mt-0.5 shrink-0">
-                    {machineRestriction.kind === "under_maintenance" ? (
+                    {retainedMachineRestriction.kind === "under_maintenance" ? (
                       <Wrench className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                    ) : machineRestriction.kind === "spare" ? (
+                    ) : retainedMachineRestriction.kind === "spare" ? (
                       <Info className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
                     ) : (
                       <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
@@ -1803,17 +2164,17 @@ export function AssignOperatorDrawer({
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold">{machineRestriction.title}</span>
+                      <span className="font-semibold">{retainedMachineRestriction.title}</span>
                       <span className="font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border border-current/20 bg-white/60 dark:bg-black/20 leading-none">
-                        {machineRestriction.label}
+                        {retainedMachineRestriction.label}
                       </span>
                     </div>
                     <p className="text-[11px] leading-relaxed opacity-90">
-                      {machineRestriction.message}
+                      {retainedMachineRestriction.message}
                     </p>
                   </div>
                 </div>
-                {machineRestriction.canQuickActivate && (
+                {retainedMachineRestriction.canQuickActivate && (
                   <Button
                     type="button"
                     size="sm"
@@ -1830,9 +2191,10 @@ export function AssignOperatorDrawer({
                   </Button>
                 )}
               </div>
-            </motion.div>
+            </div>
           )}
-        </AnimatePresence>
+        </MotionCollapse>
+        </div>
 
         {/* SECTION 2: Assignment Date */}
         {allowDateSelection ? (
@@ -1935,52 +2297,41 @@ export function AssignOperatorDrawer({
           isLoading={isLoadingMachinePersonnel}
         />
 
-        {/* SECTION 4: Add Operator */}
+        {/* SECTION 4: Add Operator — simultaneous cross-grow/shrink avoids height snap */}
         {roster.length < 3 && (
           <div className="pt-0.5">
-            <AnimatePresence mode="wait" initial={false}>
-              {!isAddingToShift ? (
-                <motion.button
-                  key="add-operator-trigger"
-                  type="button"
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                  onClick={() => {
-                    if (machineRestriction && !isPastAssignment) {
-                      setSubmitError(machineRestriction.message);
-                      toast("error", machineRestriction.title, machineRestriction.message);
-                      return;
-                    }
-                    setAddCandidateError(null);
-                    setIsAddingToShift(true);
-                    void loadCandidatesForDate(assignmentDate);
-                  }}
-                  disabled={!selectedMachineId || isSaving || isLoadingMachinePersonnel}
-                  className="w-full flex items-center justify-between px-3 py-2.5 min-h-[44px] rounded-xl border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:border-[var(--color-primary)] hover:bg-[var(--color-hairline-soft-surface)]/40 active:scale-[0.995] transition-all text-xs group cursor-pointer touch-manipulation select-none disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] group-hover:text-[var(--color-primary)]">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] shrink-0">
-                      <Plus className="h-3.5 w-3.5" />
-                    </span>
-                    <span>
-                      {hasConfiguredShifts
-                        ? "Assign Operator to Shift"
-                        : "Assign Operator to Machinery"}
-                    </span>
+            <MotionCollapse open={!isAddingToShift} openDurationMs={260} closeDurationMs={260}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (machineRestriction && !isPastAssignment) {
+                    setSubmitError(machineRestriction.message);
+                    toast("error", machineRestriction.title, machineRestriction.message);
+                    return;
+                  }
+                  setAddCandidateError(null);
+                  setIsAddingToShift(true);
+                }}
+                disabled={!selectedMachineId || isSaving || isLoadingMachinePersonnel}
+                className="w-full flex items-center justify-between px-3 py-2.5 min-h-[44px] rounded-xl border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:border-[var(--color-primary)] hover:bg-[var(--color-hairline-soft-surface)]/40 active:scale-[0.995] transition-all text-xs group cursor-pointer touch-manipulation select-none disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] group-hover:text-[var(--color-primary)]">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] shrink-0">
+                    <Plus className="h-3.5 w-3.5" />
                   </span>
-                </motion.button>
-              ) : (
-                <motion.div
-                  key="add-operator-form"
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 6, scale: 0.99 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.99 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="overflow-hidden rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] shadow-2xs"
-                >
-                  <div className="p-3 sm:p-3.5 space-y-3">
+                  <span>
+                    {hasConfiguredShifts
+                      ? "Assign Operator to Shift"
+                      : "Assign Operator to Machinery"}
+                  </span>
+                </span>
+              </button>
+            </MotionCollapse>
+
+            <MotionCollapse open={isAddingToShift} openDurationMs={260} closeDurationMs={260}>
+              <div className="overflow-hidden rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] shadow-2xs">
+                <div className="p-3 sm:p-3.5 space-y-3">
+                  <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-[var(--color-ink)] flex items-center gap-1.5">
                         <Plus className="h-3.5 w-3.5 text-[var(--color-primary)]" />
@@ -2003,74 +2354,91 @@ export function AssignOperatorDrawer({
                       </button>
                     </div>
 
-                    {addCandidateError && (
-                      <div
-                        role="alert"
-                        className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-medium"
-                      >
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                        <span className="flex-1">{addCandidateError}</span>
-                      </div>
-                    )}
-
-                    {hasConfiguredShifts && (
-                      <AssignmentShiftPicker
-                        shifts={clientShifts}
-                        selectedCode={selectedShiftCode}
-                        onSelectShift={(code) => {
-                          setSelectedShiftCode(code);
-                          setAddCandidateError(null);
-                        }}
-                        disabledCodes={Array.from(takenShiftCodes)}
-                        conflictNotice={shiftConflictNotice}
-                        disabled={isSaving}
-                        isVariable={false}
-                      />
-                    )}
-
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center justify-between">
-                        <span>
-                          {hasConfiguredShifts
-                            ? `Select Operator for Shift ${selectedShiftCode}`
-                            : "Select Operator"}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--color-mute)]">
-                          {isLoadingCandidates && !hasLoadedServerOperators
-                            ? "Loading..."
-                            : `${candidateUserSelectItems.length} active available`}
-                        </span>
-                      </label>
-                      <UserSelect
-                        users={candidateUserSelectItems}
-                        value={selectedCandidateId}
-                        onChange={(opId) => {
-                          setSelectedCandidateId(opId);
-                          handleSelectCandidate(opId);
-                        }}
-                        onOpenChange={handleOperatorDropdownOpenChange}
-                        isLoading={isLoadingCandidates}
-                        placeholder="Search active operator by name or employee ID..."
-                        roleFilter={["operator"]}
-                        compactMetaRow
-                        disabled={isSaving}
-                        error={addCandidateError || undefined}
-                      />
-                    </div>
+                    <MotionCollapse
+                      open={Boolean(addCandidateError)}
+                      innerClassName="pt-3"
+                    >
+                      {retainedAddCandidateError && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-medium"
+                        >
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                          <span className="flex-1">{retainedAddCandidateError}</span>
+                        </div>
+                      )}
+                    </MotionCollapse>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+
+                  {hasConfiguredShifts && (
+                    <AssignmentShiftPicker
+                      shifts={clientShifts}
+                      selectedCode={selectedShiftCode}
+                      onSelectShift={(code) => {
+                        setSelectedShiftCode(code);
+                        setAddCandidateError(null);
+                      }}
+                      disabledCodes={Array.from(takenShiftCodes)}
+                      conflictNotice={shiftConflictNotice}
+                      disabled={isSaving}
+                      isVariable={false}
+                    />
+                  )}
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[var(--color-ink)] flex items-center justify-between">
+                      <span>
+                        {hasConfiguredShifts
+                          ? `Select Operator for Shift ${selectedShiftCode}`
+                          : "Select Operator"}
+                      </span>
+                      <span className="text-[10px] font-mono text-[var(--color-mute)]">
+                        {isLoadingCandidates && !hasLoadedServerOperators
+                          ? "Loading..."
+                          : !hasLoadedServerOperators
+                            ? "Select dropdown to load"
+                            : typeof candidatesTotalCount === "number" &&
+                                candidatesTotalCount > candidateUserSelectItems.length
+                              ? `${candidateUserSelectItems.length} of ${candidatesTotalCount} active`
+                              : `${candidateUserSelectItems.length} active available`}
+                      </span>
+                    </label>
+                    <UserSelect
+                      users={candidateUserSelectItems}
+                      value={selectedCandidateId}
+                      onChange={(opId) => {
+                        setSelectedCandidateId(opId);
+                        handleSelectCandidate(opId);
+                      }}
+                      onOpenChange={handleOperatorDropdownOpenChange}
+                      onSearchChange={handleCandidateSearchChange}
+                      hasMore={candidatesHasMore}
+                      onLoadMore={handleLoadMoreCandidates}
+                      isLoadingMore={isLoadingMoreCandidates}
+                      totalCount={candidatesTotalCount ?? undefined}
+                      isLoading={isLoadingCandidates}
+                      expectedCount={candidatesTotalCount ?? undefined}
+                      placeholder="Search active operator by name or employee ID..."
+                      roleFilter={["operator"]}
+                      compactMetaRow
+                      disabled={isSaving}
+                      error={addCandidateError || undefined}
+                    />
+                  </div>
+                </div>
+              </div>
+            </MotionCollapse>
           </div>
         )}
       </Drawer>
 
-      {/* Conflict Dialogs rendered above the Drawer (`z-[75]`) */}
-      <ConfirmationDialog
-        isOpen={Boolean(pendingCandidateConflict)}
-        zClassName="z-[75]"
-        onClose={() => setPendingCandidateConflict(null)}
-        onConfirm={() => {
+      <AssignOperatorConflictDialogs
+        pendingCandidateConflict={pendingCandidateConflict}
+        pendingSaveConflict={pendingSaveConflict}
+        targetClientName={clientName}
+        isSaving={isSaving}
+        onDismissCandidateConflict={() => setPendingCandidateConflict(null)}
+        onConfirmCandidateConflict={() => {
           if (!pendingCandidateConflict) return;
           const { operator, effectiveShiftCode, conflict } = pendingCandidateConflict;
           setUnassignOtherClientsConfirmed(true);
@@ -2087,38 +2455,12 @@ export function AssignOperatorDrawer({
           setPendingCandidateConflict(null);
           appendOperatorToRoster(operator, effectiveShiftCode);
         }}
-        title="Reassign Operator From Current Client?"
-        description={
-          pendingCandidateConflict
-            ? formatOperatorClientConflictMessage(pendingCandidateConflict.conflict, clientName)
-            : ""
-        }
-        confirmLabel="Proceed & Unassign"
-        cancelLabel="Cancel"
-        variant="warning"
-      />
-
-      <ConfirmationDialog
-        isOpen={Boolean(pendingSaveConflict)}
-        zClassName="z-[75]"
-        onClose={() => {
-          if (!isSaving) setPendingSaveConflict(null);
-        }}
-        onConfirm={async () => {
+        onDismissSaveConflict={() => setPendingSaveConflict(null)}
+        onConfirmSaveConflict={async () => {
           setPendingSaveConflict(null);
           setUnassignOtherClientsConfirmed(true);
           await handleSave(true);
         }}
-        title="Confirm Unassigning Previous Client"
-        description={
-          pendingSaveConflict
-            ? `${pendingSaveConflict.message} Do you want to unassign the conflicting assignment(s) on ${pendingSaveConflict.existingClientName} and save this roster?`
-            : ""
-        }
-        confirmLabel="Proceed & Unassign"
-        cancelLabel="Cancel"
-        variant="warning"
-        loading={isSaving}
       />
     </>
   );

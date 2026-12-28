@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import {
   PRINT_FIRST_PAGE_MAX_ROWS,
   PRINT_LAST_PAGE_MAX_ROWS,
+  PRINT_MAX_EXPANDED_ROW_MM,
   PRINT_MIDDLE_PAGE_MAX_ROWS,
+  PRINT_MIN_COMPACT_ROW_MM,
+  calculateA4PrintLayout,
   calculateA4RowHeight,
   formatBreakdownCellModel,
   paginateClientMachineGroups,
@@ -31,11 +34,39 @@ function makeDailyGroups(count: number): PrintableDailyGroup[] {
   });
 }
 
+test("fits 2, 3, 5, and 32 rows on a single A4 page with clamped min/max row sizing", () => {
+  for (const count of [2, 3, 5, 32]) {
+    const pages = paginateSupervisorLogGroups(makeDailyGroups(count));
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].isFirstPage, true);
+    assert.equal(pages[0].isLastPage, true);
+  }
+
+  const sparse = calculateA4PrintLayout({
+    rowCount: 3,
+    isFirstPage: true,
+    isLastPage: true,
+    hasKpiStrip: true,
+    hasTfoot: true,
+  });
+  const dense = calculateA4PrintLayout({
+    rowCount: 32,
+    isFirstPage: true,
+    isLastPage: true,
+    hasKpiStrip: true,
+    hasTfoot: true,
+  });
+  assert.equal(sparse.rowHeightMm, PRINT_MAX_EXPANDED_ROW_MM);
+  assert.ok(dense.rowHeightMm >= PRINT_MIN_COMPACT_ROW_MM);
+  assert.ok(dense.rowHeightMm < sparse.rowHeightMm);
+  assert.ok(dense.fontSizePt < sparse.fontSizePt);
+});
+
 test("paginates 500 daily rows cleanly across A4 pages without drops or overflows", () => {
   const rows = makeDailyGroups(500);
   const pages = paginateSupervisorLogGroups(rows);
 
-  assert.ok(pages.length >= 19 && pages.length <= 24);
+  assert.ok(pages.length >= 14 && pages.length <= 16);
   assert.equal(pages[0].isFirstPage, true);
   assert.equal(pages[0].isLastPage, false);
   assert.equal(pages[pages.length - 1].isFirstPage, false);
@@ -62,7 +93,10 @@ test("paginates 500 daily rows cleanly across A4 pages without drops or overflow
       hasKpiStrip: page.isFirstPage,
       hasTfoot: page.isLastPage,
     });
-    assert.ok(rowHeightMm >= 5.6 && rowHeightMm <= 9.0);
+    assert.ok(
+      rowHeightMm >= PRINT_MIN_COMPACT_ROW_MM &&
+        rowHeightMm <= PRINT_MAX_EXPANDED_ROW_MM
+    );
 
     totalSeen += page.rows.length;
   });
@@ -70,8 +104,8 @@ test("paginates 500 daily rows cleanly across A4 pages without drops or overflow
   assert.equal(totalSeen, 500);
 });
 
-test("boundary split reserves signature room when remaining rows exceed last-page max", () => {
-  const rows = makeDailyGroups(PRINT_FIRST_PAGE_MAX_ROWS);
+test("boundary split at 33 rows splits cleanly across 2 pages", () => {
+  const rows = makeDailyGroups(PRINT_FIRST_PAGE_MAX_ROWS + 1);
   const pages = paginateSupervisorLogGroups(rows);
   assert.equal(pages.length, 2);
   assert.equal(pages[0].rows.length + pages[1].rows.length, rows.length);
@@ -100,7 +134,7 @@ test("paginates 500 client-grouped rows with global Page X of Y numbering", () =
   );
 
   const pages = paginateClientMachineGroups(machines);
-  assert.ok(pages.length >= 20);
+  assert.ok(pages.length >= 15);
   assert.equal(pages[0].isFirstPage, true);
   assert.equal(pages[pages.length - 1].isLastPage, true);
 

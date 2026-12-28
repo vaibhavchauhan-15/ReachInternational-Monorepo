@@ -12,7 +12,6 @@ import { Pressable } from '../../components/ui/touch/Pressable';
 import {
   useTheme,
   MobileHeader,
-  HeaderActionItem,
   EmptyState,
   ErrorState,
   PermissionDeniedView,
@@ -38,7 +37,6 @@ import {
   RunningLogShiftCard,
   RunningLogSummaryCard,
   RunningLogMachineHeaderCard,
-  LogsheetImportModal,
   type LogsViewMode,
 } from '../../components/operations';
 import {
@@ -51,18 +49,11 @@ import { useAuth } from '../../lib/auth/useAuth';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   AlertTriangle,
-  RefreshCw,
-  Printer,
-  FileSpreadsheet,
+  Download,
   RotateCcw,
 } from '../../components/ui/icon';
-import {
-  MACHINE_CAPABILITIES,
-  hasMachineCapability,
-} from '@reachinternational/permissions';
 import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@reachinternational/utils';
 import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
-import { haptics } from '../../lib/haptics';
 
 function extractRunningLogSearchFields(log: HourLogRecord) {
   return [
@@ -132,13 +123,6 @@ export default function RunningLogsScreen() {
     estimatedExtraHeight: 67,
     disabled: Boolean(role && isOperator),
   });
-
-  // Admin-only bulk logsheet import entry (Excel upload runs on the web portal)
-  const canImportLogsheets = hasMachineCapability(
-    (role || userProfile?.role || user?.role || '').toLowerCase(),
-    MACHINE_CAPABILITIES.LOGS_IMPORT
-  );
-  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // View Mode: 'machine' | 'client' | 'operator'
   const [logsViewMode, setLogsViewMode] = useState<LogsViewMode>('client');
@@ -378,11 +362,6 @@ export default function RunningLogsScreen() {
   const showLogsSkeleton =
     (isLogsLoading && filteredLogs.length === 0) || hybridLogsSearch.isAwaitingServerFirstHit;
 
-  // Conflict Logs
-  const pendingConflicts = useMemo(() => {
-    return filteredLogs.filter((l) => l.conflict_flag && l.conflict_status !== 'resolved');
-  }, [filteredLogs]);
-
   // Overall summary metrics for active view
   const summaryMetrics = useMemo(() => {
     let totalRunHours = 0;
@@ -502,47 +481,10 @@ export default function RunningLogsScreen() {
     });
   }, [filteredLogs, sortBy]);
 
-  // Header 3-dot Menu Actions
-  const headerActions = useMemo<HeaderActionItem[]>(() => {
-    const list: HeaderActionItem[] = [
-      {
-        id: 'export-print',
-        label: 'Export / Print Report',
-        icon: <Printer size={16} color={theme.colors.ink} />,
-        onPress: () => setShowExportModal(true),
-      },
-      {
-        id: 'refresh-data',
-        label: 'Refresh Running Logs',
-        icon: <RefreshCw size={16} color={theme.colors.ink} />,
-        onPress: () => onRefresh(),
-      },
-    ];
-    if (canImportLogsheets) {
-      list.push({
-        id: 'import-logsheet',
-        label: 'Import Logsheet (Excel)',
-        icon: <FileSpreadsheet size={16} color={theme.colors.ink} />,
-        onPress: () => {
-          haptics.select();
-          setImportModalOpen(true);
-        },
-      });
-    }
-    if (pendingConflicts.length > 0) {
-      list.push({
-        id: 'review-conflict',
-        label: `Review Conflicts (${pendingConflicts.length})`,
-        icon: <AlertTriangle size={16} color="#d97706" />,
-        badge: pendingConflicts.length,
-        onPress: () => {
-          setSelectedConflictLog(pendingConflicts[0]);
-          setShowConflictModal(true);
-        },
-      });
-    }
-    return list;
-  }, [theme.colors.ink, onRefresh, pendingConflicts, canImportLogsheets]);
+  // Direct single Export button in the mobile header (opens PDF/Print & CSV export sheet)
+  const handleOpenExportModal = useCallback(() => {
+    setShowExportModal(true);
+  }, []);
 
   const handleOpenConflictModal = useCallback((log: HourLogRecord) => {
     setSelectedConflictLog(log);
@@ -730,9 +672,26 @@ export default function RunningLogsScreen() {
           title="Daily Running Logs"
           showBack={true}
           showQuickAccess={false}
-          showMoreMenu={true}
+          showMoreMenu={false}
           backRoute="/dashboard"
-          actions={headerActions}
+          rightAction={
+            <Pressable
+              variant="plain"
+              haptic="select"
+              hitSlopToMin48={true}
+              onPress={handleOpenExportModal}
+              style={[
+                styles.headerExportBtn,
+                {
+                  backgroundColor: theme.colors.canvasElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+              accessibilityLabel="Export Report"
+            >
+              <Download size={15} color={theme.colors.link} strokeWidth={2} />
+            </Pressable>
+          }
         />
 
         {/* 2. Top Navbar: Sliding Pill Segmented Toggle (Machine | Clients | Operator) */}
@@ -752,7 +711,9 @@ export default function RunningLogsScreen() {
                 onChange={handleLogsViewModeChange}
                 options={LOGS_VIEW_OPTIONS}
                 size="md"
-                tone="ink"
+                tone="brand"
+                activeColor="#0369a1"
+                activeTextColor="#ffffff"
                 fullWidth
               />
             </View>
@@ -1273,14 +1234,6 @@ export default function RunningLogsScreen() {
         totalBreakdowns={summaryMetrics.totalBreakdowns}
         supervisorName={userProfile?.full_name || 'Operations Supervisor'}
       />
-
-      {/* Admin-only Bulk Machine Logsheet Import guide (Excel upload runs on the web portal) */}
-      {canImportLogsheets && (
-        <LogsheetImportModal
-          visible={importModalOpen}
-          onClose={() => setImportModalOpen(false)}
-        />
-      )}
     </View>
   );
 }
@@ -1288,6 +1241,14 @@ export default function RunningLogsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  headerExportBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segmentedToggleWrapper: {
     paddingHorizontal: spacingNumeric.md,

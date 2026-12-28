@@ -15,7 +15,12 @@ export interface PDFTableWrapperProps {
 
 export function PDFTableWrapper({ children, className = "" }: PDFTableWrapperProps) {
   return (
-    <div className={`w-full overflow-x-auto print-table-wrap flex justify-center ${className}`}>
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="Printable report table"
+      className={`w-full overflow-x-auto print-table-wrap flex justify-start sm:justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${className}`}
+    >
       {children}
     </div>
   );

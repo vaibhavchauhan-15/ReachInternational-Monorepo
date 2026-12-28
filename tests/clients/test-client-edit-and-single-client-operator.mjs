@@ -153,23 +153,38 @@ async function run() {
 
   checkSync("Web & Mobile assignment modals and server endpoints support OPERATOR_OTHER_CLIENT_ASSIGNED warning & unassign", () => {
     const sharedConflictHelperModals = [
-      "apps/web/components/assignments/AssignOperatorDrawer.tsx",
-      "apps/mobile/components/assignments/AssignOperatorDrawer.tsx",
-      "apps/mobile/components/machines/MachineModal.tsx",
+      {
+        label: "apps/web/components/assignments/AssignOperatorDrawer.tsx",
+        files: [
+          "apps/web/components/assignments/AssignOperatorDrawer.tsx",
+          "apps/web/components/assignments/AssignOperatorConflictDialogs.tsx",
+        ],
+      },
+      {
+        label: "apps/mobile/components/assignments/AssignOperatorDrawer.tsx",
+        files: [
+          "apps/mobile/components/assignments/AssignOperatorDrawer.tsx",
+          "apps/mobile/components/assignments/AssignOperatorConflictDialogs.tsx",
+        ],
+      },
+      {
+        label: "apps/mobile/components/machines/MachineModal.tsx",
+        files: ["apps/mobile/components/machines/MachineModal.tsx"],
+      },
     ];
-    for (const rel of sharedConflictHelperModals) {
-      const src = readRepoFile(rel);
+    for (const entry of sharedConflictHelperModals) {
+      const src = entry.files.map((f) => readRepoFile(f)).join("\n");
       assert(
         src.includes("findOperatorOtherClientConflicts"),
-        `${rel} must use shared findOperatorOtherClientConflicts helper`
+        `${entry.label} must use shared findOperatorOtherClientConflicts helper`
       );
       assert(
         src.includes("Proceed & Unassign"),
-        `${rel} must expose consistent 'Proceed & Unassign' confirmation action`
+        `${entry.label} must expose consistent 'Proceed & Unassign' confirmation action`
       );
       assert(
         src.includes("OPERATOR_OTHER_CLIENT_ASSIGNED"),
-        `${rel} must handle server OPERATOR_OTHER_CLIENT_ASSIGNED fallback`
+        `${entry.label} must handle server OPERATOR_OTHER_CLIENT_ASSIGNED fallback`
       );
     }
 

@@ -2274,7 +2274,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           expandedBorderColor={
             isDark ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.22)'
           }
-          maxHeight={460}
           style={[styles.breakdownCard, styles.sectionSpacing]}
           header={
             <View style={styles.breakdownHeaderRow}>

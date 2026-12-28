@@ -24,7 +24,14 @@ export interface PageActions {
   onExportExcel?: (origin?: MorphOriginSource | null) => void | Promise<void>;
   onExportCSV?: (origin?: MorphOriginSource | null) => void | Promise<void>;
   onExportPDF?: (origin?: MorphOriginSource | null) => void | Promise<void>;
+  /** Print / Export modal trigger */
   onPrint?: (origin?: MorphOriginSource | null) => void | Promise<void>;
+
+  /**
+   * When true alongside `onPrint`, renders a single direct Export button in the
+   * mobile header instead of the 3-dot More menu with split Excel/CSV/Print rows.
+   */
+  unifiedExportAction?: boolean;
 
   /** Refresh Data */
   onRefresh?: () => void | Promise<void>;
