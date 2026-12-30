@@ -51,7 +51,6 @@ import {
   UserPlus,
 } from '../../components/ui/icon';
 import {
-  isAdminRole,
   isManagerOrAbove,
   isSupervisorOrAbove,
   isRouteAllowedForRole,
@@ -121,7 +120,6 @@ export default function OperationsScreen() {
   const isOperator = (role || '').toLowerCase() === 'operator';
   const userRoleLower = (role || '').toLowerCase();
   const isSuperAdmin = userRoleLower === 'super_admin';
-  const isAdmin = isAdminRole(userRoleLower);
   const isManagerTier = isManagerOrAbove(userRoleLower);
   const canFillShiftEntry = isSupervisorOrAbove(userRoleLower);
   const params = useLocalSearchParams<{ tab?: string; shift?: string; machine?: string; date?: string }>();
@@ -225,9 +223,12 @@ export default function OperationsScreen() {
 
   // Assisted Shift Entry state for Supervisors/Managers/Admins
   const [assistedRow, setAssistedRow] = useState<TodayShiftMonitorRow | null>(null);
+  const [assistedOpen, setAssistedOpen] = useState(false);
+  const [assistedOrigin, setAssistedOrigin] = useState<MorphOriginSource | null>(null);
   const [hasMountedAssignDrawer, setHasMountedAssignDrawer] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [assignMachineId, setAssignMachineId] = useState<string | undefined>(undefined);
+  const [assignOrigin, setAssignOrigin] = useState<MorphOriginSource | null>(null);
   const [assignDate, setAssignDate] = useState<string | undefined>(undefined);
 
   // Refreshing State
@@ -375,7 +376,7 @@ export default function OperationsScreen() {
   }, []);
 
   const handleCloseExportModal = useCallback(() => setShowExportModal(false), []);
-  const handleCloseAssistedRow = useCallback(() => setAssistedRow(null), []);
+  const handleCloseAssistedRow = useCallback(() => setAssistedOpen(false), []);
   const handleCloseDeleteDialog = useCallback(() => setLogToDelete(null), []);
 
   const handleAssignModalSuccess = useCallback(() => {
@@ -386,20 +387,26 @@ export default function OperationsScreen() {
   }, [queryClient]);
 
   const handleMonitorEnterLog = useCallback(
-    (row: TodayShiftMonitorRow) => {
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
       if (canFillShiftEntry) {
+        setAssistedOrigin(origin ?? null);
         setAssistedRow(row);
+        setAssistedOpen(true);
       }
     },
     [canFillShiftEntry]
   );
 
-  const handleOpenAssignModal = useCallback((machineId?: string, date?: string) => {
-    setHasMountedAssignDrawer(true);
-    setAssignMachineId(machineId);
-    setAssignDate(date);
-    setIsAssignModalOpen(true);
-  }, []);
+  const handleOpenAssignModal = useCallback(
+    (machineId?: string, date?: string, origin?: MorphOriginSource | null) => {
+      setHasMountedAssignDrawer(true);
+      setAssignOrigin(origin ?? null);
+      setAssignMachineId(machineId);
+      setAssignDate(date);
+      setIsAssignModalOpen(true);
+    },
+    []
+  );
   const handleCloseAssignModal = useCallback(() => {
     setIsAssignModalOpen(false);
     setAssignMachineId(undefined);
@@ -414,7 +421,7 @@ export default function OperationsScreen() {
         id: 'assign-operator',
         label: 'Assign Operator',
         icon: <UserPlus size={16} color={theme.colors.link} />,
-        onPress: () => handleOpenAssignModal(),
+        onPress: (origin) => handleOpenAssignModal(undefined, undefined, origin),
       });
     }
 
@@ -599,7 +606,7 @@ export default function OperationsScreen() {
               isActive={isScreenFocused && activeTab === 'history'}
               user={user}
               assignedMachine={entryContext?.machine}
-              onEditLog={isAdmin ? handleEditLog : undefined}
+              onEditLog={isManagerTier ? handleEditLog : undefined}
               refreshing={refreshing}
               onRefresh={onRefresh}
               pendingConflicts={pendingConflicts}
@@ -613,8 +620,8 @@ export default function OperationsScreen() {
         </MotionTabGroup>
       </View>
 
-      {/* Edit Machine Hour Log Modal (Admin Only) */}
-      {editingLogRecord && isAdmin && (
+      {/* Edit Machine Hour Log Modal (SuperAdmin / Admin / Manager) */}
+      {editingLogRecord && isManagerTier && (
         <MeterLogModal
           visible={Boolean(editingLogRecord)}
           onClose={handleCloseEditLog}
@@ -623,6 +630,8 @@ export default function OperationsScreen() {
           machineCode={editingLogRecord.machine?.machine_id || editingLogRecord.machine_code}
           model={editingLogRecord.machine?.model}
           serialNumber={editingLogRecord.machine?.serial_number}
+          targetOperatorName={editingLogRecord.operator?.full_name || undefined}
+          targetOperatorEmployeeId={(editingLogRecord.operator as { employee_id?: string | null } | undefined)?.employee_id || undefined}
           currentUserId={user?.id || userProfile?.id}
           currentUserRole={role || userProfile?.role}
           currentUserName={userProfile?.full_name}
@@ -665,14 +674,16 @@ export default function OperationsScreen() {
       {/* Assisted Shift Entry Modal for Supervisors, Managers & Admins */}
       {assistedRow && canFillShiftEntry && (
         <MeterLogModal
-          visible={Boolean(assistedRow && canFillShiftEntry)}
+          visible={assistedOpen && Boolean(assistedRow && canFillShiftEntry)}
           onClose={handleCloseAssistedRow}
+          origin={assistedOrigin}
           machineId={assistedRow.machine_id}
           machineCode={assistedRow.machine_code}
           model={assistedRow.machine_model || undefined}
           serialNumber={assistedRow.machine_serial_number || undefined}
           targetOperatorId={assistedRow.operator_id || undefined}
           targetOperatorName={assistedRow.operator_name || undefined}
+          targetOperatorEmployeeId={assistedRow.operator_employee_id || undefined}
           currentUserId={user?.id || userProfile?.id}
           currentUserRole={role || userProfile?.role}
           currentUserName={userProfile?.full_name}
@@ -681,16 +692,16 @@ export default function OperationsScreen() {
           initialShiftCode={assistedRow.client_shift_type === 'variable' ? undefined : (assistedRow.shift_code || undefined)}
           initialAssignedShiftCodes={assistedRow.client_shift_type !== 'variable' && assistedRow.shift_code ? [assistedRow.shift_code] : undefined}
           initialStartMeter={
-            assistedRow.status === 'entered' && isAdmin && assistedRow.start_meter != null
+            assistedRow.status === 'entered' && isManagerTier && assistedRow.start_meter != null
               ? assistedRow.start_meter
               : (assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined)
           }
           initialLogDate={assistedRow.log_date || undefined}
-          editingLogId={assistedRow.status === 'entered' && isAdmin ? (assistedRow.log_id || undefined) : undefined}
+          editingLogId={assistedRow.status === 'entered' && isManagerTier ? (assistedRow.log_id || undefined) : undefined}
           onSubmit={(submittedLog?: any) => {
             const targetAssisted = assistedRow;
-            setAssistedRow(null);
-            if (targetAssisted && !(targetAssisted.status === 'entered' && isAdmin && submittedLog?.machine_changed)) {
+            setAssistedOpen(false);
+            if (targetAssisted && !(targetAssisted.status === 'entered' && isManagerTier && submittedLog?.machine_changed)) {
               queryClient.setQueriesData<TodayShiftMonitorRow[]>(
                 { queryKey: ['operations', 'today-shift-monitor'] },
                 (oldRows) => {
@@ -723,6 +734,7 @@ export default function OperationsScreen() {
         <AssignOperatorDrawer
           visible={isAssignModalOpen}
           onClose={handleCloseAssignModal}
+          origin={assignOrigin}
           initialMachineId={assignMachineId}
           initialAssignmentDate={assignDate}
           onSuccess={handleAssignModalSuccess}

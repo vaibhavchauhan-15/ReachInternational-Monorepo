@@ -1,6 +1,7 @@
 "use client";
 
 import React, {
+  startTransition,
   useState,
   useEffect,
   useMemo,
@@ -8,7 +9,9 @@ import React, {
   useCallback,
 } from "react";
 import { createPortal } from "react-dom";
+import { morphMotion } from "@reachinternational/design-tokens";
 import { Modal, useToast } from "@/components/ui";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import type { User, MachineHourLog } from "@/lib/types/database";
 import {
   formatDate,
@@ -85,6 +88,7 @@ export interface PrintableLogsSummaryInput {
 export interface PrintableSupervisorLogsModalProps {
   open: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   /**
    * Already-loaded, filtered logs from the parent screen (e.g. `/running-logs`).
    * When provided (even if empty `[]`), the modal opens instantaneously in
@@ -268,6 +272,7 @@ function triggerCsvBlobDownload(csvContent: string, filename: string): void {
 export function PrintableSupervisorLogsModal({
   open,
   onClose,
+  origin,
   logs: preloadedLogs,
   totalLogsCount,
   preloadedSummary,
@@ -294,6 +299,52 @@ export function PrintableSupervisorLogsModal({
 }: PrintableSupervisorLogsModalProps) {
   const { toast } = useToast();
   const [mounted, setMounted] = useState(false);
+  const hasOrigin = Boolean(origin);
+  const [isPreviewReady, setIsPreviewReady] = useState(!hasOrigin);
+  const [isPrintPortalReady, setIsPrintPortalReady] = useState(!hasOrigin);
+
+  // Defer heavy A4 report table & duplicate print portal until opening morph settles
+  useEffect(() => {
+    if (!open) {
+      const t = window.setTimeout(() => {
+        if (hasOrigin) {
+          setIsPreviewReady(false);
+          setIsPrintPortalReady(false);
+        }
+      }, morphMotion.overlay.targetCloseSettleMs + 60);
+      return () => window.clearTimeout(t);
+    }
+    if (!hasOrigin) {
+      setIsPreviewReady(true);
+      setIsPrintPortalReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      startTransition(() => {
+        setIsPreviewReady(true);
+      });
+    }, morphMotion.overlay.targetOpenSettleMs + 20);
+    return () => window.clearTimeout(timer);
+  }, [open, hasOrigin]);
+
+  useEffect(() => {
+    if (!open || !isPreviewReady) return;
+    if (!hasOrigin) {
+      setIsPrintPortalReady(true);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      startTransition(() => {
+        setIsPrintPortalReady(true);
+      });
+    });
+    const handleBeforePrint = () => setIsPrintPortalReady(true);
+    window.addEventListener("beforeprint", handleBeforePrint);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("beforeprint", handleBeforePrint);
+    };
+  }, [open, isPreviewReady, hasOrigin]);
 
   // When parent passes `logs`, open straight onto the loaded data without re-fetching.
   const isPreloadedMode = preloadedLogs !== undefined;
@@ -1006,17 +1057,23 @@ export function PrintableSupervisorLogsModal({
     ]
   );
 
+  const printStylesheetCss = useMemo(
+    () =>
+      getPrintStylesheet(PRINT_DOC_ID, PREVIEW_ID, {
+        includePreviewStyles: true,
+        includeKpiStrip: true,
+      }),
+    []
+  );
+
   return (
     <>
-      <style>
-        {getPrintStylesheet(PRINT_DOC_ID, PREVIEW_ID, {
-          includePreviewStyles: true,
-          includeKpiStrip: true,
-        })}
-      </style>
+      <style>{printStylesheetCss}</style>
 
       {mounted &&
         open &&
+        isPreviewReady &&
+        isPrintPortalReady &&
         createPortal(
           <div id={PRINT_DOC_ID}>
             <SupervisorPrintTable {...reportProps} />
@@ -1027,6 +1084,7 @@ export function PrintableSupervisorLogsModal({
       <Modal
         open={open}
         onClose={handleModalClose}
+        origin={origin}
         title={
           <div className="flex items-center justify-between w-full pr-6">
             <span className="text-base font-extrabold text-[var(--color-ink)]">
@@ -1139,7 +1197,7 @@ export function PrintableSupervisorLogsModal({
             aria-label="Printable report preview"
             className="max-w-full overflow-x-auto flex justify-start sm:justify-center py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] rounded-lg"
           >
-            {isLoadingLogs ? (
+            {isLoadingLogs || !isPreviewReady ? (
               <SupervisorPrintSkeleton />
             ) : (
               <SupervisorPrintTable {...reportProps} />

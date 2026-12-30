@@ -3,6 +3,7 @@
 import React from "react";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import { getRowKey } from "@/lib/operations/monitor-format";
 import { TodayShiftMonitorCard } from "../TodayShiftMonitorCard";
 
@@ -11,11 +12,12 @@ export interface MonitorCardsProps {
   searchQuery: string;
   canEnterLog: boolean;
   isAdmin?: boolean;
+  canEditEntry?: boolean;
   operators?: User[];
   selectedDate?: string;
   isPending: boolean;
-  onInitiateAssign: (row: TodayShiftMonitorRow) => void;
-  onEnterLog: (row: TodayShiftMonitorRow) => void;
+  onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /** Mobile (≤640 px) + tablet touch-card list. Presentation only. */
@@ -24,6 +26,7 @@ export const MonitorCards = React.memo(function MonitorCards({
   searchQuery,
   canEnterLog,
   isAdmin = false,
+  canEditEntry,
   operators = [],
   selectedDate,
   isPending,
@@ -43,6 +46,7 @@ export const MonitorCards = React.memo(function MonitorCards({
             searchQuery={searchQuery}
             canEnterLog={canEnterLog}
             isAdmin={isAdmin}
+            canEditEntry={canEditEntry}
             onInitiateAssign={onInitiateAssign}
             onEnterLog={onEnterLog}
             selectedDate={selectedDate}

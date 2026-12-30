@@ -56,8 +56,8 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
             <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
               <Skeleton width={160} height={16} borderRadius={radiusNumeric.xs} />
               <View style={styles.chartControls}>
-                <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
-                <Skeleton width={68} height={24} borderRadius={radiusNumeric.xs} />
+                <Skeleton width={76} height={28} borderRadius={radiusNumeric.full} />
+                <Skeleton width={68} height={24} borderRadius={radiusNumeric.full} />
               </View>
             </View>
             <Skeleton width="100%" height={176} borderRadius={radiusNumeric.sm} />
@@ -77,8 +77,8 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
             <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
               <Skeleton width={140} height={16} borderRadius={radiusNumeric.xs} />
               <View style={styles.chartControls}>
-                <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
-                <Skeleton width={56} height={24} borderRadius={radiusNumeric.xs} />
+                <Skeleton width={76} height={28} borderRadius={radiusNumeric.full} />
+                <Skeleton width={56} height={24} borderRadius={radiusNumeric.full} />
               </View>
             </View>
             <Skeleton width="100%" height={176} borderRadius={radiusNumeric.sm} />
@@ -99,8 +99,8 @@ export const DashboardSkeleton: React.FC<DashboardSkeletonProps> = ({
               <View style={[styles.chartHeader, { borderBottomColor: colors.hairline }]}>
                 <Skeleton width={150} height={16} borderRadius={radiusNumeric.xs} />
                 <View style={styles.chartControls}>
-                  <Skeleton width={76} height={28} borderRadius={radiusNumeric.sm} />
-                  <Skeleton width={60} height={24} borderRadius={radiusNumeric.xs} />
+                  <Skeleton width={76} height={28} borderRadius={radiusNumeric.full} />
+                  <Skeleton width={60} height={24} borderRadius={radiusNumeric.full} />
                 </View>
               </View>
               <Skeleton width="100%" height={176} borderRadius={radiusNumeric.sm} />

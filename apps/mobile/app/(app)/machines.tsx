@@ -1264,6 +1264,8 @@ export default function MachinesScreen() {
           machineCode={meterMachine.machine_id}
           model={meterMachine.model}
           serialNumber={meterMachine.serial_number}
+          currentUserId={user?.id}
+          currentUserRole={role ?? undefined}
           onSubmit={() => {
             setMeterMachine(null);
             resyncMachines();

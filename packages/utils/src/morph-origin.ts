@@ -96,7 +96,16 @@ export interface ContainerMorphFrame {
 }
 
 export interface SafePopoverFrameOptions {
-  preferredPlacement?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'auto';
+  preferredPlacement?:
+    | 'bottom-right'
+    | 'bottom-left'
+    | 'bottom-center'
+    | 'top-right'
+    | 'top-left'
+    | 'top-center'
+    | 'auto';
+  align?: 'left' | 'right' | 'center';
+  autoFlip?: boolean;
   offsetPx?: number;
   edgePadding?: number;
   insets?: Partial<MorphViewportInsets>;
@@ -314,12 +323,17 @@ export function computeSafePopoverFrame(
   const spaceBelow = safeBottom - (trigger.y + trigger.height + offsetPx);
   const spaceAbove = trigger.y - offsetPx - safeTop;
   const preferTop =
-    options.preferredPlacement === 'top-left' || options.preferredPlacement === 'top-right';
-  const openAbove =
-    preferTop || (options.preferredPlacement !== 'bottom-right' &&
-      options.preferredPlacement !== 'bottom-left' &&
-      spaceBelow < height &&
-      spaceAbove > spaceBelow);
+    options.preferredPlacement === 'top-left' ||
+    options.preferredPlacement === 'top-right' ||
+    options.preferredPlacement === 'top-center';
+  const canFlip =
+    options.autoFlip ??
+    (options.preferredPlacement === undefined || options.preferredPlacement === 'auto');
+  const openAbove = preferTop
+    ? canFlip
+      ? !(spaceAbove < height && spaceBelow > spaceAbove)
+      : true
+    : canFlip && spaceBelow < height && spaceAbove > spaceBelow;
 
   const placement: 'bottom' | 'top' = openAbove ? 'top' : 'bottom';
   const rawY = openAbove
@@ -327,9 +341,19 @@ export function computeSafePopoverFrame(
     : trigger.y + trigger.height + offsetPx;
   const y = clampMorphValue(rawY, safeTop, Math.max(safeTop, safeBottom - height));
 
-  const alignLeftEdge =
-    options.preferredPlacement === 'bottom-left' || options.preferredPlacement === 'top-left';
-  const rawX = alignLeftEdge ? trigger.x : trigger.x + trigger.width - width;
+  const resolvedAlign: 'left' | 'right' | 'center' =
+    options.align ??
+    (options.preferredPlacement === 'bottom-left' || options.preferredPlacement === 'top-left'
+      ? 'left'
+      : options.preferredPlacement === 'bottom-center' || options.preferredPlacement === 'top-center'
+        ? 'center'
+        : 'right');
+  const rawX =
+    resolvedAlign === 'left'
+      ? trigger.x
+      : resolvedAlign === 'center'
+        ? trigger.x + (trigger.width - width) / 2
+        : trigger.x + trigger.width - width;
   const x = clampMorphValue(rawX, safeLeft, Math.max(safeLeft, safeRight - width));
 
   const anchor = computeContainerMorphAnchor(trigger, { x, y, width, height });

@@ -71,6 +71,7 @@ export function PDFReportHeader({
             <img
               src={logoSrc}
               alt={PDF_BRANDING.logoAlt}
+              decoding="async"
               className={`${logoClassName ?? (compact ? "h-6 sm:h-7.5" : "h-8 sm:h-10")} w-auto object-contain`}
             />
           </div>

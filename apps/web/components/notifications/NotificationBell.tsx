@@ -344,13 +344,13 @@ export function NotificationBell({
         title={accessibleLabel}
         className={cn(
           mobileCompact
-            ? "group relative flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0 select-none"
+            ? "group relative flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer shrink-0 select-none"
             : cn(
-                "relative flex items-center justify-center h-8.5 w-8.5 rounded-lg transition-all cursor-pointer shrink-0 select-none",
+                "relative flex items-center justify-center h-8.5 w-8.5 rounded-sm touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,border-color,color,box-shadow,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer shrink-0 select-none",
                 isOpen
-                  ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
+                  ? "bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] shadow-[inset_0_0_0_1px_var(--color-hairline)]"
                   : "text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)]",
-                "active:scale-95 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                "active:scale-[0.98] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
               ),
           className
         )}

@@ -1,18 +1,20 @@
 "use client";
 
 import React, { useCallback, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { AlertTriangle, ArrowUpRight, RotateCcw } from "lucide-react";
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { parseAnimatedMetric } from "@reachinternational/utils";
 import type { DashboardChartTone, DashboardTimeframe } from "@reachinternational/types";
 import {
   AnalyticsTimeframeContext,
   AnimatedChartNumber,
-  CHART_TONE_BADGE_CLASS,
-  CHART_TONE_DOT_CLASS,
 } from "./chart-theme";
+import {
+  CHART_CONTROL_PILL_BASE_CLASS,
+  ChartActionLink,
+  ChartMetricPill,
+} from "./ChartInteractivePrimitives";
 import { TimeframeDropdown } from "./TimeframeDropdown";
 
 export interface AnalyticsKpiBadge {
@@ -115,7 +117,7 @@ export const ChartCard = React.memo(function ChartCard({
       <Card
         padding="none"
         data-testid="chart-card"
-        className={`flex flex-col justify-between rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-5 transition-colors hover:border-[var(--color-ink)]/25 min-w-0 max-w-full ${className}`}
+        className={`surface-chart-card flex flex-col justify-between border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] p-3.5 sm:p-5 min-w-0 max-w-full ${className}`}
       >
         {/* Header: Title, Timeframe Selector, Primary Total & Drill-down link */}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 pb-3 border-b border-[var(--color-hairline)] min-w-0">
@@ -171,13 +173,7 @@ export const ChartCard = React.memo(function ChartCard({
               </div>
 
               {href ? (
-                <Link
-                  href={href}
-                  aria-label={`${hrefLabel}: ${title}`}
-                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] w-11 h-11 sm:w-8 sm:h-8 shrink-0 rounded-[var(--radius-sm)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-body)] hover:text-[var(--color-ink)] hover:border-[var(--color-ink)]/30 transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]"
-                >
-                  <ArrowUpRight className="w-4 h-4" />
-                </Link>
+                <ChartActionLink href={href} label={`${hrefLabel}: ${title}`} />
               ) : null}
             </div>
           </div>
@@ -186,36 +182,15 @@ export const ChartCard = React.memo(function ChartCard({
         {/* KPI Context Pills */}
         {resolvedBadges && resolvedBadges.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 pt-3 pb-0.5 min-w-0">
-            {resolvedBadges.map((b, idx) => {
-              const tone = b.tone ?? "neutral";
-              const toneClass = CHART_TONE_BADGE_CLASS[tone];
-              const dotClass = CHART_TONE_DOT_CLASS[tone];
-              const pill = (
-                <span
-                  className={`inline-flex items-center gap-1.5 min-h-[28px] sm:min-h-[26px] px-2.5 py-1 rounded-[var(--radius-sm)] border text-[11px] leading-none font-medium whitespace-nowrap transition-all ${toneClass} ${
-                    b.href ? "hover:brightness-95 dark:hover:brightness-110 cursor-pointer" : ""
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`}
-                  />
-                  <span className="font-medium opacity-90">{b.label}</span>
-                  <span className="font-mono font-bold tabular-nums">{b.value}</span>
-                </span>
-              );
-              return b.href ? (
-                <Link
-                  key={`${b.label}-${idx}`}
-                  href={b.href}
-                  className="inline-flex items-center rounded-[var(--radius-sm)] touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]"
-                >
-                  {pill}
-                </Link>
-              ) : (
-                <React.Fragment key={`${b.label}-${idx}`}>{pill}</React.Fragment>
-              );
-            })}
+            {resolvedBadges.map((b, idx) => (
+              <ChartMetricPill
+                key={`${b.label}-${idx}`}
+                label={b.label}
+                value={b.value}
+                tone={b.tone}
+                href={b.href}
+              />
+            ))}
           </div>
         ) : null}
 
@@ -245,7 +220,7 @@ export const ChartCard = React.memo(function ChartCard({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-ink)]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] cursor-pointer"
+                  className={`${CHART_CONTROL_PILL_BASE_CLASS} gap-1.5 min-h-[36px] px-3.5 py-1.5 bg-[var(--color-canvas-elevated)] text-xs font-medium`}
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   Retry

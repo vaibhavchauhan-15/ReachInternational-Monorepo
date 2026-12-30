@@ -81,7 +81,7 @@ import {
   getISTDateString,
   DEFAULT_SEARCH_DEBOUNCE_MS,
 } from '@reachinternational/utils';
-import { isAdminRole } from '@reachinternational/permissions';
+import { isManagerOrAbove } from '@reachinternational/permissions';
 import { Text } from '../ui/Text';
 import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
 import { useOperatorHistoryInfiniteQuery, type HourLogRecord } from '../../lib/hooks/useOperationsData';
@@ -226,7 +226,10 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
     const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
     const [hasMountedExportModal, setHasMountedExportModal] = useState(false);
     const [showExportModal, setShowExportModal] = useState(false);
-    const printMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
+    const printMorph = useMorphOrigin({
+      borderRadius: radiusNumeric.md,
+      ghostLabel: 'Print',
+    });
     const [isExportingExcel, setIsExportingExcel] = useState(false);
 
     const handleOpenPrintModal = useCallback(
@@ -558,7 +561,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
           <MobileOperatorHistoryCard
             log={item}
             onEditLog={onEditLog}
-            isAdmin={isAdminRole(user?.role)}
+            isAdmin={isManagerOrAbove(user?.role)}
             style={styles.historyCardItem}
           />
           {item.sync_status && item.sync_status !== 'synced' ? (

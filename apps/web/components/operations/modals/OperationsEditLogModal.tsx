@@ -1,27 +1,36 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Modal, Button, MotionCollapse, useRetainedValue } from "@/components/ui";
+import { Modal, Button } from "@/components/ui";
 import { MachineSelect, type MachineSelectItem } from "@/components/ui/MachineSelect";
 import { useToast } from "@/components/ui/Toast";
-import { Trash2, AlertTriangle, Truck } from "lucide-react";
+import { Trash2, AlertTriangle, Truck, Building, Clock } from "lucide-react";
 import type { MachineHourLog } from "@/lib/types/database";
-import { isAdminRole } from "@reachinternational/permissions";
+import { isManagerOrAbove } from "@reachinternational/permissions";
+import { cn } from "@/lib/utils";
 import {
   formatTo12Hour,
-  formatDate,
+  formatShiftOverrideWarning,
+  getISTDateString,
   addDaysToDateStr,
   computeShiftTiming,
+  estimateShiftHoursAndOvertime,
   computeBreakdownDuration,
   parseBreakdownString,
   checkCandidateMachineShiftOverlap,
   parseOperationalErrorMessage,
+  isShiftCodeEqual,
   type ShiftLogOverlapCandidate,
 } from "@reachinternational/utils";
 import { updateOperatorHourLogAction } from "@/app/actions/operators";
-import { getAssignableMachinesAction } from "@/app/actions/assignments";
-import { getClientShiftCodesAction } from "@/app/actions/clients";
-import { getCachedClientShifts, setCachedClientShifts } from "@/lib/cache/client-shifts-cache";
+import {
+  CLIENT_SHIFTS_INVALIDATED_EVENT,
+  getCachedClientShiftConfig,
+  getCachedShiftEntryContext,
+  getOrFetchClientShiftConfig,
+  getOrFetchShiftEntryContext,
+} from "@/lib/cache/client-shifts-cache";
+import type { ShiftEntryFleetMachine } from "@/lib/operations/shift-entry-context";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ClientShiftCode } from "@reachinternational/types";
 
@@ -51,7 +60,7 @@ export function OperationsEditLogModal({
   isAdmin: isAdminProp,
 }: OperationsEditLogModalProps) {
   const { toast } = useToast();
-  const isAdmin = isAdminProp ?? isAdminRole(userRole);
+  const isAdmin = isAdminProp ?? isManagerOrAbove(userRole);
 
   const rawLogDate = log.log_date ? log.log_date.split("T")[0] : "";
   const initialStartTime = formatTo12Hour(log.start_time) || "06:00 AM";
@@ -80,20 +89,15 @@ export function OperationsEditLogModal({
 
   // Form states
   const [selectedMachineId, setSelectedMachineId] = useState<string>(log.machine_id || "");
-  const [fleetMachines, setFleetMachines] = useState<Array<{
-    id: string;
-    machine_id: string;
-    model: string;
-    serial_number: string | null;
-    status: string;
-    health_status: string;
-    client_id: string | null;
-    client_name: string | null;
-    client_shift_type?: "fixed" | "variable";
-  }>>([]);
+  const prevAppliedClientIdRef = React.useRef<string | null>(log.client_id ?? null);
+  const hasManualOvertimeRef = React.useRef<boolean>(log.overtime_hours != null);
+  const [fleetMachines, setFleetMachines] = useState<ShiftEntryFleetMachine[]>(() =>
+    isAdmin ? getCachedShiftEntryContext()?.machines ?? [] : []
+  );
   const [loadingFleet, setLoadingFleet] = useState<boolean>(false);
   const [overlapMachineLogs, setOverlapMachineLogs] = useState<ShiftLogOverlapCandidate[]>([]);
   const [overlapOperatorLogs, setOverlapOperatorLogs] = useState<ShiftLogOverlapCandidate[]>([]);
+  const [assignedShiftCodes, setAssignedShiftCodes] = useState<string[]>([]);
 
   const [logDate, setLogDate] = useState<string>(rawLogDate);
   const [startMeter, setStartMeter] = useState<string>(
@@ -114,32 +118,77 @@ export function OperationsEditLogModal({
   const [breakdownEndTime, setBreakdownEndTime] = useState<string>(parsedBkdEnd);
   const [breakdownReason, setBreakdownReason] = useState<string>(initialReason);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [currentTick, setCurrentTick] = useState<number>(() => Date.now());
 
-  const [clientShifts, setClientShifts] = useState<ClientShiftCode[]>([]);
-  const [clientShiftType, setClientShiftType] = useState<"fixed" | "variable">("fixed");
+  useEffect(() => {
+    if (!isOpen) return;
+    setCurrentTick(Date.now());
+    const timer = setInterval(() => setCurrentTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [isOpen]);
+
+  const initialCachedConfig = log.client_id
+    ? getCachedClientShiftConfig(log.client_id)
+    : null;
+  const [clientShifts, setClientShifts] = useState<ClientShiftCode[]>(
+    () => initialCachedConfig?.shiftCodes ?? []
+  );
+  const [loadingShifts, setLoadingShifts] = useState<boolean>(false);
+  const [loadedConfigClientId, setLoadedConfigClientId] = useState<string | null>(
+    () => (initialCachedConfig ? log.client_id ?? null : null)
+  );
+  const [clientShiftType, setClientShiftType] = useState<"fixed" | "variable">(
+    () => initialCachedConfig?.shiftType ?? "fixed"
+  );
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>(
     log.shift_code || (log.shift ? log.shift.replace(/^shift\s*/i, "").trim() : "S1")
   );
 
   const activeMachineId = selectedMachineId || log.machine_id;
+  const activeOperatorId = log.operator_id || "";
   const selectedFleetMachine = useMemo(
     () => fleetMachines.find((m) => m.id === activeMachineId) || null,
     [fleetMachines, activeMachineId]
   );
   const activeClientId = selectedFleetMachine?.client_id ?? log.client_id ?? null;
+  const activeClientName = selectedFleetMachine
+    ? selectedFleetMachine.client_name
+    : (log.client?.company_name ?? null);
   const activeMachineCode = selectedFleetMachine?.machine_id || log.machine?.machine_code || "";
-  const isVariableShift = selectedFleetMachine?.client_shift_type
+  const hasLoadedActiveClient = Boolean(
+    activeClientId && loadedConfigClientId === activeClientId
+  );
+  const isVariableShift = hasLoadedActiveClient
+    ? clientShiftType === "variable"
+    : selectedFleetMachine?.client_shift_type
     ? selectedFleetMachine.client_shift_type === "variable"
     : clientShiftType === "variable";
 
   useEffect(() => {
     if (!isOpen || !isAdmin) return;
     let active = true;
+    const warm = getCachedShiftEntryContext();
+    if (warm) {
+      setFleetMachines(warm.machines);
+      if (activeClientId && warm.clientShifts[activeClientId]) {
+        const cfg = warm.clientShifts[activeClientId];
+        setClientShiftType(cfg.shiftType);
+        setClientShifts(cfg.shiftCodes);
+        setLoadedConfigClientId(activeClientId);
+      }
+      setLoadingFleet(false);
+      return;
+    }
     setLoadingFleet(true);
-    getAssignableMachinesAction()
-      .then((res) => {
-        if (active && res.success && Array.isArray(res.machines)) {
-          setFleetMachines(res.machines);
+    getOrFetchShiftEntryContext(false)
+      .then((ctx) => {
+        if (!active || !ctx) return;
+        setFleetMachines(ctx.machines);
+        if (activeClientId && ctx.clientShifts[activeClientId]) {
+          const cfg = ctx.clientShifts[activeClientId];
+          setClientShiftType(cfg.shiftType);
+          setClientShifts(cfg.shiftCodes);
+          setLoadedConfigClientId(activeClientId);
         }
       })
       .catch(() => {})
@@ -149,7 +198,41 @@ export function OperationsEditLogModal({
     return () => {
       active = false;
     };
-  }, [isOpen, isAdmin]);
+  }, [isOpen, isAdmin, activeClientId]);
+
+  // Fetch operator's formal shift assignments on active machine + logDate for Shift Override notice
+  useEffect(() => {
+    if (!isOpen || !activeMachineId || !activeOperatorId || !logDate) {
+      setAssignedShiftCodes([]);
+      return;
+    }
+    let cancelled = false;
+    const todayIst = getISTDateString();
+    const supabase = createSupabaseBrowserClient();
+    let q = supabase
+      .from("operator_machine_assignments")
+      .select("shift_code")
+      .eq("machine_id", activeMachineId)
+      .eq("operator_id", activeOperatorId)
+      .lte("valid_from", logDate)
+      .or(`valid_to.is.null,valid_to.gte.${logDate}`);
+    if (logDate >= todayIst) {
+      q = q.eq("is_active", true);
+    }
+    q.then(({ data }: { data: any }) => {
+      if (cancelled) return;
+      setAssignedShiftCodes(
+        ((data || []) as Array<{ shift_code?: string | null }>)
+          .map((d) => d.shift_code?.trim())
+          .filter(Boolean) as string[]
+      );
+    }).catch(() => {
+      if (!cancelled) setAssignedShiftCodes([]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeMachineId, activeOperatorId, logDate]);
 
   useEffect(() => {
     if (!isOpen || !activeMachineId || !logDate) {
@@ -165,15 +248,15 @@ export function OperationsEditLogModal({
     Promise.all([
       supabase
         .from("machine_hour_logs")
-        .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date")
+        .select("id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot")
         .eq("machine_id", activeMachineId)
         .gte("log_date", prevDate)
         .lte("log_date", nextDate),
-      log.operator_id
+      activeOperatorId
         ? supabase
             .from("machine_hour_logs")
-            .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, machine:machines(machine_id)")
-            .eq("operator_id", log.operator_id)
+            .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)")
+            .eq("operator_id", activeOperatorId)
             .neq("machine_id", activeMachineId)
             .gte("log_date", prevDate)
             .lte("log_date", nextDate)
@@ -195,10 +278,10 @@ export function OperationsEditLogModal({
           replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
         }
         if (cancelled) return;
-        setOverlapMachineLogs(mRows.filter((d) => d.id !== log.id && !rejectedIds.has(d.id) && !replacedIds.has(d.id)));
+        setOverlapMachineLogs(mRows.filter((d) => d.id !== log.id && d.is_active_slot !== false && !rejectedIds.has(d.id) && !replacedIds.has(d.id)));
         setOverlapOperatorLogs(
           opRows
-            .filter((o) => o.id !== log.id && !rejectedIds.has(o.id) && !replacedIds.has(o.id))
+            .filter((o) => o.id !== log.id && o.is_active_slot !== false && !rejectedIds.has(o.id) && !replacedIds.has(o.id))
             .map((o) => ({
               ...o,
               machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
@@ -215,45 +298,111 @@ export function OperationsEditLogModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, activeMachineId, logDate, log.id, log.operator_id]);
+  }, [isOpen, activeMachineId, logDate, log.id, activeOperatorId]);
 
-  React.useEffect(() => {
-    if (!isOpen || !activeClientId) {
-      setClientShifts([]);
-      return;
-    }
+  const loadActiveClientConfig = useCallback(
+    async (clientId: string, bypassCache = false) => {
+      if (!bypassCache) {
+        const cached = getCachedClientShiftConfig(clientId);
+        if (cached) {
+          setClientShiftType(cached.shiftType);
+          setClientShifts(cached.shiftCodes);
+          setLoadedConfigClientId(clientId);
+          setLoadingShifts(false);
+          return;
+        }
+      }
 
-    const cached = getCachedClientShifts(activeClientId);
-    if (cached && cached.length > 0 && !selectedFleetMachine?.client_shift_type) {
-      setClientShifts(cached);
+      if (selectedFleetMachine?.client_id === clientId && selectedFleetMachine?.client_shift_type) {
+        setClientShiftType(selectedFleetMachine.client_shift_type);
+        if (selectedFleetMachine.client_shift_type === "variable") {
+          setClientShifts([]);
+        }
+      }
+
+      setLoadingShifts(true);
+      try {
+        const cfg = await getOrFetchClientShiftConfig(clientId, bypassCache);
+        if (cfg) {
+          setClientShiftType(cfg.shiftType);
+          setClientShifts(cfg.shiftCodes);
+          setLoadedConfigClientId(clientId);
+        } else {
+          setClientShifts([]);
+        }
+      } finally {
+        setLoadingShifts(false);
+      }
+    },
+    [selectedFleetMachine?.client_id, selectedFleetMachine?.client_shift_type]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!activeClientId) {
       setClientShiftType("fixed");
+      setClientShifts([]);
+      setLoadedConfigClientId(null);
+      setLoadingShifts(false);
       return;
     }
 
-    getClientShiftCodesAction(activeClientId).then((res) => {
-      const resolvedType = res.shiftType === "variable" ? "variable" : "fixed";
-      setClientShiftType(resolvedType);
-      if (resolvedType === "variable") {
-        setClientShifts([]);
-        return;
+    let cancelled = false;
+    const cached = getCachedClientShiftConfig(activeClientId);
+    if (cached) {
+      setClientShiftType(cached.shiftType);
+      setClientShifts(cached.shiftCodes);
+      setLoadedConfigClientId(activeClientId);
+      setLoadingShifts(false);
+      return;
+    }
+
+    if (
+      selectedFleetMachine?.client_id === activeClientId &&
+      selectedFleetMachine?.client_shift_type === "variable"
+    ) {
+      setClientShiftType("variable");
+      setClientShifts([]);
+      setLoadedConfigClientId(activeClientId);
+      setLoadingShifts(false);
+      return;
+    }
+
+    setLoadingShifts(true);
+    getOrFetchClientShiftConfig(activeClientId, false)
+      .then((cfg) => {
+        if (cancelled) return;
+        if (cfg) {
+          setClientShiftType(cfg.shiftType);
+          setClientShifts(cfg.shiftCodes);
+          setLoadedConfigClientId(activeClientId);
+        } else {
+          setClientShifts([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingShifts(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeClientId, selectedFleetMachine?.client_id, selectedFleetMachine?.client_shift_type]);
+
+  useEffect(() => {
+    if (!isOpen || !activeClientId) return;
+    const handleInvalidation = (e: Event) => {
+      const customEvent = e as CustomEvent<{ clientId?: string }>;
+      const targetClientId = customEvent.detail?.clientId;
+      if (!targetClientId || targetClientId === activeClientId) {
+        void loadActiveClientConfig(activeClientId, true);
       }
-      if (res.success && res.data && res.data.length > 0) {
-        const formatted: ClientShiftCode[] = res.data
-          .filter((s: any) => s.is_active !== false)
-          .map((s: any) => ({
-            ...s,
-            raw_start_time: formatTo12Hour(s.start_time) || s.start_time,
-            raw_end_time: formatTo12Hour(s.end_time) || s.end_time,
-            start_time: formatTo12Hour(s.start_time) || s.start_time,
-            end_time: formatTo12Hour(s.end_time) || s.end_time,
-          }));
-        setCachedClientShifts(activeClientId, formatted);
-        setClientShifts(formatted);
-      } else {
-        setClientShifts([]);
-      }
-    });
-  }, [isOpen, activeClientId, selectedFleetMachine?.client_shift_type]);
+    };
+    window.addEventListener(CLIENT_SHIFTS_INVALIDATED_EVENT, handleInvalidation);
+    return () => {
+      window.removeEventListener(CLIENT_SHIFTS_INVALIDATED_EVENT, handleInvalidation);
+    };
+  }, [isOpen, activeClientId, loadActiveClientConfig]);
 
   // Meter calculation
   const startMtrNum = parseFloat(startMeter) || 0;
@@ -263,6 +412,63 @@ export function OperationsEditLogModal({
     0,
     Math.round((endMtrNum - startMtrNum) * 10) / 10
   );
+
+  // Breakdown duration calculation
+  const breakdownStats = useMemo(() => {
+    if (!isBreakdown) return null;
+    return computeBreakdownDuration(breakdownStartTime, breakdownEndTime);
+  }, [isBreakdown, breakdownStartTime, breakdownEndTime]);
+
+  const shiftEstimate = useMemo(() => {
+    const bkdMin = isBreakdown && breakdownStats ? breakdownStats.totalMinutes : 0;
+    return estimateShiftHoursAndOvertime({
+      startTime,
+      endTime,
+      existingShiftsTodayMinutes: 0,
+      standardDailyMinutes: 480,
+      breakdownMinutes: bkdMin,
+      standbyMinutes: 0,
+      startMeter: startMtrNum,
+      endMeter: endMtrNum,
+    });
+  }, [startTime, endTime, isBreakdown, breakdownStats, startMtrNum, endMtrNum]);
+
+  useEffect(() => {
+    if (!isOpen || loadingShifts) return;
+    const currentClientKey = activeClientId ?? null;
+    const didSwitchClient =
+      isAdmin && currentClientKey !== prevAppliedClientIdRef.current;
+
+    if (isVariableShift) {
+      if (didSwitchClient) {
+        prevAppliedClientIdRef.current = currentClientKey;
+        setSelectedShiftCode("");
+        hasManualOvertimeRef.current = false;
+      }
+      if (!hasManualOvertimeRef.current) {
+        setOvertimeHours(shiftEstimate.overtimeHours.toString());
+      }
+      return;
+    }
+
+    if (clientShifts.length > 0 && didSwitchClient) {
+      prevAppliedClientIdRef.current = currentClientKey;
+      const matching = clientShifts.find((sc) => isShiftCodeEqual(sc.code, selectedShiftCode));
+      const target = matching || clientShifts[0];
+      if (target) {
+        setSelectedShiftCode(target.code);
+        const s = formatTo12Hour(target.start_time || target.raw_start_time);
+        const e = formatTo12Hour(target.end_time || target.raw_end_time);
+        if (s) setStartTime(s);
+        if (e) setEndTime(e);
+        setOvertimeHours(
+          target.default_ot_minutes && target.default_ot_minutes > 0
+            ? (target.default_ot_minutes / 60).toString()
+            : "0"
+        );
+      }
+    }
+  }, [isOpen, isAdmin, loadingShifts, activeClientId, isVariableShift, clientShifts, selectedShiftCode, shiftEstimate.overtimeHours]);
 
   // Shift timings & live calculations
   const shiftStats = useMemo(() => {
@@ -276,11 +482,75 @@ export function OperationsEditLogModal({
     });
   }, [logDate, startTime, endTime, overtimeHours]);
 
-  // Breakdown duration calculation
-  const breakdownStats = useMemo(() => {
-    if (!isBreakdown) return null;
-    return computeBreakdownDuration(breakdownStartTime, breakdownEndTime);
-  }, [isBreakdown, breakdownStartTime, breakdownEndTime]);
+  const todayDayMachineLogs = useMemo(() => {
+    return (overlapMachineLogs as Array<any>).filter(
+      (d) => String(d.log_date || "").split("T")[0] === logDate
+    );
+  }, [overlapMachineLogs, logDate]);
+
+  const todayLoggedShiftCodes = useMemo(() => {
+    return todayDayMachineLogs
+      .filter((d) => !d.is_standby && d.shift_code)
+      .map((d) => String(d.shift_code));
+  }, [todayDayMachineLogs]);
+
+  const todayLogSummaries = useMemo(() => {
+    return todayDayMachineLogs.map((d) => ({
+      shift_code: String(d.shift_code || ""),
+      start_meter: Number(d.start_meter ?? 0),
+      end_meter: Number(d.end_meter ?? 0),
+      running_hours: Number(d.running_hours ?? 0),
+    }));
+  }, [todayDayMachineLogs]);
+
+  const isSelectedFixedShiftAlreadyLogged = useMemo(() => {
+    if (isVariableShift || !selectedShiftCode) return false;
+    return todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode));
+  }, [isVariableShift, selectedShiftCode, todayLoggedShiftCodes]);
+
+  const isShiftUnassigned = useMemo(() => {
+    if (isVariableShift || !selectedShiftCode || !activeOperatorId) return false;
+    if (assignedShiftCodes.length === 0) return true;
+    return !assignedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode));
+  }, [isVariableShift, selectedShiftCode, assignedShiftCodes, activeOperatorId]);
+
+  const isFutureShiftEnd = useMemo(() => {
+    if (!shiftStats.isValid || !shiftStats.endDateTime) return false;
+    return shiftStats.endDateTime.getTime() > currentTick + 60 * 1000;
+  }, [shiftStats, currentTick]);
+
+  const isShiftSlotConflicting = useCallback(
+    (code: string) => {
+      if (!activeMachineId || !logDate || isVariableShift) return false;
+      const sc = clientShifts.find((c) => isShiftCodeEqual(c.code, code));
+      const candStart = sc ? (formatTo12Hour(sc.start_time || sc.raw_start_time) || startTime) : startTime;
+      const candEnd = sc ? (formatTo12Hour(sc.end_time || sc.raw_end_time) || endTime) : endTime;
+      return checkCandidateMachineShiftOverlap({
+        machineLogs: overlapMachineLogs,
+        operatorLogs: overlapOperatorLogs,
+        targetMachineId: activeMachineId,
+        targetMachineCode: activeMachineCode,
+        excludeLogId: log.id,
+        startDate: logDate,
+        startTime: candStart,
+        endTime: candEnd,
+        shiftCode: code,
+        isVariableShift: false,
+      }).hasOverlap;
+    },
+    [
+      activeMachineId,
+      logDate,
+      isVariableShift,
+      clientShifts,
+      startTime,
+      endTime,
+      overlapMachineLogs,
+      overlapOperatorLogs,
+      activeMachineCode,
+      log.id,
+    ]
+  );
 
   const machineOverlapCheck = useMemo(() => {
     if (!activeMachineId || !logDate) return { hasOverlap: false as const };
@@ -336,12 +606,16 @@ export function OperationsEditLogModal({
     return list;
   }, [fleetMachines, log]);
 
+  const staticOperatorName = log.operator?.full_name || "Assigned Operator";
+  const staticOperatorEmployeeId =
+    (log.operator as { employee_id?: string | null } | null | undefined)?.employee_id ?? undefined;
+
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
 
       if (!isAdmin) {
-        toast("error", "Admin Access Required", "Only admins can edit submitted shift logs.");
+        toast("error", "Management Access Required", "Only Super Admin, Admin, or Manager can edit submitted shift logs.");
         return;
       }
 
@@ -370,6 +644,15 @@ export function OperationsEditLogModal({
 
       if (machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage) {
         toast("error", "Shift Overlap Detected", machineOverlapCheck.errorMessage);
+        return;
+      }
+
+      if (!isVariableShift && isSelectedFixedShiftAlreadyLogged) {
+        toast(
+          "error",
+          "Shift Already Entered",
+          `Shift ${selectedShiftCode} is already logged on ${activeMachineCode || "this machine"} for ${logDate}.`
+        );
         return;
       }
 
@@ -425,6 +708,7 @@ export function OperationsEditLogModal({
         const res = await updateOperatorHourLogAction({
           logId: log.id,
           machineId: activeMachineId,
+          operatorId: activeOperatorId || undefined,
           clientId: activeClientId || undefined,
           startDate: shiftStats.resolvedStartDate || logDate,
           endDate: shiftStats.resolvedEndDate || logDate,
@@ -457,6 +741,8 @@ export function OperationsEditLogModal({
             ...log,
             ...(res.data || {}),
             machine_id: activeMachineId,
+            operator_id: activeOperatorId || log.operator_id,
+            operator: log.operator,
             client_id: activeClientId,
             log_date: shiftStats.resolvedStartDate || logDate,
             end_date: shiftStats.resolvedEndDate || logDate,
@@ -505,9 +791,11 @@ export function OperationsEditLogModal({
       isAdmin,
       log,
       activeMachineId,
+      activeOperatorId,
       activeClientId,
       activeMachineCode,
       isVariableShift,
+      isSelectedFixedShiftAlreadyLogged,
       machineOverlapCheck,
       logDate,
       isDecreasedMeter,
@@ -529,10 +817,6 @@ export function OperationsEditLogModal({
       onClose,
     ]
   );
-
-  const activeOverlapError =
-    machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage || null : null;
-  const retainedOverlapError = useRetainedValue(activeOverlapError);
 
   return (
     <Modal
@@ -579,7 +863,14 @@ export function OperationsEditLogModal({
               variant="primary"
               size="sm"
               loading={isSaving}
-              disabled={isDecreasedMeter}
+              disabled={
+                isDecreasedMeter ||
+                startMtrNum < 0 ||
+                endMtrNum < 0 ||
+                !shiftStats.isValid ||
+                machineOverlapCheck.hasOverlap ||
+                (!isVariableShift && isSelectedFixedShiftAlreadyLogged)
+              }
               className="font-bold"
             >
               Save Changes
@@ -593,14 +884,44 @@ export function OperationsEditLogModal({
         onSubmit={handleSubmit}
         className="space-y-3.5 sm:space-y-4"
       >
-        {/* Admin-Only Machine Change Selector */}
+        {/* Operator (Static) & Machine Selector (SuperAdmin/Admin/Manager) */}
         {isAdmin && (
-          <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
+          <div className="p-3 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] space-y-2.5">
+            <div
+              data-testid="static-operator-row"
+              className="flex items-center justify-between gap-2 min-w-0"
+            >
+              <span className="font-semibold text-sm text-[var(--color-ink)] truncate">
+                {staticOperatorName}
+              </span>
+              {staticOperatorEmployeeId && (
+                <span className="text-[11px] font-mono text-[var(--color-mute)] shrink-0 tabular-nums">
+                  {staticOperatorEmployeeId}
+                </span>
+              )}
+            </div>
             <MachineSelect
               label={
                 <span className="inline-flex items-center gap-1.5">
                   <Truck size={13} className="text-sky-500" />
-                  <span>Machine (Admin Edit)</span>
+                  <span>Machine</span>
+                </span>
+              }
+              labelRight={
+                <span
+                  data-testid="machine-rented-client-badge"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-medium border min-w-0 max-w-full",
+                    activeClientName
+                      ? "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25"
+                      : "bg-neutral-500/10 text-[var(--color-mute)] border-[var(--color-hairline)]"
+                  )}
+                  title={activeClientName ? `Rented to ${activeClientName}` : "Not currently rented to a client"}
+                >
+                  <Building size={10} className="h-2.5 w-2.5 shrink-0" />
+                  <span className="truncate">
+                    {activeClientName ? `Rented: ${activeClientName}` : "Not Rented"}
+                  </span>
                 </span>
               }
               machines={machineSelectItems}
@@ -610,22 +931,9 @@ export function OperationsEditLogModal({
               }}
               isLoading={loadingFleet}
               placeholder={loadingFleet ? "Loading operational machines..." : "Search or select machine..."}
-              error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}
+              error={machineOverlapCheck.hasOverlap ? "Shift overlap conflict" : undefined}
               compact
             />
-            <MotionCollapse open={Boolean(activeOverlapError)} innerClassName="pt-2">
-              {retainedOverlapError && (
-                <div
-                  role="alert"
-                  className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
-                >
-                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                  <div className="flex-1 min-w-0 text-[11px] leading-snug font-medium">
-                    {retainedOverlapError}
-                  </div>
-                </div>
-              )}
-            </MotionCollapse>
           </div>
         )}
 
@@ -646,17 +954,126 @@ export function OperationsEditLogModal({
           onLogDateChange={setLogDate}
           startTime={startTime}
           endTime={endTime}
-          onStartTimeChange={setStartTime}
-          onEndTimeChange={setEndTime}
+          onStartTimeChange={(val) => {
+            hasManualOvertimeRef.current = false;
+            setStartTime(val);
+          }}
+          onEndTimeChange={(val) => {
+            hasManualOvertimeRef.current = false;
+            setEndTime(val);
+          }}
           overtimeHours={overtimeHours}
-          onOvertimeChange={setOvertimeHours}
+          onOvertimeChange={(val) => {
+            hasManualOvertimeRef.current = true;
+            setOvertimeHours(val);
+          }}
           shiftDurationHours={shiftStats.durationHours}
           isVariableShift={isVariableShift}
-          shiftCodes={isVariableShift ? [] : (clientShifts.length > 0 ? clientShifts : undefined)}
+          shiftCodes={isVariableShift ? [] : clientShifts}
+          emptyShiftsMessage={
+            activeClientId
+              ? undefined
+              : "This machine is not currently rented to a client. Select a rented machine from the Machine dropdown."
+          }
+          assignedShiftCodes={isVariableShift ? [] : assignedShiftCodes}
+          todayLoggedShiftCodes={isVariableShift ? [] : todayLoggedShiftCodes}
+          todayLogs={todayLogSummaries}
           selectedShiftCode={isVariableShift ? "" : selectedShiftCode}
           onSelectShiftCode={setSelectedShiftCode}
+          isConflicting={isShiftSlotConflicting}
+          mechanicalWarning={isVariableShift ? shiftEstimate.mechanicalWarning : null}
+          regularHoursToday={isVariableShift ? shiftEstimate.regularHours : undefined}
           allowAnyPast={isAdmin}
+          allowOvertimeInput={isAdmin}
+          isLoadingShifts={loadingShifts}
+          hideInlineAlerts
         />
+
+        {/* Unified Shift-Related Errors & Warnings Slot */}
+        {(machineOverlapCheck.hasOverlap ||
+          (!isVariableShift && isSelectedFixedShiftAlreadyLogged) ||
+          !shiftStats.isValid ||
+          isFutureShiftEnd ||
+          (isVariableShift && Boolean(shiftEstimate.mechanicalWarning)) ||
+          (!isVariableShift && isShiftUnassigned)) && (
+          <div className="space-y-2 w-full" aria-live="polite">
+            {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
+              <div
+                role="alert"
+                className="p-2 sm:p-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+              >
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug font-medium break-words">
+                  {machineOverlapCheck.errorMessage}
+                </div>
+              </div>
+            )}
+
+            {!isVariableShift && isSelectedFixedShiftAlreadyLogged && !machineOverlapCheck.hasOverlap && (
+              <div
+                role="alert"
+                className="p-2 sm:p-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+              >
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug font-medium break-words">
+                  Shift {selectedShiftCode} already logged on {activeMachineCode || "this machine"} ({logDate}).
+                </div>
+              </div>
+            )}
+
+            {!shiftStats.isValid && (
+              <div
+                role="alert"
+                className="p-2 sm:p-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+              >
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug font-medium break-words">
+                  {shiftStats.errorMessage || "Shift end time must be after start time."}
+                </div>
+              </div>
+            )}
+
+            {shiftStats.isValid && isFutureShiftEnd && (
+              <div
+                role="alert"
+                className="p-2 sm:p-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300 flex items-start gap-2"
+              >
+                <Clock size={14} className="shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+                <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug font-medium break-words">
+                  Shift in progress · ends at {formatTo12Hour(endTime) || endTime}.
+                </div>
+              </div>
+            )}
+
+            {isVariableShift && shiftEstimate.mechanicalWarning && (
+              <div className="p-2 sm:p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug font-medium break-words">
+                  {shiftEstimate.mechanicalWarning}
+                </div>
+              </div>
+            )}
+
+            {!isVariableShift &&
+              isShiftUnassigned &&
+              !isSelectedFixedShiftAlreadyLogged &&
+              !machineOverlapCheck.hasOverlap && (
+                <div className="p-2 sm:p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2 animate-in fade-in duration-150">
+                  <AlertTriangle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div className="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug text-amber-900 dark:text-amber-100 break-words">
+                    <span className="font-semibold">Shift Override: </span>
+                    <span className="text-amber-800/90 dark:text-amber-200/90">
+                      {formatShiftOverrideWarning({
+                        selectedShiftCode,
+                        assignedShiftCodes,
+                        logDate,
+                      })}
+                    </span>
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
 
         {/* Section 3: Machine Breakdown (Reused from Log Entry) */}
         <BreakdownSection

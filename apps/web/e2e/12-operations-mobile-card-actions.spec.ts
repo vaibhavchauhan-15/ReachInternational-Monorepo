@@ -44,13 +44,52 @@ async function runAxeAudit(page: Page, label: string, scopeSelector?: string) {
 }
 
 /**
- * Verifies the redesigned screenshot-matched header & button invariants:
+ * Verifies the screenshot-matched Action Dialog header, centered dialog bounds, & button invariants:
+ * - Centered Container Transform Dialog (`data-morph-overlay` & `data-action-dialog="true"`, zero bottom sheet drawer)
  * - Status badge sits at the top right (strictly right of title, left of close button)
  * - Info card displays `Shift`, `Client` (never `Asset ID`), and `Equipment`
- * - `Cancel` button is a solid red button (never ghost/transparent)
- * - Primary CTA is a solid blue button
+ * - `Cancel` button is a solid rose-shaded button (never ghost/transparent)
+ * - Primary CTA is a solid blue-shaded button
  */
-async function assertDrawerVisualContract(container: Locator, label: string, options: { expectCloseBtn: boolean }) {
+async function assertActionDialogContract(
+  page: Page,
+  container: Locator,
+  label: string,
+  options: { expectCloseBtn: boolean }
+) {
+  await expect(container, `${label}: dialog must carry data-action-dialog="true"`).toHaveAttribute(
+    "data-action-dialog",
+    "true"
+  );
+  await expect(container, `${label}: dialog must morph via MorphOverlaySurface`).toHaveAttribute(
+    "data-morph-overlay",
+    "settled",
+    { timeout: 3_000 }
+  );
+
+  // Zero bottom-sheet drawer markup or edge-clamped popover should be present on /operations
+  await expect(page.locator(".rounded-t-\\[24px\\]")).toHaveCount(0);
+
+  const vp = page.viewportSize()!;
+  const dialogBounds = await container.boundingBox();
+  expect(dialogBounds, `${label}: dialog bounds`).not.toBeNull();
+  if (dialogBounds) {
+    const centerDiffX = Math.abs(dialogBounds.x + dialogBounds.width / 2 - vp.width / 2);
+    expect(
+      centerDiffX,
+      `${label}: Action Dialog must remain horizontally centered (diff ${centerDiffX.toFixed(1)}px)`
+    ).toBeLessThanOrEqual(4);
+    expect(dialogBounds.x, `${label}: left margin >= 8px`).toBeGreaterThanOrEqual(8);
+    expect(
+      dialogBounds.x + dialogBounds.width,
+      `${label}: right margin <= vp - 8px`
+    ).toBeLessThanOrEqual(vp.width - 8);
+    expect(
+      dialogBounds.y + dialogBounds.height,
+      `${label}: bottom margin <= vp - 8px (never bottom-flush drawer)`
+    ).toBeLessThanOrEqual(vp.height - 8);
+  }
+
   await expect(container.getByText(/^shift$/i).first()).toBeVisible();
   await expect(container.getByText(/^client$/i).first()).toBeVisible();
   await expect(container.getByText(/^equipment$/i).first()).toBeVisible();
@@ -122,9 +161,9 @@ async function assertDrawerVisualContract(container: Locator, label: string, opt
   expect(cancelStyle.bg.r, `${label}: Cancel button surface must be soft red-shaded (got ${cancelStyle.bg.raw})`).toBeGreaterThanOrEqual(cancelStyle.bg.g);
 }
 
-test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Parity", () => {
+test.describe("12 — /operations Container Transform Action Dialog & 3-Dot Parity", () => {
   for (const theme of ["light", "dark"] as const) {
-    test(`assigned & unassigned drawers at 440x956 match screenshot UI, use lightweight non-blur scrim, red Cancel & top-right badge (${theme})`, async ({
+    test(`assigned & unassigned centered Action Dialogs at 440x956 remove drawer, use lightweight non-blur scrim, red Cancel & top-right badge (${theme})`, async ({
       browser,
     }) => {
       test.skip(
@@ -197,35 +236,36 @@ test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Pa
         expect(cardNameCheck.checked).toBeGreaterThan(0);
         expect(cardNameCheck.issues, cardNameCheck.issues.join("\n")).toEqual([]);
 
-        // 3. Open assigned Bottom Sheet drawer
+        // 3. Open assigned centered Action Dialog via Container Transform from 3-dot trigger
         const cardSerialMatch = (await firstCard.textContent())?.match(/\(SN:\s*([^)]+)\)/i);
         const expectedSerial = cardSerialMatch ? cardSerialMatch[1].trim() : null;
         await firstMoreBtn.click();
-        const sheetDialog = page.getByRole("dialog", { name: /actions for/i });
-        await expect(sheetDialog).toBeVisible({ timeout: 5_000 });
-        await page.waitForTimeout(260);
+        const actionDialog = page.getByRole("dialog", { name: /actions for/i });
+        await expect(actionDialog).toBeVisible({ timeout: 5_000 });
 
         // Lightweight scrim: zero backdrop-filter blur
         const scrimBlur = await page.locator('[data-action-drawer-scrim="true"]').evaluate((el) => {
           const cs = window.getComputedStyle(el);
           return cs.backdropFilter || (cs as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || "none";
         });
-        expect(scrimBlur, `Drawer scrim must avoid heavy backdrop-blur, got: ${scrimBlur}`).toBe("none");
+        expect(scrimBlur, `Dialog scrim must avoid heavy backdrop-blur, got: ${scrimBlur}`).toBe("none");
 
-        await assertDrawerVisualContract(sheetDialog, `assigned sheet (${theme})`, { expectCloseBtn: true });
+        await assertActionDialogContract(page, actionDialog, `assigned action dialog (${theme})`, {
+          expectCloseBtn: true,
+        });
 
         // Equipment row displays serial number when present
         if (expectedSerial) {
-          await expect(sheetDialog).toContainText(expectedSerial);
+          await expect(actionDialog).toContainText(expectedSerial);
         }
 
         // Contact Operator 2-column grid + solid blue primary CTA
-        await expect(sheetDialog.getByText(/contact operator/i)).toBeVisible();
-        await expect(sheetDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
-        await expect(sheetDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
-        const primaryBtn = sheetDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i });
+        await expect(actionDialog.getByText(/contact operator/i)).toBeVisible();
+        await expect(actionDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
+        await expect(actionDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
+        const primaryBtn = actionDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i });
         await expect(primaryBtn).toBeVisible();
-        await expect(sheetDialog).not.toContainText(/add shift entry/i);
+        await expect(actionDialog).not.toContainText(/add shift entry/i);
 
         const primaryStyle = await primaryBtn.evaluate((el) => {
           const cs = window.getComputedStyle(el);
@@ -251,34 +291,38 @@ test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Pa
         expect(primaryStyle.fg.b, `Primary CTA text must be blue-shaded (${primaryStyle.fg.raw})`).toBeGreaterThan(primaryStyle.fg.r + 30);
         expect(primaryStyle.bg.b, `Primary CTA surface must be soft blue-shaded (${primaryStyle.bg.raw})`).toBeGreaterThanOrEqual(primaryStyle.bg.r);
 
-        // All visible buttons inside sheet must be >= 44px tall
-        const sheetButtons = sheetDialog.locator("button");
-        const sheetBtnCount = await sheetButtons.count();
-        for (let i = 0; i < sheetBtnCount; i++) {
-          const b = sheetButtons.nth(i);
+        // All visible buttons inside dialog must be >= 44px tall
+        const dialogButtons = actionDialog.locator("button");
+        const dialogBtnCount = await dialogButtons.count();
+        for (let i = 0; i < dialogBtnCount; i++) {
+          const b = dialogButtons.nth(i);
           if (!(await b.isVisible())) continue;
           const box = await b.boundingBox();
-          expect(box?.height ?? 0, `Sheet button #${i} height must be >= 44px`).toBeGreaterThanOrEqual(44);
+          expect(box?.height ?? 0, `Action Dialog button #${i} height must be >= 44px`).toBeGreaterThanOrEqual(44);
         }
 
-        await assertVisualIntegrity(page, `/operations bottom sheet @ 440x956 (${theme})`);
-        await runAxeAudit(page, `/operations bottom sheet (${theme})`, '[role="dialog"]');
+        await assertVisualIntegrity(page, `/operations action dialog @ 440x956 (${theme})`);
+        await runAxeAudit(page, `/operations action dialog (${theme})`, '[role="dialog"]');
 
         if (CAPTURE_SCREENSHOTS) {
           fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
           await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-sheet--440x956--${theme}.png`),
+            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-dialog--440x956--${theme}.png`),
             fullPage: false,
             animations: "disabled",
           });
         }
 
-        // Escape closes bottom sheet and restores focus to trigger
+        // Escape shrinks Action Dialog cleanly back into trigger and restores focus & opacity
         await page.keyboard.press("Escape");
-        await expect(sheetDialog).not.toBeVisible({ timeout: 3_000 });
+        await expect(actionDialog).not.toBeVisible({ timeout: 3_000 });
         await expect(firstMoreBtn).toBeFocused();
+        const triggerVisualOp = await firstMoreBtn
+          .locator('[data-action-drawer-trigger-visual="true"]')
+          .evaluate((el) => parseFloat(window.getComputedStyle(el).opacity || "1"));
+        expect(triggerVisualOp).toBeGreaterThan(0.95);
 
-        // 4. Verify unassigned machine drawer (Shift · Model · Serial subtitle, no contact section, Client label, blue Assign, red Cancel)
+        // 4. Verify unassigned machine Action Dialog (Shift · Model · Serial inline subtitle, no contact section, Client label, blue Assign, red Cancel)
         const unassignedMoreBtn = page
           .locator(
             '.block.lg\\:hidden button[aria-label*="Unassigned Machine"], .block.lg\\:hidden button[aria-label*="Breakdown Machine"], .block.lg\\:hidden button[aria-label*="Under Maintenance"]'
@@ -298,43 +342,44 @@ test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Pa
           ).toHaveCount(0);
 
           await unassignedMoreBtn.click();
-          const uSheet = page.getByRole("dialog", { name: /actions for/i });
-          await expect(uSheet).toBeVisible({ timeout: 5_000 });
-          await page.waitForTimeout(260);
+          const uDialog = page.getByRole("dialog", { name: /actions for/i });
+          await expect(uDialog).toBeVisible({ timeout: 5_000 });
 
-          await assertDrawerVisualContract(uSheet, `unassigned sheet (${theme})`, { expectCloseBtn: true });
+          await assertActionDialogContract(page, uDialog, `unassigned action dialog (${theme})`, {
+            expectCloseBtn: true,
+          });
 
           // Unassigned header omits duplicate Shift · Model · Serial subtitle (already shown in card below)
-          await expect(uSheet.locator("h4 + p")).toHaveCount(0);
+          await expect(uDialog.locator("h4 + p")).toHaveCount(0);
           if (uExpectedSerial) {
-            await expect(uSheet).toContainText(uExpectedSerial);
+            await expect(uDialog).toContainText(uExpectedSerial);
           }
 
-          await expect(uSheet.getByText(/contact operator/i)).toHaveCount(0);
-          await expect(uSheet.getByRole("button", { name: /assign operator|activate & assign/i })).toBeVisible();
-          await runAxeAudit(page, `/operations unassigned bottom sheet (${theme})`, '[role="dialog"]');
+          await expect(uDialog.getByText(/contact operator/i)).toHaveCount(0);
+          await expect(uDialog.getByRole("button", { name: /assign operator|activate & assign/i })).toBeVisible();
+          await runAxeAudit(page, `/operations unassigned action dialog (${theme})`, '[role="dialog"]');
 
           if (CAPTURE_SCREENSHOTS) {
             fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
             await page.screenshot({
-              path: path.join(SCREENSHOT_DIR, `operations-mobile-unassigned-sheet--440x956--${theme}.png`),
+              path: path.join(SCREENSHOT_DIR, `operations-mobile-unassigned-dialog--440x956--${theme}.png`),
               fullPage: false,
               animations: "disabled",
             });
           }
 
-          // Test 320x568 with sheet open to confirm zero clipping / overflow
+          // Test 320x568 with Action Dialog open to confirm zero clipping / overflow
           await page.setViewportSize({ width: 320, height: 568 });
           await page.waitForTimeout(160);
-          await assertVisualIntegrity(page, `/operations unassigned sheet @ 320x568 (${theme})`);
+          await assertVisualIntegrity(page, `/operations unassigned action dialog @ 320x568 (${theme})`);
 
           await page.keyboard.press("Escape");
-          await expect(uSheet).not.toBeVisible({ timeout: 3_000 });
+          await expect(uDialog).not.toBeVisible({ timeout: 3_000 });
           await page.setViewportSize({ width: 440, height: 956 });
           await page.waitForTimeout(120);
         }
 
-        // 5. Verify assigned drawer at compact mobile 320x568 & standard 375x812
+        // 5. Verify assigned Action Dialog at compact mobile 320x568 & standard 375x812
         await page.setViewportSize({ width: 375, height: 812 });
         await page.waitForTimeout(160);
         await assertVisualIntegrity(page, `/operations @ 375x812 (${theme})`);
@@ -344,23 +389,24 @@ test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Pa
         const compactBtn = assignedMoreBtns.first();
         await compactBtn.scrollIntoViewIfNeeded();
         await compactBtn.click();
-        const compactSheet = page.getByRole("dialog", { name: /actions for/i });
-        await expect(compactSheet).toBeVisible({ timeout: 5_000 });
-        await page.waitForTimeout(240);
-        await assertDrawerVisualContract(compactSheet, `assigned sheet @ 320x568 (${theme})`, { expectCloseBtn: true });
-        await assertVisualIntegrity(page, `/operations assigned sheet @ 320x568 (${theme})`);
+        const compactDialog = page.getByRole("dialog", { name: /actions for/i });
+        await expect(compactDialog).toBeVisible({ timeout: 5_000 });
+        await assertActionDialogContract(page, compactDialog, `assigned action dialog @ 320x568 (${theme})`, {
+          expectCloseBtn: true,
+        });
+        await assertVisualIntegrity(page, `/operations assigned action dialog @ 320x568 (${theme})`);
         if (CAPTURE_SCREENSHOTS && theme === "light") {
           fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
           await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-sheet--320x568--${theme}.png`),
+            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-dialog--320x568--${theme}.png`),
             fullPage: false,
             animations: "disabled",
           });
         }
         await page.keyboard.press("Escape");
-        await expect(compactSheet).not.toBeVisible({ timeout: 3_000 });
+        await expect(compactDialog).not.toBeVisible({ timeout: 3_000 });
 
-        // 6. Verify tablet (768x1024) opens anchored popover dialog matching the redesigned UI
+        // 6. Verify tablet (768x1024) ALSO opens centered Container Transform Dialog (no edge popover)
         await page.setViewportSize({ width: 768, height: 1024 });
         await page.waitForTimeout(200);
         const tabletMoreBtn = page
@@ -370,19 +416,29 @@ test.describe("12 — /operations Redesigned Mobile Shift Card Drawer & 3-Dot Pa
           .first();
         await expect(tabletMoreBtn).toBeVisible({ timeout: 5_000 });
         await tabletMoreBtn.click();
-        const popoverDialog = page.getByRole("dialog", { name: /actions for/i });
-        await expect(popoverDialog).toBeVisible({ timeout: 3_000 });
-        await assertDrawerVisualContract(popoverDialog, `tablet popover (${theme})`, { expectCloseBtn: true });
-        await expect(popoverDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
-        await expect(popoverDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
-        await expect(popoverDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i })).toBeVisible();
+        const tabletDialog = page.getByRole("dialog", { name: /actions for/i });
+        await expect(tabletDialog).toBeVisible({ timeout: 3_000 });
+        await assertActionDialogContract(page, tabletDialog, `tablet action dialog (${theme})`, {
+          expectCloseBtn: true,
+        });
+        await expect(tabletDialog.getByRole("button", { name: /call operator/i })).toBeVisible();
+        await expect(tabletDialog.getByRole("button", { name: /whatsapp reminder/i })).toBeVisible();
+        await expect(tabletDialog.getByRole("button", { name: /enter shift|edit entry|add shift/i })).toBeVisible();
         if (expectedSerial) {
-          await expect(popoverDialog).toContainText(expectedSerial);
+          await expect(tabletDialog).toContainText(expectedSerial);
         }
-        await assertVisualIntegrity(page, `/operations tablet popover @ 768x1024 (${theme})`);
-        await runAxeAudit(page, `/operations tablet popover (${theme})`, '[role="dialog"]');
+        await assertVisualIntegrity(page, `/operations tablet action dialog @ 768x1024 (${theme})`);
+        await runAxeAudit(page, `/operations tablet action dialog (${theme})`, '[role="dialog"]');
+        if (CAPTURE_SCREENSHOTS && theme === "light") {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `operations-mobile-card-dialog--768x1024--${theme}.png`),
+            fullPage: false,
+            animations: "disabled",
+          });
+        }
         await page.keyboard.press("Escape");
-        await expect(popoverDialog).not.toBeVisible({ timeout: 3_000 });
+        await expect(tabletDialog).not.toBeVisible({ timeout: 3_000 });
 
         monitor.assertClean(`operations-mobile-card-actions-${theme}`);
       } finally {

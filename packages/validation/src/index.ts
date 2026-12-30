@@ -10,6 +10,7 @@ export * from "./auth.ts";
 export * from "./machine.ts";
 export * from "./hourMeter.ts";
 export * from "./logsheetImport.ts";
+export * from "./logsheetEditor.ts";
 export * from "./hr.ts";
 export * from "./client.ts";
 export * from "./clipboard.ts";

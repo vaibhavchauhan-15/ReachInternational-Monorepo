@@ -51,6 +51,8 @@ import {
   estimateShiftHoursAndOvertime,
   parseOperationalErrorMessage,
   isShiftCodeEqual,
+  formatShiftOverrideWarning,
+  formatShiftSlotName,
   resolveOperatorEntryConstraints,
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
@@ -760,16 +762,32 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }, [initialDate, logDate]);
 
   // Derived Meters and Running Hours
-  const startNum = parseFloat(startMeter) || 0;
-  const endNum = parseFloat(endMeter) || 0;
+  const startTrimmed = startMeter.trim();
+  const endTrimmed = endMeter.trim();
+  const startParsed = startTrimmed === '' ? NaN : parseFloat(startTrimmed);
+  const endParsed = endTrimmed === '' ? NaN : parseFloat(endTrimmed);
+  const isStartNegative = !Number.isNaN(startParsed) && startParsed < 0;
+  const isStartInvalid = startTrimmed !== '' && Number.isNaN(startParsed);
+  const isEndNegative = !isStandby && !Number.isNaN(endParsed) && endParsed < 0;
+  const isEndInvalid = !isStandby && endTrimmed !== '' && Number.isNaN(endParsed);
+  const startNum = !Number.isNaN(startParsed) ? startParsed : 0;
+  const endNum = !Number.isNaN(endParsed) ? endParsed : 0;
+  const hasStartIssue = isStartNegative || isStartInvalid;
+  const isMeterRegressed =
+    !isStandby &&
+    endTrimmed !== '' &&
+    !hasStartIssue &&
+    !isEndNegative &&
+    !isEndInvalid &&
+    endNum < startNum;
+  const hasEndIssue = isEndNegative || isEndInvalid || isMeterRegressed;
   const runningHours = useMemo(() => {
     if (isStandby) return 0;
-    if (endMeter === '' || isNaN(endNum) || endNum < startNum) return 0;
+    if (endTrimmed === '' || Number.isNaN(endParsed) || endNum < startNum) return 0;
     return Math.max(0, Math.round((endNum - startNum) * 10) / 10);
-  }, [isStandby, startNum, endNum, endMeter]);
+  }, [isStandby, startNum, endNum, endTrimmed, endParsed]);
 
-  const isMeterRegressed = !isStandby && endMeter !== '' && !isNaN(endNum) && endNum < startNum;
-  const isOver24Hours = !isStandby && runningHours > 24;
+  const isOver24Hours = !isStandby && !hasStartIssue && !hasEndIssue && runningHours > 24;
 
   // Breakdown duration calculation
   const breakdownStats = useMemo(() => {
@@ -1713,7 +1731,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           </Text>
 
           {/* Running Hours Dynamic Pill */}
-          {isMeterRegressed ? (
+          {hasStartIssue || hasEndIssue ? (
             <Badge variant="error" size="sm" shape="pill" label="Invalid Meter" />
           ) : isOver24Hours ? (
             <Badge variant="warning" size="sm" shape="pill" label=">24 hrs" />
@@ -1726,7 +1744,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
         <View style={styles.meterRow}>
           {/* Start Meter Field */}
-          <View style={[styles.meterField, styles.meterColumn]}>
+          <View style={[styles.meterField, styles.meterColumn, { minWidth: 0 }]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               Start <Text style={{ color: '#ef4444' }}>*</Text>
@@ -1751,13 +1769,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               value={startMeter}
               onChangeText={handleStartMeterChange}
               editable={true}
+              error={hasStartIssue}
               style={[
                 styles.meterInput,
                 monoTypeStyle,
                 styles.tabularNums,
                 {
                   backgroundColor: colors.canvasElevated,
-                  borderColor: colors.hairline,
+                  borderColor: hasStartIssue ? colors.error : colors.hairline,
                   color: colors.ink,
                 },
               ]}
@@ -1766,7 +1785,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         </View>
 
           {/* End Meter Field */}
-          <View style={[styles.meterField, styles.meterColumn]}>
+          <View style={[styles.meterField, styles.meterColumn, { minWidth: 0 }]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               End <Text style={{ color: '#ef4444' }}>*</Text>
@@ -1790,31 +1809,104 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             value={isStandby ? startMeter : endMeter}
             onChangeText={isStandby ? undefined : setEndMeter}
             editable={!isStandby}
-            error={isMeterRegressed}
+            error={hasEndIssue}
             style={[
               styles.meterInput,
               monoTypeStyle,
               styles.tabularNums,
               {
                 backgroundColor: isStandby ? colors.hairlineSoft : colors.canvasElevated,
-                borderColor: isMeterRegressed ? colors.error : colors.hairline,
+                borderColor: hasEndIssue ? colors.error : isOver24Hours ? colors.warning : colors.hairline,
                 color: colors.ink,
               },
             ]}
           />
-          {isStandby && (
-            <Text variant="caption" style={[styles.helperText, { color: colors.mute }]}>
-              Meters locked identical for machine idle standby.
-            </Text>
-          )}
-          {isMeterRegressed && (
-            <FormError message={`End meter must be ≥ ${startNum.toFixed(1)}.`} />
-          )}
-          {isOver24Hours && (
-            <FormError message="Running hours cannot exceed 24 hours per shift." />
-          )}
           </View>
         </View>
+
+        {isStandby && (
+          <Text variant="caption" style={[styles.helperText, { color: colors.mute }]}>
+            Meters locked identical for machine idle standby.
+          </Text>
+        )}
+
+        {/* Full-width responsive Start & End HMR validation errors/warnings */}
+        {(hasStartIssue || hasEndIssue || isOver24Hours) && (
+          <View style={styles.hmrAlertsStack} accessibilityLiveRegion="polite">
+            {hasStartIssue && (
+              <View
+                style={[
+                  styles.advisoryBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
+                  Start meter must be 0 or greater.
+                </Text>
+              </View>
+            )}
+            {(isEndNegative || isEndInvalid) && (
+              <View
+                style={[
+                  styles.advisoryBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
+                  End meter must be 0 or greater.
+                </Text>
+              </View>
+            )}
+            {isMeterRegressed && (
+              <View
+                style={[
+                  styles.advisoryBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
+                  End meter must be ≥ {startNum.toFixed(1)}.
+                </Text>
+              </View>
+            )}
+            {isOver24Hours && (
+              <View
+                style={[
+                  styles.advisoryBanner,
+                  {
+                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={colors.warning} />
+                <Text variant="caption" weight="medium" style={{ color: isDark ? '#fbbf24' : '#92400e', flex: 1 }}>
+                  Running hours cannot exceed 24h.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
       </View>
 
       {/* 3. LAST SHIFT SECTION */}
@@ -1943,7 +2035,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             ) : isVariableShift ? (
               <Badge variant="info" size="sm" shape="pill" label="Variable Shift" />
             ) : activeShift ? (
-              <Badge variant="info" size="sm" shape="pill" label={getShiftDisplayTitle(activeShift)} />
+              <Badge variant="info" size="sm" shape="pill" label={formatShiftSlotName(activeShift)} />
             ) : null}
           </View>
 
@@ -2184,7 +2276,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                     flex: 1,
                   }}
                 >
-                  {selectedShiftCode} is already recorded on this machine for {formatDate(logDate)}. Select an open shift above or switch to another machine.
+                  Shift {selectedShiftCode} already logged for {formatDate(logDate)}. Choose an open shift or another machine.
                 </Text>
               </View>
             )}
@@ -2210,7 +2302,11 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                       flex: 1,
                     }}
                   >
-                    Assigned: Shift {assignedShiftCodes.join(', ')} · Logging: Shift {selectedShiftCode} (Client Scope)
+                    {formatShiftOverrideWarning({
+                      selectedShiftCode,
+                      assignedShiftCodes,
+                      logDate,
+                    })}
                   </Text>
                 </View>
                 {resolvedInitialShift && (
@@ -2411,11 +2507,11 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         <Pressable
           variant="buttonPrimary"
           onPress={handleSubmit}
-          disabled={isSubmitting || !activeMachine?.id || isMeterRegressed || isOver24Hours}
+          disabled={isSubmitting || !activeMachine?.id || hasStartIssue || hasEndIssue || isOver24Hours}
           style={[
             styles.submitBtn,
             { backgroundColor: colors.primary },
-            (!activeMachine?.id || isMeterRegressed || isOver24Hours) && { opacity: 0.5 },
+            (!activeMachine?.id || hasStartIssue || hasEndIssue || isOver24Hours) && { opacity: 0.5 },
           ]}
         >
           {isSubmitting ? (
@@ -2507,6 +2603,11 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     marginTop: 2,
+  },
+  hmrAlertsStack: {
+    gap: 6,
+    width: '100%',
+    marginTop: 8,
   },
   meterColumn: {
     flex: 1,

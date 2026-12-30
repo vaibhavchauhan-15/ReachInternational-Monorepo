@@ -7,7 +7,7 @@ import React, {
   useMemo,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Calendar,
   ChevronLeft,
@@ -96,6 +96,7 @@ export function DateRangePicker({
   allowFutureDays = 0,
   helperText,
 }: DateRangePickerProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -143,6 +144,7 @@ export function DateRangePicker({
     const initial = value?.startDate ? parseYMD(value.startDate) : today;
     return new Date(initial.getFullYear(), initial.getMonth(), 1);
   });
+  const [monthNavDir, setMonthNavDir] = useState<1 | -1>(1);
 
   // Sync view month when value changes externally
   useEffect(() => {
@@ -202,11 +204,13 @@ export function DateRangePicker({
 
   const handlePrevMonth = () => {
     if (!canGoPrevMonth) return;
+    setMonthNavDir(-1);
     setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
   };
 
   const handleNextMonth = () => {
     if (!canGoNextMonth) return;
+    setMonthNavDir(1);
     setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
@@ -386,30 +390,46 @@ export function DateRangePicker({
           aria-expanded={isCalendarOpen}
           aria-haspopup="dialog"
         >
-          <div className="flex items-center gap-2 min-w-0 truncate">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <Calendar className="h-4 w-4 text-sky-500 shrink-0" />
-            {value?.startDate && value?.endDate ? (
-              <div className="flex items-center gap-1.5 truncate">
-                <span className="truncate font-extrabold text-[var(--color-ink)]">
-                  {formatDate(value.startDate)}
-                </span>
-                <span className="text-[var(--color-mute)] font-medium text-[11px] shrink-0">
-                  to
-                </span>
-                <span className="truncate font-extrabold text-[var(--color-ink)]">
-                  {formatDate(value.endDate)}
-                </span>
-                {diffDaysCount !== null && (
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 shrink-0 ml-1">
-                    {diffDaysCount} Day{diffDaysCount === 1 ? "" : "s"}
+            <AnimatePresence mode="wait" initial={false}>
+              {value?.startDate && value?.endDate ? (
+                <motion.div
+                  key={`${value.startDate}_${value.endDate}`}
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: shouldReduceMotion ? 0.05 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center gap-1.5 min-w-0 truncate"
+                >
+                  <span className="truncate font-extrabold text-[var(--color-ink)]">
+                    {formatDate(value.startDate)}
                   </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-[var(--color-mute)] font-medium truncate">
-                {placeholder}
-              </span>
-            )}
+                  <span className="text-[var(--color-mute)] font-medium text-[11px] shrink-0">
+                    to
+                  </span>
+                  <span className="truncate font-extrabold text-[var(--color-ink)]">
+                    {formatDate(value.endDate)}
+                  </span>
+                  {diffDaysCount !== null && (
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 shrink-0 ml-1">
+                      {diffDaysCount} Day{diffDaysCount === 1 ? "" : "s"}
+                    </span>
+                  )}
+                </motion.div>
+              ) : (
+                <motion.span
+                  key="empty"
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: shouldReduceMotion ? 0.05 : 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="text-[var(--color-mute)] font-medium truncate"
+                >
+                  {placeholder}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-1.5">
@@ -499,10 +519,30 @@ export function DateRangePicker({
                   <ChevronLeft size={15} />
                 </button>
 
-                <div className="text-center">
-                  <span className="text-xs sm:text-[13px] font-extrabold text-[var(--color-ink)]">
-                    {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
-                  </span>
+                <div className="text-center overflow-hidden min-w-[130px]">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={`${viewDate.getFullYear()}-${viewDate.getMonth()}`}
+                      initial={
+                        shouldReduceMotion
+                          ? false
+                          : { opacity: 0, x: monthNavDir * 12 }
+                      }
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={
+                        shouldReduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, x: -monthNavDir * 12 }
+                      }
+                      transition={{
+                        duration: shouldReduceMotion ? 0.05 : 0.16,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      className="inline-block text-xs sm:text-[13px] font-extrabold text-[var(--color-ink)]"
+                    >
+                      {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
+                    </motion.span>
+                  </AnimatePresence>
                 </div>
 
                 <button
@@ -519,7 +559,7 @@ export function DateRangePicker({
               </div>
 
               <div
-                className="overflow-y-auto overscroll-contain flex-1 min-h-0"
+                className="overflow-y-auto overflow-x-clip overscroll-contain flex-1 min-h-0"
                 onMouseLeave={() => setHoverDate("")}
               >
                 {/* Weekday Column Headers */}
@@ -535,81 +575,101 @@ export function DateRangePicker({
                 </div>
 
                 {/* Month Grid Cells with Connected Range Styling */}
-                <div className="grid grid-cols-7 gap-y-0.5 gap-x-0 px-2 pb-2 pt-0.5">
-                  {calendarDays.map((cell) => {
-                    const isCellDisabled = !cell.isSelectable;
-                    const dStr = cell.dateStr;
-
-                    // Effective range boundaries (including provisional hover)
-                    const effStart = tempStartDate;
-                    const effEnd =
-                      tempEndDate ||
-                      (hoverDate && hoverDate >= tempStartDate ? hoverDate : "");
-
-                    const isStart = Boolean(effStart && dStr === effStart);
-                    const isEnd = Boolean(effEnd && dStr === effEnd);
-                    const isInRange = Boolean(effStart && effEnd && dStr > effStart && dStr < effEnd);
-                    const isSingleDay = Boolean(isStart && isEnd);
-
-                    const dayOfWeek = cell.date.getDay(); // 0 is Sun, 6 is Sat
-                    const isSunday = dayOfWeek === 0;
-                    const isSaturday = dayOfWeek === 6;
-
-                    // Conditional class synthesis for continuous ribbons
-                    let rangeClasses = "";
-                    if (isSingleDay) {
-                      rangeClasses =
-                        "bg-sky-600 text-white font-extrabold shadow-md rounded-xl ring-2 ring-sky-500/30 z-10 scale-105";
-                    } else if (isStart) {
-                      rangeClasses =
-                        "bg-sky-600 text-white font-extrabold shadow-md rounded-l-xl rounded-r-none ring-2 ring-sky-500/30 z-10";
-                    } else if (isEnd) {
-                      rangeClasses =
-                        "bg-sky-600 text-white font-extrabold shadow-md rounded-r-xl rounded-l-none ring-2 ring-sky-500/30 z-10";
-                    } else if (isInRange) {
-                      rangeClasses = `bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold rounded-none ${
-                        isSunday ? "rounded-l-lg" : ""
-                      } ${isSaturday ? "rounded-r-lg" : ""}`;
-                    } else if (isCellDisabled) {
-                      rangeClasses = "text-[var(--color-mute)] opacity-20 cursor-not-allowed rounded-xl";
-                    } else {
-                      rangeClasses =
-                        "text-[var(--color-ink)] font-bold hover:bg-sky-500/20 hover:text-sky-600 dark:hover:text-sky-400 rounded-xl cursor-pointer";
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={`${viewDate.getFullYear()}-${viewDate.getMonth()}`}
+                    initial={
+                      shouldReduceMotion
+                        ? false
+                        : { opacity: 0, x: monthNavDir * 16 }
                     }
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, x: -monthNavDir * 16 }
+                    }
+                    transition={{
+                      duration: shouldReduceMotion ? 0.05 : 0.18,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="grid grid-cols-7 gap-y-0.5 gap-x-0 px-2 pb-2 pt-0.5"
+                  >
+                    {calendarDays.map((cell) => {
+                      const isCellDisabled = !cell.isSelectable;
+                      const dStr = cell.dateStr;
 
-                    return (
-                      <button
-                        key={cell.dateStr}
-                        type="button"
-                        disabled={isCellDisabled}
-                        onClick={() => handleSelectDate(cell.dateStr)}
-                        onMouseEnter={() => {
-                          if (tempStartDate && !tempEndDate && cell.isSelectable) {
-                            setHoverDate(cell.dateStr);
+                      // Effective range boundaries (including provisional hover)
+                      const effStart = tempStartDate;
+                      const effEnd =
+                        tempEndDate ||
+                        (hoverDate && hoverDate >= tempStartDate ? hoverDate : "");
+
+                      const isStart = Boolean(effStart && dStr === effStart);
+                      const isEnd = Boolean(effEnd && dStr === effEnd);
+                      const isInRange = Boolean(effStart && effEnd && dStr > effStart && dStr < effEnd);
+                      const isSingleDay = Boolean(isStart && isEnd);
+
+                      const dayOfWeek = cell.date.getDay(); // 0 is Sun, 6 is Sat
+                      const isSunday = dayOfWeek === 0;
+                      const isSaturday = dayOfWeek === 6;
+
+                      // Conditional class synthesis for continuous ribbons
+                      let rangeClasses = "";
+                      if (isSingleDay) {
+                        rangeClasses =
+                          "bg-sky-600 text-white font-extrabold shadow-md rounded-xl ring-2 ring-sky-500/30 z-10 scale-105";
+                      } else if (isStart) {
+                        rangeClasses =
+                          "bg-sky-600 text-white font-extrabold shadow-md rounded-l-xl rounded-r-none ring-2 ring-sky-500/30 z-10";
+                      } else if (isEnd) {
+                        rangeClasses =
+                          "bg-sky-600 text-white font-extrabold shadow-md rounded-r-xl rounded-l-none ring-2 ring-sky-500/30 z-10";
+                      } else if (isInRange) {
+                        rangeClasses = `bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold rounded-none ${
+                          isSunday ? "rounded-l-lg" : ""
+                        } ${isSaturday ? "rounded-r-lg" : ""}`;
+                      } else if (isCellDisabled) {
+                        rangeClasses = "text-[var(--color-mute)] opacity-20 cursor-not-allowed rounded-xl";
+                      } else {
+                        rangeClasses =
+                          "text-[var(--color-ink)] font-bold hover:bg-sky-500/20 hover:text-sky-600 dark:hover:text-sky-400 rounded-xl cursor-pointer";
+                      }
+
+                      return (
+                        <button
+                          key={cell.dateStr}
+                          type="button"
+                          disabled={isCellDisabled}
+                          onClick={() => handleSelectDate(cell.dateStr)}
+                          onMouseEnter={() => {
+                            if (tempStartDate && !tempEndDate && cell.isSelectable) {
+                              setHoverDate(cell.dateStr);
+                            }
+                          }}
+                          title={
+                            isCellDisabled
+                              ? cell.diffDays < 0
+                                ? "Future dates are disabled"
+                                : "Date out of range"
+                              : cell.isToday
+                              ? "Today"
+                              : `${cell.diffDays} day${cell.diffDays === 1 ? "" : "s"} ago`
                           }
-                        }}
-                        title={
-                          isCellDisabled
-                            ? cell.diffDays < 0
-                              ? "Future dates are disabled"
-                              : "Date out of range"
-                            : cell.isToday
-                            ? "Today"
-                            : `${cell.diffDays} day${cell.diffDays === 1 ? "" : "s"} ago`
-                        }
-                        className={`relative h-7 sm:h-7.5 w-full text-xs flex flex-col items-center justify-center transition-colors ${rangeClasses} ${
-                          !cell.isCurrentMonth && !isStart && !isEnd && !isInRange ? "opacity-30" : ""
-                        }`}
-                      >
-                        <span className="leading-none select-none">{cell.dayNumber}</span>
-                        {/* Today dot indicator */}
-                        {cell.isToday && !isStart && !isEnd && (
-                          <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-emerald-500" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                          className={`relative h-7 sm:h-7.5 w-full text-xs flex flex-col items-center justify-center transition-colors ${rangeClasses} ${
+                            !cell.isCurrentMonth && !isStart && !isEnd && !isInRange ? "opacity-30" : ""
+                          }`}
+                        >
+                          <span className="leading-none select-none">{cell.dayNumber}</span>
+                          {/* Today dot indicator */}
+                          {cell.isToday && !isStart && !isEnd && (
+                            <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-emerald-500" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                </AnimatePresence>
               </div>
 
               {/* Calendar Footer Info & Action CTAs */}

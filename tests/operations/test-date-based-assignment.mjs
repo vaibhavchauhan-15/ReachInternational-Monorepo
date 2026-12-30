@@ -295,7 +295,7 @@ check('native operations mounts a single AssignOperatorDrawer and passes selecte
   const nativeMonitor = read('apps/mobile/components/operations/MobileTodayShiftMonitorTab.tsx');
   assert.match(nativeOps, /<AssignOperatorDrawer/);
   assert.match(nativeOps, /initialAssignmentDate=\{assignDate\}/);
-  assert.match(nativeMonitor, /onOpenAssignDrawer\?\.\(machineId, selectedDate\)/);
+  assert.match(nativeMonitor, /onOpenAssignDrawer\?\.\(machineId, selectedDate(?:, origin \?\? null)?\)/);
   assert.doesNotMatch(nativeMonitor, /<AssignOperatorDrawer|<MobileAssignPersonnelModal/);
 });
 

@@ -276,10 +276,10 @@ export function formatDrawerShiftLabel(
  */
 export function buildShiftDrawerViewModel(
   row: OperationsRosterRow,
-  options: { canEnterLog?: boolean; isAdmin?: boolean } = {}
+  options: { canEnterLog?: boolean; isAdmin?: boolean; canEditEntry?: boolean } = {}
 ): ShiftDrawerViewModel {
   const canEnterLog = Boolean(options.canEnterLog);
-  const isAdmin = Boolean(options.isAdmin);
+  const canEditEntry = Boolean(options.canEditEntry ?? options.isAdmin);
   const entryStatus = getEntryStatus(row);
   const isUnassigned = entryStatus === 'unassigned' || !cleanText(row.operator_id);
   const isEntered = entryStatus === 'entered' && !isUnassigned;
@@ -356,7 +356,7 @@ export function buildShiftDrawerViewModel(
           ? { kind: 'activate_assign', label: 'Activate & Assign' }
           : { kind: 'assign', label: 'Assign Operator' };
     } else if (isEntered) {
-      primaryAction = isAdmin
+      primaryAction = canEditEntry
         ? { kind: 'edit', label: 'Edit Entry' }
         : { kind: 'add', label: 'Add Shift' };
     } else {
@@ -393,7 +393,7 @@ export function buildShiftDrawerViewModel(
  */
 export function buildShiftActionDrawerConfig(
   row: OperationsRosterRow,
-  options: { canEnterLog?: boolean; isAdmin?: boolean; hasPhone?: boolean } = {}
+  options: { canEnterLog?: boolean; isAdmin?: boolean; canEditEntry?: boolean; hasPhone?: boolean } = {}
 ): ActionDrawerConfig {
   const vm = buildShiftDrawerViewModel(row, options);
   const hasPhone =
@@ -437,6 +437,22 @@ export function buildShiftActionDrawerConfig(
           iconVariant: 'solid',
           disabled: !hasPhone,
           disabledReason: !hasPhone ? 'No phone number registered' : undefined,
+          haptic: 'select',
+        },
+      ],
+    });
+  } else if (options.canEnterLog && Boolean(options.canEditEntry) && !vm.isBreakdown && !vm.isMaintenance) {
+    sections.push({
+      id: 'shift_actions',
+      title: 'Shift Actions',
+      layout: 'stack',
+      items: [
+        {
+          id: 'fill_shift',
+          label: 'Fill Unassigned Shift',
+          icon: 'square-pen',
+          tone: 'info',
+          iconVariant: 'soft',
           haptic: 'select',
         },
       ],

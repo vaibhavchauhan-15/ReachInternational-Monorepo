@@ -153,6 +153,7 @@ export interface MachineSelectProps {
   value?: string;
   onChange: (machineId: string, machine?: MachineSelectItem | null) => void;
   label?: ReactNode;
+  labelRight?: ReactNode;
   count?: number | string;
   placeholder?: string;
   disabled?: boolean;
@@ -176,6 +177,7 @@ export function MachineSelect({
   value = "",
   onChange,
   label,
+  labelRight,
   count,
   placeholder = "Search or select machine...",
   disabled = false,
@@ -317,15 +319,26 @@ export function MachineSelect({
       onKeyDown={handleKeyDown}
     >
       {label && (
-        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
-          <span className="flex items-center gap-1.5">
+        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between gap-2 min-w-0 select-none">
+          <span className="flex items-center gap-1.5 shrink-0">
             {label} {required && <span className="text-rose-500 font-semibold">*</span>}
           </span>
-          {count !== undefined && (
-            <span className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
-              {count} Total
-            </span>
-          )}
+          {labelRight ? (
+            <span className="min-w-0 max-w-[68%] flex items-center justify-end">{labelRight}</span>
+          ) : count !== undefined ? (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={String(count)}
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.14 }}
+                className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium"
+              >
+                {count} Total
+              </motion.span>
+            </AnimatePresence>
+          ) : null}
         </label>
       )}
 
@@ -349,45 +362,70 @@ export function MachineSelect({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
-        <span className="flex items-center gap-2 pr-1 min-w-0 flex-1">
-          {isAllSelected ? (
-            <span className="font-bold text-[var(--color-ink)] flex items-center gap-2 truncate">
-              <span className="truncate">{allLabel}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] font-mono text-[10px] shrink-0">
-                {machines.length} Total
-              </span>
-            </span>
-          ) : selectedMachine ? (
-            (() => {
-              const selectedBadge = shouldShowStatusBadge ? getMachineOperationalBadge(selectedMachine) : null;
-              const selectedCode = selectedMachine.machine_code || selectedMachine.machine_id;
-              return (
-                <span className="flex flex-col items-start justify-center min-w-0 flex-1 gap-1">
-                  <span className="flex items-center gap-1.5 min-w-0 w-full">
-                    <span className="truncate font-semibold text-[11px] sm:text-xs text-[var(--color-ink)] leading-tight">
-                      {selectedMachine.model || selectedMachine.machine_name || "Equipment"}
+        <span className="flex items-center gap-2 pr-1 min-w-0 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            {isAllSelected ? (
+              <motion.span
+                key="all"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="font-bold text-[var(--color-ink)] flex items-center gap-2 truncate"
+              >
+                <span className="truncate">{allLabel}</span>
+                <span className="px-1.5 py-0.5 rounded bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] font-mono text-[10px] shrink-0">
+                  {machines.length} Total
+                </span>
+              </motion.span>
+            ) : selectedMachine ? (
+              (() => {
+                const selectedBadge = shouldShowStatusBadge ? getMachineOperationalBadge(selectedMachine) : null;
+                const selectedCode = selectedMachine.machine_code || selectedMachine.machine_id;
+                return (
+                  <motion.span
+                    key={selectedMachine.id}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                    transition={{ duration: shouldReduceMotion ? 0.05 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex flex-col items-start justify-center min-w-0 flex-1 gap-1"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0 w-full">
+                      <span className="truncate font-semibold text-[11px] sm:text-xs text-[var(--color-ink)] leading-tight">
+                        {selectedMachine.model || selectedMachine.machine_name || "Equipment"}
+                      </span>
+                      <span className="text-[var(--color-mute)] shrink-0 leading-tight">·</span>
+                      <span className="truncate font-mono text-[10.5px] sm:text-[11px] text-[var(--color-mute)] leading-tight">
+                        {selectedMachine.serial_number || "—"}
+                      </span>
+                      {selectedBadge && (
+                        <span className={`px-1.5 py-[1px] rounded-full text-[9px] font-semibold uppercase tracking-wide shrink-0 whitespace-nowrap leading-tight ${selectedBadge.className}`}>
+                          {selectedBadge.label}
+                        </span>
+                      )}
                     </span>
-                    <span className="text-[var(--color-mute)] shrink-0 leading-tight">·</span>
-                    <span className="truncate font-mono text-[10.5px] sm:text-[11px] text-[var(--color-mute)] leading-tight">
-                      {selectedMachine.serial_number || "—"}
-                    </span>
-                    {selectedBadge && (
-                      <span className={`px-1.5 py-[1px] rounded-full text-[9px] font-semibold uppercase tracking-wide shrink-0 whitespace-nowrap leading-tight ${selectedBadge.className}`}>
-                        {selectedBadge.label}
+                    {!compact && selectedCode && (
+                      <span className="px-2 py-[1.5px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)] text-[#525252] dark:text-[#d4d4d4] font-mono text-[9.5px] shrink-0 font-medium whitespace-nowrap leading-tight">
+                        {selectedCode}
                       </span>
                     )}
-                  </span>
-                  {!compact && selectedCode && (
-                    <span className="px-2 py-[1.5px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-hairline-soft-surface)] text-[#525252] dark:text-[#d4d4d4] font-mono text-[9.5px] shrink-0 font-medium whitespace-nowrap leading-tight">
-                      {selectedCode}
-                    </span>
-                  )}
-                </span>
-              );
-            })()
-          ) : (
-            <span className="text-[var(--color-mute)] font-normal truncate">{placeholder}</span>
-          )}
+                  </motion.span>
+                );
+              })()
+            ) : (
+              <motion.span
+                key={`empty:${placeholder}`}
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="text-[var(--color-mute)] font-normal truncate"
+              >
+                {placeholder}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </span>
 
         <span className="flex items-center gap-1.5 shrink-0 ml-1">

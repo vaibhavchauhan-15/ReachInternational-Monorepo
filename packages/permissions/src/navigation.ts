@@ -398,6 +398,11 @@ export function isRouteAllowedForRole(pathname: string, role: UserRole): boolean
     return true;
   }
 
+  // Admin-only Desktop Monthly Logsheet Editor route
+  if (matchesRoutePrefix(cleanPath, "/operations/logsheeteditor")) {
+    return role === "admin";
+  }
+
   // Check matching nav item permissions on strict segment boundaries
   const matchingItem = NAV_ITEMS.find((item) =>
     item.match.some((prefix) => matchesRoutePrefix(cleanPath, prefix))

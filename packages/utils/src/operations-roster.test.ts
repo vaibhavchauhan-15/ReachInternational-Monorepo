@@ -923,6 +923,12 @@ test('buildShiftDrawerViewModel resolves all card drawer scenarios consistently'
   assert.equal(enteredAdmin.badgeLabel, 'Entered');
   assert.deepEqual(enteredAdmin.primaryAction, { kind: 'edit', label: 'Edit Entry' });
 
+  const enteredManager = buildShiftDrawerViewModel(
+    makeRow({ status: 'entered', log_id: 'log-1' }),
+    { canEnterLog: true, isAdmin: false, canEditEntry: true }
+  );
+  assert.deepEqual(enteredManager.primaryAction, { kind: 'edit', label: 'Edit Entry' });
+
   const enteredSupervisor = buildShiftDrawerViewModel(
     makeRow({ status: 'entered', log_id: 'log-1' }),
     { canEnterLog: true, isAdmin: false }

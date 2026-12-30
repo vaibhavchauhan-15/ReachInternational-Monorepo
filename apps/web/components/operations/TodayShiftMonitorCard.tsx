@@ -7,6 +7,7 @@ import { Highlight } from "@/components/ui/Highlight";
 import { truncateOperatorName } from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import type { User } from "@/lib/types/database";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import { MonitorRowMenu } from "./monitor/MonitorRowMenu";
 import { ShiftBadge } from "./monitor/ShiftBadge";
 import { formatTime, getMonitorRowFlags } from "@/lib/operations/monitor-format";
@@ -17,8 +18,9 @@ export interface TodayShiftMonitorCardProps {
   searchQuery: string;
   canEnterLog: boolean;
   isAdmin?: boolean;
-  onInitiateAssign: (row: TodayShiftMonitorRow) => void;
-  onEnterLog: (row: TodayShiftMonitorRow) => void;
+  canEditEntry?: boolean;
+  onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   activeMenuCardKey?: string | null;
   setActiveMenuCardKey?: React.Dispatch<React.SetStateAction<string | null>>;
   menuRef?: React.RefObject<HTMLDivElement | null>;
@@ -32,6 +34,7 @@ export function TodayShiftMonitorCard({
   searchQuery,
   canEnterLog,
   isAdmin = false,
+  canEditEntry,
   onInitiateAssign,
   onEnterLog,
   selectedDate,
@@ -130,6 +133,7 @@ export function TodayShiftMonitorCard({
             row={row}
             canEnterLog={canEnterLog}
             isAdmin={isAdmin}
+            canEditEntry={canEditEntry}
             selectedDate={selectedDate}
             operators={operators}
             layout="card-menu"

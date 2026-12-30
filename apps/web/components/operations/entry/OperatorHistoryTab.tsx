@@ -20,6 +20,8 @@ import {
   FilterDropdown,
   type FilterDropdownOption,
 } from "@/components/ui";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
+import { prefetchRunningLogsExportModal } from "@/lib/operations/prefetch-export-modal";
 import {
   formatDate,
   formatTo12Hour,
@@ -30,7 +32,7 @@ import {
   getISTDateString,
 } from "@reachinternational/utils";
 import type { User, Machine, MachineHourLog } from "@/lib/types/database";
-import { isAdminRole } from "@reachinternational/permissions";
+import { isManagerOrAbove } from "@reachinternational/permissions";
 import type { OperatorHourLog } from "@/components/dashboard/OperatorDashboard";
 import {
   getOperatorHistoryLogsAction,
@@ -337,7 +339,9 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
   }, []);
 
   // Export States
+  const [printModalMounted, setPrintModalMounted] = useState<boolean>(false);
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+  const [printOrigin, setPrintOrigin] = useState<MorphOriginSource | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
   // Edit State (operators can edit within 7 days, delete is permanently blocked)
@@ -568,8 +572,16 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
 
           <button
             type="button"
-            onClick={() => setShowPrintModal(true)}
-            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            onClick={(e) => {
+              prefetchRunningLogsExportModal();
+              setPrintOrigin(captureMorphOrigin(e));
+              setPrintModalMounted(true);
+              setShowPrintModal(true);
+            }}
+            onMouseEnter={prefetchRunningLogsExportModal}
+            onFocus={prefetchRunningLogsExportModal}
+            onTouchStart={prefetchRunningLogsExportModal}
+            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-500/12 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Print or export to PDF"
           >
             <Printer className="h-3.5 w-3.5" />
@@ -839,12 +851,22 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-center">
-                        {isAdminRole(user.role) ? (
+                        {isManagerOrAbove(user.role) ? (
                           <button
                             type="button"
+                            onMouseEnter={() => {
+                              void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                                m.prefetchEditLogModalAndContext()
+                              );
+                            }}
+                            onFocus={() => {
+                              void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                                m.prefetchEditLogModalAndContext()
+                              );
+                            }}
                             onClick={() => setEditingLog(log)}
-                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/12 hover:bg-sky-500/20 inline-flex items-center gap-1 transition-colors cursor-pointer"
-                            title="Edit shift log (Admin)"
+                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-sky-800 dark:text-sky-300 bg-sky-500/12 hover:bg-sky-500/20 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Edit shift log"
                           >
                             <Pencil size={11} />
                             <span>Edit</span>
@@ -852,7 +874,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
                         ) : (
                           <span
                             className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--color-mute)] opacity-60"
-                            title="Only administrators can edit submitted shift logs"
+                            title="Only Super Admin, Admin, or Manager can edit submitted shift logs"
                           >
                             <Lock size={11} />
                             <span>Locked</span>
@@ -885,8 +907,8 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
               <OperatorHistoryCard
                 key={log.id}
                 log={log}
-                isAdmin={isAdminRole(user.role)}
-                onEditLog={isAdminRole(user.role) ? setEditingLog : undefined}
+                isAdmin={isManagerOrAbove(user.role)}
+                onEditLog={isManagerOrAbove(user.role) ? setEditingLog : undefined}
               />
             ))}
 
@@ -900,10 +922,11 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
       )}
 
       {/* Printable Modal (Loaded dynamically on-demand from running logs export component) */}
-      {showPrintModal && (
+      {printModalMounted && (
         <PrintableSupervisorLogsModal
           open={showPrintModal}
           onClose={() => setShowPrintModal(false)}
+          origin={printOrigin}
           user={user}
           viewMode="operator"
           selectedEntityId={user.id}
@@ -915,7 +938,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
         />
       )}
 
-      {/* Edit Log Modal (Admin-only shift entry edit & machine change) */}
+      {/* Edit Log Modal (SuperAdmin/Admin/Manager shift entry edit & machine/operator change) */}
       {editingLog && (
         <OperationsEditLogModal
           log={editingLog as unknown as MachineHourLog}
@@ -924,7 +947,7 @@ function matchesDateSearch(log: OperatorHourLog, query: string): boolean {
           onSuccess={handleLogUpdated}
           canDelete={false}
           userRole={user.role}
-          isAdmin={isAdminRole(user.role)}
+          isAdmin={isManagerOrAbove(user.role)}
         />
       )}
     </div>

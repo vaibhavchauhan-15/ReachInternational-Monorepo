@@ -424,16 +424,14 @@ export async function submitOperatorHourLogAction(payload: {
       const parsedMidnight = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
       const diffDays = Math.floor((todayMidnight - parsedMidnight) / (1000 * 60 * 60 * 24));
 
-      // Security check: non-admins cannot log dates in the future or older than 7 days
-      if (user.role !== "super_admin" && user.role !== "admin") {
-        if (diffDays < 0) {
-          await failIdempotencyKey(currentIdempotencyKey);
-          return shiftInputError("Future Date Not Allowed", "Future shifts cannot be entered.", "FUTURE_DATE");
-        }
-        if (diffDays > 7) {
-          await failIdempotencyKey(currentIdempotencyKey);
-          return shiftInputError("Date Not Allowed", "Shift logs can only be entered up to 7 days back.", "DATE_OUT_OF_RANGE");
-        }
+      // Security check: only Super Admin, Admin, or Manager can log dates older than 7 days
+      if (diffDays < 0) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return shiftInputError("Future Date Not Allowed", "Future shifts cannot be entered.", "FUTURE_DATE");
+      }
+      if (!isManagerOrAbove(userRole) && diffDays > 7) {
+        await failIdempotencyKey(currentIdempotencyKey);
+        return shiftInputError("Date Not Allowed", "Shift logs can only be entered up to 7 days back.", "DATE_OUT_OF_RANGE");
       }
     }
   }
@@ -907,6 +905,7 @@ export async function submitOperatorHourLogAction(payload: {
 export async function updateOperatorHourLogAction(payload: {
   logId: string;
   machineId?: string;
+  operatorId?: string;
   clientId?: string;
   startDate?: string;
   endDate?: string;
@@ -931,10 +930,10 @@ export async function updateOperatorHourLogAction(payload: {
     return shiftInputError("Session Expired", "Sign in again to edit this shift.", "UNAUTHORIZED");
   }
 
-  if (!isAdminRole(user.role)) {
+  if (!isManagerOrAbove(user.role)) {
     return shiftInputError(
-      "Admin Access Required",
-      "Only admins can edit submitted shift logs.",
+      "Management Access Required",
+      "Only Super Admin, Admin, or Manager can edit submitted shift logs.",
       "FORBIDDEN_ADMIN_ONLY"
     );
   }
@@ -945,6 +944,19 @@ export async function updateOperatorHourLogAction(payload: {
 
   if (payload.machineId && !isValidUuid(payload.machineId)) {
     return shiftInputError("Invalid Machine ID", "Select a valid machine.", "INVALID_INPUT");
+  }
+
+  if (payload.operatorId && !isValidUuid(payload.operatorId)) {
+    return shiftInputError("Invalid Operator ID", "Select a valid operator.", "INVALID_INPUT");
+  }
+
+  const parsedPayload = UpdateHourLogSchema.safeParse(payload);
+  if (!parsedPayload.success) {
+    return shiftInputError(
+      "Invalid Shift Details",
+      parsedPayload.error.issues[0]?.message || "Check the shift entry fields and try again.",
+      "INVALID_INPUT"
+    );
   }
 
   const supabaseAdmin = createSupabaseAdminClient();
@@ -1061,6 +1073,7 @@ export async function updateOperatorHourLogAction(payload: {
     p_location: payload.location ?? existingLog.location ?? null,
     p_remarks: finalRemarks,
     p_actor_id: user.id,
+    p_operator_id: payload.operatorId ?? null,
   });
 
   if (rpcError || !(rpcResult as { success?: boolean } | null)?.success) {
@@ -1093,6 +1106,11 @@ export async function updateOperatorHourLogAction(payload: {
     revalidateTag(TAGS.operatorOperations(existingLog.operator_id), { expire: 0 });
     revalidateTag(`operator-entry:${existingLog.operator_id}`, { expire: 0 });
     revalidateTag(TAGS.dashboardOperator(existingLog.operator_id), { expire: 0 });
+  }
+  if (updated.operator_id && updated.operator_id !== existingLog.operator_id) {
+    revalidateTag(TAGS.operatorOperations(updated.operator_id), { expire: 0 });
+    revalidateTag(`operator-entry:${updated.operator_id}`, { expire: 0 });
+    revalidateTag(TAGS.dashboardOperator(updated.operator_id), { expire: 0 });
   }
 
   revalidatePath("/operations");

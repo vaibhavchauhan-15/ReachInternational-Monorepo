@@ -64,6 +64,7 @@ import {
   Calendar,
 } from '../ui/icon';
 import { MobileTodayShiftCard } from './MobileTodayShiftCard';
+import { useMorphOrigin, type MorphOriginSource } from '../ui/MorphSurface';
 import { isAdminRole, isManagerOrAbove, isSupervisorOrAbove } from '@reachinternational/permissions';
 import {
   buildCallUrl,
@@ -97,10 +98,14 @@ export interface MobileTodayShiftMonitorTabProps {
   actorId?: string;
   userRole?: string;
   initialDate?: string;
-  onEnterLog: (row: TodayShiftMonitorRow) => void;
+  onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
-  onOpenAssignDrawer?: (machineId?: string, assignmentDate?: string) => void;
+  onOpenAssignDrawer?: (
+    machineId?: string,
+    assignmentDate?: string,
+    origin?: MorphOriginSource | null
+  ) => void;
   chrome?: CollapsibleScrollChrome;
 }
 
@@ -146,6 +151,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const effectiveRole = (userRole || authRole || userProfile?.role || '').toLowerCase().replace(/[\s-]/g, '_');
   const canEnterLog = isSupervisorOrAbove(effectiveRole) || ['super_admin', 'admin', 'manager', 'supervisor'].includes(effectiveRole);
   const isAdmin = isAdminRole(effectiveRole);
+  const canEditEntry = isManagerOrAbove(effectiveRole);
 
   const todayStr = useMemo(() => getISTDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || getISTDateString());
@@ -165,6 +171,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   const searchInputRef = useRef<any>(null);
   const [menuRow, setMenuRow] = useState<TodayShiftMonitorRow | null>(null);
+  const [menuOrigin, setMenuOrigin] = useState<MorphOriginSource | null>(null);
   const lastMenuRowRef = useRef<TodayShiftMonitorRow | null>(null);
   if (menuRow) lastMenuRowRef.current = menuRow;
   const activeSheetRow = menuRow ?? lastMenuRowRef.current;
@@ -173,11 +180,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
   const [rowToReactivate, setRowToReactivate] = useState<TodayShiftMonitorRow | null>(null);
+  const [reactivateOrigin, setReactivateOrigin] = useState<MorphOriginSource | null>(null);
   const [isReactivating, setIsReactivating] = useState(false);
+  const emptyAssignMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
 
   const handleOpenAssignModal = useCallback(
-    (machineId?: string) => {
-      onOpenAssignDrawer?.(machineId, selectedDate);
+    (machineId?: string, origin?: MorphOriginSource | null) => {
+      onOpenAssignDrawer?.(machineId, selectedDate, origin ?? null);
     },
     [onOpenAssignDrawer, selectedDate]
   );
@@ -443,17 +452,20 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   }, [refetchMonitor, refetchClients, onRefresh]);
 
   const handleCardEnterLog = useCallback(
-    (row: TodayShiftMonitorRow) => {
-      onEnterLog({
-        ...row,
-        log_date: row.log_date || selectedDate,
-      });
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
+      onEnterLog(
+        {
+          ...row,
+          log_date: row.log_date || selectedDate,
+        },
+        origin
+      );
     },
     [onEnterLog, selectedDate]
   );
 
   const handleInitiateAssign = useCallback(
-    (row: TodayShiftMonitorRow) => {
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
       const isBreakdown = row.machine_health_status === 'breakdown';
       const isMaintenance =
         row.machine_health_status === 'under_maintenance' ||
@@ -461,11 +473,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       const isSpare = row.machine_health_status === 'spare';
 
       if (isBreakdown || isMaintenance || isSpare) {
+        setReactivateOrigin(origin ?? null);
         setRowToReactivate(row);
         return;
       }
 
-      handleOpenAssignModal(row.machine_id);
+      handleOpenAssignModal(row.machine_id, origin);
     },
     [handleOpenAssignModal]
   );
@@ -486,18 +499,22 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       haptics.confirm();
       void refetchMonitor();
       setRowToReactivate(null);
-      handleOpenAssignModal(row.machine_id);
+      handleOpenAssignModal(row.machine_id, reactivateOrigin);
     } catch (err: any) {
       showToast('error', 'Activation Error', err?.message || 'Could not reactivate machine');
     } finally {
       setIsReactivating(false);
     }
-  }, [rowToReactivate, actorId, refetchMonitor, handleOpenAssignModal]);
+  }, [rowToReactivate, actorId, refetchMonitor, handleOpenAssignModal, reactivateOrigin]);
 
   // Stable handler: identity changes would defeat React.memo on the roster cards
-  const handleOpenRowMenu = useCallback((row: TodayShiftMonitorRow) => {
-    setMenuRow(row);
-  }, []);
+  const handleOpenRowMenu = useCallback(
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
+      setMenuOrigin(origin ?? null);
+      setMenuRow(row);
+    },
+    []
+  );
 
   const activeDrawerConfig = useMemo(
     () =>
@@ -505,16 +522,18 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         ? buildShiftActionDrawerConfig(activeSheetRow, {
             canEnterLog,
             isAdmin,
+            canEditEntry,
             hasPhone: Boolean(activeSheetRow.operator_phone),
           })
         : null,
-    [activeSheetRow, canEnterLog, isAdmin]
+    [activeSheetRow, canEnterLog, isAdmin, canEditEntry]
   );
 
   const handleDrawerAction = useCallback(
-    async (actionId: string) => {
+    async (actionId: string, actionOrigin?: MorphOriginSource | null) => {
       const targetRow = activeSheetRow;
       if (!targetRow) return;
+      const resolvedOrigin = actionOrigin ?? menuOrigin;
       if (actionId === 'call') {
         const phone = targetRow.operator_phone;
         if (!phone) return;
@@ -562,15 +581,19 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         }
         return;
       }
+      if (actionId === 'fill_shift') {
+        handleCardEnterLog(targetRow, resolvedOrigin);
+        return;
+      }
       if (actionId === 'primary') {
         if (targetRow.status === 'unassigned' || !targetRow.operator_id) {
-          handleInitiateAssign(targetRow);
+          handleInitiateAssign(targetRow, resolvedOrigin);
         } else {
-          handleCardEnterLog(targetRow);
+          handleCardEnterLog(targetRow, resolvedOrigin);
         }
       }
     },
-    [activeSheetRow, selectedDate, handleInitiateAssign, handleCardEnterLog]
+    [activeSheetRow, selectedDate, handleInitiateAssign, handleCardEnterLog, menuOrigin]
   );
 
   const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
@@ -855,7 +878,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
             : 'No equipment shifts have been assigned for today.'
         }
         actionLabel={selectedDate !== todayStr ? 'Return to Today' : (canEnterLog ? 'Assign Operator' : undefined)}
-        onAction={selectedDate !== todayStr ? () => setSelectedDate(todayStr) : (canEnterLog ? () => handleOpenAssignModal(undefined) : undefined)}
+        actionMorph={selectedDate === todayStr && canEnterLog ? emptyAssignMorph : undefined}
+        onAction={
+          selectedDate !== todayStr
+            ? () => setSelectedDate(todayStr)
+            : canEnterLog
+              ? () => handleOpenAssignModal(undefined, emptyAssignMorph.captureOrigin())
+              : undefined
+        }
       />
     );
   }, [
@@ -936,6 +966,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       <ConfirmDialog
         visible={Boolean(rowToReactivate)}
         onClose={() => setRowToReactivate(null)}
+        origin={reactivateOrigin}
         onConfirm={handleConfirmReactivation}
         title={
           rowToReactivate
@@ -963,10 +994,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         isLoading={isReactivating}
       />
 
-      {/* Universal Reusable Action Drawer (100% Web & Machines Parity) */}
+      {/* Universal Reusable Action Dialog (Container Transform — 100% Web & Native Parity) */}
       <ActionDrawer
         visible={Boolean(menuRow)}
         config={activeDrawerConfig}
+        variant="dialog"
+        triggerOrigin={menuOrigin}
+        suppressExitMorphOnActionIds={['primary']}
         onClose={() => setMenuRow(null)}
         onAction={handleDrawerAction}
       />

@@ -9,7 +9,7 @@ import {
   AnimatedShieldCheck,
   AnimatedShieldAlert,
 } from "@/components/ui/animated-icons";
-import { LogOut, User as UserIcon, ChevronRight } from "lucide-react";
+import { LogOut, ChevronRight } from "lucide-react";
 import type { ClientShellUser } from "@/lib/auth/client-shell-user";
 import { logout } from "@/app/actions/auth";
 
@@ -74,9 +74,9 @@ export const UserProfileCard = memo(function UserProfileCard({
 
   return (
     <div className="flex flex-col w-full text-[var(--color-ink)] select-none">
-      {/* Identity Header */}
-      <div className="px-3.5 py-3 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)]">
-        <div className="flex items-center justify-between gap-2 mb-2.5">
+      {/* Identity Header — avatar & name linked directly to /profile */}
+      <div className="p-1.5 bg-[var(--color-canvas)]">
+        <div className="flex items-center justify-between gap-2 px-2 pt-1.5 pb-1.5">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.07em] text-[var(--color-mute)] leading-none">
             Account
           </span>
@@ -88,26 +88,6 @@ export const UserProfileCard = memo(function UserProfileCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold ring-1 ring-black/5 dark:ring-white/10">
-            {initial}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-[var(--color-ink)] truncate leading-snug">
-              {fullName}
-            </p>
-            {user.email ? (
-              <p className="text-[11.5px] text-[var(--color-mute)] truncate mt-0.5 leading-snug select-text">
-                {user.email}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Primary Account Action */}
-      <div className="p-1.5">
         <Link
           href="/profile"
           onClick={() => {
@@ -115,28 +95,37 @@ export const UserProfileCard = memo(function UserProfileCard({
             onClose?.();
           }}
           aria-label={`View profile for ${fullName}`}
-          className="group w-full flex items-center justify-between min-h-9 py-1 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.985] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
+          className="group/identity flex items-center gap-2.5 px-3 py-2 rounded-lg min-w-0 cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] active:scale-[0.98] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] transition-[background-color,box-shadow,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
         >
-          <span className="flex items-center gap-2.5 min-w-0">
-            <UserIcon
-              size={15}
-              className="text-[var(--color-mute)] group-hover:text-[var(--color-primary)] transition-colors duration-150 shrink-0"
-            />
-            <span className="truncate">View Profile</span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-xs font-semibold ring-1 ring-black/5 dark:ring-white/10 transition-[scale,box-shadow] duration-150 ease-out group-hover/identity:scale-[1.04] group-hover/identity:ring-2 group-hover/identity:ring-[var(--color-primary)]/30">
+            {initial}
           </span>
+
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-[var(--color-ink)] group-hover/identity:text-[var(--color-primary)] truncate leading-snug transition-colors duration-150">
+              {fullName}
+            </span>
+            {user.email ? (
+              <span className="block text-[11.5px] text-[var(--color-mute)] truncate mt-0.5 leading-snug">
+                {user.email}
+              </span>
+            ) : null}
+          </span>
+
           <ChevronRight
             size={14}
-            className="text-[var(--color-mute)] group-hover:text-[var(--color-ink)] group-hover:translate-x-0.5 transition-[color,transform] duration-150 shrink-0"
+            aria-hidden
+            className="text-[var(--color-mute)] group-hover/identity:text-[var(--color-ink)] group-hover/identity:translate-x-0.5 transition-[color,translate] duration-150 shrink-0"
           />
         </Link>
       </div>
 
       {/* Sign Out Action */}
-      <div className="p-1.5 border-t border-[var(--color-hairline)]">
+      <div className="p-1.5 border-t border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)]">
         <form action={logout} className="w-full">
           <button
             type="submit"
-            className="group w-full flex items-center gap-2.5 min-h-9 py-1 px-2.5 rounded-sm text-[13px] font-medium text-[var(--color-error)] dark:text-[#f87171] hover:bg-[#ee0000]/[0.07] dark:hover:bg-[#f87171]/[0.12] active:scale-[0.985] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-error)]"
+            className="group w-full flex items-center gap-2.5 min-h-9 py-1 px-3 rounded-lg text-[13px] font-medium text-[var(--color-error)] dark:text-[#f87171] touch-manipulation [-webkit-tap-highlight-color:transparent] hover:bg-[#ee0000]/[0.07] dark:hover:bg-[#f87171]/[0.12] hover:shadow-[inset_0_0_0_1px_rgba(238,0,0,0.18)] dark:hover:shadow-[inset_0_0_0_1px_rgba(248,113,113,0.25)] active:scale-[0.98] active:bg-[#ee0000]/[0.14] dark:active:bg-[#f87171]/[0.20] active:duration-[85ms] transition-[background-color,box-shadow,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-error)]"
           >
             <LogOut
               size={15}

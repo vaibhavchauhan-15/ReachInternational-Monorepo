@@ -4,7 +4,7 @@ import { haptics } from "@/lib/haptics";
 
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   AnimatedCheck,
   AnimatedX,
@@ -50,6 +50,7 @@ export interface ClientSelectProps {
   value?: string;
   onChange: (clientId: string, client?: ClientSelectItem | null) => void;
   label?: ReactNode;
+  labelRight?: ReactNode;
   count?: number;
   placeholder?: string;
   disabled?: boolean;
@@ -80,6 +81,7 @@ export function ClientSelect({
   value = "",
   onChange,
   label,
+  labelRight,
   count,
   placeholder = "Search or select client...",
   disabled = false,
@@ -94,6 +96,7 @@ export function ClientSelect({
   className = "",
   triggerClassName = "",
 }: ClientSelectProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -200,13 +203,18 @@ export function ClientSelect({
       onKeyDown={handleKeyDown}
     >
       {label && (
-        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between select-none">
-          <span className="flex items-center gap-1.5">
+        <label className="text-[12px] sm:text-[13px] min-h-[22px] font-semibold leading-snug text-[var(--color-ink)] mb-1 flex items-center justify-between gap-2 min-w-0 select-none">
+          <span className="flex items-center gap-1.5 shrink-0">
             {label} {required && <span className="text-rose-500 font-semibold">*</span>}
           </span>
-          {count !== undefined && (
-            <span className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
-              {count} Total
+          {(labelRight || count !== undefined) && (
+            <span className="flex items-center gap-1.5 shrink-0 min-w-0">
+              {labelRight}
+              {count !== undefined && (
+                <span className="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--color-canvas)] text-[var(--color-mute)] border border-[var(--color-hairline)] font-medium">
+                  {count} Total
+                </span>
+              )}
             </span>
           )}
         </label>
@@ -232,29 +240,54 @@ export function ClientSelect({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
-        <span className="truncate flex items-center gap-1.5 min-w-0 pr-1 flex-1">
-          {isAllSelected ? (
-            <span className="font-bold text-[var(--color-ink)] flex items-center gap-2">
-              <span>{allLabel}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] font-mono text-[10px]">
-                {clients.length} Total
-              </span>
-            </span>
-          ) : selectedClient ? (
-            <div className="min-w-0 pr-1 flex-1 text-left flex flex-col justify-center">
-              <span className="truncate font-bold text-[var(--color-ink)] text-xs sm:text-[13px]">
-                {clientDisplayName}
-              </span>
-              {(selectedClient.client_id || selectedClient.code) && (
-                <span className="text-[10px] font-mono text-sky-700 dark:text-sky-400 font-semibold truncate leading-tight">
-                  {selectedClient.client_id || selectedClient.code}
-                  {showLocation && clientLocationStr ? ` • ${clientLocationStr}` : ""}
+        <span className="truncate flex items-center gap-1.5 min-w-0 pr-1 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            {isAllSelected ? (
+              <motion.span
+                key="all"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="font-bold text-[var(--color-ink)] flex items-center gap-2 min-w-0"
+              >
+                <span>{allLabel}</span>
+                <span className="px-1.5 py-0.5 rounded bg-[var(--color-hairline-soft-surface)] text-[var(--color-mute)] font-mono text-[10px]">
+                  {clients.length} Total
                 </span>
-              )}
-            </div>
-          ) : (
-            <span className="text-[var(--color-mute)] font-normal">{placeholder}</span>
-          )}
+              </motion.span>
+            ) : selectedClient ? (
+              <motion.div
+                key={selectedClient.id}
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 pr-1 flex-1 text-left flex flex-col justify-center"
+              >
+                <span className="truncate font-bold text-[var(--color-ink)] text-xs sm:text-[13px]">
+                  {clientDisplayName}
+                </span>
+                {(selectedClient.client_id || selectedClient.code) && (
+                  <span className="text-[10px] font-mono text-sky-700 dark:text-sky-400 font-semibold truncate leading-tight">
+                    {selectedClient.client_id || selectedClient.code}
+                    {showLocation && clientLocationStr ? ` • ${clientLocationStr}` : ""}
+                  </span>
+                )}
+              </motion.div>
+            ) : (
+              <motion.span
+                key="empty"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: shouldReduceMotion ? 0.05 : 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="text-[var(--color-mute)] font-normal"
+              >
+                {placeholder}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </span>
 
         <span className="flex items-center gap-1.5 shrink-0">

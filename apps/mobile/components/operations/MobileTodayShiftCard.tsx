@@ -17,6 +17,7 @@ import { Text } from '../ui/Text';
 import { Badge } from '../ui/Badge';
 import { HighlightText } from '../ui/HighlightText';
 import { ActionDrawerTrigger } from '../ui/ActionDrawer';
+import { useMorphOrigin, type MorphOriginHandle } from '../ui/MorphSurface';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
   UserCheck,
@@ -38,7 +39,7 @@ export interface MobileTodayShiftCardProps {
   isAdmin?: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
-  onOpenMenu?: (row: TodayShiftMonitorRow) => void;
+  onOpenMenu?: (row: TodayShiftMonitorRow, origin?: MorphOriginHandle | null) => void;
   selectedDate?: string;
 }
 
@@ -142,9 +143,11 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
     ? `${unassignedTitle} (${machineLabel})`
     : fullOperatorName;
 
+  const menuMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
   const handleOpenMenu = useCallback(() => {
-    onOpenMenu?.(row);
-  }, [onOpenMenu, row]);
+    const handle = menuMorph.captureOrigin();
+    onOpenMenu?.(row, handle);
+  }, [onOpenMenu, row, menuMorph.captureOrigin]);
 
   const authorRoleBadge =
     row.entry_source && row.entry_source !== 'operator'
@@ -254,6 +257,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             <ActionDrawerTrigger
               accessibilityLabel={`More actions for ${menuTargetLabel}`}
               onPress={handleOpenMenu}
+              morph={menuMorph}
             />
           ) : null}
         </View>
@@ -267,7 +271,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
             weight="semibold"
             text={row.operator_employee_id}
             query={searchQuery}
-            style={{ color: isDark ? '#7dd3fc' : '#0369a1' }}
+            style={{ color: isDark ? '#7dd3fc' : '#075985' }}
           />
         </View>
       ) : null}

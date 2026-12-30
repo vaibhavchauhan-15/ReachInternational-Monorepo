@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback, useSyncExternalStore, startTransition } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { morphMotion } from "@reachinternational/design-tokens";
 import { Modal, Button, useToast, Badge, Skeleton } from "@/components/ui";
@@ -24,7 +24,6 @@ import {
   getPrintStylesheet,
 } from "@/components/pdf";
 import { formatShiftLabel } from "@/lib/operations/monitor-format";
-import { exportTodayShiftLogsToExcel } from "@/lib/utils/today-shift-export";
 import { Printer, FileSpreadsheet } from "lucide-react";
 
 const PRINT_DOC_ID = "printable-today-shifts-document";
@@ -427,29 +426,67 @@ export function TodayShiftExportModal({
   const { toast } = useToast();
   const mounted = useSyncExternalStore(subscribeNoop, getClientMounted, getServerMounted);
   const [isPreviewReady, setIsPreviewReady] = useState(false);
+  const [isPrintPortalReady, setIsPrintPortalReady] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [supervisorLookup, setSupervisorLookup] = useState<{
     query: string;
     names: string[];
   }>({ query: "", names: [] });
+  const isPreviewReadyRef = useRef(isPreviewReady);
+  const pendingSupervisorLookupRef = useRef<{
+    query: string;
+    names: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    isPreviewReadyRef.current = isPreviewReady;
+  }, [isPreviewReady]);
 
   const dateStr = useMemo(() => dateStrProp || getISTDateString(), [dateStrProp]);
   const userName = user?.full_name || "Manager";
 
-  // Defer heavy HTML report DOM until opening morph finishes so frames never hitch and height stays fixed
+  // Defer heavy HTML report DOM until opening morph finishes so frames never hitch and height stays fixed.
+  // Stagger the hidden duplicate print portal 1 frame after preview so both don't commit together.
   useEffect(() => {
     if (!open) {
+      pendingSupervisorLookupRef.current = null;
+      isPreviewReadyRef.current = false;
       const resetTimer = window.setTimeout(() => {
         setIsPreviewReady(false);
+        setIsPrintPortalReady(false);
       }, morphMotion.overlay.targetCloseSettleMs + 60);
       return () => window.clearTimeout(resetTimer);
     }
     const timer = window.setTimeout(() => {
+      isPreviewReadyRef.current = true;
       startTransition(() => {
         setIsPreviewReady(true);
+        if (pendingSupervisorLookupRef.current) {
+          setSupervisorLookup(pendingSupervisorLookupRef.current);
+          pendingSupervisorLookupRef.current = null;
+        }
       });
-    }, Math.max(180, morphMotion.overlay.targetOpenSettleMs - 60));
+    }, morphMotion.overlay.targetOpenSettleMs + 20);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !isPreviewReady) {
+      setIsPrintPortalReady(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      startTransition(() => {
+        setIsPrintPortalReady(true);
+      });
+    });
+    const handleBeforePrint = () => setIsPrintPortalReady(true);
+    window.addEventListener("beforeprint", handleBeforePrint);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("beforeprint", handleBeforePrint);
+    };
+  }, [open, isPreviewReady]);
 
   const lookupKeys = useMemo(() => {
     const clientIds = new Set<string>();
@@ -501,15 +538,25 @@ export function TodayShiftExportModal({
       })
       .then((json) => {
         if (controller.signal.aborted) return;
-        setSupervisorLookup({
+        const nextLookup = {
           query: activeQuery,
           names: Array.isArray(json.supervisorNames) ? json.supervisorNames : [],
-        });
+        };
+        if (isPreviewReadyRef.current) {
+          setSupervisorLookup(nextLookup);
+        } else {
+          pendingSupervisorLookupRef.current = nextLookup;
+        }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         console.error("[TodayShiftExportModal] Supervisor lookup error:", err);
-        setSupervisorLookup({ query: activeQuery, names: [] });
+        const emptyLookup = { query: activeQuery, names: [] };
+        if (isPreviewReadyRef.current) {
+          setSupervisorLookup(emptyLookup);
+        } else {
+          pendingSupervisorLookupRef.current = emptyLookup;
+        }
       });
 
     return () => {
@@ -519,34 +566,9 @@ export function TodayShiftExportModal({
 
   const pdfFileName = `Shift_Monitor_${dateStr}`;
 
-  const handleExportExcel = useCallback(() => {
-    if (rows.length === 0) {
-      toast("info", "No Data", "No shifts available to export for this date.");
-      return;
-    }
-    try {
-      exportTodayShiftLogsToExcel(rows, dateStr);
-      toast("success", "Excel Exported", `Shift logs saved to ${pdfFileName}.xlsx`);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to generate Excel file.";
-      toast("error", "Export Failed", msg);
-    }
-  }, [rows, dateStr, pdfFileName, toast]);
-
-  const handlePrintPdf = useCallback(() => {
-    if (rows.length === 0) {
-      toast("info", "No Data", "No shifts available to export for this date.");
-      return;
-    }
-    handleBrowserPrint(pdfFileName);
-  }, [rows.length, pdfFileName, toast]);
-
-  const isToday = dateStr === getISTDateString();
-
-  return (
-    <>
-      {/* Centralized Print Stylesheet + A4 Fitting Overrides */}
-      <style>{`${getPrintStylesheet(PRINT_DOC_ID, PREVIEW_ID, {
+  const printStylesheetCss = useMemo(
+    () =>
+      `${getPrintStylesheet(PRINT_DOC_ID, PREVIEW_ID, {
         includePreviewStyles: true,
         includeKpiStrip: true,
       })}
@@ -591,12 +613,52 @@ export function TodayShiftExportModal({
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-      }`}</style>
+      }`,
+    []
+  );
 
-      {/* Print Portal (deferred with preview until opening morph settles) */}
+  const handleExportExcel = useCallback(async () => {
+    if (rows.length === 0) {
+      toast("info", "No Data", "No shifts available to export for this date.");
+      return;
+    }
+    if (isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      const { exportTodayShiftLogsToExcel } = await import(
+        "@/lib/utils/today-shift-export"
+      );
+      exportTodayShiftLogsToExcel(rows, dateStr);
+      toast("success", "Excel Exported", `Shift logs saved to ${pdfFileName}.xlsx`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to generate Excel file.";
+      toast("error", "Export Failed", msg);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [rows, dateStr, pdfFileName, toast, isExportingExcel]);
+
+  const handlePrintPdf = useCallback(() => {
+    if (rows.length === 0) {
+      toast("info", "No Data", "No shifts available to export for this date.");
+      return;
+    }
+    setIsPrintPortalReady(true);
+    handleBrowserPrint(pdfFileName);
+  }, [rows.length, pdfFileName, toast]);
+
+  const isToday = dateStr === getISTDateString();
+
+  return (
+    <>
+      {/* Centralized Print Stylesheet + A4 Fitting Overrides */}
+      <style>{printStylesheetCss}</style>
+
+      {/* Print Portal (staggered 1 frame after preview settles so opening morph stays 60fps) */}
       {mounted &&
         open &&
         isPreviewReady &&
+        isPrintPortalReady &&
         createPortal(
           <div id={PRINT_DOC_ID}>
             <TodayShiftsReportContent
@@ -628,18 +690,19 @@ export function TodayShiftExportModal({
         size="xl"
         bodyClassName="bg-[var(--color-canvas)] p-0 overflow-hidden"
         footer={
-          <div className="flex items-center justify-end gap-2 flex-wrap w-full pt-1 no-print">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-end gap-2 w-full pt-1 no-print">
             <Button
               variant="outline"
               onClick={handleExportExcel}
-              disabled={rows.length === 0}
+              loading={isExportingExcel}
+              disabled={rows.length === 0 || isExportingExcel}
               icon={
                 <FileSpreadsheet
                   size={14}
                   className="text-emerald-600 dark:text-emerald-400 shrink-0"
                 />
               }
-              className="h-9 px-3 text-xs font-bold border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer shadow-2xs"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 sm:h-9 px-3 text-xs font-bold border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer shadow-2xs"
               title="Export as Excel (.xlsx)"
             >
               Export Excel (.xlsx)
@@ -655,7 +718,7 @@ export function TodayShiftExportModal({
                   className="text-sky-600 dark:text-sky-400 shrink-0"
                 />
               }
-              className="h-9 px-3 text-xs font-bold border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 cursor-pointer shadow-2xs"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 sm:h-9 px-3 text-xs font-bold border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 cursor-pointer shadow-2xs"
               title="Print or Save as PDF"
             >
               Print / Save PDF

@@ -1,8 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { DEFAULT_SEARCH_DEBOUNCE_MS, formatDateTime } from '@reachinternational/utils';
+import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  formatDateTime,
+  getAuditActionLabel,
+  resolveAuditMachineDisplay,
+  buildAuditModificationSummary,
+  formatAuditRole,
+  nonUuidText,
+} from '@reachinternational/utils';
+import { deriveAuditCategory, AUDIT_CATEGORY_LABELS } from '@reachinternational/types';
 import { useHybridSearch } from '../../../lib/hooks/useHybridSearch';
 import { useAuth } from '../../../lib/auth/useAuth';
 import {
@@ -31,6 +39,7 @@ import {
 } from '../../../components/navigation';
 import { Pressable } from '../../../components/ui/touch/Pressable';
 import { ShieldCheck, Clock, RefreshCw } from '../../../components/ui/icon';
+import { AuditDetailDialog } from '../../../components/audit/AuditDetailDialog';
 import {
   useAuditTabCounts,
   useAuditLogsInfinite,
@@ -84,6 +93,7 @@ function getSeverityBadgeVariant(severity?: string | null): 'info' | 'warning' |
 function extractAuditSearchFields(item: AuditLogItem) {
   return [
     item.action,
+    getAuditActionLabel(item.action, item.entity_type),
     item.category,
     item.severity,
     item.actor_name,
@@ -91,12 +101,16 @@ function extractAuditSearchFields(item: AuditLogItem) {
     item.entity_type,
     item.entity_id,
     item.entity_name,
+    item.machine_info?.machine_id,
+    item.machine_info?.model,
+    item.machine_info?.serial_number,
+    item.client_info?.company_name,
+    buildAuditModificationSummary(item),
     item.ip_address,
   ];
 }
 
 export default function AuditIndexScreen() {
-  const router = useRouter();
   const { theme } = useTheme();
   const { role } = useAuth();
   const chrome = useCollapsibleScrollChrome({ hasSubtitle: true });
@@ -112,6 +126,7 @@ export default function AuditIndexScreen() {
   const [dateRange, setDateRange] = useState<AuditDateRange>('all');
   const [sortOrder, setSortOrder] = useState<AuditSortOrder>('newest');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -372,10 +387,19 @@ export default function AuditIndexScreen() {
           }
           renderItem={({ item }) => {
             const severityVariant = getSeverityBadgeVariant(item.severity);
+            const actionLabel = getAuditActionLabel(item.action, item.entity_type);
+            const machine = resolveAuditMachineDisplay(item);
+            const summary = buildAuditModificationSummary(item);
+            const actorLabel = nonUuidText(item.actor_name) || 'System';
+            const roleLabel = formatAuditRole(item.actor_role);
+            const resolvedCategory = item.category || deriveAuditCategory(item.action);
+            const categoryLabel =
+              AUDIT_CATEGORY_LABELS[resolvedCategory as keyof typeof AUDIT_CATEGORY_LABELS] ||
+              resolvedCategory;
             return (
               <Pressable
                 variant="card"
-                onPress={() => router.push(`/audit/${item.id}` as any)}
+                onPress={() => setSelectedLog(item)}
                 style={styles.cardTouchable}
               >
                 <Card style={styles.auditCard}>
@@ -400,37 +424,51 @@ export default function AuditIndexScreen() {
                     numberOfLines={1}
                     style={{ color: theme.colors.ink, marginTop: spacingNumeric.xs }}
                   >
-                    {item.action}
+                    {actionLabel}
                   </Text>
 
-                  <Text
-                    variant="caption"
-                    numberOfLines={1}
-                    style={{ color: theme.colors.mute, marginTop: 2 }}
-                  >
-                    Actor: {item.actor_name || 'System'}
-                    {item.actor_role ? ` (${item.actor_role.replace(/_/g, ' ')})` : ''}
-                  </Text>
-
-                  {(item.entity_name || item.entity_type || item.category) && (
-                    <View style={styles.badgeRow}>
-                      {item.category ? (
-                        <Badge variant="neutral" label={item.category} size="sm" shape="rounded" />
-                      ) : null}
-                      {item.entity_type ? (
-                        <Badge variant="outline" label={item.entity_type} size="sm" shape="rounded" />
-                      ) : null}
-                      {item.entity_name ? (
+                  {machine.hasAny ? (
+                    <View style={styles.machineMetaRow}>
+                      {machine.model ? (
                         <Text
-                          variant="mono"
-                          numberOfLines={1}
-                          style={{ color: theme.colors.mute, flex: 1 }}
+                          variant="caption"
+                          weight="semibold"
+                          style={{ color: theme.colors.ink }}
                         >
-                          {item.entity_name}
+                          {machine.model}
+                        </Text>
+                      ) : null}
+                      {machine.serialNumber ? (
+                        <Text variant="mono" style={{ color: theme.colors.body }}>
+                          SN: {machine.serialNumber}
+                        </Text>
+                      ) : null}
+                      {machine.machineId ? (
+                        <Text variant="mono" style={{ color: theme.colors.mute }}>
+                          {machine.machineId}
                         </Text>
                       ) : null}
                     </View>
-                  )}
+                  ) : null}
+
+                  <Text
+                    variant="caption"
+                    numberOfLines={2}
+                    style={{ color: theme.colors.body, marginTop: 4 }}
+                  >
+                    {summary}
+                  </Text>
+
+                  <View style={[styles.cardFooterRow, { borderTopColor: theme.colors.hairline }]}>
+                    <Text
+                      variant="caption"
+                      numberOfLines={1}
+                      style={{ color: theme.colors.mute, flex: 1 }}
+                    >
+                      By: {actorLabel} ({roleLabel})
+                    </Text>
+                    <Badge variant="neutral" label={categoryLabel} size="sm" shape="rounded" />
+                  </View>
                 </Card>
               </Pressable>
             );
@@ -487,6 +525,11 @@ export default function AuditIndexScreen() {
           />
         </FilterCategoryCard>
       </FilterSidebar>
+      <AuditDetailDialog
+        log={selectedLog}
+        visible={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+      />
     </View>
   );
 }
@@ -540,11 +583,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  badgeRow: {
+  machineMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+    marginTop: 4,
+  },
+  cardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingNumeric.sm,
     marginTop: spacingNumeric.sm,
+    paddingTop: spacingNumeric.xs + 2,
+    borderTopWidth: 1,
   },
 });

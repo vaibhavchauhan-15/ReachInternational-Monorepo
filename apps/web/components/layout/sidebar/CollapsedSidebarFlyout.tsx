@@ -233,7 +233,7 @@ export function CollapsedSidebarFlyout({
             top: `${activePosition.top}px`,
             zIndex: 60,
           }}
-          className="w-60 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-md shadow-[var(--shadow-floating)] select-none overflow-visible"
+          className="w-60 bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-xl shadow-[var(--shadow-floating)] select-none overflow-visible"
         >
           {/* Visual Connection Caret Beak */}
           <div
@@ -242,7 +242,7 @@ export function CollapsedSidebarFlyout({
           />
 
           {/* Header */}
-          <div className="relative z-20 flex items-center justify-between px-3 py-2.5 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] rounded-t-md">
+          <div className="relative z-20 flex items-center justify-between px-3 py-2.5 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] rounded-t-xl">
             <div className="flex items-center gap-2 min-w-0 pr-2">
               <ParentIcon
                 size={15}
@@ -252,13 +252,13 @@ export function CollapsedSidebarFlyout({
                 {item.label}
               </span>
             </div>
-            <span className="text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] border border-[#0284c7]/15 dark:border-[#0ea5e9]/25 shrink-0">
+            <span className="text-[10px] font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] border border-[#0284c7]/15 dark:border-[#0ea5e9]/25 shrink-0">
               {badgeLabel}
             </span>
           </div>
 
           {/* Submenu Links */}
-          <div className="relative z-20 p-1.5 space-y-0.5">
+          <div className="relative z-20 p-1.5 space-y-1">
             {item.subItems?.map((sub) => {
               const subUrl = sub.href || `${item.href}?tab=${sub.tab}`;
               const isSubActive = sub.href ? (pathname === sub.href || pathname.startsWith(sub.href + "/")) : (isActiveParent && currentTab === sub.tab);
@@ -269,10 +269,10 @@ export function CollapsedSidebarFlyout({
                   onMouseEnter={() => prefetchRouteOnce(subUrl)}
                   onFocus={() => prefetchRouteOnce(subUrl)}
                   onClick={onClose}
-                  className={`flex items-center gap-2 w-full px-2.5 py-1.5 rounded-sm text-[13px] transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer ${
+                  className={`flex items-center gap-2 w-full min-h-9 px-3 py-1.5 rounded-lg text-[13px] transition-[background-color,color,box-shadow,translate,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer ${
                     isSubActive
-                      ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] font-semibold"
-                      : "text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5 font-medium"
+                      ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] text-[#0284c7] dark:text-[#0ea5e9] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 active:bg-[#0284c7]/[0.14] dark:active:bg-[#0ea5e9]/[0.22]"
+                      : "text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] hover:translate-x-0.5 active:bg-[var(--color-hairline)]/70 font-medium"
                   }`}
                 >
                   <span className="truncate">{sub.label}</span>

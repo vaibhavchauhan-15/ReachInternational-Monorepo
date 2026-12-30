@@ -6,18 +6,19 @@ import { Card } from '../../ui/Card';
 import { Text } from '../../ui/Text';
 import { Skeleton } from '../../ui/Skeleton';
 import { Button } from '../../ui/Button';
-import { Pressable } from '../../ui/touch/Pressable';
 import { useThemeColors } from '../../ui/ThemeProvider';
-import { AlertTriangle, ArrowUpRight, RotateCcw } from '../../ui/icon';
+import { AlertTriangle, RotateCcw } from '../../ui/icon';
 import { withAlpha } from '../../../lib/theming/tone';
-import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
+import {
+  INTERACTIVE_RADII,
+  spacingNumeric,
+  radiusNumeric,
+} from '@reachinternational/design-tokens';
 import type { DashboardChartTone, DashboardTimeframe } from '@reachinternational/types';
 import { toHref } from '../../../lib/routing/dashboardRoutes';
 import { haptics } from '../../../lib/haptics';
-import {
-  AnalyticsTimeframeContext,
-  resolveChartBadgeTokens,
-} from './chartTheme';
+import { AnalyticsTimeframeContext } from './chartTheme';
+import { ChartActionButton, ChartMetricPill } from './ChartInteractivePrimitives';
 import { AnimatedChartText } from './AnimatedChartText';
 import { TimeframeDropdown } from './TimeframeDropdown';
 
@@ -116,7 +117,7 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
   return (
     <AnalyticsTimeframeContext.Provider value={activeTimeframe}>
       <Card
-        className={Platform.OS === 'web' ? 'rounded-2xl border border-border bg-card p-3.5 sm:p-4' : undefined}
+        className={Platform.OS === 'web' ? 'rounded-xl border border-border bg-card p-3.5 sm:p-4' : undefined}
         style={[styles.card, { borderColor: colors.hairline }, style]}
       >
         <View style={[styles.headerContainer, { borderBottomColor: colors.hairline }]}>
@@ -163,21 +164,10 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
               </Animated.View>
 
               {targetRoute ? (
-                <Pressable
-                  variant="ghost"
+                <ChartActionButton
                   onPress={handleOpen}
-                  accessibilityRole="button"
                   accessibilityLabel={`Open ${title}`}
-                  style={[
-                    styles.openBtn,
-                    {
-                      borderColor: colors.hairline,
-                      backgroundColor: colors.canvas,
-                    },
-                  ]}
-                >
-                  <ArrowUpRight size={15} color={colors.mute} />
-                </Pressable>
+                />
               ) : null}
             </View>
           </View>
@@ -186,52 +176,15 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
         {resolvedBadges && resolvedBadges.length > 0 ? (
           <View style={styles.badgesRow}>
             {resolvedBadges.map((badge, idx) => {
-              const tone = resolveChartBadgeTokens(badge.tone ?? 'neutral', colors);
               const badgeRoute = badge.href ? toHref(badge.href) : null;
-              const inner = (
-                <View
-                  style={[
-                    styles.badgePill,
-                    {
-                      backgroundColor: tone.bg,
-                      borderColor: tone.border,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.badgeDot,
-                      { backgroundColor: tone.fg },
-                    ]}
-                  />
-                  <Text variant="micro" weight="medium" style={{ color: colors.ink }}>
-                    {badge.label}
-                  </Text>
-                  <Text
-                    variant="micro"
-                    weight="bold"
-                    style={[styles.tabularText, { color: tone.fg }]}
-                  >
-                    {badge.value}
-                  </Text>
-                </View>
-              );
-
-              return badgeRoute ? (
-                <Pressable
+              return (
+                <ChartMetricPill
                   key={`${badge.label}-${idx}`}
-                  variant="ghost"
-                  hitSlopToMin48
-                  onPress={() => router.push(badgeRoute)}
-                  accessibilityRole="button"
-                  style={styles.badgePressable}
-                >
-                  {inner}
-                </Pressable>
-              ) : (
-                <View key={`${badge.label}-${idx}`} style={styles.badgeWrapper}>
-                  {inner}
-                </View>
+                  label={badge.label}
+                  value={badge.value}
+                  tone={badge.tone}
+                  onPress={badgeRoute ? () => router.push(badgeRoute) : undefined}
+                />
               );
             })}
           </View>
@@ -264,6 +217,7 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
                   size="sm"
                   onPress={onRetry}
                   label="Retry"
+                  style={styles.retryBtn}
                   leftIcon={<RotateCcw size={13} color={colors.ink} />}
                 />
               ) : null}
@@ -297,7 +251,7 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = React.memo(({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radiusNumeric.md,
+    borderRadius: INTERACTIVE_RADII.card,
     padding: spacingNumeric.md,
     ...Platform.select({
       web: { height: '100%' },
@@ -338,17 +292,6 @@ const styles = StyleSheet.create({
   kpiNumber: {
     fontVariant: ['tabular-nums'],
   },
-  openBtn: {
-    width: 44,
-    height: 44,
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -4,
-  },
   badgesRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -356,31 +299,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingTop: spacingNumeric.sm,
   },
-  badgeWrapper: {
-    alignSelf: 'flex-start',
-  },
-  badgePressable: {
-    alignSelf: 'flex-start',
-    borderRadius: radiusNumeric.sm,
-  },
-  badgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 28,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.sm,
-    borderWidth: 1,
-  },
-  badgeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    flexShrink: 0,
-  },
-  tabularText: {
-    fontVariant: ['tabular-nums'],
+  retryBtn: {
+    borderRadius: INTERACTIVE_RADII.pill,
   },
   chartBody: {
     paddingTop: spacingNumeric.sm,

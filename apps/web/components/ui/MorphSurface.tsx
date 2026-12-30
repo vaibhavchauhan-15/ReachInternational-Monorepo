@@ -186,9 +186,14 @@ export function restoreMorphSourceElement(
       el.style.transition = "none";
       el.style.opacity = "";
       if (typeof window !== "undefined") {
-        void el.offsetWidth;
+        window.requestAnimationFrame(() => {
+          if (el.getAttribute("data-morph-source-hidden") !== "true") {
+            el.style.transition = prevTransition;
+          }
+        });
+      } else {
+        el.style.transition = prevTransition;
       }
-      el.style.transition = prevTransition;
     }
   } else {
     activeHiddenElements.set(el, next);
@@ -285,8 +290,8 @@ function readElementSnapshot(
  */
 export function captureMorphOrigin(
   targetOrEvent:
-    | React.MouseEvent<HTMLElement>
-    | React.PointerEvent<HTMLElement>
+    | React.MouseEvent<Element>
+    | React.PointerEvent<Element>
     | HTMLElement
     | null
     | undefined,
@@ -404,6 +409,10 @@ export interface MorphOverlaySurfaceProps
   > {
   origin?: MorphOriginSource | null;
   targetBorderRadius?: number;
+  /** When true, skips the reverse container-transform exit so a spawned child overlay owns the transition cleanly. */
+  suppressExitMorph?: boolean;
+  /** Synchronous ref checked right as exit starts (survives AnimatePresence prop freezing). */
+  suppressExitMorphRef?: React.RefObject<boolean | null>;
   fallbackInitial?: React.ComponentPropsWithoutRef<typeof motion.div>["initial"];
   fallbackAnimate?: React.ComponentPropsWithoutRef<typeof motion.div>["animate"];
   fallbackExit?: React.ComponentPropsWithoutRef<typeof motion.div>["exit"];
@@ -433,6 +442,8 @@ export const MorphOverlaySurface = forwardRef<HTMLDivElement, MorphOverlaySurfac
       style,
       children,
       targetBorderRadius: _targetBorderRadius,
+      suppressExitMorph: _suppressExitMorph,
+      suppressExitMorphRef: _suppressExitMorphRef,
       ...rest
     } = props;
 
@@ -462,6 +473,8 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
     {
       origin,
       targetBorderRadius = morphMotion.overlay.targetBorderRadius,
+      suppressExitMorph = false,
+      suppressExitMorphRef,
       fallbackInitial: _fallbackInitial,
       fallbackAnimate: _fallbackAnimate,
       fallbackExit: _fallbackExit,
@@ -507,6 +520,9 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
     const restingRectRef = useRef<MorphOriginRect | null>(null);
     const activeOriginRectRef = useRef<MorphOriginRect | null>(null);
     const hiddenElRef = useRef<HTMLElement | null>(null);
+    const clonedFromElRef = useRef<HTMLElement | null>(null);
+    const clonedGhostLabelRef = useRef<string | undefined>(undefined);
+    const ghostActiveRef = useRef(true);
     const controlsRef = useRef<AnimationPlaybackControls[]>([]);
     const modeRef = useRef<"morph" | "fade">("morph");
     const isMorphVisualActiveRef = useRef(false);
@@ -557,6 +573,7 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
 
       if (mode === "morph") {
         const chrome = readOverlayChromeInsets(outer);
+        const originRect = activeOriginRectRef.current;
         outer.setAttribute("data-morph-overlay", "animating");
         outer.style.borderWidth = "0px";
         outer.style.padding = "0px";
@@ -574,7 +591,22 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         clip.style.willChange = "clip-path";
         content.style.boxSizing = "border-box";
         content.style.padding = `${chrome.bt + chrome.pt}px ${chrome.br + chrome.pr}px ${chrome.bb + chrome.pb}px ${chrome.bl + chrome.pl}px`;
-        if (ghost) ghost.style.display = "flex";
+        content.style.willChange = "transform, opacity";
+        if (ghost) {
+          ghost.style.left = "0px";
+          ghost.style.top = "0px";
+          if (originRect) {
+            ghost.style.width = `${originRect.width}px`;
+            ghost.style.height = `${originRect.height}px`;
+            ghost.style.borderRadius = `${originRect.borderRadius ?? 12}px`;
+            ghost.style.backgroundColor = isVisibleCssColor(originRect.backgroundColor)
+              ? originRect.backgroundColor
+              : "var(--color-canvas-elevated)";
+          }
+          ghost.style.willChange = "transform, opacity";
+          ghost.style.display = "flex";
+          ghostActiveRef.current = true;
+        }
         if (svg) {
           svg.style.borderWidth = "0px";
           svg.style.display = "block";
@@ -599,7 +631,12 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
-        if (ghost) ghost.style.display = "none";
+        content.style.willChange = "auto";
+        if (ghost) {
+          ghost.style.display = "none";
+          ghost.style.transform = "";
+          ghost.style.willChange = "auto";
+        }
         if (svg) {
           svg.style.borderWidth = "";
           svg.style.display = "none";
@@ -625,7 +662,12 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
-        if (ghost) ghost.style.display = "none";
+        content.style.willChange = "auto";
+        if (ghost) {
+          ghost.style.display = "none";
+          ghost.style.transform = "";
+          ghost.style.willChange = "auto";
+        }
         if (svg) {
           svg.style.borderWidth = "";
           svg.style.display = "none";
@@ -685,17 +727,21 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         content.style.transform = `scale(${frame.contentScale})`;
 
         if (ghost) {
-          ghost.style.opacity = String(frame.ghostOpacity);
-          // Anchor the trigger replica to its resting button coordinates so icon & label
-          // stay stationary inside the expanding/collapsing clip instead of sliding sideways.
-          ghost.style.left = `${frame.insetLeft + (originRect.x - frame.x)}px`;
-          ghost.style.top = `${frame.insetTop + (originRect.y - frame.y)}px`;
-          ghost.style.width = `${originRect.width}px`;
-          ghost.style.height = `${originRect.height}px`;
-          ghost.style.borderRadius = `${originRect.borderRadius ?? 12}px`;
-          ghost.style.backgroundColor = isVisibleCssColor(originRect.backgroundColor)
-            ? originRect.backgroundColor
-            : "var(--color-canvas-elevated)";
+          if (frame.ghostOpacity > 0) {
+            if (!ghostActiveRef.current) {
+              ghostActiveRef.current = true;
+              ghost.style.display = "flex";
+            }
+            const gx = Math.round((frame.insetLeft + (originRect.x - frame.x)) * 100) / 100;
+            const gy = Math.round((frame.insetTop + (originRect.y - frame.y)) * 100) / 100;
+            ghost.style.opacity = String(frame.ghostOpacity);
+            // Anchor the trigger replica via compositor transform only (0 per-frame layout mutations).
+            ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+          } else if (ghostActiveRef.current) {
+            ghostActiveRef.current = false;
+            ghost.style.opacity = "0";
+            ghost.style.display = "none";
+          }
         }
 
         const svgRect = svgRectRef.current;
@@ -720,7 +766,23 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
     useEffect(() => {
       if (!hasOrigin || typeof window === "undefined") return;
       const handleViewportChange = () => {
-        measureRestingRect();
+        const outer = outerRef.current;
+        if (isMorphVisualActiveRef.current && modeRef.current === "morph" && outer) {
+          // Clear pinned size transiently only during an actual viewport/keyboard resize
+          outer.style.width = "";
+          outer.style.height = "";
+          outer.style.borderWidth = "";
+          outer.style.padding = "";
+          measureRestingRect();
+          outer.style.borderWidth = "0px";
+          outer.style.padding = "0px";
+          if (restingRectRef.current) {
+            outer.style.width = `${restingRectRef.current.width}px`;
+            outer.style.height = `${restingRectRef.current.height}px`;
+          }
+        } else {
+          measureRestingRect();
+        }
         const { rect: liveOrig } = resolveMorphOriginRect(originRef.current, false);
         if (liveOrig) activeOriginRectRef.current = liveOrig;
         if (isMorphVisualActiveRef.current) {
@@ -729,7 +791,14 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
       };
 
       const outer = outerRef.current;
-      const ro = typeof ResizeObserver !== "undefined" && outer ? new ResizeObserver(handleViewportChange) : null;
+      const ro =
+        typeof ResizeObserver !== "undefined" && outer
+          ? new ResizeObserver(() => {
+              // Ignore ResizeObserver callbacks triggered by pinning outer dimensions during morph
+              if (isMorphVisualActiveRef.current) return;
+              measureRestingRect();
+            })
+          : null;
       if (ro && outer) ro.observe(outer);
 
       window.addEventListener("resize", handleViewportChange);
@@ -789,13 +858,20 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         } else {
           modeRef.current = "morph";
           activeOriginRectRef.current = originRect;
-          if (ghostLayerRef.current) {
+          if (
+            ghostLayerRef.current &&
+            (clonedFromElRef.current !== liveElement ||
+              clonedGhostLabelRef.current !== originRect.ghostLabel ||
+              ghostLayerRef.current.getAttribute("data-morph-cloned") !== "true")
+          ) {
             syncGhostFromElement(
               liveElement,
               ghostLayerRef.current,
               ghostLabelRef.current,
               originRect.ghostLabel
             );
+            clonedFromElRef.current = liveElement;
+            clonedGhostLabelRef.current = originRect.ghostLabel;
           }
           acquireHiddenTrigger(liveElement);
           setMorphVisualMode("morph");
@@ -842,11 +918,18 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
           }
         };
 
-        if (shouldReduceMotion || !freshOriginRect || !targetRect || !inViewport) {
+        const effectiveSuppressExit = Boolean(
+          suppressExitMorph || suppressExitMorphRef?.current
+        );
+        if (shouldReduceMotion || effectiveSuppressExit || !freshOriginRect || !targetRect || !inViewport) {
           modeRef.current = "fade";
           releaseHiddenTrigger();
           setMorphVisualMode("fade");
-          const fadeMs = shouldReduceMotion ? morphMotion.reduced.durationMs : morphMotion.offscreenFadeMs;
+          const fadeMs = effectiveSuppressExit
+            ? 80
+            : shouldReduceMotion
+              ? morphMotion.reduced.durationMs
+              : morphMotion.offscreenFadeMs;
           fallbackTimer = window.setTimeout(finishExit, fadeMs + 80);
           const fadeCtrl = animate(outer, { opacity: 0 }, {
             duration: fadeMs / 1000,
@@ -857,13 +940,20 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
         } else {
           modeRef.current = "morph";
           activeOriginRectRef.current = freshOriginRect;
-          if (ghostLayerRef.current) {
+          if (
+            ghostLayerRef.current &&
+            (clonedFromElRef.current !== liveElement ||
+              clonedGhostLabelRef.current !== freshOriginRect.ghostLabel ||
+              ghostLayerRef.current.getAttribute("data-morph-cloned") !== "true")
+          ) {
             syncGhostFromElement(
               liveElement,
               ghostLayerRef.current,
               ghostLabelRef.current,
               freshOriginRect.ghostLabel
             );
+            clonedFromElRef.current = liveElement;
+            clonedGhostLabelRef.current = freshOriginRect.ghostLabel;
           }
           acquireHiddenTrigger(liveElement);
           setMorphVisualMode("morph");
@@ -896,6 +986,7 @@ const MorphOverlayWithOrigin = forwardRef<HTMLDivElement, MorphOverlaySurfacePro
       progress,
       safeToRemove,
       stopActiveControls,
+      suppressExitMorph,
     ]);
 
     return (
@@ -954,8 +1045,22 @@ export interface MorphPopoverSurfaceProps
   origin?: MorphOriginSource | null;
   targetBorderRadius?: number;
   desiredWidth?: number;
-  preferredPlacement?: "bottom-right" | "bottom-left" | "top-right" | "top-left" | "auto";
+  maxHeight?: number;
+  preferredPlacement?:
+    | "bottom-right"
+    | "bottom-left"
+    | "bottom-center"
+    | "top-right"
+    | "top-left"
+    | "top-center"
+    | "auto";
+  align?: "left" | "right" | "center";
+  autoFlip?: boolean;
+  offsetPx?: number;
+  edgePadding?: number;
   ghostIcon?: ReactNode;
+  /** When true, skips the reverse container-transform exit so a spawned child modal owns the morph cleanly. */
+  suppressExitMorph?: boolean;
   children: ReactNode;
 }
 
@@ -971,8 +1076,14 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
       origin,
       targetBorderRadius = morphMotion.popover.targetBorderRadius,
       desiredWidth,
+      maxHeight,
       preferredPlacement = "bottom-right",
+      align,
+      autoFlip,
+      offsetPx = morphMotion.popover.offsetPx,
+      edgePadding = 8,
       ghostIcon,
+      suppressExitMorph = false,
       className,
       style,
       children,
@@ -986,6 +1097,7 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
     const outerRef = useRef<HTMLDivElement | null>(null);
     const clipLayerRef = useRef<HTMLDivElement | null>(null);
     const ghostLayerRef = useRef<HTMLDivElement | null>(null);
+    const ghostLabelRef = useRef<HTMLSpanElement | null>(null);
     const contentLayerRef = useRef<HTMLDivElement | null>(null);
     const svgRef = useRef<SVGSVGElement | null>(null);
     const svgRectRef = useRef<SVGRectElement | null>(null);
@@ -1006,6 +1118,9 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
     const restingRectRef = useRef<MorphOriginRect | null>(null);
     const originRectRef = useRef<MorphOriginRect | null>(null);
     const hiddenElRef = useRef<HTMLElement | null>(null);
+    const clonedFromElRef = useRef<HTMLElement | null>(null);
+    const clonedGhostLabelRef = useRef<string | undefined>(undefined);
+    const ghostActiveRef = useRef(true);
     const controlsRef = useRef<AnimationPlaybackControls[]>([]);
     const modeRef = useRef<"morph" | "fade">("morph");
     const isMorphVisualActiveRef = useRef(false);
@@ -1057,6 +1172,7 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
 
       if (mode === "morph") {
         const chrome = readOuterChromeInsets(outer);
+        const trigRect = originRectRef.current;
         outer.setAttribute("data-morph-popover", "animating");
         outer.style.borderWidth = "0px";
         outer.style.padding = "0px";
@@ -1073,7 +1189,22 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         clip.style.willChange = "clip-path";
         content.style.boxSizing = "border-box";
         content.style.padding = `${chrome.bt + chrome.pt}px ${chrome.br + chrome.pr}px ${chrome.bb + chrome.pb}px ${chrome.bl + chrome.pl}px`;
-        if (ghost) ghost.style.display = "flex";
+        content.style.willChange = "transform, opacity";
+        if (ghost) {
+          ghost.style.left = "0px";
+          ghost.style.top = "0px";
+          if (trigRect) {
+            ghost.style.width = `${trigRect.width}px`;
+            ghost.style.height = `${trigRect.height}px`;
+            ghost.style.borderRadius = `${trigRect.borderRadius ?? 12}px`;
+            ghost.style.backgroundColor = isVisibleCssColor(trigRect.backgroundColor)
+              ? trigRect.backgroundColor
+              : "var(--color-canvas-elevated)";
+          }
+          ghost.style.willChange = "transform, opacity";
+          ghost.style.display = "flex";
+          ghostActiveRef.current = true;
+        }
         if (svg) {
           svg.style.borderWidth = "0px";
           svg.style.display = "block";
@@ -1097,7 +1228,12 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
-        if (ghost) ghost.style.display = "none";
+        content.style.willChange = "auto";
+        if (ghost) {
+          ghost.style.display = "none";
+          ghost.style.transform = "";
+          ghost.style.willChange = "auto";
+        }
         if (svg) {
           svg.style.borderWidth = "";
           svg.style.display = "none";
@@ -1122,7 +1258,12 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         content.style.padding = "";
         content.style.opacity = "";
         content.style.transform = "none";
-        if (ghost) ghost.style.display = "none";
+        content.style.willChange = "auto";
+        if (ghost) {
+          ghost.style.display = "none";
+          ghost.style.transform = "";
+          ghost.style.willChange = "auto";
+        }
         if (svg) {
           svg.style.borderWidth = "";
           svg.style.display = "none";
@@ -1131,11 +1272,11 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
     }, [readOuterChromeInsets]);
 
     const resolveTrigger = useCallback((): { rect: MorphOriginRect | null; el: HTMLElement | null } => {
-      if (anchorRef?.current) {
-        const snap = readElementSnapshot(anchorRef.current);
+      const res = resolveMorphOriginRect(origin, isPresent);
+      if (anchorRef?.current && anchorRef.current.isConnected) {
+        const snap = readElementSnapshot(anchorRef.current, res.rect?.ghostLabel);
         if (snap) return { rect: snap, el: anchorRef.current };
       }
-      const res = resolveMorphOriginRect(origin, isPresent);
       return { rect: res.rect, el: res.liveElement };
     }, [anchorRef, origin, isPresent]);
 
@@ -1156,27 +1297,65 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
           content.style.padding = "";
         }
       }
-      const chrome = readOuterChromeInsets(outer);
-      const r = outer.getBoundingClientRect();
-      outer.style.transform = prevTransform;
-
       const vw = window.visualViewport?.width ?? window.innerWidth;
       const vh = window.visualViewport?.height ?? window.innerHeight;
+      const viewportMaxH = Math.max(120, vh - edgePadding * 2);
+      const boundedMaxH =
+        typeof maxHeight === "number" && Number.isFinite(maxHeight) && maxHeight > 0
+          ? Math.max(120, Math.min(maxHeight, viewportMaxH))
+          : viewportMaxH;
+      const boundedDesiredW =
+        typeof desiredWidth === "number" && Number.isFinite(desiredWidth) && desiredWidth > 0
+          ? Math.min(desiredWidth, vw - edgePadding * 2)
+          : undefined;
+      if (boundedDesiredW) {
+        outer.style.width = `${boundedDesiredW}px`;
+      }
+      outer.style.maxHeight = `${boundedMaxH}px`;
+
+      const chrome = readOuterChromeInsets(outer);
+      const r = outer.getBoundingClientRect();
       const { rect: triggerRect } = resolveTrigger();
+
+      // Measure any fixed containing-block offset (for portaled controls inside a Modal/Drawer)
+      let cbOffsetX = 0;
+      let cbOffsetY = 0;
+      if (triggerRect && outer.parentElement && outer.parentElement !== document.body) {
+        const prevLeft = outer.style.left;
+        const prevTop = outer.style.top;
+        const prevRight = outer.style.right;
+        outer.style.left = "0px";
+        outer.style.top = "0px";
+        outer.style.right = "auto";
+        const zeroRect = outer.getBoundingClientRect();
+        cbOffsetX = zeroRect.left;
+        cbOffsetY = zeroRect.top;
+        outer.style.left = prevLeft;
+        outer.style.top = prevTop;
+        outer.style.right = prevRight;
+      }
+      outer.style.transform = prevTransform;
 
       let resultRect: MorphOriginRect | null = restingRectRef.current;
 
       if (triggerRect && r.width > 0 && r.height > 0) {
-        const w = desiredWidth ? Math.min(desiredWidth, vw - 16) : Math.min(r.width, vw - 16);
-        const safeFrame = computeSafePopoverFrame(triggerRect, w, r.height, vw, vh, {
+        const w = boundedDesiredW ?? Math.min(r.width, vw - edgePadding * 2);
+        const h = Math.min(r.height, boundedMaxH);
+        const safeFrame = computeSafePopoverFrame(triggerRect, w, h, vw, vh, {
           preferredPlacement,
-          offsetPx: morphMotion.popover.offsetPx,
+          align,
+          autoFlip,
+          offsetPx,
+          edgePadding,
         });
-        outer.style.left = `${safeFrame.x}px`;
-        outer.style.top = `${safeFrame.y}px`;
+        outer.style.left = `${safeFrame.x - cbOffsetX}px`;
+        outer.style.top = `${safeFrame.y - cbOffsetY}px`;
         outer.style.width = `${safeFrame.width}px`;
-        outer.style.maxHeight = `${Math.max(120, vh - 16)}px`;
+        outer.style.maxHeight = `${boundedMaxH}px`;
         outer.style.right = "auto";
+        if (content) {
+          content.style.transformOrigin = `${Math.round(safeFrame.anchorX * 100)}% ${Math.round(safeFrame.anchorY * 100)}%`;
+        }
 
         anchorInfoRef.current = { ax: safeFrame.anchorX, ay: safeFrame.anchorY };
         const clampedRect: MorphOriginRect = {
@@ -1189,11 +1368,13 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         restingRectRef.current = clampedRect;
         resultRect = clampedRect;
       } else if (r.width > 0 && r.height > 0) {
+        const w = boundedDesiredW ?? Math.min(r.width, vw - edgePadding * 2);
+        const h = Math.min(r.height, boundedMaxH);
         const fallbackRect: MorphOriginRect = {
-          x: clampMorphValue(r.left, 8, Math.max(8, vw - r.width - 8)),
-          y: clampMorphValue(r.top, 8, Math.max(8, vh - r.height - 8)),
-          width: Math.min(r.width, vw - 16),
-          height: Math.min(r.height, vh - 16),
+          x: clampMorphValue(r.left, edgePadding, Math.max(edgePadding, vw - w - edgePadding)),
+          y: clampMorphValue(r.top, edgePadding, Math.max(edgePadding, vh - h - edgePadding)),
+          width: w,
+          height: h,
           borderRadius: targetBorderRadius,
         };
         restingRectRef.current = fallbackRect;
@@ -1213,7 +1394,18 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
       }
 
       return resultRect;
-    }, [desiredWidth, preferredPlacement, readOuterChromeInsets, resolveTrigger, targetBorderRadius]);
+    }, [
+      align,
+      autoFlip,
+      desiredWidth,
+      edgePadding,
+      maxHeight,
+      offsetPx,
+      preferredPlacement,
+      readOuterChromeInsets,
+      resolveTrigger,
+      targetBorderRadius,
+    ]);
 
     const applyFrameAtProgress = useCallback(
       (p: number) => {
@@ -1246,16 +1438,19 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         content.style.transform = `scale(${frame.contentScale})`;
 
         if (ghost) {
-          const ghostLeft = triggerRect.x - (targetRect.x + frame.translateX);
-          const ghostTop = triggerRect.y - (targetRect.y + frame.translateY);
-          ghost.style.opacity = String(frame.ghostOpacity);
-          ghost.style.left = `${Math.round(ghostLeft * 100) / 100}px`;
-          ghost.style.top = `${Math.round(ghostTop * 100) / 100}px`;
-          ghost.style.width = `${triggerRect.width}px`;
-          ghost.style.height = `${triggerRect.height}px`;
-          ghost.style.borderRadius = `${frame.borderRadius}px`;
-          if (triggerRect.backgroundColor) {
-            ghost.style.backgroundColor = triggerRect.backgroundColor;
+          if (frame.ghostOpacity > 0) {
+            if (!ghostActiveRef.current) {
+              ghostActiveRef.current = true;
+              ghost.style.display = "flex";
+            }
+            const gx = Math.round((frame.insetLeft + (triggerRect.x - frame.x)) * 100) / 100;
+            const gy = Math.round((frame.insetTop + (triggerRect.y - frame.y)) * 100) / 100;
+            ghost.style.opacity = String(frame.ghostOpacity);
+            ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+          } else if (ghostActiveRef.current) {
+            ghostActiveRef.current = false;
+            ghost.style.opacity = "0";
+            ghost.style.display = "none";
           }
         }
 
@@ -1341,6 +1536,22 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         } else {
           modeRef.current = "morph";
           originRectRef.current = triggerRect;
+          if (
+            !ghostIcon &&
+            ghostLayerRef.current &&
+            (clonedFromElRef.current !== triggerEl ||
+              clonedGhostLabelRef.current !== triggerRect.ghostLabel ||
+              ghostLayerRef.current.getAttribute("data-morph-cloned") !== "true")
+          ) {
+            syncGhostFromElement(
+              triggerEl,
+              ghostLayerRef.current,
+              ghostLabelRef.current,
+              triggerRect.ghostLabel
+            );
+            clonedFromElRef.current = triggerEl;
+            clonedGhostLabelRef.current = triggerRect.ghostLabel;
+          }
           acquireHiddenTrigger(triggerEl);
           setPopoverVisualMode("morph");
           outer.style.opacity = "1";
@@ -1386,11 +1597,15 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
           }
         };
 
-        if (shouldReduceMotion || !freshTriggerRect || !targetRect || !inViewport) {
+        if (shouldReduceMotion || suppressExitMorph || !freshTriggerRect || !targetRect || !inViewport) {
           modeRef.current = "fade";
           releaseHiddenTrigger();
           setPopoverVisualMode("fade");
-          const fadeMs = shouldReduceMotion ? morphMotion.reduced.durationMs : morphMotion.offscreenFadeMs;
+          const fadeMs = suppressExitMorph
+            ? 80
+            : shouldReduceMotion
+              ? morphMotion.reduced.durationMs
+              : morphMotion.offscreenFadeMs;
           fallbackTimer = window.setTimeout(finishExit, fadeMs + 80);
           const ctrl = animate(outer, { opacity: 0 }, {
             duration: fadeMs / 1000,
@@ -1401,6 +1616,22 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         } else {
           modeRef.current = "morph";
           originRectRef.current = freshTriggerRect;
+          if (
+            !ghostIcon &&
+            ghostLayerRef.current &&
+            (clonedFromElRef.current !== triggerEl ||
+              clonedGhostLabelRef.current !== freshTriggerRect.ghostLabel ||
+              ghostLayerRef.current.getAttribute("data-morph-cloned") !== "true")
+          ) {
+            syncGhostFromElement(
+              triggerEl,
+              ghostLayerRef.current,
+              ghostLabelRef.current,
+              freshTriggerRect.ghostLabel
+            );
+            clonedFromElRef.current = triggerEl;
+            clonedGhostLabelRef.current = freshTriggerRect.ghostLabel;
+          }
           acquireHiddenTrigger(triggerEl);
           setPopoverVisualMode("morph");
           applyFrameAtProgress(progress.get());
@@ -1432,6 +1663,8 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
       progress,
       safeToRemove,
       stopActiveControls,
+      suppressExitMorph,
+      ghostIcon,
     ]);
 
     return (
@@ -1442,17 +1675,23 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
         style={style}
         {...props}
       >
-        <div ref={clipLayerRef} className="relative w-full h-full rounded-[inherit]">
+        <div
+          ref={clipLayerRef}
+          className="relative flex flex-col flex-1 min-h-0 max-h-[inherit] w-full rounded-[inherit]"
+        >
           <div
             ref={ghostLayerRef}
             aria-hidden="true"
             style={{ display: "none" }}
             className="pointer-events-none absolute items-center justify-center bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] select-none z-20"
           >
-            {ghostIcon ?? null}
+            {ghostIcon ?? <span ref={ghostLabelRef} className="truncate max-w-full" />}
           </div>
 
-          <div ref={contentLayerRef} className="relative w-full origin-top-right">
+          <div
+            ref={contentLayerRef}
+            className="relative flex flex-col flex-1 min-h-0 max-h-[inherit] w-full origin-top-right"
+          >
             {children}
           </div>
         </div>

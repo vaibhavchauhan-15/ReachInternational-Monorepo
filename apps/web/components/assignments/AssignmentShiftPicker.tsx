@@ -3,7 +3,7 @@
 import React from "react";
 import { Clock, AlertCircle } from "lucide-react";
 import type { ClientShiftCode } from "@reachinternational/types";
-import { formatTo12Hour } from "@reachinternational/utils";
+import { formatShiftSlotName, formatTo12Hour } from "@reachinternational/utils";
 import { cn } from "@/lib/utils";
 
 export interface AssignmentShiftPickerProps {
@@ -64,15 +64,8 @@ export function AssignmentShiftPicker({
             ? `${displayStart} – ${displayEnd}`
             : "";
 
-          // Client's shift name: keep only client's shift name, with zero duplicate names
-          const shiftName =
-            shift.name && shift.name.trim()
-              ? shift.name.trim()
-              : shift.code?.trim()
-              ? shift.code.toLowerCase().startsWith("shift")
-                ? shift.code.trim()
-                : `Shift ${shift.code.trim()}`
-              : "Shift";
+          // Client's shift name: clean off parenthesized descriptors like (Morning)/(Evening)/(Night)
+          const shiftName = formatShiftSlotName(shift);
 
           return (
             <button

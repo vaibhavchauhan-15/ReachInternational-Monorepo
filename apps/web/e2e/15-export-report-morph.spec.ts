@@ -1,5 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { createAuthenticatedContext, hasDevAdminCredentials } from "./helpers/auth";
+import { attachErrorMonitors } from "./helpers/viewports";
+
+const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 interface RectBox {
   x: number;
@@ -10,6 +14,7 @@ interface RectBox {
 
 interface OverlayMorphSample {
   t: number;
+  dt: number;
   btn: RectBox & {
     opacity: string;
     bg: string;
@@ -20,6 +25,7 @@ interface OverlayMorphSample {
   btnIcon: RectBox;
   overlay: null | {
     state: string | null;
+    scrimBackdropFilter: string | null;
     clipBox: (RectBox & { radius: string | null }) | null;
     ghostRect: (RectBox & {
       bg: string;
@@ -62,13 +68,18 @@ async function installOverlaySampler(page: Page) {
       __overlaySamples: OverlayMorphSample[];
       __overlayRec: boolean;
       __overlayT0: number;
+      __overlayLastRaf: number;
       __overlayObs?: MutationObserver;
       __startOverlaySampler: () => void;
       __stopOverlaySampler: () => OverlayMorphSample[];
     };
 
-    function sampleNow() {
+    function sampleNow(isRaf = false) {
       if (!w.__overlayRec) return;
+      const now = performance.now();
+      const dt = isRaf ? +(now - w.__overlayLastRaf).toFixed(1) : 0;
+      if (isRaf) w.__overlayLastRaf = now;
+
       const btnEl = document.querySelector('button[aria-label="Export Report"]') as HTMLElement | null;
       if (!btnEl) return;
       const br = btnEl.getBoundingClientRect();
@@ -78,6 +89,8 @@ async function installOverlaySampler(page: Page) {
       const ov = document.querySelector("[data-morph-overlay]") as HTMLElement | null;
       let overlay: OverlayMorphSample["overlay"] = null;
       if (ov) {
+        const scrimEl = ov.parentElement?.previousElementSibling as HTMLElement | null;
+        const scrimBackdropFilter = scrimEl ? getComputedStyle(scrimEl).backdropFilter : null;
         const clip = ov.children[0] as HTMLElement;
         const cr = clip.getBoundingClientRect();
         const ccs = getComputedStyle(clip);
@@ -92,6 +105,7 @@ async function installOverlaySampler(page: Page) {
         const rr = scs?.display !== "none" && srect ? srect.getBoundingClientRect() : null;
         overlay = {
           state: ov.getAttribute("data-morph-overlay"),
+          scrimBackdropFilter,
           clipBox: parseClipBox(ccs.clipPath, cr),
           ghostRect: gr
             ? {
@@ -125,7 +139,8 @@ async function installOverlaySampler(page: Page) {
         };
       }
       w.__overlaySamples.push({
-        t: +(performance.now() - w.__overlayT0).toFixed(1),
+        t: +(now - w.__overlayT0).toFixed(1),
+        dt,
         btn: {
           x: +br.left.toFixed(2),
           y: +br.top.toFixed(2),
@@ -149,18 +164,20 @@ async function installOverlaySampler(page: Page) {
 
     function tick() {
       if (!w.__overlayRec) return;
-      sampleNow();
+      sampleNow(true);
       requestAnimationFrame(tick);
     }
 
     w.__startOverlaySampler = () => {
+      const now = performance.now();
       w.__overlaySamples = [];
       w.__overlayRec = true;
-      w.__overlayT0 = performance.now();
+      w.__overlayT0 = now;
+      w.__overlayLastRaf = now;
       w.__overlayObs?.disconnect();
       w.__overlayObs = new MutationObserver(() => {
         if (w.__overlayRec && document.querySelector("[data-morph-overlay]")) {
-          sampleNow();
+          sampleNow(false);
         }
       });
       w.__overlayObs.observe(document.body, {
@@ -188,7 +205,7 @@ function expectWithin1Px(actual: RectBox, expected: RectBox) {
 }
 
 test.describe("OperationsHeader Export Report container-transform morph", () => {
-  test("first open, travel ghost anchor, and last close frame match resting button within 1px at 1536x791", async ({
+  test("first open, travel ghost anchor, zero scrim blur, mid-flight interrupt, and last close frame match resting button within 1px at 1536x791", async ({
     browser,
   }) => {
     test.skip(!hasDevAdminCredentials(), "Dev admin credentials required");
@@ -197,17 +214,19 @@ test.describe("OperationsHeader Export Report container-transform morph", () => 
       viewport: { width: 1536, height: 791 },
     });
     const page = await context.newPage();
+    const monitors = attachErrorMonitors(page);
 
     try {
       await page.goto("/operations", { waitUntil: "networkidle" });
+      await page.evaluate(() => localStorage.setItem("reachinternational_cookie_consent", "rejected"));
       const btn = page.locator('button[aria-label="Export Report"]:visible');
       await btn.waitFor({ state: "visible", timeout: 15000 });
 
       // Warm dynamic modal chunk once so open/close timing reflects interactive use
       await btn.click();
-      await page.waitForTimeout(500);
+      await page.waitForSelector('[data-morph-overlay="settled"]', { timeout: 10000 });
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(500);
+      await page.waitForFunction(() => !document.querySelector("[data-morph-overlay]"));
       // Move pointer off button so `rest` captures true unhovered background
       await page.mouse.move(20, 20);
       await page.waitForTimeout(160);
@@ -254,6 +273,7 @@ test.describe("OperationsHeader Export Report container-transform morph", () => 
       const firstOpen = openSamples.find((s) => s.overlay !== null);
       expect(firstOpen).toBeTruthy();
       expect(firstOpen!.btn.opacity).toBe("0");
+      expect(firstOpen!.overlay!.scrimBackdropFilter).toBe("none");
       expectWithin1Px(firstOpen!.overlay!.clipBox!, rest.btn);
       expectWithin1Px(firstOpen!.overlay!.ghostRect!, rest.btn);
       expect(firstOpen!.overlay!.ghostRect!.cloned).toBe("true");
@@ -268,13 +288,24 @@ test.describe("OperationsHeader Export Report container-transform morph", () => 
         h: rest.btn.h - 1,
       });
 
-      // Verify ghost stays anchored at resting button coordinates throughout travel
-      for (const s of openSamples.filter((x) => x.overlay?.state === "animating" && x.overlay.ghostRect)) {
-        expectWithin1Px(s.overlay!.ghostRect!, rest.btn);
-        if (s.overlay!.ghostIcon) {
-          expectWithin1Px(s.overlay!.ghostIcon, rest.icon);
+      // Verify ghost stays anchored at resting button coordinates throughout travel & scrim never blurs
+      for (const s of openSamples.filter((x) => x.overlay?.state === "animating")) {
+        expect(s.overlay!.scrimBackdropFilter).toBe("none");
+        if (s.overlay!.ghostRect) {
+          expectWithin1Px(s.overlay!.ghostRect, rest.btn);
+          if (s.overlay!.ghostIcon) {
+            expectWithin1Px(s.overlay!.ghostIcon, rest.icon);
+          }
         }
       }
+
+      // Axe WCAG 2.2 AA check with modal open and preview settled
+      await page.waitForSelector("#printable-today-shifts-document-preview", { timeout: 5000 });
+      const axeResults = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+      const severe = axeResults.violations.filter(
+        (v) => v.impact === "critical" || v.impact === "serious"
+      );
+      expect(severe).toEqual([]);
 
       // Measure close sequence
       await page.mouse.move(20, 20);
@@ -305,6 +336,14 @@ test.describe("OperationsHeader Export Report container-transform morph", () => 
       expect(lastClose.overlay!.ghostIcon).not.toBeNull();
       expectWithin1Px(lastClose.overlay!.ghostIcon!, rest.icon);
 
+      // Mid-flight interrupt test: open -> interrupt at 90ms with Escape -> verify clean restore
+      await btn.click();
+      await page.waitForTimeout(90);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("[data-morph-overlay]"), {
+        timeout: 5000,
+      });
+
       // Resting button must be restored cleanly after unmount
       const finalRest = await btn.evaluate((el) => ({
         opacity: getComputedStyle(el).opacity,
@@ -312,6 +351,121 @@ test.describe("OperationsHeader Export Report container-transform morph", () => 
         overlayExists: Boolean(document.querySelector("[data-morph-overlay]")),
       }));
       expect(finalRest).toEqual({ opacity: "1", hidden: null, overlayExists: false });
+      monitors.assertClean("desktop 1536x791 Export Report morph");
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const vp of [
+    { name: "Tablet 768x1024 Light", width: 768, height: 1024, theme: "light" as const, isMobile: false },
+    { name: "Tablet 768x1024 Dark", width: 768, height: 1024, theme: "dark" as const, isMobile: false },
+    { name: "Mobile 375x812 Light", width: 375, height: 812, theme: "light" as const, isMobile: true },
+    { name: "Mobile 375x812 Dark", width: 375, height: 812, theme: "dark" as const, isMobile: true },
+    { name: "Mobile 320x568 Light", width: 320, height: 568, theme: "light" as const, isMobile: true },
+  ]) {
+    test(`responsive morph, touch target & zero overflow on ${vp.name}`, async ({ browser }) => {
+      test.skip(!hasDevAdminCredentials(), "Dev admin credentials required");
+
+      const context = await createAuthenticatedContext(browser, "admin", {
+        viewport: { width: vp.width, height: vp.height },
+        theme: vp.theme,
+      });
+      const page = await context.newPage();
+      const monitors = attachErrorMonitors(page);
+
+      try {
+        await page.goto("/operations", { waitUntil: "networkidle" });
+        await page.evaluate(() => localStorage.setItem("reachinternational_cookie_consent", "rejected"));
+        await page.reload({ waitUntil: "networkidle" });
+
+        if (!vp.isMobile) {
+          const btn = page.locator('button[aria-label="Export Report"]:visible');
+          await btn.waitFor({ state: "visible", timeout: 15000 });
+          const box = await btn.boundingBox();
+          expect(box).toBeTruthy();
+          // Tablet header must stay within viewport without horizontal overflow
+          expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width);
+          await btn.click();
+        } else {
+          const moreBtn = page.locator('[data-mobile-chrome-header="true"] button[aria-label="More options"]');
+          await moreBtn.waitFor({ state: "visible", timeout: 15000 });
+          await moreBtn.click();
+          const printMenuItem = page.locator('[data-mobile-more-menu="true"] button:has-text("Print / PDF Report")');
+          await printMenuItem.waitFor({ state: "visible", timeout: 5000 });
+          await printMenuItem.click();
+        }
+
+        await page.waitForSelector('[data-morph-overlay="settled"]', { timeout: 10000 });
+        await page.waitForSelector("#printable-today-shifts-document-preview", { timeout: 5000 });
+
+        const metrics = await page.evaluate(() => {
+          const ov = document.querySelector("[data-morph-overlay]") as HTMLElement;
+          const r = ov.getBoundingClientRect();
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            dialogWidth: r.width,
+            dialogHeight: r.height,
+            dialogRight: r.right,
+          };
+        });
+        expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth + 1);
+        expect(metrics.dialogRight).toBeLessThanOrEqual(vp.width + 1);
+
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !document.querySelector("[data-morph-overlay]"), {
+          timeout: 5000,
+        });
+
+        if (vp.isMobile) {
+          const moreSpanOpacity = await page.evaluate(() => {
+            const span = document.querySelector(
+              '[data-mobile-chrome-header="true"] button[aria-label="More options"] span'
+            );
+            return span ? getComputedStyle(span).opacity : null;
+          });
+          expect(moreSpanOpacity).toBe("1");
+        }
+
+        monitors.assertClean(`responsive Export Report morph ${vp.name}`);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test("/running-logs Export Report triggers container-transform morph on desktop and mobile", async ({
+    browser,
+  }) => {
+    test.skip(!hasDevAdminCredentials(), "Dev admin credentials required");
+
+    const context = await createAuthenticatedContext(browser, "admin", {
+      viewport: { width: 1536, height: 791 },
+    });
+    const page = await context.newPage();
+    const monitors = attachErrorMonitors(page);
+
+    try {
+      await page.goto("/running-logs", { waitUntil: "networkidle" });
+      await page.evaluate(() => localStorage.setItem("reachinternational_cookie_consent", "rejected"));
+
+      const btn = page.locator('button[aria-label="Export Report"]:visible');
+      await btn.waitFor({ state: "visible", timeout: 15000 });
+      await btn.click();
+
+      const overlay = page.locator("[data-morph-overlay]");
+      await overlay.waitFor({ state: "visible", timeout: 10000 });
+      await page.waitForSelector('[data-morph-overlay="settled"]', { timeout: 10000 });
+
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("[data-morph-overlay]"), {
+        timeout: 5000,
+      });
+
+      const opacity = await btn.evaluate((el) => getComputedStyle(el).opacity);
+      expect(opacity).toBe("1");
+      monitors.assertClean("/running-logs desktop Export Report morph");
     } finally {
       await context.close();
     }

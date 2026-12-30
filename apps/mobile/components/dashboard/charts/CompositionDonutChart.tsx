@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, type GestureResponderEvent } from 'react-native';
+import { Platform, View, StyleSheet, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -11,8 +11,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Text } from '../../ui/Text';
 import { Pressable } from '../../ui/touch/Pressable';
-import { useThemeColors } from '../../ui/ThemeProvider';
-import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
+import { useIsDark, useThemeColors } from '../../ui/ThemeProvider';
+import {
+  INTERACTIVE_MOTION,
+  INTERACTIVE_RADII,
+  spacingNumeric,
+  radiusNumeric,
+} from '@reachinternational/design-tokens';
 import type { DashboardSeriesItem, DashboardTimeframe } from '@reachinternational/types';
 import { allocatePercentagesTo100, formatChartNumber } from '@reachinternational/utils';
 import {
@@ -93,10 +98,21 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React
   size = 136,
 }) => {
   const colors = useThemeColors();
-  const { isMobile } = useDashboardBreakpoints();
+  const isDark = useIsDark();
+  const { isMobile, isDesktop } = useDashboardBreakpoints();
   const timeframe = useAnalyticsTimeframe();
   const sweepProgress = useSharedValue(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  const handleContainerLayout = (e: LayoutChangeEvent) => {
+    const nextWidth = Math.round(e.nativeEvent.layout.width);
+    if (nextWidth > 0 && Math.abs(nextWidth - containerWidth) > 2) {
+      setContainerWidth(nextWidth);
+    }
+  };
+
+  const useRowLayout = containerWidth > 0 ? containerWidth >= 380 : isDesktop;
 
   const activeItems = byTimeframe?.[timeframe] ?? items;
   const total = activeItems.reduce((sum, item) => sum + item.value, 0);
@@ -182,7 +198,10 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React
 
   return (
     <ChartTransition transitionKey={timeframe}>
-      <View style={[styles.container, !isMobile && styles.containerRow]}>
+      <View
+        onLayout={handleContainerLayout}
+        style={[styles.container, useRowLayout && styles.containerRow]}
+      >
         <Pressable
           variant="ghost"
           activeOpacity={1}
@@ -282,21 +301,29 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React
           </View>
         </Pressable>
 
-        <View style={styles.legendList}>
+        <View
+          accessibilityRole="none"
+          accessibilityLabel={centerLabel}
+          style={[
+            styles.legendList,
+            useRowLayout && styles.legendListRow,
+          ]}
+        >
           {activeItems.map((item, idx) => {
             const pct = percentages[idx] ?? 0;
             const isSelected = selectedIdx === idx;
+            const isDimmed = selectedIdx !== null && !isSelected;
+            const toneColor = resolveChartToneColor(item.tone, colors);
             return (
               <Pressable
                 key={item.key}
-                variant="ghost"
+                variant="selectorOption"
+                haptic="select"
+                hitSlopToMin48={false}
+                pressScale={INTERACTIVE_MOTION.pressScaleRow}
+                activeOpacity={INTERACTIVE_MOTION.pressOpacity}
                 onPress={() => {
                   setSelectedIdx((prev) => (prev === idx ? null : idx));
-                  try {
-                    haptics.tap();
-                  } catch {
-                    // ignore
-                  }
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
@@ -304,22 +331,37 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React
                 style={[
                   styles.legendRow,
                   isMobile && styles.legendRowMobile,
-                  isSelected && {
-                    backgroundColor: colors.hairlineSoft,
-                    borderColor: withAlpha(resolveChartToneColor(item.tone, colors), 0.55),
+                  {
+                    backgroundColor: isSelected
+                      ? withAlpha(toneColor, isDark ? 0.16 : 0.11)
+                      : colors.canvas,
+                    borderColor: isSelected
+                      ? withAlpha(toneColor, 0.58)
+                      : withAlpha(colors.ink, isDark ? 0.14 : 0.12),
+                    opacity: isDimmed ? 0.6 : 1,
+                    shadowColor: colors.ink,
                   },
                 ]}
               >
                 <View style={styles.legendLeft}>
                   <View
                     style={[
-                      styles.legendDot,
-                      { backgroundColor: resolveChartToneColor(item.tone, colors) },
+                      styles.legendDotWrap,
+                      isSelected && {
+                        backgroundColor: withAlpha(toneColor, 0.24),
+                      },
                     ]}
-                  />
+                  >
+                    <View
+                      style={[
+                        styles.legendDot,
+                        { backgroundColor: toneColor },
+                      ]}
+                    />
+                  </View>
                   <Text
                     variant="caption"
-                    weight={isSelected ? 'semibold' : 'normal'}
+                    weight={isSelected ? 'semibold' : 'medium'}
                     style={[styles.legendName, { color: isSelected ? colors.ink : colors.body }]}
                     numberOfLines={1}
                   >
@@ -334,7 +376,10 @@ export const CompositionDonutChart: React.FC<CompositionDonutChartProps> = React
                   >
                     {formatChartNumber(item.value, 0)}
                   </Text>
-                  <Text variant="micro" style={[styles.pctText, { color: colors.mute }]}>
+                  <Text
+                    variant="micro"
+                    style={[styles.pctText, { color: isSelected ? colors.body : colors.mute }]}
+                  >
                     {pct}%
                   </Text>
                 </View>
@@ -381,8 +426,11 @@ const styles = StyleSheet.create({
   },
   legendList: {
     width: '100%',
+    minWidth: 0,
+    gap: 6,
+  },
+  legendListRow: {
     flex: 1,
-    gap: 4,
   },
   legendRow: {
     flexDirection: 'row',
@@ -390,11 +438,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacingNumeric.xs,
     minHeight: 44,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: INTERACTIVE_RADII.pill,
     borderWidth: 1,
-    borderColor: 'transparent',
+    ...Platform.select({
+      web: {
+        boxShadow: '0px 1px 2px rgba(0, 0, 0, 0.04)',
+      },
+      default: {
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 2,
+        elevation: 1,
+      },
+    }),
   },
   legendRowMobile: {
     minHeight: 44,
@@ -405,6 +463,15 @@ const styles = StyleSheet.create({
     gap: 8,
     flex: 1,
     minWidth: 0,
+  },
+  legendDotWrap: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    marginHorizontal: -3,
   },
   legendDot: {
     width: 10,

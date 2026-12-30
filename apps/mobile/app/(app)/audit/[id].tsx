@@ -2,7 +2,8 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { spacingNumeric } from '@reachinternational/design-tokens';
-import { formatDateTime } from '@reachinternational/utils';
+import { getAuditActionLabel } from '@reachinternational/utils';
+import { deriveAuditCategory, AUDIT_CATEGORY_LABELS } from '@reachinternational/types';
 import { useAuth } from '../../../lib/auth/useAuth';
 import {
   useTheme,
@@ -10,7 +11,6 @@ import {
   ScrollArea,
   Card,
   Badge,
-  Text,
   EmptyState,
   ErrorState,
   PermissionDeniedView,
@@ -22,38 +22,10 @@ import {
   useCollapsibleScrollChrome,
 } from '../../../components/navigation';
 import { ShieldCheck } from '../../../components/ui/icon';
+import { AuditDetailContent } from '../../../components/audit/AuditDetailContent';
 import { useAuditDetail } from '../../../lib/hooks/useAuditData';
 
 const ALLOWED_AUDIT_ROLES = ['super_admin', 'admin', 'manager', 'supervisor', 'hr'];
-
-function JsonBlock({
-  title,
-  value,
-  textColor,
-  muteColor,
-  borderColor,
-}: {
-  title: string;
-  value: Record<string, unknown> | null | undefined;
-  textColor: string;
-  muteColor: string;
-  borderColor: string;
-}) {
-  if (!value || Object.keys(value).length === 0) return null;
-
-  return (
-    <Card style={styles.sectionCard}>
-      <Text variant="label" weight="semibold" style={{ color: textColor, marginBottom: spacingNumeric.xs }}>
-        {title}
-      </Text>
-      <View style={[styles.jsonContainer, { borderColor }]}>
-        <Text variant="mono" style={{ color: muteColor }}>
-          {JSON.stringify(value, null, 2)}
-        </Text>
-      </View>
-    </Card>
-  );
-}
 
 export default function AuditDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -82,12 +54,13 @@ export default function AuditDetailScreen() {
     );
   }
 
+  const headerTitle = log ? getAuditActionLabel(log.action, log.entity_type) : 'Audit Event';
+
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <CollapsibleTopChrome chrome={chrome}>
         <MobileHeader
-          title="Audit Event"
-          subtitle={log?.action || undefined}
+          title={headerTitle}
           showBack={true}
           backRoute="/audit"
         />
@@ -95,7 +68,7 @@ export default function AuditDetailScreen() {
 
       {isLoading && !log ? (
         <View style={[styles.content, { paddingTop: chrome.topInset + spacingNumeric.md }]}>
-          <Skeleton height={140} />
+          <Skeleton height={120} />
           <Skeleton height={180} />
         </View>
       ) : error ? (
@@ -125,7 +98,7 @@ export default function AuditDetailScreen() {
             />
           }
         >
-          <Card style={styles.sectionCard}>
+          <Card style={styles.headerBadgesCard}>
             <View style={styles.badgeHeaderRow}>
               <Badge
                 variant={
@@ -138,91 +111,21 @@ export default function AuditDetailScreen() {
                 label={(log.severity || 'info').toUpperCase()}
                 dot
               />
-              {log.category ? <Badge variant="neutral" label={log.category} shape="rounded" /> : null}
-            </View>
-
-            <Text
-              variant="title"
-              weight="bold"
-              style={{ color: theme.colors.ink, marginTop: spacingNumeric.sm }}
-            >
-              {log.action}
-            </Text>
-
-            <Text variant="caption" style={{ color: theme.colors.mute, marginTop: 4 }}>
-              Recorded {formatDateTime(log.created_at)}
-            </Text>
-
-            <View style={[styles.metaGrid, { borderTopColor: theme.colors.hairline }]}>
-              <View style={styles.metaRow}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  Actor
-                </Text>
-                <Text variant="body" weight="medium" style={{ color: theme.colors.ink }}>
-                  {log.actor_name || 'System'}
-                  {log.actor_role ? ` (${log.actor_role})` : ''}
-                </Text>
-              </View>
-
-              <View style={styles.metaRow}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  Entity Type
-                </Text>
-                <Text variant="mono" style={{ color: theme.colors.ink }}>
-                  {log.entity_type || '—'}
-                </Text>
-              </View>
-
-              <View style={styles.metaRow}>
-                <Text variant="caption" style={{ color: theme.colors.mute }}>
-                  Entity Name / ID
-                </Text>
-                <Text variant="mono" style={{ color: theme.colors.ink }}>
-                  {log.entity_name || log.entity_id || '—'}
-                </Text>
-              </View>
-
-              {log.ip_address ? (
-                <View style={styles.metaRow}>
-                  <Text variant="caption" style={{ color: theme.colors.mute }}>
-                    IP Address
-                  </Text>
-                  <Text variant="mono" style={{ color: theme.colors.ink }}>
-                    {log.ip_address}
-                  </Text>
-                </View>
-              ) : null}
+              <Badge
+                variant="neutral"
+                label={
+                  AUDIT_CATEGORY_LABELS[
+                    (log.category || deriveAuditCategory(log.action)) as keyof typeof AUDIT_CATEGORY_LABELS
+                  ] ||
+                  log.category ||
+                  deriveAuditCategory(log.action)
+                }
+                shape="rounded"
+              />
             </View>
           </Card>
 
-          <JsonBlock
-            title="Before State"
-            value={log.before_state}
-            textColor={theme.colors.ink}
-            muteColor={theme.colors.mute}
-            borderColor={theme.colors.hairline}
-          />
-          <JsonBlock
-            title="After State"
-            value={log.after_state}
-            textColor={theme.colors.ink}
-            muteColor={theme.colors.mute}
-            borderColor={theme.colors.hairline}
-          />
-          <JsonBlock
-            title="Details"
-            value={log.details}
-            textColor={theme.colors.ink}
-            muteColor={theme.colors.mute}
-            borderColor={theme.colors.hairline}
-          />
-          <JsonBlock
-            title="Metadata"
-            value={log.metadata}
-            textColor={theme.colors.ink}
-            muteColor={theme.colors.mute}
-            borderColor={theme.colors.hairline}
-          />
+          <AuditDetailContent log={log} />
         </ScrollArea>
       )}
     </View>
@@ -237,11 +140,11 @@ const styles = StyleSheet.create({
     padding: spacingNumeric.md,
     paddingBottom: 120,
     gap: spacingNumeric.md,
-    maxWidth: 820,
+    maxWidth: 760,
     width: '100%',
     alignSelf: 'center',
   },
-  sectionCard: {
+  headerBadgesCard: {
     padding: spacingNumeric.md,
   },
   badgeHeaderRow: {
@@ -249,19 +152,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacingNumeric.xs,
     flexWrap: 'wrap',
-  },
-  metaGrid: {
-    marginTop: spacingNumeric.md,
-    paddingTop: spacingNumeric.md,
-    borderTopWidth: 1,
-    gap: spacingNumeric.sm,
-  },
-  metaRow: {
-    gap: 2,
-  },
-  jsonContainer: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: spacingNumeric.sm,
   },
 });

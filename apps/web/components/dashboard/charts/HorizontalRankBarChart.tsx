@@ -8,7 +8,10 @@ import {
   formatChartHours,
   formatChartNumber,
 } from "@reachinternational/utils";
+import { RANK_BAR_METRICS } from "@reachinternational/design-tokens";
+import { haptics } from "@/lib/haptics";
 import { ScrollArea } from "@/components/ui/scroll";
+import { CHART_MULTI_LINE_ROW_BASE_CLASS } from "./ChartInteractivePrimitives";
 import {
   AnimatedChartNumber,
   CHART_AXIS_COLOR,
@@ -59,7 +62,7 @@ function AnimatedRankBar({
   return (
     <motion.div
       data-testid="rank-bar-fill"
-      className="h-full rounded-[3px]"
+      className="h-full rounded-full"
       style={{
         width,
         backgroundColor: color,
@@ -131,11 +134,14 @@ const RankBarRow = React.memo(function RankBarRow({
       }}
       onFocus={(e) => onFocusRow(idx, e.currentTarget)}
       onBlur={onBlurRow}
-      onClick={(e) => onTapRow(idx, e.currentTarget)}
-      className={`w-full min-h-[44px] md:min-h-0 flex flex-col justify-center text-left rounded-[var(--radius-sm)] px-1.5 py-1 md:py-0.5 border transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+      onClick={(e) => {
+        haptics.select();
+        onTapRow(idx, e.currentTarget);
+      }}
+      className={`${CHART_MULTI_LINE_ROW_BASE_CLASS} min-h-[44px] md:min-h-0 px-2 py-1.5 md:py-1 ${
         isSelected
           ? "bg-[var(--color-hairline-soft)] border-[var(--color-ink)]/25"
-          : "border-transparent hover:bg-[var(--color-hairline-soft)]/60"
+          : "border-transparent"
       } ${isDimmed ? "opacity-55" : "opacity-100"}`}
     >
       {/* Full name (never truncated) + value at bar end */}
@@ -176,8 +182,11 @@ const RankBarRow = React.memo(function RankBarRow({
         </span>
       </div>
 
-      {/* Proportional bar track with subtle vertical gridlines & 0 -> target width animation */}
-      <div className="relative h-2.5 w-full rounded-[3px] bg-[var(--color-hairline-soft)] overflow-hidden">
+      {/* Proportional full-rounded capsule bar track with subtle vertical gridlines & 0 -> target width animation */}
+      <div
+        className="relative w-full rounded-full bg-[var(--color-hairline-soft)] overflow-hidden"
+        style={{ height: RANK_BAR_METRICS.heightPx }}
+      >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-1/2 w-px border-l border-dashed border-[var(--color-hairline)]"
@@ -194,7 +203,7 @@ const RankBarRow = React.memo(function RankBarRow({
           ) : (
             <div
               data-testid="rank-bar-fill"
-              className="h-full rounded-[3px]"
+              className="h-full rounded-full"
               style={{
                 width: `${pctOfMax}%`,
                 backgroundColor: barColor,

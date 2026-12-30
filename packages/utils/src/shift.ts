@@ -162,6 +162,49 @@ export function getShiftDisplayTitle(sc: {
 }
 
 /**
+ * Formats a shift slot name cleanly for selector cards and badges by removing
+ * parenthesized qualifiers such as `(Morning)`, `(Evening)`, `(Night)`.
+ * Falls back to `getShiftDisplayTitle(sc)` when empty.
+ */
+export function formatShiftSlotName(sc: {
+  code?: string | null;
+  name?: string | null;
+}): string {
+  const rawName = (sc.name || "").trim();
+  if (rawName) {
+    const cleaned = rawName.replace(/\s*\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    if (cleaned) return cleaned;
+  }
+  return getShiftDisplayTitle(sc);
+}
+
+/**
+ * Produces a concise, responsive Shift Override notice shared verbatim
+ * across Web and Native Mobile shift entry/edit modals.
+ */
+export function formatShiftOverrideWarning(params: {
+  selectedShiftCode?: string | null;
+  assignedShiftCodes?: string[] | null;
+  logDate?: string | null;
+}): string {
+  const cleanSelected = (params.selectedShiftCode || "")
+    .replace(/^shift\s+/i, "")
+    .trim();
+  const shiftLabel = cleanSelected ? `Shift ${cleanSelected}` : "this shift";
+  const cleanedAssigned = (params.assignedShiftCodes || [])
+    .map((c) => c.replace(/^shift\s+/i, "").trim())
+    .filter(Boolean);
+
+  if (cleanedAssigned.length > 0) {
+    return `${shiftLabel} not assigned (assigned: ${cleanedAssigned.join(", ")}).`;
+  }
+  if (params.logDate) {
+    return `Unassigned slot (${params.logDate}) · logging ${shiftLabel}.`;
+  }
+  return `Logging unassigned ${shiftLabel}.`;
+}
+
+/**
  * Extracts a concise human-readable shift name / subtitle from the client-defined shift.
  * E.g.
  * - "Shift A (Morning)" -> "Morning"
@@ -963,12 +1006,13 @@ export function parseOperationalErrorMessage(
   if (
     lower.includes('forbidden_admin_only') ||
     lower.includes('only admin or super admin users are permitted to edit') ||
+    lower.includes('only super admin, admin, or manager') ||
     lower.includes('only administrators can edit') ||
     lower.includes('only administrators are permitted to edit')
   ) {
     return {
-      title: 'Admin Access Required',
-      message: 'Only admins can edit submitted shift logs.',
+      title: 'Management Access Required',
+      message: 'Only Super Admin, Admin, or Manager can edit submitted shift logs.',
       code: 'FORBIDDEN_ADMIN_ONLY',
     };
   }
@@ -2028,6 +2072,19 @@ export function checkCandidateMachineShiftOverlap(input: {
   for (const log of operatorLogs) {
     if (!log || (excludeLogId && log.id === excludeLogId) || log.is_standby) continue;
     if (log.machine_id === targetMachineId) continue;
+
+    if (!isVariableShift && normShift && log.ot_basis !== 'daily') {
+      const logDateOnly = (log.log_date || '').split('T')[0];
+      const logShiftNorm = (log.shift_code || '').replace(/^shift\s*/i, '').trim().toUpperCase();
+      if (logDateOnly === candTiming.resolvedStartDate && logShiftNorm === normShift) {
+        return {
+          hasOverlap: true,
+          reason: 'operator_overlap',
+          conflictingLog: log,
+          errorMessage: `Operator already logged Shift ${normShift} on ${log.machine_code || 'another machine'}.`,
+        };
+      }
+    }
 
     const range = getOverlapLogIntervalMs(log);
     if (range && candStartMs < range.endMs && range.startMs < candEndMs) {

@@ -82,14 +82,14 @@ assert(
 
 assert(
   entryCardContent.includes('isMeterRegressed') &&
-  entryCardContent.includes('<FormError message={`End meter must be ≥ ${startNum.toFixed(1)}.`} />'),
-  'MobileOperatorEntryCard displays inline FormError when end meter is less than start meter'
+  entryCardContent.includes('End meter must be ≥'),
+  'MobileOperatorEntryCard displays full-width responsive alert when end meter is less than start meter'
 );
 
 assert(
   entryCardContent.includes('isOver24Hours') &&
-  entryCardContent.includes('<FormError message="Running hours cannot exceed 24 hours per shift." />'),
-  'MobileOperatorEntryCard displays inline FormError when running hours exceed 24 hours'
+  entryCardContent.includes('Running hours cannot exceed 24h.'),
+  'MobileOperatorEntryCard displays full-width responsive alert when running hours exceed 24 hours'
 );
 
 assert(
@@ -109,9 +109,11 @@ const shiftCardPath = path.join(__dirname, 'components/ui/ShiftCardSelector.tsx'
 const shiftCardContent = fs.readFileSync(shiftCardPath, 'utf8');
 
 assert(
+  shiftCardContent.includes('formatShiftSlotName(sc)') &&
   shiftCardContent.includes('{isSelected && timeRange ? (') &&
-  shiftCardContent.includes("rgba(255, 255, 255,"),
-  'ShiftCardSelector displays shift time only on selected shift with low opacity'
+  shiftCardContent.includes('flexGrowSV') &&
+  shiftCardContent.includes('rgba(255, 255, 255,'),
+  'ShiftCardSelector displays clean shift names, shows time only on selected shift, and animates expand/shrink'
 );
 
 assert(
@@ -141,10 +143,10 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('Client Scope') &&
+  entryCardContent.includes('formatShiftOverrideWarning') &&
   entryCardContent.includes('assignedShiftCodes.some') &&
   entryCardContent.includes('Switch to Shift'),
-  'MobileOperatorEntryCard allows client-scoped open-shift entry with clear assigned shift banner'
+  'MobileOperatorEntryCard allows client-scoped open-shift entry with concise unassigned shift banner'
 );
 
 assert(
@@ -276,6 +278,28 @@ assert(
   mobileShiftCardSrc.includes('numberOfLines={1}') &&
   mobileShiftCardSrc.includes('formatTime(row.shift_start)'),
   'MobileTodayShiftCard keeps shift start and end times on one single line'
+);
+
+const mobileMeterLogSrc = fs.readFileSync(
+  path.join(__dirname, 'components/work/MeterLogModal.tsx'),
+  'utf8'
+);
+assert(
+  mobileMeterLogSrc.includes('mobile-static-operator-row') &&
+  mobileMeterLogSrc.includes('Select Shift Slot *') &&
+  mobileMeterLogSrc.includes('Optional (0–16 hrs)') &&
+  mobileMeterLogSrc.includes('shiftFetchSeqRef') &&
+  !mobileMeterLogSrc.includes('containerStyle={{ maxWidth: 140 }}'),
+  'MeterLogModal enforces static operator row, fixed shift slot selector, variable overtime parity, and race-safe shift code fetches'
+);
+
+const mobileOpsHooksSrc = fs.readFileSync(
+  path.join(__dirname, 'lib/hooks/useOperationsData.ts'),
+  'utf8'
+);
+assert(
+  mobileOpsHooksSrc.includes('operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)'),
+  'useOperatorHistoryInfiniteQuery selects operator employee_id for History Edit static display'
 );
 
 console.log(`\n========================================`);

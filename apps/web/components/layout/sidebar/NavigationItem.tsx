@@ -15,7 +15,6 @@ import {
   SidebarMenuSubItem,
   SidebarMenuSubButton,
   Collapsible,
-  CollapsibleTrigger,
   CollapsibleContent,
   useSidebar,
 } from "@/components/ui/Sidebar";
@@ -108,73 +107,74 @@ export function NavigationItem({
           {hasSubItems ? (
             <Collapsible open={!collapsed && isMenuOpen} onOpenChange={onToggleMenu}>
               <SidebarMenuButton
-                as="div"
+                as="button"
+                type="button"
                 ref={setAnchorEl}
                 active={isHighlighted}
+                onClick={handleSubItemTriggerClick}
+                aria-label={item.label}
+                aria-expanded={collapsed ? isFlyoutOpen : isMenuOpen}
               >
-                <button
-                  type="button"
-                  onClick={handleSubItemTriggerClick}
-                  aria-label={item.label}
-                  aria-expanded={collapsed ? isFlyoutOpen : isMenuOpen}
-                  className="flex flex-1 min-w-0 items-center h-full cursor-pointer text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
-                >
-                  <span className="flex h-9 w-10 shrink-0 items-center justify-center">
-                    <Icon
-                      size={16}
-                      className={cn(
-                        "h-4 w-4 shrink-0 transition-[color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                        isHighlighted
-                          ? "text-[var(--color-primary)] scale-[1.04]"
-                          : "text-[var(--color-mute)] group-hover/nav:text-[var(--color-ink)] group-hover/nav:scale-110"
-                      )}
-                    />
-                  </span>
-
-                  <span className={labelMotionClass}>{item.label}</span>
-                </button>
-
-                <CollapsibleTrigger asChild>
-                  <button
-                    type="button"
-                    tabIndex={collapsed ? -1 : 0}
-                    aria-hidden={collapsed}
-                    aria-label={`Toggle ${item.label} sub-menu`}
+                <span className="flex h-9 w-[39px] shrink-0 items-center justify-center">
+                  <Icon
+                    size={16}
                     className={cn(
-                      "flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]",
-                      isInteractive
-                        ? "transition-[opacity,scale,color,background-color] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-                        : "transition-none",
-                      collapsed ? "opacity-0 scale-75 pointer-events-none" : "opacity-100 scale-100 delay-[80ms]"
+                      "h-4 w-4 shrink-0 transition-[color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                      isHighlighted
+                        ? "text-[var(--color-primary)] scale-[1.04]"
+                        : "text-[var(--color-mute)] group-hover/nav:text-[var(--color-ink)] group-hover/nav:scale-110"
                     )}
-                  >
-                    <ChevronDown
-                      size={14}
-                      className={cn(
-                        "transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)]",
-                        isMenuOpen ? "rotate-180" : "rotate-0"
-                      )}
-                    />
-                  </button>
-                </CollapsibleTrigger>
+                  />
+                </span>
+
+                <span className={labelMotionClass}>{item.label}</span>
+
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-5 w-5 shrink-0 items-center justify-center text-[var(--color-mute)] group-hover/nav:text-[var(--color-ink)] pointer-events-none",
+                    isInteractive
+                      ? "transition-[opacity,scale,color] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+                      : "transition-colors duration-150 motion-reduce:transition-none",
+                    collapsed ? "opacity-0 scale-75" : "opacity-100 scale-100 delay-[80ms]"
+                  )}
+                >
+                  <ChevronDown
+                    size={14}
+                    className={cn(
+                      "transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+                      isMenuOpen ? "rotate-180" : "rotate-0"
+                    )}
+                  />
+                </span>
               </SidebarMenuButton>
 
               <CollapsibleContent>
                 <SidebarMenuSub>
-                  {item.subItems?.map((sub) => {
+                  {item.subItems?.map((sub, subIdx) => {
                     const subUrl = sub.href || `${item.href}?tab=${sub.tab}`;
                     const isSubActive = sub.href
                       ? pathname === sub.href || pathname.startsWith(sub.href + "/")
                       : isActive && currentTab === sub.tab;
+                    const subOpen = !collapsed && isMenuOpen;
                     return (
-                      <SidebarMenuSubItem key={sub.tab}>
+                      <SidebarMenuSubItem
+                        key={sub.tab}
+                        style={{
+                          transitionDelay: subOpen ? `${35 + subIdx * 28}ms` : "0ms",
+                        }}
+                        className={cn(
+                          "transition-[opacity,transform] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:transform-none",
+                          subOpen ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
+                        )}
+                      >
                         <Link
                           href={subUrl}
                           aria-current={isSubActive ? "page" : undefined}
                           onClick={() => haptics.tap()}
                           onMouseEnter={() => prefetchRouteOnce(subUrl)}
                           onFocus={() => prefetchRouteOnce(subUrl)}
-                          className="block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
                         >
                           <SidebarMenuSubButton as="div" active={isSubActive}>
                             <span className="truncate">{sub.label}</span>
@@ -193,7 +193,7 @@ export function NavigationItem({
               onClick={() => haptics.tap()}
               onMouseEnter={() => prefetchRouteOnce(item.href)}
               onFocus={() => prefetchRouteOnce(item.href)}
-              className="w-full block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+              className="w-full block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
             >
               <SidebarMenuButton
                 as="div"
@@ -201,7 +201,7 @@ export function NavigationItem({
                 active={isActive}
                 aria-label={item.label}
               >
-                <span className="flex h-9 w-10 shrink-0 items-center justify-center">
+                <span className="flex h-9 w-[39px] shrink-0 items-center justify-center">
                   <Icon
                     size={16}
                     className={cn(

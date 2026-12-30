@@ -670,7 +670,16 @@ export interface UseMorphPopoverMotionOptions {
   origin?: MorphOriginSource | null;
   desiredWidth?: number;
   estimatedHeight?: number;
-  preferredPlacement?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'auto';
+  preferredPlacement?:
+    | 'bottom-right'
+    | 'bottom-left'
+    | 'bottom-center'
+    | 'top-right'
+    | 'top-left'
+    | 'top-center'
+    | 'auto';
+  align?: 'left' | 'right' | 'center';
+  autoFlip?: boolean;
   offsetPx?: number;
   backgroundColor?: string;
   borderColor?: string;
@@ -689,6 +698,8 @@ export function useMorphPopoverMotion(
     desiredWidth = 236,
     estimatedHeight = 200,
     preferredPlacement = 'bottom-right',
+    align,
+    autoFlip,
     offsetPx = morphMotion.popover.offsetPx,
     backgroundColor = '#ffffff',
     borderColor = '#ebebeb',
@@ -804,6 +815,8 @@ export function useMorphPopoverMotion(
         winHeight,
         {
           preferredPlacement,
+          align,
+          autoFlip,
           offsetPx,
           edgePadding: 8,
           insets: {
@@ -842,6 +855,8 @@ export function useMorphPopoverMotion(
       winWidth,
       winHeight,
       preferredPlacement,
+      align,
+      autoFlip,
       offsetPx,
       insets.top,
       insets.right,
@@ -1248,8 +1263,8 @@ export function useMorphPopoverMotion(
       const initR = Math.min(orSV.get(), Math.max(0, Math.min(initW, initH) / 2));
       return {
         position: 'absolute',
-        left: ox.get(),
-        top: oy.get(),
+        left: 0,
+        top: 0,
         width: initW,
         height: initH,
         borderRadius: initR,
@@ -1258,6 +1273,7 @@ export function useMorphPopoverMotion(
         borderWidth: 1,
         opacity: 0,
         overflow: 'hidden',
+        transform: [{ translateX: ox.get() }, { translateY: oy.get() }],
         ...(Platform.OS === 'android' ? { elevation: 0 } : { shadowOpacity: 0 }),
       };
     }
@@ -1265,8 +1281,8 @@ export function useMorphPopoverMotion(
     if (fadeMode.get() === 1) {
       return {
         position: 'absolute',
-        left: tx.get(),
-        top: ty.get(),
+        left: 0,
+        top: 0,
         width: tw.get(),
         maxHeight: safeMaxHSV.get(),
         borderRadius: trSV.get(),
@@ -1275,6 +1291,7 @@ export function useMorphPopoverMotion(
         borderWidth: 1,
         opacity: fadeOpacity.get(),
         overflow: 'hidden',
+        transform: [{ translateX: tx.get() }, { translateY: ty.get() }],
       };
     }
 
@@ -1285,8 +1302,8 @@ export function useMorphPopoverMotion(
     if (isAnimating.get() === 0 && isOpenSV.get() === 1 && pC >= 0.995) {
       return {
         position: 'absolute',
-        left: tx.get(),
-        top: ty.get(),
+        left: 0,
+        top: 0,
         width: tw.get(),
         height: th.get(),
         maxHeight: safeMaxHSV.get(),
@@ -1296,6 +1313,7 @@ export function useMorphPopoverMotion(
         borderWidth: 1,
         opacity: 1,
         overflow: 'hidden',
+        transform: [{ translateX: tx.get() }, { translateY: ty.get() }],
         ...(Platform.OS === 'android' ? { elevation: 8 } : { shadowOpacity: 0.14 }),
       };
     }
@@ -1315,8 +1333,8 @@ export function useMorphPopoverMotion(
 
     return {
       position: 'absolute',
-      left: curX,
-      top: curY,
+      left: 0,
+      top: 0,
       width: curW,
       height: curH,
       borderRadius: curR,
@@ -1325,6 +1343,7 @@ export function useMorphPopoverMotion(
       borderWidth: 1,
       opacity: 1,
       overflow: 'hidden',
+      transform: [{ translateX: curX }, { translateY: curY }],
       ...(Platform.OS === 'android'
         ? { elevation: shadowFrac * 8 }
         : { shadowOpacity: shadowFrac * 0.14 }),
@@ -1340,7 +1359,7 @@ export function useMorphPopoverMotion(
         top: 0,
         width: Math.max(1, tw.get() - 2),
         opacity: 0,
-        transform: [{ scale: 1 }],
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
       };
     }
     if (fadeMode.get() === 1) {
@@ -1350,7 +1369,7 @@ export function useMorphPopoverMotion(
         top: 0,
         width: '100%',
         opacity: 1,
-        transform: [{ scale: 1 }],
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
       };
     }
 
@@ -1363,7 +1382,7 @@ export function useMorphPopoverMotion(
         top: 0,
         width: '100%',
         opacity: 1,
-        transform: [{ scale: 1 }],
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
       };
     }
 
@@ -1389,11 +1408,15 @@ export function useMorphPopoverMotion(
 
     return {
       position: 'absolute',
-      left: -(dw * anchorXSV.get()),
-      top: -(dh * anchorYSV.get()),
+      left: 0,
+      top: 0,
       width: Math.max(1, targetW - 2),
       opacity: contentOpacity,
-      transform: [{ scale: contentScale }],
+      transform: [
+        { translateX: -(dw * anchorXSV.get()) },
+        { translateY: -(dh * anchorYSV.get()) },
+        { scale: contentScale },
+      ],
     };
   });
 
@@ -1411,6 +1434,7 @@ export function useMorphPopoverMotion(
         opacity: 0,
         alignItems: 'center',
         justifyContent: 'center',
+        transform: [{ translateX: 0 }, { translateY: 0 }],
       };
     }
     const ghostEnd = morphMotion.popover.ghostFadeEnd;
@@ -1419,13 +1443,17 @@ export function useMorphPopoverMotion(
     const curY = lerpWorklet(oy.get(), ty.get(), p);
     return {
       position: 'absolute',
-      left: ox.get() - curX,
-      top: oy.get() - curY,
+      left: 0,
+      top: 0,
       width: Math.max(1, ow.get() - 2),
       height: Math.max(1, oh.get() - 2),
       opacity: ghostOpacity,
       alignItems: 'center',
       justifyContent: 'center',
+      transform: [
+        { translateX: ox.get() - curX },
+        { translateY: oy.get() - curY },
+      ],
     };
   });
 

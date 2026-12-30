@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { isAdminRole } from "@reachinternational/permissions";
 import { requirePermission, getCurrentUser } from "@/lib/dal";
 import { getOperatorEntryContext } from "@/lib/queries/operator-entry";
 import { OperationsClient } from "@/components/operations/OperationsClient";
@@ -8,6 +9,7 @@ import { OperatorEntryClient } from "@/components/operations/entry/OperatorEntry
 import { MonitorSection } from "@/components/operations/monitor/MonitorSection";
 import { MonitorSkeleton } from "@/components/operations/monitor/MonitorSkeleton";
 import {
+  parseLogsheetUrlState,
   parseMonitorTab,
   parseMonitorUrlState,
   type MonitorSearchParams,
@@ -50,6 +52,22 @@ export default async function OperationsPage(props: {
         initialTab={tab === "history" ? "history" : "entry"}
       />
     );
+  }
+
+  // Legacy bookmark compatibility: redirect `/operations?tab=logsheet` to `/operations/logsheeteditor`
+  if (tab === "logsheet") {
+    if (!isAdminRole(user.role)) {
+      redirect("/operations");
+    }
+    const logsheetState = parseLogsheetUrlState(searchParams);
+    const sp = new URLSearchParams();
+    if (logsheetState.clientId) sp.set("lsclient", logsheetState.clientId);
+    if (logsheetState.machineId) sp.set("lsmachine", logsheetState.machineId);
+    if (logsheetState.mode) sp.set("lsmode", logsheetState.mode);
+    if (logsheetState.startDate) sp.set("lsfrom", logsheetState.startDate);
+    if (logsheetState.endDate) sp.set("lsto", logsheetState.endDate);
+    const qs = sp.toString();
+    redirect(qs ? `/operations/logsheeteditor?${qs}` : "/operations/logsheeteditor");
   }
 
   // Supervisors+ stream the roster inside a Suspense boundary keyed ONLY by DATE

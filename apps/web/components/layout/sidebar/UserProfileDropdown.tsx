@@ -207,14 +207,15 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
           aria-haspopup="menu"
           aria-label={collapsed ? `${user.full_name} (${roleMeta.label}) — User profile menu` : undefined}
           className={cn(
-            "group/profile w-full min-h-10 py-1 flex items-center rounded-sm cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+            "group/profile w-full min-h-11 h-11 py-1 flex items-center rounded-lg cursor-pointer text-left overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,box-shadow,scale,padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+            collapsed ? "pr-0" : "pr-3",
             open
-              ? "bg-[var(--color-hairline-soft-surface)]"
-              : "hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)]/60"
+              ? "bg-[var(--color-hairline-soft-surface)] shadow-[inset_0_0_0_1px_var(--color-hairline)]"
+              : "hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)]"
           )}
         >
-          {/* Fixed 40px rail slot keeps avatar centered at x=32px in collapsed & expanded modes */}
-          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center">
+          {/* Fixed 39px rail slot keeps avatar centered at x=31.5px in collapsed & expanded modes */}
+          <span aria-hidden="true" className="flex h-9 w-[39px] shrink-0 items-center justify-center">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-ink)] text-[var(--color-canvas)] text-[11px] font-semibold ring-1 ring-black/5 dark:ring-white/10 transition-[scale,box-shadow] duration-150 ease-out group-hover/profile:ring-2 group-hover/profile:ring-[var(--color-primary)]/30 group-hover/profile:scale-[1.03]">
               {initial}
             </span>
@@ -244,7 +245,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
             size={14}
             aria-hidden
             className={cn(
-              "mr-2.5 ml-1 text-[var(--color-mute)] group-hover/profile:text-[var(--color-ink)] shrink-0",
+              "ml-2 text-[var(--color-mute)] group-hover/profile:text-[var(--color-ink)] shrink-0",
               isInteractive
                 ? "transition-[opacity,scale,color] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
                 : "transition-none",
@@ -278,7 +279,7 @@ export const UserProfileDropdown = memo(function UserProfileDropdown({
               zIndex: 70,
             }}
             className={cn(
-              "rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-[var(--shadow-floating)] text-[var(--color-ink)] select-none flex flex-col overflow-hidden overflow-y-auto overscroll-contain transition-[opacity,translate,scale] motion-reduce:transition-none",
+              "rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-[var(--shadow-floating)] text-[var(--color-ink)] select-none flex flex-col overflow-hidden overflow-y-auto overscroll-contain transition-[opacity,translate,scale] motion-reduce:transition-none",
               pos.top !== undefined ? "origin-top-left" : "origin-bottom-left",
               visible
                 ? "opacity-100 translate-y-0 scale-100 duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] pointer-events-auto"

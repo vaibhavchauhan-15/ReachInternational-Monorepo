@@ -158,7 +158,7 @@ export default function HomePage() {
           {/* Header */}
           <Reveal className="flex flex-col md:flex-row md:items-end justify-between mb-8 md:mb-10 gap-4">
             <div>
-              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-800 dark:text-sky-400 mb-2">
                 01 / Aerial Work Platforms
               </p>
               <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>
@@ -267,7 +267,7 @@ export default function HomePage() {
           {/* Header */}
           <Reveal className="flex flex-col md:flex-row md:items-end justify-between mb-8 md:mb-10 gap-4">
             <div>
-              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-800 dark:text-sky-400 mb-2">
                 02 / Material Handling Equipment
               </p>
               <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>
@@ -393,7 +393,7 @@ export default function HomePage() {
                 }}
               >
                 <div>
-                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-800 dark:text-sky-400 mb-2">
                     Commercial Flexibility
                   </p>
                   <h3 className="text-2xl md:text-3xl font-semibold tracking-[-0.025em] mb-3" style={{ color: 'var(--text-primary)' }}>
@@ -405,17 +405,17 @@ export default function HomePage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
                     <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Short-Term</p>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-800 dark:text-sky-400">Short-Term</p>
                       <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Daily &bull; Weekly &bull; Monthly</p>
                       <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Shutdowns &amp; turnarounds</p>
                     </div>
                     <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Long-Term</p>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-800 dark:text-sky-400">Long-Term</p>
                       <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Annual &bull; Multi-Year</p>
                       <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Warehouse &amp; factory leases</p>
                     </div>
                     <div className="p-4 rounded-xl border border-transparent hover:border-sky-500/25 transition-colors" style={{ backgroundColor: 'var(--surface-sunken)' }}>
-                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-700 dark:text-sky-400">Direct Purchase</p>
+                      <p className="text-xs font-mono font-semibold uppercase tracking-wider mb-1 text-sky-800 dark:text-sky-400">Direct Purchase</p>
                       <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Capital Sales</p>
                       <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Certified OEM machines</p>
                     </div>
@@ -446,7 +446,7 @@ export default function HomePage() {
                 }}
               >
                 <div>
-                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+                  <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-800 dark:text-sky-400 mb-2">
                     Rapid Dispatch &middot; &lt;2 Hr SLA
                   </p>
                   <h3 className="text-2xl font-semibold tracking-[-0.025em] mb-2" style={{ color: 'var(--text-primary)' }}>
@@ -605,7 +605,7 @@ export default function HomePage() {
         <div className="max-w-wide mx-auto px-4 md:px-6 lg:px-8">
           <div className="max-w-3xl mx-auto">
             <Reveal className="text-center mb-8 md:mb-10">
-              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">
+              <p className="text-xs font-mono font-medium uppercase tracking-[0.14em] text-sky-800 dark:text-sky-400 mb-2">
                 07 / Common Questions
               </p>
               <h2 className="text-3xl md:text-4xl font-semibold tracking-[-0.03em]" style={{ color: 'var(--text-primary)' }}>

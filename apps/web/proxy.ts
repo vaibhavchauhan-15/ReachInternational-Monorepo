@@ -593,6 +593,15 @@ export async function proxy(request: NextRequest) {
     return createRedirectResponse(targetUrl.pathname + (targetUrl.search || ""));
   }
 
+  if (path === "/operations" && request.nextUrl.searchParams.get("tab") === "logsheet") {
+    const targetUrl = new URL(request.nextUrl);
+    targetUrl.searchParams.delete("tab");
+    if (authoritativeRole === "super_admin" || authoritativeRole === "admin") {
+      targetUrl.pathname = "/operations/logsheeteditor";
+    }
+    return createRedirectResponse(targetUrl.pathname + (targetUrl.search || ""));
+  }
+
   if (path === "/running-logs" && request.nextUrl.searchParams.has("tab")) {
     const targetUrl = new URL(request.nextUrl);
     targetUrl.searchParams.delete("tab");

@@ -179,7 +179,7 @@ test("maps admin-only and machine shift overlap errors cleanly", () => {
     context
   );
   assert.equal(forbidden.code, "FORBIDDEN_ADMIN_ONLY");
-  assert.equal(forbidden.title, "Admin Access Required");
+  assert.equal(forbidden.title, "Management Access Required");
 
   const machineOverlap = parseOperationalErrorMessage(
     { code: "23514", message: "MACHINE_SHIFT_OVERLAP: Machine M-101 already has an overlapping shift from 08:00 AM to 04:00 PM." },

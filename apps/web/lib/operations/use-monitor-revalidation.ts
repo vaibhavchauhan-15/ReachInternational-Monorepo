@@ -23,6 +23,9 @@ export function useMonitorRevalidation(
       void import("@/lib/cache/assign-drawer-cache").then((m) =>
         m.invalidateAssignDrawerCache({ keepStatic: true })
       );
+      void import("@/lib/cache/client-shifts-cache").then((m) =>
+        m.invalidateShiftEntryContextCache()
+      );
       if (broadcastDebounceRef.current) clearTimeout(broadcastDebounceRef.current);
       broadcastDebounceRef.current = setTimeout(() => {
         // A local mutation already refreshed the roster; skip its own broadcast echo.

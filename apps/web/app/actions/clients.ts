@@ -399,27 +399,43 @@ export async function getClientShiftCodesAction(
     }
 
     const supabase = createSupabaseAdminClient();
-    const [{ data: clientRow }, { data, error }] = await Promise.all([
-      supabase.from("clients").select("shift_type").eq("id", clientId).maybeSingle(),
-      supabase
-        .from("client_shift_codes")
-        .select(CLIENT_SHIFT_CODE_COLUMNS)
-        .eq("client_id", clientId)
-        .order("display_order", { ascending: true })
-        .order("code", { ascending: true }),
-    ]);
+    const { data: clientRow, error: clientError } = await supabase
+      .from("clients")
+      .select("shift_type")
+      .eq("id", clientId)
+      .maybeSingle();
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (clientError) {
+      return { success: false, error: clientError.message };
     }
 
     const shiftType: "fixed" | "variable" =
       clientRow?.shift_type === "variable" ? "variable" : "fixed";
 
+    if (shiftType === "variable") {
+      return {
+        success: true,
+        shiftType,
+        data: [],
+      };
+    }
+
+    const { data, error } = await supabase
+      .from("client_shift_codes")
+      .select(CLIENT_SHIFT_CODE_COLUMNS)
+      .eq("client_id", clientId)
+      .eq("is_active", true)
+      .order("display_order", { ascending: true })
+      .order("code", { ascending: true });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
     return {
       success: true,
       shiftType,
-      data: shiftType === "variable" ? [] : data || [],
+      data: data || [],
     };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to fetch shift codes." };

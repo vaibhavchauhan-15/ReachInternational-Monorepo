@@ -7,7 +7,11 @@ import {
 } from 'react-native';
 import { Portal } from '@rn-primitives/portal';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
-import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import {
+  INTERACTIVE_MOTION,
+  INTERACTIVE_RADII,
+  spacingNumeric,
+} from '@reachinternational/design-tokens';
 import type { DashboardTimeframe } from '@reachinternational/types';
 import { DASHBOARD_TIMEFRAMES, DASHBOARD_TIMEFRAME_META } from '@reachinternational/utils';
 import { useThemeColors } from '../../ui/ThemeProvider';
@@ -126,6 +130,8 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
         <Pressable
           variant="outline"
           hitSlopToMin48
+          pressScale={INTERACTIVE_MOTION.pressScalePill}
+          activeOpacity={INTERACTIVE_MOTION.pressOpacity}
           onPress={handleToggle}
           accessibilityRole="combobox"
           accessibilityState={{ expanded: open }}
@@ -199,8 +205,10 @@ export const TimeframeDropdown: React.FC<TimeframeDropdownProps> = React.memo(({
                   return (
                     <Pressable
                       key={opt.value}
-                      variant="listRow"
+                      variant="selectorOption"
                       haptic="select"
+                      pressScale={INTERACTIVE_MOTION.pressScaleRow}
+                      activeOpacity={INTERACTIVE_MOTION.pressOpacity}
                       onPress={() => handleSelect(opt.value)}
                       accessibilityRole="button"
                       accessibilityState={{ selected: isSelected }}
@@ -254,8 +262,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: radiusNumeric.sm,
+    paddingHorizontal: 12,
+    borderRadius: INTERACTIVE_RADII.pill,
     borderWidth: 1,
   },
   portalRoot: {
@@ -268,7 +276,7 @@ const styles = StyleSheet.create({
   },
   menu: {
     position: 'absolute',
-    borderRadius: radiusNumeric.md,
+    borderRadius: INTERACTIVE_RADII.popover,
     borderWidth: 1,
     padding: 4,
     zIndex: 99999,
@@ -304,7 +312,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: radiusNumeric.sm,
+    borderRadius: INTERACTIVE_RADII.popoverOption,
   },
   optionTextGroup: {
     flexDirection: 'row',

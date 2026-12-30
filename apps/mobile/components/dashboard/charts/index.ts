@@ -1,4 +1,5 @@
 export * from './chartTheme';
+export * from './ChartInteractivePrimitives';
 export * from './ChartTransition';
 export * from './TimeframeDropdown';
 export * from './AnalyticsCard';

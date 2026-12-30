@@ -117,3 +117,32 @@ test('computeMorphFlipTransform & computePopoverMorphOrigin preserve backward co
   assert.ok(Math.abs(0.84 * pivot.offsetFromCenterX + translateX - pivot.offsetFromCenterX) < 0.001);
   assert.ok(Math.abs(0.84 * pivot.offsetFromCenterY + translateY - pivot.offsetFromCenterY) < 0.001);
 });
+
+test('computeSafePopoverFrame supports center alignment and autoFlip near bottom viewport edge', () => {
+  // Bottom-left trigger near bottom of 812px phone should auto-flip above when autoFlip is true
+  const flipped = computeSafePopoverFrame(
+    { x: 24, y: 740, width: 160, height: 44 },
+    280,
+    300,
+    375,
+    812,
+    { preferredPlacement: 'bottom-left', autoFlip: true }
+  );
+  assert.equal(flipped.placement, 'top');
+  assert.ok(Math.abs(flipped.anchorX - (104 - flipped.x) / flipped.width) < 0.001);
+  assert.equal(flipped.anchorY, 1);
+  assert.ok(flipped.y + flipped.height <= 740);
+
+  // Center-aligned popover horizontally centers relative to trigger and clamps inside viewport
+  const centered = computeSafePopoverFrame(
+    { x: 140, y: 120, width: 95, height: 40 },
+    260,
+    240,
+    375,
+    812,
+    { preferredPlacement: 'bottom-center' }
+  );
+  assert.equal(centered.placement, 'bottom');
+  assert.equal(centered.anchorX, 0.5);
+  assert.ok(Math.abs(centered.x - (140 + (95 - 260) / 2)) < 0.01);
+});

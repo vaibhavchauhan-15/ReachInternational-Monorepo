@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Calendar, UserPlus, ClipboardCheck, RotateCcw, SearchX } from "lucide-react";
-import { Button, EmptyState } from "@/components/ui";
+import { Button, EmptyState, captureMorphOrigin, type MorphOriginSource } from "@/components/ui";
 import { formatDate } from "@reachinternational/utils";
 
 export interface MonitorEmptyStateProps {
@@ -13,7 +13,7 @@ export interface MonitorEmptyStateProps {
   onClearSearch?: () => void;
   onResetFilters?: () => void;
   onReturnToToday: () => void;
-  onAssign: () => void;
+  onAssign: (origin?: MorphOriginSource | null) => void;
 }
 
 export const MonitorEmptyState = React.memo(function MonitorEmptyState({
@@ -99,7 +99,7 @@ export const MonitorEmptyState = React.memo(function MonitorEmptyState({
             <Button
               variant="primary"
               size="sm"
-              onClick={onAssign}
+              onClick={(e) => onAssign(captureMorphOrigin(e))}
               className="mt-2 flex items-center gap-1.5 min-h-[44px] lg:min-h-0 px-4 text-xs font-semibold cursor-pointer"
             >
               <UserPlus size={14} />

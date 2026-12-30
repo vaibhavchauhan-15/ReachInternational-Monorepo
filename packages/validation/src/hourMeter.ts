@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const MACHINE_CONDITIONS = [
+  "good",
+  "fair",
+  "needs_attention",
+  "breakdown",
+] as const;
+
+export const STANDBY_REASONS = [
+  "weather_heavy_rain",
+  "client_site_stoppage",
+  "client_no_material",
+  "client_requested_standby",
+] as const;
+
 export const CreateHourLogSchema = z.object({
   machine_id: z.string().min(1, "Machine reference is required").max(100, "Machine reference cannot exceed 100 characters"),
   log_date: z.string().min(1, "Log date is required").max(50, "Log date string cannot exceed 50 characters"),
@@ -15,7 +29,7 @@ export const CreateHourLogSchema = z.object({
   operator_id: z.guid("Invalid operator ID format").optional().nullable(),
   assignment_id: z.guid("Invalid assignment ID format").optional().nullable(),
   client_id: z.guid("Invalid client ID format").optional().nullable(),
-  machine_condition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
+  machine_condition: z.enum(MACHINE_CONDITIONS).optional().nullable(),
   start_time: z.string().max(20, "Start time string cannot exceed 20 characters").optional().nullable(),
   end_time: z.string().max(20, "End time string cannot exceed 20 characters").optional().nullable(),
   overtime_hours: z.number().min(0).optional().nullable(),
@@ -26,7 +40,7 @@ export const CreateHourLogSchema = z.object({
   breakdown_duration: z.string().max(100, "Breakdown duration string cannot exceed 100 characters").optional().nullable(),
   breakdown_hours: z.number().min(0).optional().nullable(),
   is_standby: z.boolean().optional().nullable(),
-  standby_reason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
+  standby_reason: z.enum(STANDBY_REASONS).optional().nullable(),
   standby_minutes: z.number().min(0).optional().nullable(),
   ot_basis: z.enum(["stored", "daily"]).optional().nullable(),
   replaces_log_id: z.guid("Invalid replaces log ID format").optional().nullable(),
@@ -103,13 +117,13 @@ export const SubmitHourLogSchema = z.object({
   breakdownDuration: z.string().max(100).optional().nullable(),
   breakdownHours: z.number().min(0).optional().nullable(),
   isStandby: z.boolean().optional().nullable(),
-  standbyReason: z.enum(["weather_heavy_rain", "client_site_stoppage", "client_no_material", "client_requested_standby"]).optional().nullable(),
+  standbyReason: z.enum(STANDBY_REASONS).optional().nullable(),
   standbyMinutes: z.number().min(0).optional().nullable(),
   otBasis: z.enum(["stored", "daily"]).optional().nullable(),
   replacesLogId: z.guid("Invalid replaces log ID format").optional().nullable(),
   shift: z.string().max(50).optional().nullable(),
   shiftCode: z.string().max(20).optional().nullable(),
-  machineCondition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
+  machineCondition: z.enum(MACHINE_CONDITIONS).optional().nullable(),
   location: z.string().max(255).optional().nullable(),
   remarks: z.string().max(500).optional().nullable(),
   idempotencyKey: z.string().max(128).optional().nullable(),
@@ -146,6 +160,8 @@ export type SubmitHourLogInput = z.infer<typeof SubmitHourLogSchema>;
 
 export const UpdateHourLogSchema = z.object({
   logId: z.guid("Invalid log ID format"),
+  machineId: z.guid("Invalid machine ID format").optional().nullable(),
+  operatorId: z.guid("Invalid operator ID format").optional().nullable(),
   clientId: z.guid("Invalid client ID format").optional().nullable(),
   startDate: z.string().max(50).optional().nullable(),
   endDate: z.string().max(50).optional().nullable(),
@@ -161,7 +177,7 @@ export const UpdateHourLogSchema = z.object({
   breakdownHours: z.number().min(0).optional().nullable(),
   shift: z.string().max(50).optional().nullable(),
   shiftCode: z.string().max(50).optional().nullable(),
-  machineCondition: z.enum(["good", "fair", "needs_attention", "breakdown"]).optional().nullable(),
+  machineCondition: z.enum(MACHINE_CONDITIONS).optional().nullable(),
   location: z.string().max(255).optional().nullable(),
   remarks: z.string().max(500).optional().nullable(),
 }).refine((data) => {

@@ -146,6 +146,7 @@ Primary routes (authenticated):
 | :--- | :--- | :--- |
 | `/dashboard` | Role-specific home and KPIs | Any active user |
 | `/operations` | Shift monitor (staff) or shift entry/history (operator) | Any active user |
+| `/operations/logsheeteditor` | Desktop Monthly Machine Logsheet Editor (`super_admin` / `admin` batch sheet) | `super_admin`, `admin` |
 | `/running-logs` | Daily running-log directory: machine / client / operator views | `super_admin`, `admin`, `manager`, `supervisor`, `hr` |
 | `/machines`, `/machines/[id]` | Fleet directory and detail (`/[id]/edit` redirects to detail; editing is in-page) | Any active user (operator sees assigned machine only) |
 | `/clients`, `/clients/[id]` | Client directory, sites, supervisors, shift codes | `super_admin`, `admin`, `manager`, `supervisor` |

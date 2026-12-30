@@ -191,6 +191,7 @@ export function AuditFilters({
           size="sm"
           onClick={handleExportCsv}
           disabled={logs.length === 0}
+          aria-label="Export CSV"
           className="h-9 gap-1.5 text-xs shrink-0"
         >
           <AnimatedDownload className="w-3.5 h-3.5" />

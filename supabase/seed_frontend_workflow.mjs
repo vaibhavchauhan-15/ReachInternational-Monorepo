@@ -683,7 +683,12 @@ async function ensureAuthUser(userSpec, initialEmailConfirm = false) {
           { client_id: clientRow.id, code: 'B', name: 'Shift B (Evening)', start_time: '14:00:00', end_time: '22:00:00', crosses_midnight: false, scheduled_minutes: 480, normal_minutes: 480, display_order: 2, is_active: true },
           { client_id: clientRow.id, code: 'C', name: 'Shift C (Night)', start_time: '22:00:00', end_time: '06:00:00', crosses_midnight: true, scheduled_minutes: 480, normal_minutes: 480, display_order: 3, is_active: true },
         ];
-        await admin.from('client_shift_codes').insert(shiftTemplates);
+        const { error: shiftErr } = await admin
+          .from('client_shift_codes')
+          .upsert(shiftTemplates, { onConflict: 'client_id,code' });
+        if (shiftErr) {
+          throw new Error(`Shift code seed failed for ${clientRow.company_name}: ${shiftErr.message}`);
+        }
       }
 
       // Seed client sites if not present

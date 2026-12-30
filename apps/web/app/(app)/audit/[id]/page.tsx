@@ -3,20 +3,19 @@ import Link from "next/link";
 import { requirePermission, requireRole } from "@/lib/dal";
 import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { enrichAuditLogs } from "@/lib/queries/audit-logs";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
-import { Button } from "@/components/ui/Button";
 import {
   AnimatedClock,
   AnimatedUser,
 } from "@/components/ui/animated-icons";
-import { Globe, Layers, ExternalLink } from "lucide-react";
+import { Globe, Layers, ExternalLink, ArrowRight } from "lucide-react";
+import { buildAuditDetailViewModel } from "@reachinternational/utils";
 import {
-  formatAuditAction,
-  getAuditActionStyle,
   getAuditSeverityStyle,
   getAuditCategoryStyle,
-  getAuditLogDescription,
 } from "@/lib/audit-helpers";
+import { deriveAuditCategory } from "@reachinternational/types";
 import { isValidUuid } from "@/lib/security/http";
 import type { AuditLogWithUser } from "@/lib/types/database";
 
@@ -39,7 +38,8 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
   if (!isValidUuid(id)) {
     notFound();
   }
-  const supabase = tryCreateSupabaseAdminClient() || (await createSupabaseServerClient());
+  const adminClient = tryCreateSupabaseAdminClient();
+  const supabase = adminClient || (await createSupabaseServerClient());
 
   const { data: rawLog, error } = await supabase
     .from("audit_logs")
@@ -65,230 +65,218 @@ export default async function AuditDetailPage({ params }: AuditDetailPageProps) 
     notFound();
   }
 
-  const log = rawLog as unknown as AuditLogWithUser;
-  const severityStyle = getAuditSeverityStyle(log.severity || "info");
-  const categoryStyle = getAuditCategoryStyle(log.category || "system");
-  const description = getAuditLogDescription(log);
+  let log = rawLog as unknown as AuditLogWithUser;
+  if (adminClient) {
+    const [enriched] = await enrichAuditLogs(adminClient, [log]);
+    if (enriched) log = enriched;
+  }
 
-  // Compute Diff keys
-  const beforeKeys = Object.keys(log.before_state || {});
-  const afterKeys = Object.keys(log.after_state || {});
-  const allDiffKeys = Array.from(new Set([...beforeKeys, ...afterKeys]));
+  const severityStyle = getAuditSeverityStyle(log.severity || "info");
+  const categoryStyle = getAuditCategoryStyle(log.category || deriveAuditCategory(log.action));
+  const vm = buildAuditDetailViewModel(log);
+
+  const targetHref =
+    vm.target?.linkType === "machine"
+      ? vm.target.linkSearch
+        ? `/machines?search=${encodeURIComponent(vm.target.linkSearch)}`
+        : "/machines"
+      : vm.target?.linkType === "client" && vm.target.linkId
+        ? `/clients/${vm.target.linkId}`
+        : vm.target?.linkType === "user"
+          ? "/users"
+          : null;
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
+    <div className="max-w-3xl mx-auto pb-12">
       <Breadcrumb
         items={[
           { label: "Audit Logs", href: "/audit" },
-          { label: formatAuditAction(log.action) },
+          { label: vm.title },
         ]}
         homeHref="/dashboard"
         className="mb-4"
       />
 
-      <div className="space-y-6">
+      <div className="space-y-5">
         {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-hairline)]">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap mb-1">
-            <h1 className="text-xl font-bold tracking-tight text-[var(--color-ink)]">
-              {formatAuditAction(log.action)}
-            </h1>
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${severityStyle.bgClass} ${severityStyle.textClass}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${severityStyle.dotClass}`} />
-              {severityStyle.label}
-            </span>
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${categoryStyle.bgClass} ${categoryStyle.textClass}`}
-            >
-              {categoryStyle.label}
-            </span>
-          </div>
-          <span className="font-mono text-xs text-[var(--color-mute)]">
-            Audit ID: {log.id}
+        <div className="flex items-center gap-2 flex-wrap pb-4 border-b border-[var(--color-hairline)]">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--color-ink)]">
+            {vm.title}
+          </h1>
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${severityStyle.bgClass} ${severityStyle.textClass}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${severityStyle.dotClass}`} />
+            {severityStyle.label}
+          </span>
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${categoryStyle.bgClass} ${categoryStyle.textClass}`}
+          >
+            {categoryStyle.label}
           </span>
         </div>
-      </div>
 
-      {/* Description Banner */}
-      {description && (
-        <div className="p-4 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-[var(--radius-md)]">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-mute)] block mb-1">
-            Event Description
+        {/* Summary */}
+        <div className="p-4 bg-[var(--color-canvas-subtle)] border border-[var(--color-hairline)] rounded-xl">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)] block mb-1">
+            Summary
           </span>
-          <p className="text-base font-medium text-[var(--color-ink)] leading-relaxed">
-            {description}
+          <p className="text-sm sm:text-base font-medium text-[var(--color-ink)] leading-relaxed">
+            {vm.summary}
           </p>
         </div>
-      )}
 
-      {/* Core Metadata */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Actor Information */}
-        <div className="p-4 rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-3">
-          <div className="flex items-center gap-2 text-[var(--color-mute)] font-semibold text-xs uppercase tracking-wider">
-            <AnimatedUser className="w-4 h-4" />
-            <span>Actor Details</span>
+        {/* Actor & Timestamp */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="p-4 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[var(--color-mute)] font-semibold text-[10px] uppercase tracking-wider">
+              <AnimatedUser className="w-3.5 h-3.5" />
+              <span>Performed By</span>
+            </div>
+            <div className="text-sm font-semibold text-[var(--color-ink)]">
+              {vm.actorName}
+            </div>
+            <div className="text-xs text-[var(--color-subtle)]">{vm.actorRoleLabel}</div>
+            {vm.actorEmail && (
+              <div className="text-xs text-[var(--color-mute)] truncate">{vm.actorEmail}</div>
+            )}
           </div>
-          <div>
-            <div className="text-base font-bold text-[var(--color-ink)]">
-              {log.actor_name || log.user?.full_name || "System"}
+
+          <div className="p-4 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[var(--color-mute)] font-semibold text-[10px] uppercase tracking-wider">
+              <AnimatedClock className="w-3.5 h-3.5" />
+              <span>Date &amp; Time</span>
             </div>
-            <div className="text-xs text-[var(--color-subtle)] mt-0.5">
-              Role: <span className="font-mono capitalize">{log.actor_role || log.user?.role || "system"}</span>
+            <div className="text-sm font-semibold text-[var(--color-ink)] tabular-nums">
+              {vm.formattedDateTime}
             </div>
-            {log.user?.email && (
-              <div className="text-xs text-[var(--color-mute)] mt-0.5">
-                {log.user.email}
+            {vm.ipAddress && (
+              <div className="text-xs text-[var(--color-mute)] flex items-center gap-1.5 font-mono">
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span>{vm.ipAddress}</span>
               </div>
             )}
-            {log.user_id && (
-              <div className="text-[11px] font-mono text-[var(--color-mute)] mt-1">
-                User ID: {log.user_id}
+          </div>
+        </div>
+
+        {/* Target Machine / Entity */}
+        {vm.target && (
+          <div className="p-4 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[var(--color-mute)] font-semibold text-[10px] uppercase tracking-wider">
+                <Layers className="w-3.5 h-3.5" />
+                <span>{vm.target.label}</span>
+              </div>
+              {targetHref && (
+                <Link
+                  href={targetHref}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline"
+                >
+                  <span>
+                    {vm.target.linkType === "machine"
+                      ? "View Machine"
+                      : vm.target.linkType === "client"
+                        ? "View Client"
+                        : "View Users"}
+                  </span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              )}
+            </div>
+
+            {vm.target.machine ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <span className="text-[10px] text-[var(--color-mute)] uppercase tracking-wider block">
+                    Model
+                  </span>
+                  <span className="font-semibold text-sm text-[var(--color-ink)]">
+                    {vm.target.machine.model || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[var(--color-mute)] uppercase tracking-wider block">
+                    Serial No.
+                  </span>
+                  <span className="font-mono font-semibold text-xs text-[var(--color-ink)] break-all">
+                    {vm.target.machine.serialNumber || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[var(--color-mute)] uppercase tracking-wider block">
+                    Machine ID
+                  </span>
+                  <span className="font-mono font-semibold text-xs text-[var(--color-ink)]">
+                    {vm.target.machine.machineId || "—"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="font-semibold text-sm text-[var(--color-ink)]">
+                  {vm.target.primary}
+                </span>
+                {vm.target.secondary && (
+                  <span className="text-xs text-[var(--color-subtle)]">{vm.target.secondary}</span>
+                )}
               </div>
             )}
           </div>
-        </div>
+        )}
 
-        {/* Timestamp & Origin */}
-        <div className="p-4 rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-3">
-          <div className="flex items-center gap-2 text-[var(--color-mute)] font-semibold text-xs uppercase tracking-wider">
-            <AnimatedClock className="w-4 h-4" />
-            <span>Timestamp & Network Origin</span>
+        {/* Changes Made */}
+        {vm.changes.length > 0 && (
+          <div className="space-y-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)] block">
+              Changes Made
+            </span>
+            <div className="border border-[var(--color-hairline)] rounded-xl overflow-hidden bg-[var(--color-canvas-elevated)] divide-y divide-[var(--color-hairline)]">
+              {vm.changes.map((change) => (
+                <div
+                  key={change.field}
+                  className="p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                >
+                  <span className="text-xs font-medium text-[var(--color-subtle)]">
+                    {change.label}
+                  </span>
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 line-through">
+                      {change.before}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[var(--color-mute)] shrink-0" />
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">
+                      {change.after}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-          <div>
-            <div className="text-sm font-mono font-bold text-[var(--color-ink)]">
-              {new Date(log.created_at).toLocaleString("en-US", {
-                dateStyle: "full",
-                timeStyle: "long",
-              })}
-            </div>
-            <div className="text-xs text-[var(--color-subtle)] mt-1 font-mono">
-              ISO: {log.created_at}
-            </div>
-            <div className="text-xs text-[var(--color-mute)] mt-2 flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5" />
-              <span>IP Address: {log.ip_address || "Internal System"}</span>
-            </div>
-          </div>
-        </div>
-      </div>
+        )}
 
-      {/* Target Entity Information */}
-      {(log.entity_type || log.entity_name || log.entity_id) && (
-        <div className="p-4 rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-[var(--color-mute)] font-semibold text-xs uppercase tracking-wider">
-              <Layers className="w-4 h-4" />
-              <span>Target Entity</span>
-            </div>
-            {log.entity_type === "machine" && log.entity_id && (
-              <Link
-                href={`/machines?search=${encodeURIComponent(log.entity_name || log.entity_id)}`}
-                className="inline-flex items-center gap-1 text-xs text-[var(--color-primary)] hover:underline"
-              >
-                <span>View Machine Details</span>
-                <ExternalLink className="w-3 h-3" />
-              </Link>
-            )}
-            {log.entity_type === "user" && log.entity_id && (
-              <Link
-                href="/users"
-                className="inline-flex items-center gap-1 text-xs text-[var(--color-primary)] hover:underline"
-              >
-                <span>View User Accounts</span>
-                <ExternalLink className="w-3 h-3" />
-              </Link>
-            )}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <div>
-              <span className="text-[11px] text-[var(--color-mute)] uppercase tracking-wider block">
-                Entity Type
-              </span>
-              <span className="font-semibold text-sm text-[var(--color-ink)] capitalize">
-                {log.entity_type || "N/A"}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-[var(--color-mute)] uppercase tracking-wider block">
-                Entity Name / Code
-              </span>
-              <span className="font-semibold text-sm text-[var(--color-ink)] font-mono">
-                {log.entity_name || "N/A"}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-[var(--color-mute)] uppercase tracking-wider block">
-                Entity ID
-              </span>
-              <span className="font-mono text-xs text-[var(--color-subtle)] truncate block">
-                {log.entity_id || "N/A"}
-              </span>
+        {/* Clean Event Details */}
+        {vm.details.length > 0 && (
+          <div className="space-y-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)] block">
+              Event Details
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {vm.details.map((item) => (
+                <div
+                  key={item.key}
+                  className="p-3.5 rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] flex flex-col gap-0.5"
+                >
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--color-mute)]">
+                    {item.label}
+                  </span>
+                  <span className="text-sm font-semibold text-[var(--color-ink)] break-words tabular-nums">
+                    {item.value}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* State Mutation Diff */}
-      {allDiffKeys.length > 0 && (
-        <div className="space-y-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)] block">
-            State Mutation Diff (Before vs After)
-          </span>
-          <div className="border border-[var(--color-hairline)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-canvas-elevated)]">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[var(--color-canvas-subtle)] border-b border-[var(--color-hairline)]">
-                  <th className="py-2.5 px-4 font-semibold text-[var(--color-subtle)] w-1/3">Field</th>
-                  <th className="py-2.5 px-4 font-semibold text-rose-600 dark:text-rose-400 w-1/3">Previous (Before)</th>
-                  <th className="py-2.5 px-4 font-semibold text-emerald-600 dark:text-emerald-400 w-1/3">New (After)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-hairline)] font-mono">
-                {allDiffKeys.map((key) => {
-                  const beforeVal = (log.before_state as Record<string, unknown> | null)?.[key];
-                  const afterVal = (log.after_state as Record<string, unknown> | null)?.[key];
-                  const isChanged = JSON.stringify(beforeVal) !== JSON.stringify(afterVal);
-
-                  return (
-                    <tr
-                      key={key}
-                      className={isChanged ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-[var(--color-canvas-subtle)]"}
-                    >
-                      <td className="py-2.5 px-4 font-medium text-[var(--color-ink)] font-sans">
-                        {key}
-                      </td>
-                      <td className="py-2.5 px-4 text-rose-600 dark:text-rose-400 break-all">
-                        {beforeVal !== undefined ? JSON.stringify(beforeVal) : <span className="text-[var(--color-mute)] italic">—</span>}
-                      </td>
-                      <td className="py-2.5 px-4 text-emerald-600 dark:text-emerald-400 break-all font-semibold">
-                        {afterVal !== undefined ? JSON.stringify(afterVal) : <span className="text-[var(--color-mute)] italic">—</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Raw Event Details & Metadata */}
-      {(log.details || log.metadata) && (
-        <div className="space-y-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)] block">
-            Raw Payload & Metadata
-          </span>
-          <div className="bg-[var(--color-canvas-elevated)] border border-[var(--color-hairline)] rounded-[var(--radius-md)] p-4 font-mono text-xs overflow-x-auto">
-            <pre className="text-[var(--color-ink)] whitespace-pre-wrap break-words">
-              {JSON.stringify(log.details || log.metadata, null, 2)}
-            </pre>
-          </div>
-        </div>
-      )}
+        )}
       </div>
     </div>
   );

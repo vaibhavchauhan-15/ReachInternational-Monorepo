@@ -1397,9 +1397,182 @@ body {
   transition-duration: 85ms;
 }
 
+/* ==========================================================================
+   SHARED INTERACTIVE DASHBOARD SURFACES (mirrors @reachinternational/design-tokens
+   `INTERACTIVE_RADII` + `INTERACTIVE_MOTION` for 100% Web & Native Mobile parity).
+   - Touch-safe hover gated behind `@media (hover: hover) and (pointer: fine)`
+   - Compositor-only transform + opacity + border/bg transitions (no transition-all)
+   - Consistent rounded corners across Mobile, Tablet, and Desktop
+   ========================================================================== */
+.surface-interactive-pill {
+  border-radius: var(--radius-full);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
+.surface-interactive-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-link);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-interactive-pill:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+    background-color: var(--color-hairline-soft);
+  }
+}
+
+.surface-interactive-pill:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  opacity: 0.86;
+  transition-duration: 85ms;
+}
+
+/* Full-width single-line interactive pill row (donut legend items, etc.) */
+.surface-interactive-pill-row {
+  border-radius: var(--radius-full);
+  background-color: var(--color-canvas);
+  border-color: color-mix(in srgb, var(--color-ink) 12%, transparent);
+  box-shadow: var(--shadow-whisper);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
+.dark .surface-interactive-pill-row {
+  border-color: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+
+.surface-interactive-pill-row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-link);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-interactive-pill-row:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: var(--color-hairline-soft);
+    border-color: color-mix(in srgb, var(--color-ink) 26%, transparent);
+  }
+
+  .dark .surface-interactive-pill-row:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: color-mix(in srgb, var(--color-ink) 8%, var(--color-canvas-elevated));
+    border-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+  }
+}
+
+.surface-interactive-pill-row:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.985);
+  opacity: 0.88;
+  background-color: var(--color-hairline-soft);
+  border-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+  transition-duration: 85ms;
+}
+
+.dark .surface-interactive-pill-row:active:not(:disabled):not([aria-disabled="true"]) {
+  background-color: color-mix(in srgb, var(--color-ink) 10%, var(--color-canvas-elevated));
+  border-color: color-mix(in srgb, var(--color-ink) 32%, transparent);
+}
+
+/* Multi-line interactive row (rank bar rows, dropdown menu options — 12px concentric radius) */
+.surface-interactive-row {
+  border-radius: var(--radius-md);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
+.surface-interactive-row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-link);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-interactive-row:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: color-mix(in srgb, var(--color-hairline-soft) 85%, transparent);
+    border-color: color-mix(in srgb, var(--color-ink) 14%, transparent);
+  }
+}
+
+.surface-interactive-row:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.985);
+  opacity: 0.86;
+  background-color: var(--color-hairline-soft);
+  transition-duration: 85ms;
+}
+
+/* Metric badge pill (works uniformly for both interactive links and status readouts) */
+.surface-metric-pill {
+  border-radius: var(--radius-full);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, opacity, filter, border-color, box-shadow;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-metric-pill:hover {
+    filter: brightness(0.97);
+  }
+
+  .dark .surface-metric-pill:hover {
+    filter: brightness(1.12);
+  }
+}
+
+.surface-metric-pill:active {
+  transform: scale(0.97);
+  opacity: 0.88;
+  transition-duration: 85ms;
+}
+
+/* Interactive KPI pill link wrapper */
+.surface-metric-pill-link {
+  border-radius: var(--radius-full);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.surface-metric-pill-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-link);
+}
+
+.surface-metric-pill-link:active .surface-metric-pill {
+  transform: scale(0.97);
+  opacity: 0.86;
+  transition-duration: 85ms;
+}
+
+/* Chart card subtle touch-safe hover border */
+.surface-chart-card {
+  border-radius: var(--radius-md);
+  transition-property: border-color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out-cubic);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-chart-card:hover {
+    border-color: color-mix(in srgb, var(--color-ink) 22%, transparent);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-press:active,
   .motion-press-tight:active,
+  .surface-interactive-pill:active,
+  .surface-interactive-pill-row:active,
+  .surface-interactive-row:active,
+  .surface-metric-pill:active,
+  .surface-metric-pill-link:active .surface-metric-pill,
   .card-hover-system:active,
   .btn-primary:active,
   .btn-secondary:active,

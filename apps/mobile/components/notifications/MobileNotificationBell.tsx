@@ -159,8 +159,11 @@ export const MobileNotificationBell = React.memo(function MobileNotificationBell
 
   return (
     <Pressable
-      variant="plain"
+      variant="iconButton"
       haptic={false}
+      pressScale={0.96}
+      pressInMs={85}
+      pressOutMs={130}
       onPress={handlePress}
       hitSlopToMin48={true}
       accessibilityRole="button"

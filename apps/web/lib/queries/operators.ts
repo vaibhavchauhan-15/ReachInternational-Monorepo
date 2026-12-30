@@ -80,7 +80,7 @@ const HOUR_LOG_FULL_PROJECTION = `
   created_at,
   machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, hour_meter, status, manufacturer),
   client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, street, city, district, state, pincode, phone),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, phone, email)
+  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id, phone, email)
 `;
 
 // 2. Safe Baseline Projection (Matches reports.ts & mobile: standard columns without migration 047 conflict extensions)
@@ -113,7 +113,7 @@ const HOUR_LOG_BASE_PROJECTION = `
   created_at,
   machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number),
   client:clients!machine_hour_logs_client_id_fkey(id, company_name, city, district, state),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name)
+  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)
 `;
 
 // 3. Direct Flat Projection (Scalar columns only: 100% immune to PostgREST relationship schema cache issues)
@@ -301,6 +301,7 @@ export function formatHourLogsData(
       ? {
           id: rawOp.id,
           full_name: rawOp.full_name,
+          employee_id: rawOp.employee_id ?? null,
           phone: rawOp.phone,
           email: rawOp.email,
         }
@@ -458,7 +459,7 @@ const PAGED_LOG_BASE_PROJECTION = `
   created_at,
   machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number),
   client:clients!machine_hour_logs_client_id_fkey(id, company_name),
-  operator:users!machine_hour_logs_operator_id_fkey(id, full_name)
+  operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)
 `;
 
 const PAGED_LOG_DIRECT_PROJECTION = `

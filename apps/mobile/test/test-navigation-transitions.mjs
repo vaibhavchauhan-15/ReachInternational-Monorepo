@@ -812,6 +812,174 @@ await (async function verifyLiveFastAppNavigatorRuntime() {
   }
 })();
 
+// -------------------------------------------------------------
+// Group 7: Container Transform (Expand-Same-Element) Morph Optimization
+// -------------------------------------------------------------
+console.log('\n--- 7. Container Transform Morph Optimization Contracts ---');
+
+const mobileDialogSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/overlay/Dialog.tsx'),
+  'utf-8'
+);
+const mobileMorphSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/MorphSurface.tsx'),
+  'utf-8'
+);
+const mobileRunningLogsSrc = fs.readFileSync(
+  path.join(mobileDir, 'app/(app)/running-logs.tsx'),
+  'utf-8'
+);
+const mobileHistoryTabSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/operations/MobileOperatorHistoryTab.tsx'),
+  'utf-8'
+);
+
+assert(
+  mobileDialogSrc.includes('launchNativeOpenWorklet') &&
+    mobileDialogSrc.includes('scheduleOnUI') &&
+    !mobileDialogSrc.includes('runOnJS'),
+  'Mobile Dialog must launch morph on UI thread with single scheduleOnUI worklet and zero deprecated runOnJS'
+);
+assert(
+  mobileDialogSrc.includes('scrimOpacitySV = useDerivedValue') &&
+    mobileDialogSrc.includes('animatedOpacity={scrimOpacitySV}'),
+  'Mobile Dialog must synchronize Scrim opacity 1:1 with morph progress via animatedOpacity'
+);
+assert(
+  mobileDialogSrc.includes("left: 0,\n      top: 0,") &&
+    mobileDialogSrc.includes('translateX: curX') &&
+    mobileDialogSrc.includes('translateX: -(tw - curW) * ax') &&
+    mobileDialogSrc.includes('translateX: (curW - ow) * ax'),
+  'Mobile Dialog must isolate outer/inner/ghost motion onto GPU transform translateX/translateY instead of per-frame left/top Yoga layout'
+);
+assert(
+  mobileMorphSrc.includes("left: 0,\n        top: 0,") &&
+    mobileMorphSrc.includes('translateX: curX') &&
+    mobileMorphSrc.includes('translateX: -(dw * anchorXSV.get())') &&
+    mobileMorphSrc.includes('translateX: ox.get() - curX'),
+  'Mobile MorphSurface popover must drive position via GPU transform translateX/translateY instead of per-frame left/top Yoga layout'
+);
+assert(
+  mobileRunningLogsSrc.includes('exportMorph = useMorphOrigin') &&
+    mobileRunningLogsSrc.includes('hasMountedExportModal') &&
+    mobileRunningLogsSrc.includes('origin={exportOrigin ?? exportMorph.origin}'),
+  'Mobile running-logs screen must wire useMorphOrigin and lazy-mount OperationsExportModal'
+);
+assert(
+  mobileHistoryTabSrc.includes("ghostLabel: 'Print'"),
+  'MobileOperatorHistoryTab printMorph must pass ghostLabel for Frame-0 ghost continuity'
+);
+
+// /operations Container Transform parity contracts
+const mobileOpsSrc = fs.readFileSync(
+  path.join(mobileDir, 'app/(app)/operations.tsx'),
+  'utf-8'
+);
+const mobileAssignDrawerSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/assignments/AssignOperatorDrawer.tsx'),
+  'utf-8'
+);
+const mobileMeterLogSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/work/MeterLogModal.tsx'),
+  'utf-8'
+);
+const mobileMonitorTabSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/operations/MobileTodayShiftMonitorTab.tsx'),
+  'utf-8'
+);
+const mobileShiftCardSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/operations/MobileTodayShiftCard.tsx'),
+  'utf-8'
+);
+const mobileActionDrawerSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/ActionDrawer.tsx'),
+  'utf-8'
+);
+const mobileDropdownSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/DropdownFilterSelector.tsx'),
+  'utf-8'
+);
+const mobileDatePickerSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/CustomDatePicker.tsx'),
+  'utf-8'
+);
+const mobileConfirmDialogSrc = fs.readFileSync(
+  path.join(mobileDir, 'components/ui/ConfirmDialog.tsx'),
+  'utf-8'
+);
+
+assert(
+  mobileDialogSrc.includes('suspended = false') &&
+    mobileDialogSrc.includes('resumedFromSuspendRef') &&
+    mobileDialogSrc.includes('suppressExitMorph') &&
+    mobileDialogSrc.includes('ghostContent'),
+  'Mobile Dialog must support suspended state, suppressExitMorph handoff, ghostContent, and non-replaying resume'
+);
+assert(
+  mobileAssignDrawerSrc.includes("from '../ui/overlay/Dialog'") &&
+    mobileAssignDrawerSrc.includes('origin={origin}') &&
+    mobileAssignDrawerSrc.includes('suspended={isConflictDialogOpen}') &&
+    !mobileAssignDrawerSrc.includes('<AppModal'),
+  'AssignOperatorDrawer must use Dialog when origin is set without AppModal while retaining Drawer/Sheet fallback'
+);
+assert(
+  mobileMeterLogSrc.includes('origin?: MorphOriginSource | null') &&
+    mobileMeterLogSrc.includes("variant={origin ? 'center' : 'bottom'}") &&
+    mobileMeterLogSrc.includes('origin={origin}'),
+  'MeterLogModal must morph cleanly via AppModal center Dialog when origin is provided'
+);
+assert(
+  mobileConfirmDialogSrc.includes('origin?: MorphOriginSource | null') &&
+    mobileConfirmDialogSrc.includes('origin={origin}'),
+  'ConfirmDialog must accept and forward origin to Dialog'
+);
+assert(
+  mobileActionDrawerSrc.includes("variant?: 'sheet' | 'dialog'") &&
+    mobileActionDrawerSrc.includes('<Dialog') &&
+    mobileActionDrawerSrc.includes('suppressExitMorphOnActionIds') &&
+    mobileActionDrawerSrc.includes('triggerOrigin?: MorphOriginSource | null') &&
+    mobileActionDrawerSrc.includes('measureViewInWindow') &&
+    mobileActionDrawerSrc.includes('ActionDrawerTriggerMorph'),
+  'ActionDrawer must support centered Dialog variant with suppressExitMorphOnActionIds handoff, useMorphOrigin triggers, and CTA measurements'
+);
+assert(
+  mobileShiftCardSrc.includes('menuMorph = useMorphOrigin') &&
+    mobileShiftCardSrc.includes('morph={menuMorph}'),
+  'MobileTodayShiftCard must attach useMorphOrigin to 3-dot ActionDrawerTrigger'
+);
+assert(
+  mobileMonitorTabSrc.includes('variant="dialog"') &&
+    mobileMonitorTabSrc.includes("suppressExitMorphOnActionIds={['primary']}") &&
+    mobileMonitorTabSrc.includes('triggerOrigin={menuOrigin}') &&
+    mobileMonitorTabSrc.includes('origin={reactivateOrigin}') &&
+    mobileMonitorTabSrc.includes('emptyAssignMorph = useMorphOrigin'),
+  'MobileTodayShiftMonitorTab must open card actions as a centered Container Transform Dialog with handoff, ConfirmDialog origin, and EmptyState assign CTA'
+);
+assert(
+  mobileOpsSrc.includes('assignOrigin') &&
+    mobileOpsSrc.includes('assistedOpen') &&
+    mobileOpsSrc.includes('assistedOrigin') &&
+    mobileOpsSrc.includes('origin={assignOrigin}') &&
+    mobileOpsSrc.includes('origin={assistedOrigin}'),
+  'Mobile operations screen must retain assistedRow on close and forward assignOrigin/assistedOrigin'
+);
+assert(
+  mobileDropdownSrc.includes('useMorphOrigin') &&
+    mobileDropdownSrc.includes('useMorphPopoverMotion') &&
+    mobileDropdownSrc.includes('<MorphPopoverSurface') &&
+    mobileDropdownSrc.includes('<Dialog'),
+  'DropdownFilterSelector must use Container Transform morphs for portal & modal presentations'
+);
+assert(
+  mobileDatePickerSrc.includes('useMorphOrigin') &&
+    mobileDatePickerSrc.includes('useMorphPopoverMotion') &&
+    mobileDatePickerSrc.includes('<MorphPopoverSurface') &&
+    mobileDatePickerSrc.includes('<Dialog'),
+  'CustomDatePicker must use Container Transform morphs for portal & modal presentations'
+);
+
+console.log('  ✓ Zero per-frame Yoga left/top mutations, single UI-thread launch, synchronized Scrim, and /operations morph parity verified');
+
 console.log('\n======================================================');
 console.log('🎉 ALL NAVIGATION TRANSITIONS & PERFORMANCE CHECKS PASSED (100%)!');
 console.log('======================================================\n');

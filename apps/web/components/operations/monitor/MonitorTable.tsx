@@ -4,6 +4,7 @@ import React from "react";
 import { Highlight } from "@/components/ui/Highlight";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
 import type { MonitorSort } from "@/lib/operations/monitor-state";
 import {
   formatTime,
@@ -19,13 +20,14 @@ export interface MonitorTableProps {
   searchQuery: string;
   canEnterLog: boolean;
   isAdmin?: boolean;
+  canEditEntry?: boolean;
   operators?: User[];
   selectedDate?: string;
   sort: MonitorSort;
   isPending: boolean;
   onSortChange: (sort: MonitorSort) => void;
-  onInitiateAssign: (row: TodayShiftMonitorRow) => void;
-  onEnterLog: (row: TodayShiftMonitorRow) => void;
+  onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /** Desktop (≥1024 px) high-density roster table. Presentation only. */
@@ -34,6 +36,7 @@ export const MonitorTable = React.memo(function MonitorTable({
   searchQuery,
   canEnterLog,
   isAdmin = false,
+  canEditEntry,
   operators = [],
   selectedDate,
   sort,
@@ -96,10 +99,19 @@ export const MonitorTable = React.memo(function MonitorTable({
                       void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
                         m.prefetchAssignDrawer()
                       );
+                    } else if (canEnterLog) {
+                      void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                        m.prefetchShiftEntryModalAndContext()
+                      );
                     }
                   }}
-                  onClick={() => {
-                    if (isUnassigned) onInitiateAssign(row);
+                  onClick={(e) => {
+                    if (isUnassigned) {
+                      const assignBtn = e.currentTarget.querySelector<HTMLElement>(
+                        '[data-assign-trigger="true"]'
+                      );
+                      onInitiateAssign(row, captureMorphOrigin(assignBtn ?? e));
+                    }
                   }}
                   className={`border-b border-[var(--color-hairline)] last:border-b-0 transition-colors ${
                     isBreakdown
@@ -147,7 +159,7 @@ export const MonitorTable = React.memo(function MonitorTable({
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onInitiateAssign(row);
+                        onInitiateAssign(row, captureMorphOrigin(e));
                       }}
                       className="text-left group cursor-pointer"
                       title={
@@ -254,6 +266,7 @@ export const MonitorTable = React.memo(function MonitorTable({
                       row={row}
                       canEnterLog={canEnterLog}
                       isAdmin={isAdmin}
+                      canEditEntry={canEditEntry}
                       selectedDate={selectedDate}
                       operators={operators}
                       layout="table"

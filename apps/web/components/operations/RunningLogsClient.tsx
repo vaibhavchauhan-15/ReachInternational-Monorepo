@@ -13,6 +13,8 @@ import type {
 } from "@/lib/types/database";
 import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
+import { prefetchRunningLogsExportModal } from "@/lib/operations/prefetch-export-modal";
 import { OperationsHeader } from "./OperationsHeader";
 import { OperationsLogsTab } from "./logs/OperationsLogsTab";
 
@@ -58,8 +60,11 @@ export function RunningLogsClient(props: RunningLogsClientProps) {
 
   const canImport = hasMachineCapability(props.userRole, MACHINE_CAPABILITIES.LOGS_IMPORT);
 
-  const handleOpenPrintModal = useCallback(() => {
-    window.dispatchEvent(new CustomEvent("reach:export-print"));
+  const handleOpenPrintModal = useCallback((origin?: MorphOriginSource | null) => {
+    prefetchRunningLogsExportModal();
+    window.dispatchEvent(
+      new CustomEvent("reach:export-print", { detail: { origin: origin ?? null } })
+    );
   }, []);
 
   const handleImportLogsheet = useCallback(() => {
@@ -90,6 +95,7 @@ export function RunningLogsClient(props: RunningLogsClientProps) {
         title="Daily Running Logs"
         breadcrumbs={[{ label: "Running Logs" }]}
         onOpenPrintModal={handleOpenPrintModal}
+        onPrefetchExport={prefetchRunningLogsExportModal}
         onImportLogsheet={canImport ? handleImportLogsheet : undefined}
       />
       <OperationsLogsTab {...props} />

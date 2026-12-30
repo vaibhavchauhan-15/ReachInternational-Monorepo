@@ -58,8 +58,14 @@ export interface CustomTimePickerProps {
   hourAriaLabel?: string;
   /** Custom minute input aria-label. */
   minuteAriaLabel?: string;
+  /** Custom clock dial button aria-label. */
+  clockAriaLabel?: string;
   /** Background surface token for the input shell. */
   surface?: "canvas" | "elevated";
+  /** Compact inline table-cell sizing preserving full AM/PM + radial clock picker functionality. */
+  compact?: boolean;
+  /** Output format passed to onChange ("12h" default e.g. "09:00 AM", or "24h" e.g. "09:00" / "19:30"). */
+  valueFormat?: "12h" | "24h";
 }
 
 export type TimeInputProps = CustomTimePickerProps;
@@ -104,8 +110,8 @@ function parseTimeString(
     }
   }
 
-  // 12-hour format with optional AM/PM (e.g. "08:00 AM", "8:30PM", "8:00")
-  const ampmMatch = clean.match(/^(\d{1,3}):(\d{1,3})(?::\d{2})?\s*(AM|PM)?$/i);
+  // 12-hour format with explicit AM/PM (e.g. "08:00 AM", "8:30PM")
+  const ampmMatch = clean.match(/^(\d{1,3}):(\d{1,3})(?::\d{2})?\s*(AM|PM)$/i);
   if (ampmMatch) {
     const rawH = parseInt(ampmMatch[1], 10);
     const rawM = parseInt(ampmMatch[2], 10);
@@ -197,7 +203,10 @@ export function CustomTimePicker({
   minutePlaceholder,
   hourAriaLabel,
   minuteAriaLabel,
+  clockAriaLabel,
   surface = "canvas",
+  compact = false,
+  valueFormat = "12h",
 }: CustomTimePickerProps) {
   const shouldReduceMotion = useReducedMotion();
   const effectiveMinH = minHours ?? (showPeriod ? 1 : 0);
@@ -334,14 +343,25 @@ export function CustomTimePicker({
 
       const formattedH = String(hNum).padStart(2, "0");
       const formattedM = String(mNum).padStart(2, "0");
-      const nextFormatted = !showPeriod
-        ? `${formattedH}:${formattedM}`
-        : `${formattedH}:${formattedM} ${newPeriod}`;
+
+      let nextFormatted: string;
+      if (valueFormat === "24h") {
+        let h24 = hNum;
+        if (showPeriod) {
+          h24 = hNum % 12;
+          if (newPeriod === "PM") h24 += 12;
+        }
+        nextFormatted = `${String(h24).padStart(2, "0")}:${formattedM}`;
+      } else {
+        nextFormatted = !showPeriod
+          ? `${formattedH}:${formattedM}`
+          : `${formattedH}:${formattedM} ${newPeriod}`;
+      }
 
       lastEmittedRef.current = nextFormatted;
       onChange(nextFormatted);
     },
-    [onChange, showPeriod, effectiveMinH, effectiveMaxH]
+    [onChange, showPeriod, valueFormat, effectiveMinH, effectiveMaxH]
   );
 
   // Set both raw display state & emit cleanly (used by dial, arrows, Now shortcut)
@@ -696,11 +716,13 @@ export function CustomTimePicker({
       {/* Time Picker Controls Container */}
       <div
         className={cn(
-          "w-full",
+          compact ? "w-auto" : "w-full",
           !showPeriod
             ? "flex items-center"
             : toggleLayout === "stacked"
             ? "flex flex-col gap-1.5"
+            : compact
+            ? "inline-flex items-center gap-0.5"
             : "flex items-center gap-1.5"
         )}
       >
@@ -709,9 +731,18 @@ export function CustomTimePicker({
           ref={containerRef}
           onClick={handleContainerClick}
           className={cn(
-            "group relative flex items-center justify-between min-h-[42px] sm:min-h-[44px] h-[42px] sm:h-[44px] px-2.5 sm:px-3 rounded-lg border text-[var(--color-ink)] transition-all shadow-2xs cursor-text",
+            "group relative flex items-center justify-between border text-[var(--color-ink)] transition-all shadow-2xs cursor-text",
+            compact
+              ? "h-8 min-h-[32px] px-1 rounded-lg"
+              : "min-h-[42px] sm:min-h-[44px] h-[42px] sm:h-[44px] px-2.5 sm:px-3 rounded-lg",
             surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]",
-            !showPeriod ? "w-full" : toggleLayout === "stacked" ? "w-full" : "flex-1 min-w-0",
+            compact
+              ? "w-auto shrink-0"
+              : !showPeriod
+              ? "w-full"
+              : toggleLayout === "stacked"
+              ? "w-full"
+              : "flex-1 min-w-0",
             "focus-within:ring-2 focus-within:ring-sky-500/20 focus-within:border-sky-500 dark:focus-within:ring-sky-400/20 dark:focus-within:border-sky-400",
             validation.hasError || Boolean(externalError)
               ? "border-rose-500 focus-within:ring-rose-500/20 focus-within:border-rose-500 dark:border-rose-500"
@@ -719,7 +750,12 @@ export function CustomTimePicker({
             disabled && "opacity-50 pointer-events-none bg-neutral-100 dark:bg-neutral-900 cursor-not-allowed"
           )}
         >
-          <div className="time-cluster-area flex items-center justify-center flex-1 gap-1 sm:gap-1.5 min-w-0">
+          <div
+            className={cn(
+              "time-cluster-area flex items-center justify-center min-w-0",
+              compact ? "gap-0" : "flex-1 gap-1 sm:gap-1.5"
+            )}
+          >
             {/* Hours Input */}
             <input
               ref={hourInputRef}
@@ -735,13 +771,25 @@ export function CustomTimePicker({
               placeholder={hourPlaceholder || (showPeriod ? "08" : "00")}
               aria-label={hourAriaLabel || (showPeriod ? "Hours (1-12)" : `Hours (${effectiveMinH}-${effectiveMaxH})`)}
               className={cn(
-                effectiveMaxH > 99 ? "w-11 sm:w-12" : "w-8 sm:w-9",
-                "h-8 sm:h-9 p-0 text-center font-mono text-sm sm:text-base font-bold rounded-lg bg-transparent hover:bg-neutral-200/50 dark:hover:bg-neutral-800/70 focus:bg-neutral-200/60 dark:focus:bg-neutral-800 text-[var(--color-ink)] focus:outline-none transition-colors select-all"
+                compact
+                  ? effectiveMaxH > 99
+                    ? "w-7 min-h-[24px] h-6 text-[11px] font-semibold"
+                    : "w-6 min-w-[24px] min-h-[24px] h-6 text-[11px] font-semibold"
+                  : cn(
+                      effectiveMaxH > 99 ? "w-11 sm:w-12" : "w-8 sm:w-9",
+                      "h-8 sm:h-9 text-sm sm:text-base font-bold"
+                    ),
+                "p-0 text-center font-mono rounded-md bg-transparent hover:bg-neutral-200/50 dark:hover:bg-neutral-800/70 focus:bg-neutral-200/60 dark:focus:bg-neutral-800 text-[var(--color-ink)] focus:outline-none transition-colors select-all tabular-nums"
               )}
             />
 
             {/* Colon Separator */}
-            <span className="font-mono text-sm sm:text-base font-bold text-[var(--color-mute)] select-none opacity-70 shrink-0">
+            <span
+              className={cn(
+                "font-mono font-bold text-[var(--color-mute)] select-none opacity-70 shrink-0",
+                compact ? "text-[11px] w-[4px] text-center" : "text-sm sm:text-base"
+              )}
+            >
               :
             </span>
 
@@ -759,7 +807,12 @@ export function CustomTimePicker({
               disabled={disabled}
               placeholder={minutePlaceholder || "00"}
               aria-label={minuteAriaLabel || "Minutes (0-59)"}
-              className="w-8 sm:w-9 h-8 sm:h-9 p-0 text-center font-mono text-sm sm:text-base font-bold rounded-lg bg-transparent hover:bg-neutral-200/50 dark:hover:bg-neutral-800/70 focus:bg-neutral-200/60 dark:focus:bg-neutral-800 text-[var(--color-ink)] focus:outline-none transition-colors select-all"
+              className={cn(
+                compact
+                  ? "w-6 min-w-[24px] min-h-[24px] h-6 text-[11px] font-semibold"
+                  : "w-8 sm:w-9 h-8 sm:h-9 text-sm sm:text-base font-bold",
+                "p-0 text-center font-mono rounded-md bg-transparent hover:bg-neutral-200/50 dark:hover:bg-neutral-800/70 focus:bg-neutral-200/60 dark:focus:bg-neutral-800 text-[var(--color-ink)] focus:outline-none transition-colors select-all tabular-nums"
+              )}
             />
           </div>
 
@@ -776,16 +829,17 @@ export function CustomTimePicker({
                   setIsClockOpen((prev) => !prev);
                 }
               }}
-              aria-label="Open visual clock picker"
+              aria-label={clockAriaLabel || "Open visual clock picker"}
               title="Pick time from clock"
               className={cn(
-                "ml-1 min-h-[32px] min-w-[32px] h-8 w-8 rounded-lg flex items-center justify-center transition-colors shrink-0 cursor-pointer",
+                "flex items-center justify-center transition-colors shrink-0 cursor-pointer",
+                compact ? "ml-0.5 min-h-[24px] min-w-[24px] h-6 w-6 rounded-md" : "ml-1 min-h-[32px] min-w-[32px] h-8 w-8 rounded-lg",
                 isClockOpen
                   ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
                   : "text-[var(--color-mute)] hover:text-sky-600 dark:hover:text-sky-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800/80"
               )}
             >
-              <Clock className="h-4 w-4" />
+              <Clock className={compact ? "h-3 w-3" : "h-4 w-4"} />
             </button>
           )}
         </div>
@@ -799,6 +853,8 @@ export function CustomTimePicker({
               "relative p-0.5 border border-[var(--color-hairline)] bg-[var(--color-hairline-soft)] dark:bg-neutral-900 select-none transition-colors shrink-0",
               toggleLayout === "stacked"
                 ? "grid grid-cols-2 gap-1 w-full h-8.5 sm:h-9.5 rounded-lg"
+                : compact
+                ? "inline-flex items-center gap-0 h-8 rounded-lg"
                 : "inline-flex items-center gap-0.5 h-[42px] sm:h-[44px] rounded-lg",
               disabled && "opacity-50 pointer-events-none cursor-not-allowed"
             )}
@@ -817,6 +873,8 @@ export function CustomTimePicker({
                     "relative font-bold transition-colors cursor-pointer select-none leading-none z-10 flex items-center justify-center",
                     toggleLayout === "stacked"
                       ? "h-full w-full rounded-lg text-xs font-bold min-h-[30px] sm:min-h-[32px]"
+                      : compact
+                      ? "h-full min-w-[24px] min-h-[24px] px-1 rounded-md text-[9.5px]"
                       : "h-full min-w-[34px] xs:min-w-[38px] sm:min-w-[42px] px-2 sm:px-2.5 rounded-lg text-xs",
                     active
                       ? "text-white font-extrabold"
@@ -826,7 +884,10 @@ export function CustomTimePicker({
                   {active && (
                     <motion.div
                       layoutId={`ampm-active-${timePickerId}`}
-                      className="absolute inset-0 bg-sky-600 dark:bg-sky-500 rounded-lg shadow-2xs -z-10"
+                      className={cn(
+                        "absolute inset-0 bg-sky-600 dark:bg-sky-500 shadow-2xs -z-10",
+                        compact ? "rounded-md" : "rounded-lg"
+                      )}
                       transition={
                         shouldReduceMotion
                           ? { duration: 0.05 }

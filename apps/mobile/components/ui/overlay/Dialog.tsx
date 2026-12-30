@@ -31,6 +31,7 @@ import Animated, {
   measure,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSpring,
   withTiming,
@@ -66,6 +67,14 @@ export interface DialogProps {
   visible: boolean;
   onClose: () => void;
   origin?: MorphOriginSource | null;
+  /** When true, skips reverse morph exit (fast 80ms fade) so a spawned child dialog owns the transition cleanly. */
+  suppressExitMorph?: boolean;
+  /** Synchronous ref alternative to `suppressExitMorph` checked right as dismissal starts. */
+  suppressExitMorphRef?: React.RefObject<boolean | null>;
+  /** Optional ReactNode ghost rendered at origin scale at Frame 0 (e.g. an icon when morphing from an icon button). */
+  ghostContent?: React.ReactNode;
+  /** Temporarily hide the dialog panel & scrim without unmounting or losing state (e.g. while a conflict modal is open). */
+  suspended?: boolean;
   children: React.ReactNode;
   persistent?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -82,6 +91,10 @@ const OVERLAY_GHOST_FADE_END = morphMotion.overlay.ghostFadeEnd;
 const OVERLAY_FADE_START = morphMotion.overlay.contentFadeStart;
 const OVERLAY_FADE_END = morphMotion.overlay.contentFadeEnd;
 const OVERLAY_CONTENT_SCALE_FROM = morphMotion.overlay.contentScaleFrom;
+const OVERLAY_OPEN_DURATION_MS = morphMotion.overlay.reanimatedOpenDurationMs;
+const OVERLAY_OPEN_DAMPING_RATIO = morphMotion.overlay.reanimatedOpenDampingRatio;
+const OVERLAY_CLOSE_DURATION_MS = morphMotion.overlay.reanimatedCloseDurationMs;
+const OVERLAY_CLOSE_DAMPING_RATIO = morphMotion.overlay.reanimatedCloseDampingRatio;
 const REDUCED_FADE_MS = morphMotion.reduced.durationMs;
 const OFFSCREEN_FADE_MS = morphMotion.offscreenFadeMs;
 
@@ -89,6 +102,10 @@ export const Dialog: React.FC<DialogProps> = ({
   visible,
   onClose,
   origin,
+  suppressExitMorph = false,
+  suppressExitMorphRef,
+  ghostContent,
+  suspended = false,
   children,
   persistent = false,
   style,
@@ -127,6 +144,13 @@ export const Dialog: React.FC<DialogProps> = ({
   const origHSV = useSharedValue(44);
   const origRSV = useSharedValue(12);
 
+  const fallbackOrigXSV = useSharedValue(0);
+  const fallbackOrigYSV = useSharedValue(0);
+  const fallbackOrigWSV = useSharedValue(44);
+  const fallbackOrigHSV = useSharedValue(44);
+  const fallbackOrigRSV = useSharedValue(12);
+  const hasFallbackOrigSV = useSharedValue(0);
+
   const targXSV = useSharedValue(0);
   const targYSV = useSharedValue(0);
   const targWSV = useSharedValue(320);
@@ -143,12 +167,43 @@ export const Dialog: React.FC<DialogProps> = ({
   const originRef = useRef<MorphOriginSource | null | undefined>(origin);
   originRef.current = origin;
 
+  // Keep UI-thread fallback origin rect SharedValues synchronized with latest `origin`
+  useEffect(() => {
+    const r = extractMorphOriginRect(origin);
+    if (r && isValidMorphRect(r)) {
+      fallbackOrigXSV.set(r.x);
+      fallbackOrigYSV.set(r.y);
+      fallbackOrigWSV.set(Math.max(12, r.width));
+      fallbackOrigHSV.set(Math.max(12, r.height));
+      fallbackOrigRSV.set(
+        typeof r.borderRadius === 'number'
+          ? Math.min(r.borderRadius, Math.min(r.width, r.height) / 2)
+          : 12
+      );
+      hasFallbackOrigSV.set(1);
+    } else {
+      hasFallbackOrigSV.set(0);
+    }
+  }, [
+    origin,
+    fallbackOrigXSV,
+    fallbackOrigYSV,
+    fallbackOrigWSV,
+    fallbackOrigHSV,
+    fallbackOrigRSV,
+    hasFallbackOrigSV,
+  ]);
+
   const hiddenSourceRef = useRef<ReturnType<typeof useSharedValue<number>> | null>(null);
-  const isVisibleRef = useRef(visible);
-  isVisibleRef.current = visible;
+  const isVisibleRef = useRef(visible && !suspended);
+  isVisibleRef.current = visible && !suspended;
+  const suppressExitMorphStateRef = useRef(suppressExitMorph);
+  suppressExitMorphStateRef.current = suppressExitMorph;
   const onDismissRef = useRef(onClose);
   onDismissRef.current = onClose;
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevSuspendedRef = useRef(suspended);
+  const resumedFromSuspendRef = useRef(false);
 
   // Keep dynamic ghost label synchronized with current origin
   useEffect(() => {
@@ -210,7 +265,7 @@ export const Dialog: React.FC<DialogProps> = ({
 
   // Register in top-level overlay stack for Android hardware Back priority
   useEffect(() => {
-    if (visible) {
+    if (visible && !suspended) {
       registerOverlay({
         id: `dialog-${instanceId}`,
         onDismiss: () => {
@@ -221,21 +276,21 @@ export const Dialog: React.FC<DialogProps> = ({
       unregisterOverlay(`dialog-${instanceId}`);
     }
     return () => unregisterOverlay(`dialog-${instanceId}`);
-  }, [visible, persistent, instanceId, registerOverlay, unregisterOverlay]);
+  }, [visible, suspended, persistent, instanceId, registerOverlay, unregisterOverlay]);
 
-  // Lock background scroll chrome while mounted
+  // Lock background scroll chrome while mounted and not suspended
   useEffect(() => {
-    if (mounted) {
+    if (mounted && !suspended) {
       lockScrollChrome(scrollLockId);
     } else {
       unlockScrollChrome(scrollLockId);
     }
     return () => unlockScrollChrome(scrollLockId);
-  }, [mounted, scrollLockId]);
+  }, [mounted, suspended, scrollLockId]);
 
   // Web Escape key support
   useEffect(() => {
-    if (!visible || persistent || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (!visible || suspended || persistent || Platform.OS !== 'web' || typeof document === 'undefined') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onDismissRef.current();
@@ -243,7 +298,7 @@ export const Dialog: React.FC<DialogProps> = ({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [visible, persistent]);
+  }, [visible, suspended, persistent]);
 
   const handleDismissComplete = useCallback(() => {
     clearDismissTimer();
@@ -522,15 +577,226 @@ export const Dialog: React.FC<DialogProps> = ({
     targHSV,
   ]);
 
+  const recordOpenedGeometryOnJS = useCallback(
+    (cardX: number, cardY: number, cardW: number, cardH: number) => {
+      restingTargetRectRef.current = {
+        x: cardX,
+        y: cardY,
+        width: cardW,
+        height: cardH,
+        borderRadius: splitPanelStyle.targetBorderRadius,
+      };
+      const src = originRef.current;
+      const sv = isMorphOriginHandle(src) ? src.sourceOpacitySV : undefined;
+      if (sv && hiddenSourceRef.current !== sv) {
+        if (hiddenSourceRef.current) {
+          restoreNativeMorphSource(hiddenSourceRef.current);
+        }
+        hiddenSourceRef.current = sv;
+      }
+    },
+    [splitPanelStyle.targetBorderRadius]
+  );
+
+  const startFallbackOpenFromJS = useCallback(() => {
+    if (!isVisibleRef.current) return;
+    measureCardAndOrigin(true, (cardRect, originRect) => {
+      if (!cardRect || !isVisibleRef.current) return;
+      startMorphOpen(cardRect, originRect);
+    });
+  }, [measureCardAndOrigin, startMorphOpen]);
+
+  const startOffscreenFadeCloseFromJS = useCallback(() => {
+    if (isVisibleRef.current) return;
+    releaseTriggerSource();
+    fadeModeSV.set(1);
+    isMorphingSV.set(0);
+    dismissTimerRef.current = setTimeout(() => {
+      if (!isVisibleRef.current) handleDismissComplete();
+    }, OFFSCREEN_FADE_MS + 60);
+    fadeOpacitySV.set(
+      withTiming(
+        0,
+        {
+          duration: OFFSCREEN_FADE_MS,
+          easing: FADE_LINEAR,
+          reduceMotion: ReduceMotion.System,
+        },
+        (finished) => {
+          'worklet';
+          if (finished && isOpenSV.get() === 0) {
+            scheduleOnRN(handleDismissComplete);
+          }
+        }
+      )
+    );
+  }, [releaseTriggerSource, fadeModeSV, isMorphingSV, fadeOpacitySV, isOpenSV, handleDismissComplete]);
+
+  const launchNativeOpenWorklet = useCallback(() => {
+    const src = originRef.current;
+    const origAnimRef = isMorphOriginHandle(src)
+      ? (src.animatedRef ?? src.fallbackAnimatedRef)
+      : undefined;
+    const sourceSV = isMorphOriginHandle(src) ? src.sourceOpacitySV : undefined;
+
+    if (Platform.OS === 'web' || isReduced || (!origAnimRef && !isMorphOriginHandle(src))) {
+      startFallbackOpenFromJS();
+      return;
+    }
+
+    // Single UI-thread worklet: measures portal, card, and trigger, hides trigger, and starts spring with 0 JS round-trips!
+    scheduleOnUI(() => {
+      'worklet';
+      if (isOpenSV.get() !== 1) return;
+      const pm = measure(portalRootRef);
+      const cm = measure(cardRef);
+      if (
+        !cm ||
+        cm.width <= 0 ||
+        cm.height <= 0 ||
+        !Number.isFinite(cm.pageX) ||
+        !Number.isFinite(cm.pageY)
+      ) {
+        scheduleOnRN(startFallbackOpenFromJS);
+        return;
+      }
+
+      const px = pm && Number.isFinite(pm.pageX) ? pm.pageX : 0;
+      const py = pm && Number.isFinite(pm.pageY) ? pm.pageY : 0;
+      const cardX = cm.pageX - px;
+      const cardY = cm.pageY - py;
+      const cardW = Math.max(40, cm.width);
+      const cardH = Math.max(40, cm.height);
+
+      let ox = fallbackOrigXSV.get() - px;
+      let oy = fallbackOrigYSV.get() - py;
+      let ow = fallbackOrigWSV.get();
+      let oh = fallbackOrigHSV.get();
+      let hasOrig = hasFallbackOrigSV.get() === 1;
+
+      if (origAnimRef) {
+        const om = measure(origAnimRef);
+        if (
+          om &&
+          om.width > 0 &&
+          om.height > 0 &&
+          Number.isFinite(om.pageX) &&
+          Number.isFinite(om.pageY)
+        ) {
+          ox = om.pageX - px;
+          oy = om.pageY - py;
+          ow = om.width;
+          oh = om.height;
+          hasOrig = true;
+        }
+      }
+
+      if (!hasOrig || ow <= 0 || oh <= 0) {
+        hasMeasuredSV.set(1);
+        fadeModeSV.set(1);
+        isMorphingSV.set(0);
+        progressSV.set(1);
+        fadeOpacitySV.set(
+          withTiming(1, {
+            duration: REDUCED_FADE_MS,
+            easing: FADE_LINEAR,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
+        return;
+      }
+
+      const origCx = ox + ow / 2;
+      const origCy = oy + oh / 2;
+      const ax = Math.min(1, Math.max(0, (origCx - cardX) / cardW));
+      const ay = Math.min(1, Math.max(0, (origCy - cardY) / cardH));
+      const origR = Math.min(fallbackOrigRSV.get(), Math.min(ow, oh) / 2);
+
+      origXSV.set(ox);
+      origYSV.set(oy);
+      origWSV.set(Math.max(12, ow));
+      origHSV.set(Math.max(12, oh));
+      origRSV.set(origR);
+      targXSV.set(cardX);
+      targYSV.set(cardY);
+      targWSV.set(cardW);
+      targHSV.set(cardH);
+      anchorXSV.set(ax);
+      anchorYSV.set(ay);
+
+      if (sourceSV) {
+        cancelAnimation(sourceSV);
+        sourceSV.set(0);
+      }
+
+      hasMeasuredSV.set(1);
+      fadeModeSV.set(0);
+      fadeOpacitySV.set(1);
+      isMorphingSV.set(1);
+      cancelAnimation(progressSV);
+      cancelAnimation(fadeOpacitySV);
+
+      progressSV.set(
+        withSpring(
+          1,
+          {
+            duration: OVERLAY_OPEN_DURATION_MS,
+            dampingRatio: OVERLAY_OPEN_DAMPING_RATIO,
+            reduceMotion: ReduceMotion.System,
+          },
+          (finished) => {
+            'worklet';
+            if (finished && isOpenSV.get() === 1) {
+              isMorphingSV.set(0);
+            }
+          }
+        )
+      );
+
+      scheduleOnRN(recordOpenedGeometryOnJS, cardX, cardY, cardW, cardH);
+    });
+  }, [
+    isReduced,
+    isOpenSV,
+    portalRootRef,
+    cardRef,
+    fallbackOrigXSV,
+    fallbackOrigYSV,
+    fallbackOrigWSV,
+    fallbackOrigHSV,
+    fallbackOrigRSV,
+    hasFallbackOrigSV,
+    origXSV,
+    origYSV,
+    origWSV,
+    origHSV,
+    origRSV,
+    targXSV,
+    targYSV,
+    targWSV,
+    targHSV,
+    anchorXSV,
+    anchorYSV,
+    hasMeasuredSV,
+    fadeModeSV,
+    fadeOpacitySV,
+    isMorphingSV,
+    progressSV,
+    startFallbackOpenFromJS,
+    recordOpenedGeometryOnJS,
+  ]);
+
   const handleCardLayout = useCallback(() => {
     if (!hasOrigin || !isVisibleRef.current) return;
 
+    if (resumedFromSuspendRef.current) {
+      hasAnimatedOpenForMountRef.current = true;
+      return;
+    }
+
     if (!hasAnimatedOpenForMountRef.current) {
       hasAnimatedOpenForMountRef.current = true;
-      measureCardAndOrigin(true, (cardRect, originRect) => {
-        if (!cardRect || !isVisibleRef.current) return;
-        startMorphOpen(cardRect, originRect);
-      });
+      launchNativeOpenWorklet();
       return;
     }
 
@@ -549,8 +815,8 @@ export const Dialog: React.FC<DialogProps> = ({
     hasOrigin,
     isMorphingSV,
     progressSV,
+    launchNativeOpenWorklet,
     measureCardAndOrigin,
-    startMorphOpen,
     targXSV,
     targYSV,
     targWSV,
@@ -558,6 +824,36 @@ export const Dialog: React.FC<DialogProps> = ({
   ]);
 
   useEffect(() => {
+    if (suspended) {
+      clearDismissTimer();
+      releaseTriggerSource();
+      prevSuspendedRef.current = true;
+      return;
+    }
+
+    if (prevSuspendedRef.current && visible) {
+      prevSuspendedRef.current = false;
+      resumedFromSuspendRef.current = true;
+      fadeModeSV.set(1);
+      hasMeasuredSV.set(0);
+      isMorphingSV.set(0);
+      progressSV.set(1);
+      fadeOpacitySV.set(0);
+      fadeOpacitySV.set(
+        withTiming(1, {
+          duration: isReduced ? REDUCED_FADE_MS : 120,
+          easing: FADE_LINEAR,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+      return;
+    }
+    prevSuspendedRef.current = false;
+
+    if (!visible) {
+      resumedFromSuspendRef.current = false;
+    }
+
     isOpenSV.set(visible ? 1 : 0);
     clearDismissTimer();
 
@@ -567,10 +863,7 @@ export const Dialog: React.FC<DialogProps> = ({
       if (hasOrigin) {
         if (hasAnimatedOpenForMountRef.current && restingTargetRectRef.current) {
           // Interrupted mid-close -> immediately reverse smoothly right back to resting 1
-          measureCardAndOrigin(true, (cardRect, originRect) => {
-            if (!isVisibleRef.current) return;
-            startMorphOpen(cardRect ?? restingTargetRectRef.current!, originRect);
-          });
+          launchNativeOpenWorklet();
         }
         return clearDismissTimer;
       }
@@ -619,16 +912,25 @@ export const Dialog: React.FC<DialogProps> = ({
       cancelAnimation(progressSV);
       cancelAnimation(fadeOpacitySV);
 
-      if (isReduced || hasMeasuredSV.get() === 0 || !restingTargetRectRef.current) {
+      const effectiveSuppressExit = Boolean(
+        suppressExitMorphStateRef.current || suppressExitMorphRef?.current
+      );
+      if (
+        isReduced ||
+        effectiveSuppressExit ||
+        hasMeasuredSV.get() === 0 ||
+        !restingTargetRectRef.current
+      ) {
+        const fadeDuration = effectiveSuppressExit ? 80 : REDUCED_FADE_MS;
         fadeModeSV.set(1);
         isMorphingSV.set(0);
         releaseTriggerSource();
-        finishDismissWithSafety(REDUCED_FADE_MS + 60);
+        finishDismissWithSafety(fadeDuration + 60);
         fadeOpacitySV.set(
           withTiming(
             0,
             {
-              duration: REDUCED_FADE_MS,
+              duration: fadeDuration,
               easing: FADE_LINEAR,
               reduceMotion: ReduceMotion.System,
             },
@@ -640,6 +942,105 @@ export const Dialog: React.FC<DialogProps> = ({
             }
           )
         );
+        return clearDismissTimer;
+      }
+
+      const src = originRef.current;
+      const origAnimRef = isMorphOriginHandle(src)
+        ? (src.animatedRef ?? src.fallbackAnimatedRef)
+        : undefined;
+      const sourceSV = isMorphOriginHandle(src) ? src.sourceOpacitySV : undefined;
+
+      // Single UI-thread close path on Native when trigger uses AnimatedRef (zero bridge hops!)
+      if (Platform.OS !== 'web' && origAnimRef) {
+        finishDismissWithSafety(morphMotion.overlay.targetCloseSettleMs + 160);
+        const vpW = winWidth;
+        const vpH = winHeight;
+        scheduleOnUI(() => {
+          'worklet';
+          if (isOpenSV.get() === 1) return;
+          const pm = measure(portalRootRef);
+          const cm = measure(cardRef);
+          const om = measure(origAnimRef);
+          const px = pm && Number.isFinite(pm.pageX) ? pm.pageX : 0;
+          const py = pm && Number.isFinite(pm.pageY) ? pm.pageY : 0;
+
+          let onScreen = false;
+          if (
+            om &&
+            om.width > 0 &&
+            om.height > 0 &&
+            Number.isFinite(om.pageX) &&
+            Number.isFinite(om.pageY) &&
+            vpW > 0 &&
+            vpH > 0
+          ) {
+            const iL = Math.max(0, om.pageX);
+            const iT = Math.max(0, om.pageY);
+            const iR = Math.min(vpW, om.pageX + om.width);
+            const iB = Math.min(vpH, om.pageY + om.height);
+            if (iR > iL && iB > iT) {
+              onScreen = ((iR - iL) * (iB - iT)) / (om.width * om.height) >= 0.2;
+            }
+          }
+
+          if (!om || !onScreen) {
+            scheduleOnRN(startOffscreenFadeCloseFromJS);
+            return;
+          }
+
+          const ox = om.pageX - px;
+          const oy = om.pageY - py;
+          const ow = om.width;
+          const oh = om.height;
+          const cardX = cm && Number.isFinite(cm.pageX) ? cm.pageX - px : targXSV.get();
+          const cardY = cm && Number.isFinite(cm.pageY) ? cm.pageY - py : targYSV.get();
+          const cardW = cm && cm.width > 0 ? Math.max(40, cm.width) : targWSV.get();
+          const cardH = cm && cm.height > 0 ? Math.max(40, cm.height) : targHSV.get();
+          const origCx = ox + ow / 2;
+          const origCy = oy + oh / 2;
+          const ax = Math.min(1, Math.max(0, (origCx - cardX) / Math.max(1, cardW)));
+          const ay = Math.min(1, Math.max(0, (origCy - cardY) / Math.max(1, cardH)));
+
+          origXSV.set(ox);
+          origYSV.set(oy);
+          origWSV.set(Math.max(12, ow));
+          origHSV.set(Math.max(12, oh));
+          origRSV.set(Math.min(fallbackOrigRSV.get(), Math.min(ow, oh) / 2));
+          targXSV.set(cardX);
+          targYSV.set(cardY);
+          targWSV.set(cardW);
+          targHSV.set(cardH);
+          anchorXSV.set(ax);
+          anchorYSV.set(ay);
+
+          if (sourceSV) {
+            cancelAnimation(sourceSV);
+            sourceSV.set(0);
+          }
+
+          fadeModeSV.set(0);
+          fadeOpacitySV.set(1);
+          isMorphingSV.set(1);
+          progressSV.set(
+            withSpring(
+              0,
+              {
+                duration: OVERLAY_CLOSE_DURATION_MS,
+                dampingRatio: OVERLAY_CLOSE_DAMPING_RATIO,
+                overshootClamping: true,
+                reduceMotion: ReduceMotion.System,
+              },
+              (finished) => {
+                'worklet';
+                if (finished && isOpenSV.get() === 0) {
+                  isMorphingSV.set(0);
+                  scheduleOnRN(handleDismissComplete);
+                }
+              }
+            )
+          );
+        });
         return clearDismissTimer;
       }
 
@@ -764,15 +1165,50 @@ export const Dialog: React.FC<DialogProps> = ({
     progressSV,
     fadeOpacitySV,
     fadeModeSV,
+    suppressExitMorph,
+    suppressExitMorphRef,
+    suspended,
     fallbackOpacity,
     fallbackScale,
     releaseTriggerSource,
     acquireTriggerSource,
     measureCardAndOrigin,
     startMorphOpen,
+    launchNativeOpenWorklet,
+    startOffscreenFadeCloseFromJS,
     applyRestingAndOriginSharedValues,
     handleDismissComplete,
+    portalRootRef,
+    cardRef,
+    origXSV,
+    origYSV,
+    origWSV,
+    origHSV,
+    origRSV,
+    fallbackOrigRSV,
+    targXSV,
+    targYSV,
+    targWSV,
+    targHSV,
+    anchorXSV,
+    anchorYSV,
   ]);
+
+  const scrimOpacitySV = useDerivedValue(() => {
+    'worklet';
+    if (!hasOrigin) {
+      return fallbackOpacity.get() * 0.45;
+    }
+    if (hasMeasuredSV.get() === 0) {
+      return 0;
+    }
+    if (fadeModeSV.get() === 1) {
+      return fadeOpacitySV.get() * 0.45;
+    }
+    const p = progressSV.get();
+    const clamped = p < 0 ? 0 : p > 1 ? 1 : p;
+    return clamped * 0.45;
+  });
 
   const outerCardAnimatedStyle = useAnimatedStyle(() => {
     'worklet';
@@ -794,6 +1230,7 @@ export const Dialog: React.FC<DialogProps> = ({
     if (!morphing && p >= 0.995) {
       return {
         opacity: 1,
+        transform: [{ translateX: 0 }, { translateY: 0 }],
       };
     }
 
@@ -815,11 +1252,12 @@ export const Dialog: React.FC<DialogProps> = ({
     const curH = Math.max(12, oh + (th - oh) * p);
     const maxAllowedR = Math.min(curW, curH) / 2;
     const curR = Math.min(maxAllowedR, Math.max(0, or + (tr - or) * p));
+    const shadowFrac = interpolate(p, [0.55, 1], [0, 1], 'clamp');
 
     return {
       position: 'absolute',
-      left: curX,
-      top: curY,
+      left: 0,
+      top: 0,
       width: curW,
       height: curH,
       maxWidth: undefined,
@@ -827,8 +1265,10 @@ export const Dialog: React.FC<DialogProps> = ({
       borderRadius: curR,
       overflow: 'hidden',
       opacity: p < 0.04 ? interpolate(p, [0, 0.04], [0.92, 1]) : 1,
-      elevation: 0,
-      shadowOpacity: 0,
+      transform: [{ translateX: curX }, { translateY: curY }],
+      ...(Platform.OS === 'android'
+        ? { elevation: p > 0.85 ? interpolate(p, [0.85, 1], [0, 12], 'clamp') : 0 }
+        : { shadowOpacity: shadowFrac * 0.22 }),
     };
   });
 
@@ -845,7 +1285,7 @@ export const Dialog: React.FC<DialogProps> = ({
         top: 0,
         width: '100%',
         opacity: 1,
-        transform: [{ scale: 1 }],
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
       };
     }
 
@@ -874,12 +1314,16 @@ export const Dialog: React.FC<DialogProps> = ({
 
     return {
       position: 'absolute',
+      left: 0,
+      top: 0,
       width: tw,
       height: th,
-      left: -(tw - curW) * ax,
-      top: -(th - curH) * ay,
       opacity: contentOp,
-      transform: [{ scale: contentSc }],
+      transform: [
+        { translateX: -(tw - curW) * ax },
+        { translateY: -(th - curH) * ay },
+        { scale: contentSc },
+      ],
     };
   });
 
@@ -909,14 +1353,18 @@ export const Dialog: React.FC<DialogProps> = ({
 
     return {
       position: 'absolute',
+      left: 0,
+      top: 0,
       width: ow,
       height: oh,
-      left: (curW - ow) * ax,
-      top: (curH - oh) * ay,
       opacity: ghostOp,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 8,
+      transform: [
+        { translateX: (curW - ow) * ax },
+        { translateY: (curH - oh) * ay },
+      ],
     };
   });
 
@@ -928,7 +1376,7 @@ export const Dialog: React.FC<DialogProps> = ({
     };
   });
 
-  if (!mounted) return null;
+  if (!mounted || suspended) return null;
 
   return (
     <Portal name={`dialog-${instanceId}`}>
@@ -942,7 +1390,12 @@ export const Dialog: React.FC<DialogProps> = ({
         testID={testID}
         pointerEvents="box-none"
       >
-        <Scrim visible={visible} onPress={persistent ? undefined : onClose} persistent={persistent} />
+        <Scrim
+          visible={visible}
+          onPress={persistent ? undefined : onClose}
+          persistent={persistent}
+          animatedOpacity={scrimOpacitySV}
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={[
@@ -989,7 +1442,11 @@ export const Dialog: React.FC<DialogProps> = ({
                 {children}
               </Animated.View>
 
-              {ghostLabelText ? (
+              {ghostContent ? (
+                <Animated.View pointerEvents="none" style={[ghostAnimatedStyle, styles.ghostIconWrap]}>
+                  {ghostContent}
+                </Animated.View>
+              ) : ghostLabelText ? (
                 <Animated.View pointerEvents="none" style={ghostAnimatedStyle}>
                   <Text
                     variant="caption"
@@ -1060,5 +1517,8 @@ const styles = StyleSheet.create({
   },
   innerStage: {
     flexShrink: 1,
+  },
+  ghostIconWrap: {
+    paddingHorizontal: 0,
   },
 });

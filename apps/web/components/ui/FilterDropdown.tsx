@@ -4,10 +4,15 @@ import { haptics } from "@/lib/haptics";
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import { ChevronDown, Search, X } from "lucide-react";
 import { AnimatedCheck } from "./animated-icons";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+import {
+  captureMorphOrigin,
+  MorphPopoverSurface,
+  type MorphOriginSource,
+} from "./MorphSurface";
 
 export interface FilterDropdownOption {
   value?: string;
@@ -53,7 +58,7 @@ export function FilterDropdown({
   ariaLabel,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const shouldReduceMotion = useReducedMotion();
+  const [morphOrigin, setMorphOrigin] = useState<MorphOriginSource | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -94,11 +99,12 @@ export function FilterDropdown({
     return () => clearTimeout(timer);
   }, [isOpen, isPositioned, hasSearch]);
 
-  const handleOpenToggle = () => {
+  const handleOpenToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
     haptics.tap();
     const nextState = !isOpen;
     if (nextState) {
+      setMorphOrigin(captureMorphOrigin(e, { fallbackElement: triggerRef.current }));
       updatePosition();
     }
     setIsOpen(nextState);
@@ -178,50 +184,33 @@ export function FilterDropdown({
         )}
       </button>
 
-      {/* Animated Floating Popover Listbox (Portaled to escape ancestor stacking/overflow traps) */}
+      {/* Animated Floating Popover Listbox (GPU Container Transform via MorphPopoverSurface) */}
       {mounted && portalTarget && createPortal(
-        <AnimatePresence onExitComplete={() => setSearchTerm("")}>
-          {isOpen && isPositioned && (
-            <motion.div
+        <AnimatePresence
+          onExitComplete={() => {
+            setSearchTerm("");
+            setMorphOrigin(null);
+          }}
+        >
+          {isOpen && (
+            <MorphPopoverSurface
               ref={popoverRef}
               key="filter-dropdown-popover"
+              anchorRef={triggerRef}
+              origin={morphOrigin}
+              targetBorderRadius={12}
+              desiredWidth={position.width || 220}
+              maxHeight={position.maxHeight || 340}
+              preferredPlacement={align === "right" ? "bottom-right" : "bottom-left"}
+              autoFlip
+              offsetPx={6}
               data-portal-dropdown="true"
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: position.placement === "top" ? 8 : -8, scale: 0.96 }
-              }
-              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : {
-                      opacity: 0,
-                      y: position.placement === "top" ? 6 : -6,
-                      scale: 0.96,
-                      transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
-                    }
-              }
-              transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
               style={{
                 position: "fixed",
-                top: position.top !== undefined ? `${position.top}px` : "auto",
-                bottom: position.bottom !== undefined ? `${position.bottom}px` : "auto",
-                left: `${position.left}px`,
-                width: `${position.width}px`,
-                maxHeight: `${position.maxHeight}px`,
                 zIndex: 99999,
                 pointerEvents: "auto",
-                transformOrigin:
-                  position.placement === "top"
-                    ? align === "right"
-                      ? "bottom right"
-                      : "bottom left"
-                    : align === "right"
-                    ? "top right"
-                    : "top left",
               }}
-              className={`rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-2xl overflow-hidden flex flex-col backdrop-blur-md ${dropdownClassName}`}
+              className={`rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-2xl overflow-hidden flex flex-col ${dropdownClassName}`}
             >
               {/* Fixed Search Header */}
               {hasSearch && (
@@ -319,7 +308,7 @@ export function FilterDropdown({
                   })
                 )}
               </div>
-            </motion.div>
+            </MorphPopoverSurface>
           )}
         </AnimatePresence>,
         portalTarget

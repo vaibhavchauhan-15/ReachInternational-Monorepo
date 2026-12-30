@@ -12,10 +12,12 @@ import {
 import { useReducedMotion } from "framer-motion";
 import type { DashboardSeriesItem, DashboardTimeframe } from "@reachinternational/types";
 import { allocatePercentagesTo100, formatChartNumber } from "@reachinternational/utils";
+import { haptics } from "@/lib/haptics";
 import {
   ChartTooltipPortal,
   useInteractiveChartTooltip,
 } from "./ChartTooltip";
+import { CHART_PILL_ROW_BASE_CLASS } from "./ChartInteractivePrimitives";
 import {
   AnimatedChartNumber,
   CHART_AXIS_COLOR,
@@ -115,11 +117,11 @@ export const CompositionDonutChart = React.memo(function CompositionDonutChart({
         <div
           ref={rootRef}
           data-chart-interactive-root="true"
-          className="flex flex-col @[320px]:flex-row items-center gap-3"
+          className="flex flex-col @[380px]:flex-row items-center gap-3.5"
         >
           <div
             ref={ringRef}
-            className="relative w-[164px] @[320px]:w-[148px] shrink-0"
+            className="relative w-[164px] @[380px]:w-[148px] shrink-0"
             style={{ height: resolvedHeight }}
           >
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -259,17 +261,24 @@ export const CompositionDonutChart = React.memo(function CompositionDonutChart({
             </div>
           </div>
 
-          <div className="w-full flex-1 min-w-0 space-y-1" role="group" aria-label={centerLabel}>
+          <div
+            role="group"
+            aria-label={centerLabel}
+            data-testid="donut-legend-group"
+            className="w-full flex-1 min-w-0 space-y-1.5"
+          >
             {activeItems.map((item, idx) => {
               const pct = percentages[idx] ?? 0;
               const isSelected = activeIndex === idx;
               const isDimmed = activeIndex !== null && !isSelected;
+              const toneColor = CHART_TONE_COLOR[item.tone];
 
               return (
                 <button
                   key={item.key}
                   type="button"
                   aria-pressed={isSelected}
+                  data-testid="donut-legend-item"
                   onPointerEnter={(e) => {
                     if (e.pointerType !== "touch") {
                       showHover(idx, ringRef.current);
@@ -282,34 +291,38 @@ export const CompositionDonutChart = React.memo(function CompositionDonutChart({
                   }}
                   onFocus={() => showFocus(idx, ringRef.current)}
                   onBlur={hideFocus}
-                  onClick={() => toggleTap(idx, ringRef.current)}
-                  className={`w-full min-h-[44px] sm:min-h-[28px] flex items-center justify-between gap-2 px-2 py-1 rounded-[var(--radius-sm)] border text-xs text-left transition-colors touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
-                    isSelected
-                      ? "bg-[var(--color-hairline-soft)]"
-                      : "border-transparent hover:bg-[var(--color-hairline-soft)]/70"
-                  } ${isDimmed ? "opacity-60" : "opacity-100"}`}
+                  onClick={() => {
+                    haptics.select();
+                    toggleTap(idx, ringRef.current);
+                  }}
+                  className={`${CHART_PILL_ROW_BASE_CLASS} min-h-[44px] lg:min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-2.5 @[380px]:px-3 py-1.5 text-xs ${
+                    isDimmed ? "opacity-60" : "opacity-100"
+                  }`}
                   style={
                     isSelected
                       ? {
-                          borderColor: `color-mix(in srgb, ${CHART_TONE_COLOR[item.tone]} 55%, transparent)`,
+                          backgroundColor: `color-mix(in srgb, ${toneColor} 11%, var(--color-canvas-elevated))`,
+                          borderColor: `color-mix(in srgb, ${toneColor} 58%, transparent)`,
+                          boxShadow: `0 0 0 1px color-mix(in srgb, ${toneColor} 20%, transparent)`,
                         }
                       : undefined
                   }
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 @[280px]:gap-2 min-w-0">
                     <span
                       aria-hidden="true"
                       className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform ${
                         isSelected ? "scale-125" : ""
                       }`}
                       style={{
-                        backgroundColor: CHART_TONE_COLOR[item.tone],
+                        backgroundColor: toneColor,
                         boxShadow: isSelected
-                          ? `0 0 0 3px color-mix(in srgb, ${CHART_TONE_COLOR[item.tone]} 26%, transparent)`
+                          ? `0 0 0 3px color-mix(in srgb, ${toneColor} 26%, transparent)`
                           : undefined,
                       }}
                     />
                     <span
+                      title={item.label}
                       className={`truncate ${
                         isSelected
                           ? "font-semibold text-[var(--color-ink)]"
@@ -319,13 +332,13 @@ export const CompositionDonutChart = React.memo(function CompositionDonutChart({
                       {item.label}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                  <div className="flex items-center gap-1.5 @[280px]:gap-2 shrink-0 font-mono tabular-nums">
                     <span className="font-semibold text-[var(--color-ink)]">
                       {formatChartNumber(item.value, 0)}
                       {unitText ? <span className="sr-only">{unitText}</span> : null}
                     </span>
                     <span
-                      className="text-[11px] w-9 text-right"
+                      className="text-[11px] min-w-[26px] @[280px]:w-9 text-right"
                       style={{ color: isSelected ? CHART_LABEL_COLOR : CHART_AXIS_COLOR }}
                     >
                       {pct}%

@@ -268,3 +268,9 @@ export {
 // 15. Icons
 export { WhatsAppIcon, type WhatsAppIconProps } from "./WhatsAppIcon";
 
+// 16. Reusable Domain Inputs
+export {
+  ShiftCardSelector,
+  type ShiftCardSelectorProps,
+} from "../operations/entry/ShiftCardSelector";
+

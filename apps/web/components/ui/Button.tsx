@@ -50,7 +50,12 @@ export interface ButtonProps
   href?: undefined;
 }
 
-export interface LinkProps extends BaseProps {
+export interface LinkProps
+  extends BaseProps,
+    Omit<
+      React.AnchorHTMLAttributes<HTMLAnchorElement>,
+      "href" | "children" | "className"
+    > {
   href: string;
   disabled?: boolean;
   target?: string;
@@ -249,7 +254,8 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
     };
 
     if ("href" in props && props.href !== undefined) {
-      const { href, disabled, target, rel, title, onClick } = rest as LinkProps;
+      const { href, disabled, target, rel, title, onClick, ...linkRest } =
+        rest as LinkProps;
       const handleLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
         if (disabled || effectiveLoading || isExecutingRef.current) {
           e.preventDefault();
@@ -278,6 +284,7 @@ export const Button = forwardRef<HTMLButtonElement, Props>(
 
       return (
         <Link
+          {...linkRest}
           ref={ref as any}
           href={href}
           className={`${classes} ${disabled || effectiveLoading ? "opacity-50 pointer-events-none" : ""}`}

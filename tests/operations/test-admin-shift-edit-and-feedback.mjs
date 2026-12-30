@@ -158,11 +158,11 @@ async function run() {
       assert(mobileToolbar.includes('collapsibleChildren'), 'Mobile FilterToolbar must support smooth collapsibleChildren');
     });
 
-    await test('1.2 Universal Reusable ActionDrawer ("Edit Entry" for Admins, no duplicate unassigned subtitle, "Client", soft blue/red CTAs) across Web & Mobile', () => {
+    await test('1.2 Universal Reusable ActionDrawer ("Edit Entry" for SuperAdmin/Admin/Manager, no duplicate unassigned subtitle, "Client", soft blue/red CTAs) across Web & Mobile', () => {
       const webRowMenu = fs.readFileSync(path.resolve('apps/web/components/operations/monitor/MonitorRowMenu.tsx'), 'utf8');
       assert(
-        webRowMenu.includes('isEntered ? (isAdmin ? "Edit Shift" : "Add Shift") : "Enter Shift"'),
-        'Web MonitorRowMenu desktop table must render Edit Shift for Admin and Add Shift for non-Admin when entered'
+        webRowMenu.includes('isEntered ? (canEdit ? "Edit Shift" : "Add Shift") : "Enter Shift"'),
+        'Web MonitorRowMenu desktop table must render Edit Shift for Admin/Manager and Add Shift for Supervisor when entered'
       );
       assert(
         webRowMenu.includes('layout === "card-menu"') &&
@@ -236,18 +236,108 @@ async function run() {
       );
     });
 
-    await test('1.3 Admin-only machine swap & overlap prevention present on Web & Mobile', () => {
+    await test('1.3 SuperAdmin/Admin/Manager full override UI, static operator, variable-only manual time & OT, client shift slot+time & overlap prevention present on Web & Mobile', () => {
       const webModal = fs.readFileSync(path.resolve('apps/web/components/operations/AssistedShiftEntryModal.tsx'), 'utf8');
-      assert(webModal.includes('isEditMode && isAdmin') && webModal.includes('<MachineSelect'), 'Web AssistedShiftEntryModal must show MachineSelect only in Admin Edit mode');
+      assert(
+        webModal.includes('isManagerOrAbove(userRole)') &&
+          webModal.includes('canFullOverride') &&
+          webModal.includes('<MachineSelect') &&
+          webModal.includes('static-operator-row') &&
+          webModal.includes('displayRow.operator_id ? (') &&
+          webModal.includes('machine-rented-client-badge') &&
+          !webModal.includes('allowCustomTimings') &&
+          webModal.includes('allowOvertimeInput={canFullOverride}') &&
+          webModal.includes('allowAnyPast={canFullOverride}') &&
+          !webModal.includes('description={'),
+        'Web AssistedShiftEntryModal must give SuperAdmin/Admin/Manager full override controls (static Operator when assigned, Machine + rented client pill, Date, fixed Shift slots, variable-only manual timings & OT), remove description, and place Shift+Time below Operator'
+      );
       assert(webModal.includes('checkCandidateMachineShiftOverlap'), 'Web AssistedShiftEntryModal must run checkCandidateMachineShiftOverlap');
       assert(webModal.includes('updateOperatorHourLogAction'), 'Web AssistedShiftEntryModal must call updateOperatorHourLogAction');
 
+      const webShiftInputs = fs.readFileSync(path.resolve('apps/web/components/operations/entry/ShiftInputs.tsx'), 'utf8');
+      assert(
+        !webShiftInputs.includes('allowCustomTimings') &&
+          webShiftInputs.indexOf('allowOvertimeInput &&') > 0 &&
+          webShiftInputs.indexOf('allowOvertimeInput &&') < webShiftInputs.indexOf('Select Shift Slot'),
+        'Web ShiftInputs must restrict manual Start/End time and Overtime Hours strictly to variable client shifts'
+      );
+
+      const webShiftCard = fs.readFileSync(path.resolve('apps/web/components/operations/entry/ShiftCardSelector.tsx'), 'utf8');
+      assert(
+        webShiftCard.includes('formatShiftSlotName(sc)') &&
+          webShiftCard.includes('{isSelected && (') &&
+          webShiftCard.includes('flexGrow: isSelected ? 1.55 : 0.72') &&
+          webShiftCard.includes('transition-[grid-template-rows,opacity,margin-top]'),
+        'Web ShiftCardSelector must show clean shift names, show shift time only on selected shift, and smoothly expand/shrink'
+      );
+
+      assert(
+        webModal.includes('shiftCodes={isVariableShift ? [] : clientShifts}') &&
+          webModal.includes('shiftFetchSeqRef'),
+        'Web AssistedShiftEntryModal must avoid unrented default shift fallback and use race-safe shift loading'
+      );
+
+      const webQueriesOps = fs.readFileSync(path.resolve('apps/web/lib/queries/operators.ts'), 'utf8');
+      assert(
+        webQueriesOps.includes('operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id'),
+        'Web operator history query must include employee_id so Edit modal shows static Name + EMP ID'
+      );
+
       const webEditModal = fs.readFileSync(path.resolve('apps/web/components/operations/modals/OperationsEditLogModal.tsx'), 'utf8');
-      assert(webEditModal.includes('isAdmin &&') && webEditModal.includes('<MachineSelect') && webEditModal.includes('checkCandidateMachineShiftOverlap'), 'Web OperationsEditLogModal must support Admin-only machine change + overlap check');
+      assert(
+        webEditModal.includes('isManagerOrAbove(userRole)') &&
+          webEditModal.includes('static-operator-row') &&
+          !webEditModal.includes('<UserSelect') &&
+          webEditModal.includes('<MachineSelect') &&
+          webEditModal.includes('machine-rented-client-badge') &&
+          !webEditModal.includes('allowCustomTimings') &&
+          webEditModal.includes('allowOvertimeInput={isAdmin}') &&
+          webEditModal.includes('shiftCodes={isVariableShift ? [] : clientShifts}') &&
+          webEditModal.includes('checkCandidateMachineShiftOverlap'),
+        'Web OperationsEditLogModal must keep operator static, support SuperAdmin/Admin/Manager full shift edit + machine change + overlap check, and show manual timings/OT only on variable shifts'
+      );
 
       const mobileModal = fs.readFileSync(path.resolve('apps/mobile/components/work/MeterLogModal.tsx'), 'utf8');
-      assert(mobileModal.includes('isEditMode && isAdmin') && mobileModal.includes('SearchableSelect'), 'Mobile MeterLogModal must show SearchableSelect for machine swap in Admin Edit mode');
+      assert(
+        mobileModal.includes('isManagerOrAbove(currentUserRole)') &&
+          mobileModal.includes('canFullOverride') &&
+          mobileModal.includes('mobile-static-operator-row') &&
+          mobileModal.includes('mobile-machine-rented-client-badge') &&
+          mobileModal.includes('<CustomDatePicker') &&
+          mobileModal.includes('allowAnyPast={true}') &&
+          mobileModal.includes('{isVariableShift && (') &&
+          (mobileModal.includes('{isVariableShift && canFullOverride && (') ||
+            mobileModal.includes('{isVariableShift && (canFullOverride')) &&
+          mobileModal.includes('editable={canFullOverride}') &&
+          mobileModal.includes('Optional (0–16 hrs)') &&
+          !mobileModal.includes('containerStyle={{ maxWidth: 140 }}') &&
+          mobileModal.includes('shiftFetchSeqRef') &&
+          mobileModal.includes('p_operator_id') &&
+          mobileModal.includes('SearchableSelect'),
+        'Mobile MeterLogModal must match Web full-override parity for SuperAdmin/Admin/Manager'
+      );
       assert(mobileModal.includes('checkCandidateMachineShiftOverlap'), 'Mobile MeterLogModal must run checkCandidateMachineShiftOverlap');
+
+      const mobileOpsHook = fs.readFileSync(path.resolve('apps/mobile/lib/hooks/useOperationsData.ts'), 'utf8');
+      assert(
+        mobileOpsHook.includes('operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)'),
+        'Mobile useOperatorHistoryInfiniteQuery must include operator full_name and employee_id for History Edit static display'
+      );
+
+      const mobileMachines = fs.readFileSync(path.resolve('apps/mobile/app/(app)/machines.tsx'), 'utf8');
+      assert(
+        mobileMachines.includes('currentUserId={user?.id}') &&
+          mobileMachines.includes('currentUserRole={role ?? undefined}'),
+        'Mobile machines.tsx MeterLogModal must pass currentUserId and currentUserRole for role-aware full override parity'
+      );
+
+      const mobileShiftCard = fs.readFileSync(path.resolve('apps/mobile/components/ui/ShiftCardSelector.tsx'), 'utf8');
+      assert(
+        mobileShiftCard.includes('formatShiftSlotName(sc)') &&
+          mobileShiftCard.includes('{isSelected && timeRange ? (') &&
+          mobileShiftCard.includes('isSelected ? 1.55 : 0.75'),
+        'Mobile ShiftCardSelector must show clean shift names, show shift time only on selected shift, and animate expand/shrink'
+      );
       assert(mobileModal.includes("admin_edit_shift_hour_log"), 'Mobile MeterLogModal must invoke admin_edit_shift_hour_log RPC');
     });
 
@@ -264,16 +354,16 @@ async function run() {
       assert(!shiftInputs.includes('lg:grid-cols-12') && !shiftInputs.includes('lg:col-span-4'), 'ShiftInputs must not cram Date and Shift into the old 12-col single row');
       assert(
         shiftInputs.includes('{/* Row 1: Select Date */}') &&
-        shiftInputs.includes('{/* Row 2: Shift Start & End Timings */}') &&
+        shiftInputs.includes('{/* Row 2: Shift Start & End Timings') &&
         shiftInputs.includes('{/* Row 2: Dynamic Shift Selector Slot */}'),
         'ShiftInputs must render Date and Shift in separate rows for both variable and fixed shifts'
       );
 
       const mobileModal = fs.readFileSync(path.resolve('apps/mobile/components/work/MeterLogModal.tsx'), 'utf8');
-      assert(mobileModal.includes('{/* Log Date Selector Strip (Separate Row above Shift Controls) */}'), 'Mobile MeterLogModal must place Date in a separate row above Shift controls');
+      assert(mobileModal.includes('Select Date *') && mobileModal.includes('{/* Log Date Selector'), 'Mobile MeterLogModal must place Date in a separate row above Shift controls');
       const datePos = mobileModal.indexOf('Select Date *');
       const startTimePos = mobileModal.indexOf('label="Start Time *"');
-      const shiftSlotPos = mobileModal.indexOf('Select Shift *');
+      const shiftSlotPos = mobileModal.indexOf('Select Shift Slot *');
       assert(datePos > 0 && shiftSlotPos > datePos && startTimePos > datePos, 'Mobile MeterLogModal Date selector must precede Shift selector and Start/End time row');
     });
 
@@ -315,14 +405,28 @@ async function run() {
 
     assert(superAdmin && admin && manager && supervisor && ops.length >= 2, 'Active Dev users (super_admin, admin, manager, supervisor, >=2 operators) must exist');
 
-    // Pick operators who already have zero logs & assignments on test dates (avoid deleting real Dev logs)
-    const { data: existingLogs } = await supabase
-      .from('machine_hour_logs')
-      .select('operator_id')
-      .in('log_date', [yesterday, dayMinus2, dayMinus10]);
-    const busyOpIds = new Set((existingLogs || []).map((r) => r.operator_id));
+    // Pick operators with zero logs on test dates AND zero active client/machine assignments
+    const [{ data: existingLogs }, { data: activeOma }, { data: activeCoa }] = await Promise.all([
+      supabase
+        .from('machine_hour_logs')
+        .select('operator_id')
+        .in('log_date', [yesterday, dayMinus2, dayMinus10]),
+      supabase
+        .from('operator_machine_assignments')
+        .select('operator_id')
+        .eq('is_active', true),
+      supabase
+        .from('client_operator_assignments')
+        .select('operator_id')
+        .eq('is_active', true),
+    ]);
+    const busyOpIds = new Set([
+      ...(existingLogs || []).map((r) => r.operator_id),
+      ...(activeOma || []).map((r) => r.operator_id),
+      ...(activeCoa || []).map((r) => r.operator_id),
+    ]);
     const freeOps = ops.filter((o) => !busyOpIds.has(o.id));
-    assert(freeOps.length >= 2, 'Need at least 2 free active operators on test dates');
+    assert(freeOps.length >= 2, 'Need at least 2 free unassigned active operators on test dates');
     const [op1, op2] = freeOps;
 
     const varClient = await createTempClient(tag, 'variable', cleanupClients);
@@ -452,15 +556,15 @@ async function run() {
       assert(error || !data || data.length === 0, 'Anon/REST direct update must affect 0 rows or fail');
     });
 
-    await test('2.2 Non-admin roles (supervisor, manager, operator) are REJECTED by admin_edit_shift_hour_log', async () => {
-      for (const actor of [supervisor, manager, op1]) {
+    await test('2.2 Supervisor & operator roles remain REJECTED by admin_edit_shift_hour_log', async () => {
+      for (const actor of [supervisor, op1]) {
         await expectRpcError(
           supabase.rpc('admin_edit_shift_hour_log', {
             p_log_id: seedVar1.id,
             p_end_meter: 107,
             p_actor_id: actor.id,
           }),
-          /FORBIDDEN_ADMIN_ONLY|Only administrators/,
+          /FORBIDDEN_ADMIN_ONLY|Only Super Admin, Admin, or Manager/,
           `Role ${actor.role}`
         );
       }
@@ -596,6 +700,128 @@ async function run() {
       });
       assert(!errOldDate && resOldDate?.success, `Admin >7d date edit failed: ${errOldDate?.message}`);
       assert.equal(resOldDate.log_date, dayMinus10);
+    });
+
+    await test('2.9 Manager role SUCCEEDS changing operator, machine, date, shift, timings & overtime while blocking overlapping operator hours', async () => {
+      // First verify operator overlap guard triggers when changing seedFix2's operator to op2 on conflicting hours
+      // seedVar1 is now on mVar2 (06:00-10:00 on dayMinus10 for op1); move seedVar1 back to yesterday 13:00-15:00 with op2 -> collides with seedVar2 (op2 on mVar2 yesterday 12:00-18:00)
+      await expectRpcError(
+        supabase.rpc('admin_edit_shift_hour_log', {
+          p_log_id: seedVar1.id,
+          p_machine_id: mVar1.id,
+          p_operator_id: op2.id,
+          p_log_date: yesterday,
+          p_end_date: yesterday,
+          p_start_time: '13:00:00',
+          p_end_time: '15:00:00',
+          p_actor_id: manager.id,
+        }),
+        /OPERATOR_SHIFT_OVERLAP|Operator shift overlap/i,
+        'Manager operator change concurrent overlap rejection'
+      );
+
+      // Now Manager updates EVERYTHING cleanly onto open slot (mFix1, op2, dayMinus10 Shift C overnight, 1.5h OT)
+      const { data: mgrRes, error: mgrErr } = await supabase.rpc('admin_edit_shift_hour_log', {
+        p_log_id: seedVar1.id,
+        p_machine_id: mFix1.id,
+        p_operator_id: op2.id,
+        p_log_date: dayMinus10,
+        p_start_time: '22:00:00',
+        p_end_time: '06:00:00',
+        p_shift_code: 'C',
+        p_shift: 'Shift C',
+        p_overtime_hours: 1.5,
+        p_start_meter: 400,
+        p_end_meter: 409.5,
+        p_is_breakdown: false,
+        p_remarks: null,
+        p_actor_id: manager.id,
+      });
+      assert(!mgrErr && mgrRes?.success, `Manager full edit failed: ${mgrErr?.message}`);
+      assert.equal(mgrRes.machine_id, mFix1.id);
+      assert.equal(mgrRes.operator_id, op2.id);
+      assert.equal(mgrRes.operator_changed, true);
+      assert.equal(mgrRes.shift_code, 'C');
+      assert.equal(Number(mgrRes.overtime_hours), 1.5);
+      assert.equal(mgrRes.log_date, dayMinus10);
+
+      const { data: mgrAudits } = await supabase
+        .from('audit_logs')
+        .select('*')
+        .eq('entity_id', seedVar1.id)
+        .eq('action', 'machine.hour_log_edited')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      assert(mgrAudits && mgrAudits.length >= 1, 'Manager edit must write audit_logs entry');
+      assert.equal(mgrAudits[0].metadata?.performedByRole, 'manager');
+      assert.equal(mgrAudits[0].metadata?.operatorChanged, true);
+      assert.equal(mgrAudits[0].metadata?.after?.operatorId, op2.id);
+    });
+
+    await test('2.10 Variable-shift manual Overtime Hours persists accurately across Enter (submit_operator_hour_log_atomic) and Edit (admin_edit_shift_hour_log)', async () => {
+      // Enter 6h variable shift (08:00 AM - 02:00 PM) with manual 2.5h OT as Manager
+      const { data: varEnterRes, error: varEnterErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
+        p_machine_id: mVar3.id,
+        p_operator_id: op1.id,
+        p_client_id: varClient.id,
+        p_shift_code: null,
+        p_log_date: dayMinus10,
+        p_start_time: '08:00 AM',
+        p_end_time: '02:00 PM',
+        p_start_meter: 303,
+        p_end_meter: 308,
+        p_overtime_hours: 2.5,
+        p_entered_by: manager.id,
+        p_idempotency_key: `adm_var_ot_enter_${tag}`,
+      });
+      assert(!varEnterErr && varEnterRes?.id, `Variable Enter with manual OT failed: ${varEnterErr?.message}`);
+      cleanupLogIds.push(varEnterRes.id);
+      assert.equal(varEnterRes.ot_basis, 'daily');
+      assert.equal(varEnterRes.shift_code, null);
+      assert.equal(Number(varEnterRes.overtime_hours), 2.5, 'Enter RPC must persist manual 2.5h OT on variable shift');
+      assert.equal(Number(varEnterRes.normal_working_hours), 3.5, 'Normal working hours must be 6.0 - 2.5 = 3.5h');
+
+      const { data: effAfterEnter } = await supabase
+        .from('machine_hour_log_effective')
+        .select('overtime_hours, effective_overtime_hours, normal_working_hours')
+        .eq('id', varEnterRes.id)
+        .single();
+      assert.equal(Number(effAfterEnter?.effective_overtime_hours), 2.5, 'machine_hour_log_effective must return 2.5h OT');
+
+      // Edit variable shift to 10h (08:00 AM - 06:00 PM) with manual 3.25h OT
+      const { data: varEditRes, error: varEditErr } = await supabase.rpc('admin_edit_shift_hour_log', {
+        p_log_id: varEnterRes.id,
+        p_machine_id: mVar3.id,
+        p_operator_id: op1.id,
+        p_log_date: dayMinus10,
+        p_start_time: '08:00:00',
+        p_end_time: '18:00:00',
+        p_start_meter: 303,
+        p_end_meter: 311,
+        p_overtime_hours: 3.25,
+        p_actor_id: manager.id,
+      });
+      assert(!varEditErr && varEditRes?.success, `Variable Edit with manual OT failed: ${varEditErr?.message}`);
+      assert.equal(varEditRes.shift_code, null);
+      assert.equal(Number(varEditRes.overtime_hours), 3.25, 'Edit RPC must persist manual 3.25h OT on variable shift');
+      assert.equal(Number(varEditRes.normal_working_hours), 6.75, 'Normal working hours must be 10.0 - 3.25 = 6.75h');
+
+      const { data: effAfterEdit } = await supabase
+        .from('machine_hour_log_effective')
+        .select('effective_overtime_hours, effective_normal_working_hours')
+        .eq('id', varEnterRes.id)
+        .single();
+      assert.equal(Number(effAfterEdit?.effective_overtime_hours), 3.25);
+
+      // Edit variable shift explicitly back to 0h OT
+      const { data: varZeroRes, error: varZeroErr } = await supabase.rpc('admin_edit_shift_hour_log', {
+        p_log_id: varEnterRes.id,
+        p_overtime_hours: 0,
+        p_actor_id: manager.id,
+      });
+      assert(!varZeroErr && varZeroRes?.success, `Variable Edit zero OT reset failed: ${varZeroErr?.message}`);
+      assert.equal(Number(varZeroRes.overtime_hours), 0, 'Explicit 0h OT reset must persist in machine_hour_logs');
+      assert.equal(Number(varZeroRes.normal_working_hours), 10, 'Normal working hours must restore to 10.0h when OT is 0');
     });
   } finally {
     // Cleanup all test rows cleanly (including any stale interrupted runs under __ADM_EDIT_ / ADM-)

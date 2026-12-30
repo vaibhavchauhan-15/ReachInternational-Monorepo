@@ -3,6 +3,11 @@
 import React from "react";
 import { Highlight } from "@/components/ui/Highlight";
 import {
+  resolveAuditMachineDisplay,
+  resolveAuditTargetDisplay,
+  nonUuidText,
+} from "@reachinternational/utils";
+import {
   formatAuditAction,
   getAuditSeverityStyle,
   getAuditLogDescription,
@@ -77,7 +82,10 @@ export const AuditLogMobileCard: React.FC<AuditLogMobileCardProps> = ({
 }) => {
   const severityStyle = getAuditSeverityStyle(log.severity || "info");
   const description = getAuditLogDescription(log);
+  const machine = resolveAuditMachineDisplay(log);
+  const target = resolveAuditTargetDisplay(log);
   const meta = (log.metadata || {}) as Record<string, any>;
+  const actorName = nonUuidText(log.actor_name) || nonUuidText(log.user?.full_name) || "System";
 
   return (
     <div
@@ -95,7 +103,7 @@ export const AuditLogMobileCard: React.FC<AuditLogMobileCardProps> = ({
       {/* Top Bar: Action & Severity */}
       <div className="flex items-start justify-between gap-2 mb-1.5">
         <span className="font-semibold text-xs text-[var(--color-ink)] leading-snug">
-          {formatAuditAction(log.action)}
+          {formatAuditAction(log.action, log.entity_type)}
         </span>
         <span
           className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wider border ${severityStyle.bgClass} ${severityStyle.textClass}`}
@@ -107,37 +115,63 @@ export const AuditLogMobileCard: React.FC<AuditLogMobileCardProps> = ({
         </span>
       </div>
 
+      {/* Readable Machine Identity: Model, Serial No., Machine ID */}
+      {machine.hasAny && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+          {machine.model && (
+            <span className="font-semibold text-[var(--color-ink)]">
+              <Highlight text={machine.model} query={currentSearch} />
+            </span>
+          )}
+          {machine.serialNumber && (
+            <span className="font-mono text-[var(--color-subtle)]">
+              SN: <Highlight text={machine.serialNumber} query={currentSearch} />
+            </span>
+          )}
+          {machine.machineId && (
+            <span className="font-mono text-[var(--color-mute)]">
+              <Highlight text={machine.machineId} query={currentSearch} />
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Domain-specific highlights on mobile */}
-      {activeTab === "assignments" && (meta.operator_name || meta.supervisor_name) && (
-        <div className="text-xs font-semibold text-[var(--color-primary)] mb-1">
-          Assigned: <Highlight text={meta.operator_name || meta.supervisor_name} query={currentSearch} />
+      {activeTab === "assignments" && (meta.operatorName || meta.operator_name || meta.supervisorName || meta.supervisor_name) && (
+        <div className="text-xs font-medium text-sky-700 dark:text-sky-400 mb-1">
+          Assigned:{" "}
+          <Highlight
+            text={String(meta.operatorName || meta.operator_name || meta.supervisorName || meta.supervisor_name)}
+            query={currentSearch}
+          />
         </div>
       )}
 
-      {activeTab === "rentals" && (meta.client_name || meta.company_name) && (
-        <div className="text-xs font-semibold text-[var(--color-primary)] mb-1">
-          Client: <Highlight text={meta.client_name || meta.company_name} query={currentSearch} />
+      {activeTab === "rentals" && (target?.clientName || meta.client_name || meta.company_name) && (
+        <div className="text-xs font-medium text-sky-700 dark:text-sky-400 mb-1">
+          Client:{" "}
+          <Highlight
+            text={String(target?.clientName || meta.client_name || meta.company_name)}
+            query={currentSearch}
+          />
         </div>
       )}
 
-      {/* Description / Summary */}
+      {/* Human-readable Modification Details */}
       {description && (
-        <p className="text-xs text-[var(--color-subtle)] line-clamp-2 mb-2">
+        <p className="text-xs text-[var(--color-subtle)] line-clamp-2 leading-relaxed mb-2">
           <Highlight text={description} query={currentSearch} />
         </p>
       )}
 
       {/* Meta Strip */}
-      <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)] pt-2 border-t border-[var(--color-hairline)]">
-        <div className="flex items-center gap-1 font-mono">
-          <span>By: <Highlight text={log.actor_name || log.user?.full_name || "System"} query={currentSearch} /></span>
-          {log.entity_name && (
-            <span>• <span className="text-[var(--color-ink)]"><Highlight text={log.entity_name} query={currentSearch} /></span></span>
-          )}
-        </div>
-        <div suppressHydrationWarning className="font-mono text-[10px]">
-          {formatAuditTime(log.created_at, false)}
-        </div>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--color-mute)] pt-2 border-t border-[var(--color-hairline)]">
+        <span className="truncate">
+          By: <Highlight text={actorName} query={currentSearch} />
+        </span>
+        <span suppressHydrationWarning className="font-mono text-[10px] shrink-0">
+          {formatAuditDate(log.created_at)} • {formatAuditTime(log.created_at, false)}
+        </span>
       </div>
     </div>
   );

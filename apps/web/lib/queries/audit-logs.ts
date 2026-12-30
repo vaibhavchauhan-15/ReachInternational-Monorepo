@@ -4,8 +4,114 @@ import { unstable_cache } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/dal";
 import { TAGS } from "@/lib/cache";
-import { buildSmartSearchTokenClauses } from "@reachinternational/utils";
-import type { AuditLogWithUser, UserRole } from "@/lib/types/database";
+import {
+  buildSmartSearchTokenClauses,
+  collectAuditEnrichmentIds,
+  getAuditMachineUuid,
+  getAuditClientUuid,
+  getAuditSiteUuid,
+} from "@reachinternational/utils";
+import type {
+  AuditLogWithUser,
+  AuditMachineInfo,
+  AuditClientInfo,
+  AuditSiteInfo,
+} from "@/lib/types/database";
+
+/**
+ * Batch-enrich audit logs with human-readable machine (model, serial_number,
+ * machine_id), client, site, and user full-name lookups in one parallel round-trip.
+ * Strictly zero PII (never queries email/phone/aadhaar/bank).
+ */
+export async function enrichAuditLogs(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  logs: AuditLogWithUser[]
+): Promise<AuditLogWithUser[]> {
+  if (!logs || logs.length === 0) return logs;
+
+  const { machineIds, clientIds, siteIds, userIds } = collectAuditEnrichmentIds(logs);
+  if (
+    machineIds.length === 0 &&
+    clientIds.length === 0 &&
+    siteIds.length === 0 &&
+    userIds.length === 0
+  ) {
+    return logs;
+  }
+
+  const [machinesRes, clientsRes, sitesRes, usersRes] = await Promise.all([
+    machineIds.length > 0
+      ? supabase
+          .from("machines")
+          .select("id, machine_id, machine_name, model, serial_number, manufacturer")
+          .in("id", machineIds)
+      : Promise.resolve({ data: [] as AuditMachineInfo[] }),
+    clientIds.length > 0
+      ? supabase
+          .from("clients")
+          .select("id, company_name, client_id")
+          .in("id", clientIds)
+      : Promise.resolve({ data: [] as AuditClientInfo[] }),
+    siteIds.length > 0
+      ? supabase
+          .from("client_sites")
+          .select("id, site_name, city")
+          .in("id", siteIds)
+      : Promise.resolve({ data: [] as AuditSiteInfo[] }),
+    userIds.length > 0
+      ? supabase
+          .from("users")
+          .select("id, full_name")
+          .in("id", userIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; full_name: string | null }> }),
+  ]);
+
+  const machineMap = new Map<string, AuditMachineInfo>();
+  for (const m of (machinesRes.data || []) as AuditMachineInfo[]) {
+    machineMap.set(m.id, m);
+  }
+
+  const clientMap = new Map<string, AuditClientInfo>();
+  for (const c of (clientsRes.data || []) as AuditClientInfo[]) {
+    clientMap.set(c.id, c);
+  }
+
+  const siteMap = new Map<string, AuditSiteInfo>();
+  for (const s of (sitesRes.data || []) as AuditSiteInfo[]) {
+    siteMap.set(s.id, s);
+  }
+
+  const userNameMap = new Map<string, string>();
+  for (const u of (usersRes.data || []) as Array<{ id: string; full_name: string | null }>) {
+    if (u.full_name) userNameMap.set(u.id, u.full_name);
+  }
+
+  const resolvedNamesObj: Record<string, string> = {};
+  for (const [id, name] of userNameMap.entries()) {
+    resolvedNamesObj[id] = name;
+  }
+  for (const [id, client] of clientMap.entries()) {
+    if (client.company_name) resolvedNamesObj[id] = client.company_name;
+  }
+  for (const [id, site] of siteMap.entries()) {
+    if (site.site_name) resolvedNamesObj[id] = site.site_name;
+  }
+  const hasResolvedNames = Object.keys(resolvedNamesObj).length > 0;
+
+  return logs.map((log) => {
+    const machineUuid = getAuditMachineUuid(log);
+    const clientUuid = getAuditClientUuid(log);
+    const siteUuid = getAuditSiteUuid(log);
+
+    return {
+      ...log,
+      machine_info: machineUuid ? machineMap.get(machineUuid) ?? null : null,
+      client_info: clientUuid ? clientMap.get(clientUuid) ?? null : null,
+      site_info: siteUuid ? siteMap.get(siteUuid) ?? null : null,
+      resolved_names: hasResolvedNames ? resolvedNamesObj : null,
+    };
+  });
+}
 
 export type AuditTab =
   | "all"
@@ -415,7 +521,10 @@ export const getAuditLogsFiltered = cache(
 
     const totalCount = count ?? 0;
     const totalPages = Math.ceil(totalCount / limit);
-    let finalLogs = (logs as unknown as AuditLogWithUser[]) ?? [];
+    let finalLogs = await enrichAuditLogs(
+      supabase,
+      (logs as unknown as AuditLogWithUser[]) ?? []
+    );
 
     // ── PII Redaction ──
     if (currentUser.role !== "super_admin") {

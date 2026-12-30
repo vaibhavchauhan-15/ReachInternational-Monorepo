@@ -466,6 +466,9 @@ export const OPERATIONS_QUERY_KEYS = {
       ["operations", "details", "assignment", cleanParam(id, "unknown")] as const,
   },
 
+  shiftEntryContext: (role?: string | null) =>
+    ["operations", "shift-entry-context", cleanParam(role, "default")] as const,
+
   // 6. Normalized Filter (Phase 9 Single Filter Architecture)
   normalized: (filters: NormalizedOperationsFilter) =>
     ["operations", "normalized", filters] as const,
@@ -525,6 +528,9 @@ export const OPERATIONS_CACHE_TTLS = {
 
   /** Audit log trail of submissions and revisions (15–30s) */
   logAudit: 20,
+
+  /** Shift entry fleet + client shift config context (30s) */
+  shiftEntryContext: 30,
 } as const;
 
 export type OperationsCacheTtlKey = keyof typeof OPERATIONS_CACHE_TTLS;

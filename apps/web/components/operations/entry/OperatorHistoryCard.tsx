@@ -143,7 +143,7 @@ export const OperatorHistoryCard = React.memo<OperatorHistoryCardProps>(
         <div className="text-xs font-mono text-[var(--color-mute)] flex items-center gap-2 flex-wrap tabular-nums">
           <span>Shift Date : </span>
           <strong className="text-[var(--color-ink)] font-bold">{formatDate(log.log_date)}</strong>
-          <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/12 px-2 py-0.5 rounded-full">
+          <span className="text-[11px] font-bold text-sky-800 dark:text-sky-300 bg-sky-500/12 px-2 py-0.5 rounded-full">
             {shiftName}
           </span>
           {log.overtime_hours ? (

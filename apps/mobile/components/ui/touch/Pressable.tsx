@@ -293,11 +293,28 @@ export const Pressable = memo(
         : resolvedChildren;
 
     const pressTintColor = isDark ? '#ffffff' : '#000000';
-    let overlayBorderRadius = 0;
+    let overlayRadiusStyle: ViewStyle | undefined;
     if (hasOverlayFeedback && resolvedUserStyle) {
       const flat = StyleSheet.flatten(resolvedUserStyle);
-      if (flat && typeof flat.borderRadius === 'number') {
-        overlayBorderRadius = flat.borderRadius;
+      if (flat) {
+        const radiusObj = {
+          ...(typeof flat.borderRadius === 'number' ? { borderRadius: flat.borderRadius } : {}),
+          ...(typeof flat.borderTopLeftRadius === 'number'
+            ? { borderTopLeftRadius: flat.borderTopLeftRadius }
+            : {}),
+          ...(typeof flat.borderTopRightRadius === 'number'
+            ? { borderTopRightRadius: flat.borderTopRightRadius }
+            : {}),
+          ...(typeof flat.borderBottomLeftRadius === 'number'
+            ? { borderBottomLeftRadius: flat.borderBottomLeftRadius }
+            : {}),
+          ...(typeof flat.borderBottomRightRadius === 'number'
+            ? { borderBottomRightRadius: flat.borderBottomRightRadius }
+            : {}),
+        };
+        if (Object.keys(radiusObj).length > 0) {
+          overlayRadiusStyle = radiusObj;
+        }
       }
     }
 
@@ -329,7 +346,8 @@ export const Pressable = memo(
               pointerEvents="none"
               style={[
                 StyleSheet.absoluteFill,
-                { backgroundColor: pressTintColor, borderRadius: overlayBorderRadius },
+                { backgroundColor: pressTintColor },
+                overlayRadiusStyle,
                 overlayAnimStyle,
               ]}
             />

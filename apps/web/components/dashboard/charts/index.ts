@@ -1,4 +1,5 @@
 export * from "./chart-theme";
+export * from "./ChartInteractivePrimitives";
 export {
   ChartTooltip,
   ChartTooltipCard,

@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { Modal, Button, Badge } from "@/components/ui";
+import { Modal, Button, Badge, useRetainedValue, type MorphOriginSource } from "@/components/ui";
 import { AlertTriangle, Wrench, CheckCircle2, ShieldAlert } from "lucide-react";
 import { AnimatedLoader } from "@/components/ui/animated-icons";
 
 export interface MachineStatusWarningDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   machine: {
     id: string;
     code: string;
@@ -23,10 +24,19 @@ export interface MachineStatusWarningDialogProps {
 export function MachineStatusWarningDialog({
   isOpen,
   onClose,
-  machine,
+  origin,
+  machine: machineProp,
   onConfirmActiveAndAssign,
 }: MachineStatusWarningDialogProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [handoffExit, setHandoffExit] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) setHandoffExit(false);
+  }
+  const retainedMachine = useRetainedValue(machineProp);
+  const machine = isOpen ? machineProp : retainedMachine;
 
   if (!machine) return null;
 
@@ -40,6 +50,7 @@ export function MachineStatusWarningDialog({
 
   const handleConfirm = async () => {
     try {
+      setHandoffExit(true);
       setIsSubmitting(true);
       await onConfirmActiveAndAssign(machine.id);
     } finally {
@@ -51,8 +62,13 @@ export function MachineStatusWarningDialog({
     <Modal
       open={isOpen}
       onClose={() => {
-        if (!isSubmitting) onClose();
+        if (!isSubmitting) {
+          setHandoffExit(false);
+          onClose();
+        }
       }}
+      origin={origin}
+      suppressExitMorph={handoffExit}
       title=""
       size="sm"
       scrimClassName="bg-black/45"

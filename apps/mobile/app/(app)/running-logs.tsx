@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import Animated from 'react-native-reanimated';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import {
   useTheme,
@@ -23,8 +24,11 @@ import {
   FilterCategoryCard,
   FilterOptionGroup,
   CustomDatePicker,
+  useMorphOrigin,
   type ActiveFilterChip,
   type FilterOption,
+  type MorphOriginSource,
+  type MorphPressEvent,
 } from '../../components/ui';
 import {
   CollapsibleTopChrome,
@@ -563,9 +567,21 @@ export default function RunningLogsScreen() {
   }, [filteredLogs, sortBy]);
 
   // Direct single Export button in the mobile header (opens PDF/Print & CSV export sheet)
-  const handleOpenExportModal = useCallback(() => {
-    setShowExportModal(true);
-  }, []);
+  const exportMorph = useMorphOrigin({
+    borderRadius: radiusNumeric.full,
+    ghostLabel: 'Export Report',
+  });
+  const [hasMountedExportModal, setHasMountedExportModal] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<MorphOriginSource | null>(null);
+
+  const handleOpenExportModal = useCallback(
+    (e?: MorphPressEvent) => {
+      setExportOrigin(exportMorph.captureOrigin(e));
+      setHasMountedExportModal(true);
+      setShowExportModal(true);
+    },
+    [exportMorph]
+  );
 
   const handleOpenConflictModal = useCallback((log: HourLogRecord) => {
     setSelectedConflictLog(log);
@@ -756,22 +772,29 @@ export default function RunningLogsScreen() {
           showMoreMenu={false}
           backRoute="/dashboard"
           rightAction={
-            <Pressable
-              variant="plain"
-              haptic="select"
-              hitSlopToMin48={true}
-              onPress={handleOpenExportModal}
-              style={[
-                styles.headerExportBtn,
-                {
-                  backgroundColor: theme.colors.canvasElevated,
-                  borderColor: theme.colors.hairline,
-                },
-              ]}
-              accessibilityLabel="Export Report"
+            <Animated.View
+              ref={exportMorph.animatedRef}
+              collapsable={false}
+              style={exportMorph.sourceAnimatedStyle}
             >
-              <Download size={15} color={theme.colors.link} strokeWidth={2} />
-            </Pressable>
+              <Pressable
+                variant="plain"
+                haptic="select"
+                hitSlopToMin48={true}
+                onPressIn={exportMorph.onPressIn}
+                onPress={handleOpenExportModal}
+                style={[
+                  styles.headerExportBtn,
+                  {
+                    backgroundColor: theme.colors.canvasElevated,
+                    borderColor: theme.colors.hairline,
+                  },
+                ]}
+                accessibilityLabel="Export Report"
+              >
+                <Download size={15} color={theme.colors.link} strokeWidth={2} />
+              </Pressable>
+            </Animated.View>
           }
         />
 
@@ -1262,11 +1285,13 @@ export default function RunningLogsScreen() {
         />
       )}
 
-      {/* Export / Print Report Modal */}
-      <OperationsExportModal
-        visible={showExportModal}
-        onClose={() => setShowExportModal(false)}
-        logs={filteredLogs}
+      {/* Export / Print Report Modal (Lazy mounted with Container Transform from header button) */}
+      {hasMountedExportModal && (
+        <OperationsExportModal
+          visible={showExportModal}
+          onClose={() => setShowExportModal(false)}
+          origin={exportOrigin ?? exportMorph.origin}
+          logs={filteredLogs}
         fetchParams={{
           viewMode: logsViewMode,
           entityId:
@@ -1346,6 +1371,7 @@ export default function RunningLogsScreen() {
         totalBreakdowns={summaryMetrics.totalBreakdowns}
         supervisorName={userProfile?.full_name || 'Operations Supervisor'}
       />
+      )}
     </View>
   );
 }

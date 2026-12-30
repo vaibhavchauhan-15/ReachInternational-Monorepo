@@ -40,6 +40,8 @@ import type {
 } from "@/lib/queries/audit-logs";
 import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 
+import { buildAuditModificationSummary } from "@reachinternational/utils";
+
 function extractAuditLogSearchFields(log: AuditLogWithUser) {
   return [
     log.action,
@@ -53,6 +55,12 @@ function extractAuditLogSearchFields(log: AuditLogWithUser) {
     log.entity_type,
     log.entity_id,
     log.entity_name,
+    log.machine_info?.machine_id,
+    log.machine_info?.model,
+    log.machine_info?.serial_number,
+    log.client_info?.company_name,
+    log.client_info?.client_id,
+    buildAuditModificationSummary(log),
     log.ip_address,
   ];
 }
@@ -99,7 +107,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks all machine equipment additions, specification edits, equipment deletions, status transitions, and hour meter (HMR) updates.",
     icon: AnimatedWrench,
-    badgeColor: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+    badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
   },
   {
     id: "assignments",
@@ -108,7 +116,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks which operator or supervisor was assigned to which machine, shift timings, assigner attribution (who assigned whom), and shift closures.",
     icon: AnimatedUsers,
-    badgeColor: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20",
+    badgeColor: "bg-cyan-500/10 text-cyan-800 dark:text-cyan-400 border-cyan-500/20",
   },
   {
     id: "rentals",
@@ -117,7 +125,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks equipment assigned to or removed from client sites, machine rental agreements, dispatches, returns, lease extensions, and client records.",
     icon: AnimatedBuilding2,
-    badgeColor: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+    badgeColor: "bg-amber-500/10 text-amber-800 dark:text-amber-400 border-amber-500/20",
   },
   {
     id: "employees",
@@ -125,7 +133,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks employee account creation, profile edits, admin approvals, rejections, role upgrades, account activations, and deletions.",
     icon: AnimatedUserCheck,
-    badgeColor: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+    badgeColor: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
   },
   {
     id: "auth",
@@ -134,7 +142,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks user sign-ins, sign-outs, failed login attempts, session expirations, and new user self-registrations.",
     icon: AnimatedShieldCheck,
-    badgeColor: "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20",
+    badgeColor: "bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-500/20",
   },
   {
     id: "documents",
@@ -143,7 +151,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks document views, statutory Aadhaar & bank detail reveals, identity verification, and replacement approvals in compliance with Aadhaar Act & DPDP Act 2023.",
     icon: AnimatedEye,
-    badgeColor: "bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20",
+    badgeColor: "bg-teal-500/10 text-teal-800 dark:text-teal-400 border-teal-500/20",
   },
   {
     id: "others",
@@ -151,7 +159,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Tracks daily running hour log operations, equipment breakdown complaints, system settings changes, security alerts, and cron job executions.",
     icon: AnimatedActivity,
-    badgeColor: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20",
+    badgeColor: "bg-zinc-500/10 text-zinc-700 dark:text-zinc-400 border-zinc-500/20",
   },
   {
     id: "all",
@@ -159,7 +167,7 @@ const AUDIT_TABS: AuditTabDef[] = [
     description:
       "Complete chronological enterprise audit stream across all operational modules, security events, and database mutations.",
     icon: AnimatedScrollText,
-    badgeColor: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
+    badgeColor: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20",
   },
 ];
 
@@ -564,7 +572,7 @@ export function AuditClient({
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold border ${
                       isActive
-                        ? "bg-white/20 text-white border-white/30"
+                        ? "bg-white/20 text-white border-white/30 dark:bg-black/15 dark:text-zinc-950 dark:border-black/20"
                         : tab.badgeColor
                     }`}
                   >
@@ -710,7 +718,7 @@ export function AuditClient({
         </div>
       )}
 
-      {/* Detail Slide-Over Drawer (Lazy loaded strictly on click) */}
+      {/* Centered Audit Detail Dialog (Lazy loaded strictly on click) */}
       {selectedLog && (
         <AuditDetailDrawer
           log={selectedLog}

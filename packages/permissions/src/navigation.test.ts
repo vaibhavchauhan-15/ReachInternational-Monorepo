@@ -88,6 +88,12 @@ test("route classification helpers classify accurately", () => {
   assert.equal(isRouteAllowedForRole("/dashboard", "operator"), true);
   assert.equal(isRouteAllowedForRole("/operations", "operator"), true);
   assert.equal(isRouteAllowedForRole("/operations", "hr"), false);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "super_admin"), true);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "admin"), true);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "manager"), false);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "supervisor"), false);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "operator"), false);
+  assert.equal(isRouteAllowedForRole("/operations/logsheeteditor", "hr"), false);
   assert.equal(isRouteAllowedForRole("/machines", "operator"), true);
   assert.equal(isRouteAllowedForRole("/running-logs", "operator"), false);
   assert.equal(isRouteAllowedForRole("/running-logs", "supervisor"), true);

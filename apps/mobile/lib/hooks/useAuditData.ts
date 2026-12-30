@@ -1,5 +1,15 @@
 import { useQuery, useInfiniteQuery, keepPreviousData } from '@tanstack/react-query';
-import { buildSmartSearchTokenClauses, sanitizeSearchInput } from '@reachinternational/utils';
+import {
+  buildSmartSearchTokenClauses,
+  sanitizeSearchInput,
+  collectAuditEnrichmentIds,
+  getAuditMachineUuid,
+  getAuditClientUuid,
+  getAuditSiteUuid,
+  type AuditMachineDisplayInfo,
+  type AuditClientDisplayInfo,
+  type AuditSiteDisplayInfo,
+} from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 export type AuditTab =
@@ -40,6 +50,101 @@ export interface AuditLogItem {
   before_state: Record<string, unknown> | null;
   after_state: Record<string, unknown> | null;
   created_at: string;
+  machine_info?: AuditMachineDisplayInfo | null;
+  client_info?: AuditClientDisplayInfo | null;
+  site_info?: AuditSiteDisplayInfo | null;
+  resolved_names?: Record<string, string> | null;
+}
+
+async function enrichAuditItems(items: AuditLogItem[], signal?: AbortSignal): Promise<AuditLogItem[]> {
+  if (!items || items.length === 0) return items;
+
+  const { machineIds, clientIds, siteIds, userIds } = collectAuditEnrichmentIds(items);
+  if (
+    machineIds.length === 0 &&
+    clientIds.length === 0 &&
+    siteIds.length === 0 &&
+    userIds.length === 0
+  ) {
+    return items;
+  }
+
+  const withSignal = (q: any) => (signal ? q.abortSignal(signal) : q);
+
+  const [machinesRes, clientsRes, sitesRes, usersRes] = await Promise.all([
+    machineIds.length > 0
+      ? withSignal(
+          supabase
+            .from('machines')
+            .select('id, machine_id, machine_name, model, serial_number, manufacturer')
+            .in('id', machineIds)
+        )
+      : Promise.resolve({ data: [] }),
+    clientIds.length > 0
+      ? withSignal(
+          supabase
+            .from('clients')
+            .select('id, company_name, client_id')
+            .in('id', clientIds)
+        )
+      : Promise.resolve({ data: [] }),
+    siteIds.length > 0
+      ? withSignal(
+          supabase
+            .from('client_sites')
+            .select('id, site_name, city')
+            .in('id', siteIds)
+        )
+      : Promise.resolve({ data: [] }),
+    userIds.length > 0
+      ? withSignal(
+          supabase
+            .from('users')
+            .select('id, full_name')
+            .in('id', userIds)
+        )
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const machineMap = new Map<string, AuditMachineDisplayInfo>();
+  for (const m of (machinesRes.data || []) as Array<AuditMachineDisplayInfo & { id: string }>) {
+    machineMap.set(m.id, m);
+  }
+
+  const clientMap = new Map<string, AuditClientDisplayInfo>();
+  for (const c of (clientsRes.data || []) as Array<AuditClientDisplayInfo & { id: string }>) {
+    clientMap.set(c.id, c);
+  }
+
+  const siteMap = new Map<string, AuditSiteDisplayInfo>();
+  for (const s of (sitesRes.data || []) as Array<AuditSiteDisplayInfo & { id: string }>) {
+    siteMap.set(s.id, s);
+  }
+
+  const resolvedNames: Record<string, string> = {};
+  for (const u of (usersRes.data || []) as Array<{ id: string; full_name: string | null }>) {
+    if (u.full_name) resolvedNames[u.id] = u.full_name;
+  }
+  for (const [id, c] of clientMap.entries()) {
+    if (c.company_name) resolvedNames[id] = c.company_name;
+  }
+  for (const [id, s] of siteMap.entries()) {
+    if (s.site_name) resolvedNames[id] = s.site_name;
+  }
+  const hasResolvedNames = Object.keys(resolvedNames).length > 0;
+
+  return items.map((item) => {
+    const machineUuid = getAuditMachineUuid(item);
+    const clientUuid = getAuditClientUuid(item);
+    const siteUuid = getAuditSiteUuid(item);
+    return {
+      ...item,
+      machine_info: machineUuid ? machineMap.get(machineUuid) ?? null : null,
+      client_info: clientUuid ? clientMap.get(clientUuid) ?? null : null,
+      site_info: siteUuid ? siteMap.get(siteUuid) ?? null : null,
+      resolved_names: hasResolvedNames ? resolvedNames : null,
+    };
+  });
 }
 
 const AUDIT_LOG_COLUMNS = `
@@ -253,7 +358,13 @@ export function useAuditLogsInfinite({
         throw new Error(error.message || 'Failed to load audit logs');
       }
 
-      const items = (data || []) as AuditLogItem[];
+      const rawItems = (data || []) as AuditLogItem[];
+      let items = rawItems;
+      try {
+        items = await enrichAuditItems(rawItems, signal);
+      } catch {
+        // Non-fatal: formatting safely strips raw UUIDs even without enrichment
+      }
       const total = count ?? items.length;
       return {
         items,
@@ -281,7 +392,14 @@ export function useAuditDetail(id?: string, enabled: boolean = true) {
         .maybeSingle();
 
       if (error) throw new Error(error.message || 'Failed to load audit record');
-      return (data as AuditLogItem | null) ?? null;
+      const raw = (data as AuditLogItem | null) ?? null;
+      if (!raw) return null;
+      try {
+        const [enriched] = await enrichAuditItems([raw], signal);
+        return enriched ?? raw;
+      } catch {
+        return raw;
+      }
     },
   });
 }

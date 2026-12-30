@@ -12,7 +12,13 @@ import { Text } from '../../ui/Text';
 import { ScrollArea } from '../../ui/ScrollArea';
 import { Pressable } from '../../ui/touch/Pressable';
 import { useThemeColors } from '../../ui/ThemeProvider';
-import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
+import {
+  INTERACTIVE_MOTION,
+  INTERACTIVE_RADII,
+  RANK_BAR_METRICS,
+  spacingNumeric,
+  radiusNumeric,
+} from '@reachinternational/design-tokens';
 import type { DashboardSeriesItem, DashboardTimeframe } from '@reachinternational/types';
 import {
   allocatePercentagesTo100,
@@ -144,10 +150,10 @@ const MobileRankBarRow: React.FC<MobileRankBarRowProps> = React.memo(({
 
   return (
     <Pressable
-      variant="ghost"
+      variant="selectorOption"
       haptic="select"
-      activeOpacity={0.92}
-      pressScale={0.99}
+      activeOpacity={INTERACTIVE_MOTION.pressOpacity}
+      pressScale={INTERACTIVE_MOTION.pressScaleRow}
       hitSlopToMin48={false}
       onPress={() => onSelect(idx)}
       accessibilityRole="button"
@@ -486,9 +492,9 @@ const styles = StyleSheet.create({
     gap: 5,
     minHeight: 44,
     justifyContent: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: radiusNumeric.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: INTERACTIVE_RADII.row,
     borderWidth: 1,
     borderColor: 'transparent',
   },
@@ -527,14 +533,14 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   track: {
-    height: 8,
+    height: RANK_BAR_METRICS.heightPx,
     width: '100%',
-    borderRadius: 4,
+    borderRadius: RANK_BAR_METRICS.radiusPx,
     overflow: 'hidden',
   },
   fill: {
     height: '100%',
-    borderRadius: 4,
+    borderRadius: RANK_BAR_METRICS.radiusPx,
   },
   emptyBox: {
     height: 150,

@@ -317,20 +317,19 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
           y: rect.y + rect.height / 2,
           rect,
           fallbackAnimatedRef: menuOrigin.animatedRef,
+          fallbackSourceOpacitySV: menuOrigin.sourceOpacitySV,
         };
-        requestAnimationFrame(() => {
-          action.onPress(resolvedOrigin);
-        });
+        action.onPress(resolvedOrigin);
       };
 
       const itemNode =
         menuItemRefs.current[itemKey] ??
         (menuOrigin.animatedRef.current as unknown as MeasurableMorphNode | null);
-      fallbackTimer = setTimeout(() => dispatchOrigin(null), 32);
+      fallbackTimer = setTimeout(() => dispatchOrigin(null), 16);
       measureViewInWindow(itemNode, dispatchOrigin, radiusNumeric.md);
       setMenuOpen(false);
     },
-    [menuOrigin.animatedRef, screenWidth, topPadding]
+    [menuOrigin.animatedRef, menuOrigin.sourceOpacitySV, screenWidth, topPadding]
   );
 
   const openActionMenu = useCallback(() => {
@@ -401,8 +400,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
       {showExpandedSearch && search ? (
         <View style={styles.expandedSearchRow}>
           <Pressable
-            variant="plain"
+            variant="iconButton"
             haptic={false}
+            pressScale={0.96}
+            pressInMs={85}
+            pressOutMs={130}
             onPress={() => {
               setIsMobileSearchExpanded(false);
               search.onClear?.();
@@ -490,8 +492,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               style={menuOrigin.sourceAnimatedStyle}
             >
               <Pressable
-                variant="plain"
+                variant="iconButton"
                 haptic={false}
+                pressScale={0.96}
+                pressInMs={85}
+                pressOutMs={130}
                 onPressIn={menuOrigin.onPressIn}
                 onPress={openActionMenu}
                 hitSlopToMin48={true}
@@ -514,8 +519,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
           <View style={styles.leftSection}>
             {showBack && (
               <Pressable
-                variant="plain"
+                variant="iconButton"
                 haptic={false}
+                pressScale={0.96}
+                pressInMs={85}
+                pressOutMs={130}
                 onPress={handleBackPress}
                 hitSlopToMin48={true}
                 style={[
@@ -630,8 +638,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 </View>
               ) : (
                 <Pressable
-                  variant="plain"
+                  variant="iconButton"
                   haptic={false}
+                  pressScale={0.96}
+                  pressInMs={85}
+                  pressOutMs={130}
                   onPress={handleSearchTriggerClick}
                   hitSlopToMin48={true}
                   style={[
@@ -650,6 +661,9 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
               isWide && showQuickAccessCapsule ? (
                 <Pressable
                   variant="card"
+                  pressScale={0.98}
+                  pressInMs={85}
+                  pressOutMs={130}
                   onPress={handleQuickAccessPress}
                   hitSlopToMin48={true}
                   style={[
@@ -681,8 +695,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 </Pressable>
               ) : (
                 <Pressable
-                  variant="plain"
+                  variant="iconButton"
                   haptic={false}
+                  pressScale={0.96}
+                  pressInMs={85}
+                  pressOutMs={130}
                   onPress={handleQuickAccessPress}
                   hitSlopToMin48={true}
                   style={[
@@ -708,8 +725,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = memo(function MobileHea
                 style={menuOrigin.sourceAnimatedStyle}
               >
                 <Pressable
-                  variant="plain"
+                  variant="iconButton"
                   haptic={false}
+                  pressScale={0.96}
+                  pressInMs={85}
+                  pressOutMs={130}
                   onPressIn={menuOrigin.onPressIn}
                   onPress={openActionMenu}
                   hitSlopToMin48={true}
@@ -869,6 +889,7 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -928,6 +949,7 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -938,13 +960,14 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
+    overflow: 'hidden',
     paddingHorizontal: 10,
     gap: 6,
   },
   quickAccessKbd: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radiusNumeric.sm,
     borderWidth: 1,
   },
   portalOverlayRoot: {

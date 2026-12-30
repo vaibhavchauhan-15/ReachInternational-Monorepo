@@ -4,12 +4,20 @@ import React from "react";
 import { Highlight } from "@/components/ui/Highlight";
 import { AnimatedEye } from "@/components/ui/animated-icons";
 import {
+  resolveAuditMachineDisplay,
+  resolveAuditTargetDisplay,
+  formatAuditRole,
+  nonUuidText,
+  isUuidString,
+} from "@reachinternational/utils";
+import {
   formatAuditAction,
   getAuditActionStyle,
   getAuditSeverityStyle,
   getAuditCategoryStyle,
   getAuditLogDescription,
 } from "@/lib/audit-helpers";
+import { deriveAuditCategory } from "@reachinternational/types";
 import type { AuditLogWithUser } from "@/lib/types/database";
 import type { AuditTab } from "@/lib/queries/audit-logs";
 import { formatAuditTime, formatAuditDate } from "./AuditLogMobileCard";
@@ -19,6 +27,73 @@ export interface AuditLogTableProps {
   activeTab: AuditTab;
   currentSearch?: string;
   onSelect: (log: AuditLogWithUser) => void;
+}
+
+/** Displays readable Machine Model, Serial Number, and human Machine ID (never raw UUID). */
+function MachineIdentityCell({
+  log,
+  query,
+}: {
+  log: AuditLogWithUser;
+  query: string;
+}) {
+  const machine = resolveAuditMachineDisplay(log);
+
+  if (!machine.hasAny) {
+    return (
+      <span className="text-[var(--color-mute)] italic">
+        Machine Record
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-0.5 min-w-[160px]">
+      {machine.model && (
+        <div className="font-semibold text-[var(--color-ink)] text-xs leading-snug">
+          <Highlight text={machine.model} query={query} />
+        </div>
+      )}
+      {machine.serialNumber && (
+        <div className="text-[11px] font-mono text-[var(--color-subtle)] leading-tight">
+          <span className="font-sans text-[var(--color-mute)] mr-1">SN:</span>
+          <Highlight text={machine.serialNumber} query={query} />
+        </div>
+      )}
+      {machine.machineId && (
+        <div className="text-[10px] font-mono text-[var(--color-mute)] leading-tight">
+          <Highlight text={machine.machineId} query={query} />
+        </div>
+      )}
+      {!machine.model && !machine.serialNumber && !machine.machineId && machine.machineName && (
+        <div className="font-semibold text-[var(--color-ink)] text-xs">
+          <Highlight text={machine.machineName} query={query} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Resolves readable person name from metadata / enriched map without leaking UUIDs. */
+function resolvePersonLabel(
+  log: AuditLogWithUser,
+  keys: string[],
+  fallback: string
+): string {
+  const meta = (log.metadata || {}) as Record<string, unknown>;
+  const details =
+    log.details && typeof log.details === "object"
+      ? (log.details as Record<string, unknown>)
+      : {};
+  const names = log.resolved_names || {};
+
+  for (const key of keys) {
+    const val = meta[key] ?? details[key];
+    const clean = nonUuidText(val);
+    if (clean) return clean;
+    if (isUuidString(val) && names[val.trim()]) return names[val.trim()];
+  }
+  return fallback;
 }
 
 export const AuditLogTable: React.FC<AuditLogTableProps> = ({
@@ -41,7 +116,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   <th className="py-3 px-4">Machine</th>
                   <th className="py-3 px-4">Assigned Person</th>
                   <th className="py-3 px-4">Assigned / Ended By</th>
-                  <th className="py-3 px-4">Shift Details</th>
+                  <th className="py-3 px-4 min-w-[200px]">Modification Details</th>
                   <th className="py-3 px-4">Event</th>
                 </>
               ) : activeTab === "rentals" ? (
@@ -50,7 +125,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   <th className="py-3 px-4">Client Site</th>
                   <th className="py-3 px-4">Rental Action</th>
                   <th className="py-3 px-4">Action By</th>
-                  <th className="py-3 px-4 min-w-[180px]">Details</th>
+                  <th className="py-3 px-4 min-w-[220px]">Modification Details</th>
                 </>
               ) : activeTab === "employees" ? (
                 <>
@@ -58,14 +133,14 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   <th className="py-3 px-4">Role</th>
                   <th className="py-3 px-4">Action Taken</th>
                   <th className="py-3 px-4">Approved / Done By</th>
-                  <th className="py-3 px-4 min-w-[180px]">Details</th>
+                  <th className="py-3 px-4 min-w-[220px]">Modification Details</th>
                 </>
               ) : activeTab === "machine" ? (
                 <>
-                  <th className="py-3 px-4">Machine Code / ID</th>
+                  <th className="py-3 px-4">Machine</th>
                   <th className="py-3 px-4">Action Taken</th>
                   <th className="py-3 px-4">Changed By</th>
-                  <th className="py-3 px-4 min-w-[200px]">Modification Details</th>
+                  <th className="py-3 px-4 min-w-[260px]">Modification Details</th>
                 </>
               ) : activeTab === "auth" ? (
                 <>
@@ -73,7 +148,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   <th className="py-3 px-4">Auth Activity</th>
                   <th className="py-3 px-4">User Role</th>
                   <th className="py-3 px-4">IP Origin</th>
-                  <th className="py-3 px-4 min-w-[180px]">Status / Details</th>
+                  <th className="py-3 px-4 min-w-[200px]">Details</th>
                 </>
               ) : activeTab === "documents" ? (
                 <>
@@ -81,14 +156,14 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   <th className="py-3 px-4">Target Employee</th>
                   <th className="py-3 px-4">Accessed By</th>
                   <th className="py-3 px-4">IP Origin</th>
-                  <th className="py-3 px-4 min-w-[200px]">Compliance Details</th>
+                  <th className="py-3 px-4 min-w-[220px]">Compliance Details</th>
                 </>
               ) : (
                 <>
                   <th className="py-3 px-4">Activity</th>
-                  <th className="py-3 px-4">Target Entity</th>
+                  <th className="py-3 px-4">Target</th>
                   <th className="py-3 px-4">Actor</th>
-                  <th className="py-3 px-4 min-w-[200px]">Details</th>
+                  <th className="py-3 px-4 min-w-[240px]">Modification Details</th>
                 </>
               )}
 
@@ -100,10 +175,12 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             {logs.map((log) => {
               const actionStyle = getAuditActionStyle(log.action);
               const severityStyle = getAuditSeverityStyle(log.severity || "info");
-              const categoryStyle = getAuditCategoryStyle(log.category || "system");
+              const categoryStyle = getAuditCategoryStyle(log.category || deriveAuditCategory(log.action));
               const description = getAuditLogDescription(log);
+              const target = resolveAuditTargetDisplay(log);
               const meta = (log.metadata || {}) as Record<string, any>;
-              const details = (log.details || {}) as Record<string, any>;
+              const actorName = nonUuidText(log.actor_name) || nonUuidText(log.user?.full_name) || "System";
+              const actorRole = formatAuditRole(log.actor_role || log.user?.role);
 
               return (
                 <tr
@@ -112,7 +189,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   className="hover:bg-[var(--color-canvas-subtle)] cursor-pointer transition-colors group"
                 >
                   {/* Timestamp */}
-                  <td suppressHydrationWarning className="py-3 px-4 whitespace-nowrap">
+                  <td suppressHydrationWarning className="py-3 px-4 whitespace-nowrap align-top">
                     <div suppressHydrationWarning className="font-mono text-xs text-[var(--color-ink)] font-medium">
                       {formatAuditTime(log.created_at, true)}
                     </div>
@@ -124,236 +201,225 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   {/* ── TAB-CUSTOMIZED DATA CELLS ── */}
                   {activeTab === "assignments" ? (
                     <>
-                      {/* Machine */}
-                      <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-[var(--color-ink)]">
-                        <Highlight text={log.entity_name || log.entity_id || meta.machine_code || "Machine"} query={currentSearch} />
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <MachineIdentityCell log={log} query={currentSearch} />
                       </td>
-                      {/* Assigned Operator/Supervisor */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-semibold text-[var(--color-ink)]">
-                          <Highlight text={meta.operator_name || meta.supervisor_name || meta.user_name || details.operator_name || log.entity_name || "N/A"} query={currentSearch} />
+                          <Highlight
+                            text={resolvePersonLabel(
+                              log,
+                              ["operatorName", "operator_name", "supervisorName", "supervisor_name", "user_name", "operatorId", "operator_id", "supervisorId", "supervisor_id"],
+                              "—"
+                            )}
+                            query={currentSearch}
+                          />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {meta.supervisor_name ? "Supervisor" : "Operator"}
+                        <div className="text-[10px] text-[var(--color-mute)]">
+                          {meta.supervisorName || meta.supervisor_name || meta.supervisorId ? "Supervisor" : "Operator"}
                         </div>
                       </td>
-                      {/* Assigned By */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || meta.assigned_by_name || "Supervisor"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "supervisor"}
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
+                      </td>
+                      <td className="py-3 px-4 max-w-[280px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
                         </div>
                       </td>
-                      {/* Shift Details */}
-                      <td className="py-3 px-4 whitespace-nowrap text-xs text-[var(--color-subtle)]">
-                        {meta.shift_start_time && meta.shift_end_time ? (
-                          <span className="font-mono font-semibold text-[var(--color-ink)]">
-                            {meta.shift_start_time} – {meta.shift_end_time}
-                          </span>
-                        ) : meta.end_reason ? (
-                          <span className="text-amber-600 capitalize">
-                            Ended: {meta.end_reason.replace(/_/g, " ")}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--color-mute)] italic">—</span>
-                        )}
-                      </td>
-                      {/* Event Type Badge */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
                       </td>
                     </>
                   ) : activeTab === "rentals" ? (
                     <>
-                      {/* Machine */}
-                      <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-[var(--color-ink)]">
-                        <Highlight text={log.entity_name || meta.machine_code || meta.machine_id || "Machine"} query={currentSearch} />
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        {log.action === "machine.client_batch_assigned" ? (
+                          <span className="font-medium text-[var(--color-ink)]">
+                            {Array.isArray(meta.machine_codes) && meta.machine_codes.length > 0
+                              ? meta.machine_codes.join(", ")
+                              : `${meta.machine_count || "Multiple"} machines`}
+                          </span>
+                        ) : (
+                          <MachineIdentityCell log={log} query={currentSearch} />
+                        )}
                       </td>
-                      {/* Client Site */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-semibold text-[var(--color-ink)]">
-                          <Highlight text={meta.client_name || meta.company_name || (log.entity_type === "client" ? log.entity_name : "Client Site")} query={currentSearch} />
+                          <Highlight
+                            text={
+                              target?.clientName ||
+                              nonUuidText(meta.company_name) ||
+                              nonUuidText(meta.client_name) ||
+                              nonUuidText(meta.clientName) ||
+                              "Client Site"
+                            }
+                            query={currentSearch}
+                          />
                         </div>
-                        {meta.location && (
-                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[140px]">
-                            <Highlight text={meta.location} query={currentSearch} />
+                        {(target?.siteName || nonUuidText(meta.location)) && (
+                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[160px]">
+                            <Highlight text={target?.siteName || String(meta.location)} query={currentSearch} />
                           </div>
                         )}
                       </td>
-                      {/* Rental Action */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
                       </td>
-                      {/* Action By */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || "Staff"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "admin"}
-                        </div>
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
                       </td>
-                      {/* Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      <td className="py-3 px-4 max-w-[300px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   ) : activeTab === "employees" ? (
                     <>
-                      {/* Target Employee */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-bold text-[var(--color-ink)]">
-                          <Highlight text={log.entity_name || meta.full_name || meta.user_name || meta.email || "Employee"} query={currentSearch} />
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <div className="font-semibold text-[var(--color-ink)]">
+                          <Highlight
+                            text={resolvePersonLabel(
+                              log,
+                              ["target_user_name", "full_name", "user_name", "requester_name", "target_user_id"],
+                              nonUuidText(log.entity_name) || "Employee"
+                            )}
+                            query={currentSearch}
+                          />
                         </div>
-                        {meta.email && (
-                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[160px]">
-                            <Highlight text={meta.email} query={currentSearch} />
+                        {nonUuidText(meta.target_user_email || meta.email) && (
+                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[180px]">
+                            <Highlight text={String(meta.target_user_email || meta.email)} query={currentSearch} />
                           </div>
                         )}
                       </td>
-                      {/* Role */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-mono text-xs capitalize text-[var(--color-subtle)]">
-                          {meta.role || meta.new_role || "Staff"}
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <span className="text-xs text-[var(--color-subtle)]">
+                          {formatAuditRole(meta.target_user_role || meta.role || meta.new_role)}
                         </span>
                       </td>
-                      {/* Action Taken */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
                       </td>
-                      {/* Approved / Done By */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || "Admin"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "super_admin"}
-                        </div>
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
                       </td>
-                      {/* Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      <td className="py-3 px-4 max-w-[300px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   ) : activeTab === "machine" ? (
                     <>
-                      {/* Machine Code */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-mono font-bold text-[var(--color-ink)] text-sm">
-                          <Highlight text={log.entity_name || log.entity_id || meta.machine_code || "Machine"} query={currentSearch} />
-                        </div>
-                        {meta.model && (
-                          <div className="text-[10px] text-[var(--color-mute)]">
-                            Model: <Highlight text={meta.model} query={currentSearch} />
-                          </div>
-                        )}
+                      {/* Machine: Model, Serial Number & readable Machine ID */}
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <MachineIdentityCell log={log} query={currentSearch} />
                       </td>
                       {/* Action Taken */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
                       </td>
                       {/* Changed By */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || "Staff"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "admin"}
-                        </div>
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
                       </td>
-                      {/* Modification Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      {/* Proper Readable Modification Details (no raw UUIDs) */}
+                      <td className="py-3 px-4 max-w-[360px] text-[var(--color-ink)]/90 align-top leading-relaxed">
+                        <div className="line-clamp-2 text-xs">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   ) : activeTab === "auth" ? (
                     <>
-                      {/* User Account */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-bold text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || log.user?.email || "User"} query={currentSearch} />
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <div className="font-semibold text-[var(--color-ink)]">
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        {log.user?.email && (
-                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[160px]">
-                            <Highlight text={log.user.email} query={currentSearch} />
+                        {nonUuidText(log.user?.email) && log.user?.email !== "[Hidden]" && (
+                          <div className="text-[10px] text-[var(--color-mute)] truncate max-w-[180px]">
+                            <Highlight text={String(log.user?.email)} query={currentSearch} />
                           </div>
                         )}
                       </td>
-                      {/* Auth Activity */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
                       </td>
-                      {/* User Role */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-mono text-xs capitalize text-[var(--color-subtle)]">
-                          {log.actor_role || log.user?.role || "user"}
-                        </span>
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        <span className="text-xs text-[var(--color-subtle)]">{actorRole}</span>
                       </td>
-                      {/* IP Origin */}
-                      <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[var(--color-mute)]">
-                        {log.ip_address || "Internal / System"}
+                      <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[var(--color-mute)] align-top">
+                        {log.ip_address || "—"}
                       </td>
-                      {/* Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      <td className="py-3 px-4 max-w-[260px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   ) : activeTab === "documents" ? (
                     <>
-                      {/* Action / Event */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${actionStyle.bgClass} ${actionStyle.textClass}`}>
-                          {formatAuditAction(log.action)}
+                          {formatAuditAction(log.action, log.entity_type)}
                         </span>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono mt-0.5">
-                          {log.action}
-                        </div>
                       </td>
-                      {/* Target Employee */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.entity_name || (meta.target_user_id ? String(meta.target_user_id).slice(0, 8) : "—")} query={currentSearch} />
-                        </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono">
-                          {log.entity_id ? `ID: ${String(log.entity_id).slice(0, 8)}` : ""}
+                          <Highlight
+                            text={resolvePersonLabel(
+                              log,
+                              ["owner_id", "target_user_id", "target_user_name"],
+                              nonUuidText(log.entity_name) || "Employee"
+                            )}
+                            query={currentSearch}
+                          />
                         </div>
                       </td>
-                      {/* Accessed By */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || "Staff"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "admin"}
-                        </div>
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
                       </td>
-                      {/* IP Origin */}
-                      <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[var(--color-mute)]">
+                      <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[var(--color-mute)] align-top">
                         {log.ip_address || "—"}
                       </td>
-                      {/* Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      <td className="py-3 px-4 max-w-[280px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   ) : (
                     <>
-                      {/* General Activity */}
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-[var(--color-ink)]">
-                          {formatAuditAction(log.action)}
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-[var(--color-ink)] whitespace-nowrap">
+                          {formatAuditAction(log.action, log.entity_type)}
                         </div>
                         <div className="mt-0.5">
                           <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium border ${categoryStyle.bgClass} ${categoryStyle.textClass}`}>
@@ -361,33 +427,38 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                           </span>
                         </div>
                       </td>
-                      {/* Target Entity */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-mono font-semibold text-[var(--color-ink)]">
-                          <Highlight text={log.entity_name || log.entity_id || "N/A"} query={currentSearch} />
-                        </div>
-                        <div className="text-[10px] text-[var(--color-mute)] uppercase tracking-wider">
-                          {log.entity_type || "Entity"}
-                        </div>
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
+                        {target?.kind === "machine" && target.machine ? (
+                          <MachineIdentityCell log={log} query={currentSearch} />
+                        ) : target ? (
+                          <div>
+                            <div className="font-semibold text-[var(--color-ink)]">
+                              <Highlight text={target.primary} query={currentSearch} />
+                            </div>
+                            <div className="text-[10px] text-[var(--color-mute)]">
+                              {target.secondary || target.label}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[var(--color-mute)]">—</span>
+                        )}
                       </td>
-                      {/* Actor */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap align-top">
                         <div className="font-medium text-[var(--color-ink)]">
-                          <Highlight text={log.actor_name || log.user?.full_name || "System"} query={currentSearch} />
+                          <Highlight text={actorName} query={currentSearch} />
                         </div>
-                        <div className="text-[10px] text-[var(--color-mute)] font-mono capitalize">
-                          {log.actor_role || log.user?.role || "system"}
-                        </div>
+                        <div className="text-[10px] text-[var(--color-mute)]">{actorRole}</div>
                       </td>
-                      {/* Details */}
-                      <td className="py-3 px-4 max-w-xs truncate text-[var(--color-subtle)]">
-                        <Highlight text={description || JSON.stringify(details || meta)} query={currentSearch} />
+                      <td className="py-3 px-4 max-w-[320px] text-[var(--color-subtle)] align-top leading-relaxed">
+                        <div className="line-clamp-2">
+                          <Highlight text={description} query={currentSearch} />
+                        </div>
                       </td>
                     </>
                   )}
 
                   {/* Severity */}
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3 px-3 text-center whitespace-nowrap align-top">
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${severityStyle.bgClass} ${severityStyle.textClass}`}
                     >
@@ -399,15 +470,15 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                   </td>
 
                   {/* Action View */}
-                  <td className="py-3 px-3 text-right">
+                  <td className="py-3 px-3 text-right align-top">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onSelect(log);
                       }}
-                      className="p-1.5 text-[var(--color-mute)] hover:text-[var(--color-primary)] hover:bg-[var(--color-canvas)] rounded-md transition-colors"
-                      aria-label="View log details"
+                      className="p-1.5 text-[var(--color-mute)] hover:text-[var(--color-primary)] hover:bg-[var(--color-canvas)] rounded-md transition-colors cursor-pointer"
+                      aria-label={`View details for ${formatAuditAction(log.action, log.entity_type)}`}
                     >
                       <AnimatedEye className="w-4 h-4" />
                     </button>

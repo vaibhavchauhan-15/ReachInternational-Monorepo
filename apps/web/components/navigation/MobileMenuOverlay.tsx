@@ -121,10 +121,10 @@ const MenuOverlayRow = memo(function MenuOverlayRow({
       href={item.href}
       onClick={() => onSelect(item.href)}
       aria-current={isActive ? "page" : undefined}
-      className={`group flex items-center gap-3 min-h-[46px] px-3 py-2 transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0284c7] dark:focus-visible:ring-[#0ea5e9] ${
+      className={`group flex items-center gap-3 min-h-[46px] px-3 py-2 transition-[background-color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] ${
         isActive
-          ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
-          : "hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline-soft)]"
+          ? "bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] active:bg-[#0284c7]/[0.14] dark:active:bg-[#0ea5e9]/[0.22]"
+          : "hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)]/70"
       }`}
     >
       <span
@@ -460,7 +460,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
                 href="/profile"
                 onClick={() => handleNavigate("/profile")}
                 aria-label={`Open profile for ${userName}`}
-                className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 px-1.5 py-1 rounded-xl hover:bg-[var(--color-canvas)] active:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent]"
+                className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 px-1.5 py-1 rounded-md hover:bg-[var(--color-canvas)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] active:scale-[0.98] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] transition-[background-color,box-shadow,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]"
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#0284c7]/25 dark:border-[#0ea5e9]/30 bg-[#0284c7]/[0.1] dark:bg-[#0ea5e9]/[0.15] text-[13px] font-semibold text-[#0284c7] dark:text-[#0ea5e9]">
                   {initials}
@@ -492,7 +492,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
                   data-theme-toggle="true"
                   onClick={handleToggleTheme}
                   aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-                  className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)] transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
+                  className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.96] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] transition-[background-color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer"
                 >
                   {isDark ? (
                     <Sun size={16} className="text-amber-500" aria-hidden />
@@ -506,7 +506,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
                   type="button"
                   onClick={handleClose}
                   aria-label="Close navigation menu"
-                  className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:bg-[var(--color-hairline)] transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
+                  className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] active:scale-[0.96] active:bg-[var(--color-hairline)]/70 active:duration-[85ms] transition-[background-color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer"
                 >
                   <X size={16} aria-hidden />
                 </button>
@@ -517,7 +517,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
           {/* Grouped Role Navigation Destinations */}
           <div className="p-3">
             <div className="max-h-[min(360px,calc(100dvh-230px))] overflow-y-auto overscroll-contain">
-              <div className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] overflow-hidden divide-y divide-[var(--color-hairline-soft)]">
+              <div className="rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas)] overflow-hidden divide-y divide-[var(--color-hairline-soft)]">
                 {menuItems.map((item) => (
                   <MenuOverlayRow
                     key={item.key}
@@ -536,7 +536,7 @@ export const MobileMenuOverlay = memo(function MobileMenuOverlay({
               type="button"
               onClick={handleLogoutClick}
               aria-label="Sign out of account"
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#ee0000]/25 dark:border-[#f87171]/30 bg-[#ee0000]/[0.08] dark:bg-[#f87171]/[0.12] hover:bg-[#ee0000]/[0.14] dark:hover:bg-[#f87171]/[0.18] text-sm font-semibold text-[#ee0000] dark:text-[#f87171] transition-colors duration-150 touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-md border border-[#ee0000]/25 dark:border-[#f87171]/30 bg-[#ee0000]/[0.08] dark:bg-[#f87171]/[0.12] hover:bg-[#ee0000]/[0.14] dark:hover:bg-[#f87171]/[0.18] active:scale-[0.98] active:bg-[#ee0000]/[0.20] dark:active:bg-[#f87171]/[0.24] active:duration-[85ms] text-sm font-semibold text-[#ee0000] dark:text-[#f87171] transition-[background-color,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:active:scale-100 touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-error)] cursor-pointer"
             >
               <LogOut size={16} aria-hidden />
               <span>Sign Out</span>

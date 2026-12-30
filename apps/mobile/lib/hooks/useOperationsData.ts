@@ -228,7 +228,7 @@ export interface HourLogRecord {
     city?: string;
     state?: string;
   } | null;
-  operator?: { id?: string; full_name: string; phone?: string } | null;
+  operator?: { id?: string; full_name: string; employee_id?: string | null; phone?: string } | null;
   client?: {
     id?: string;
     name?: string;
@@ -1384,7 +1384,8 @@ export function useOperatorHistoryInfiniteQuery({
             conflict_resolved_at,
             conflict_resolution_notes,
             machine:machines!machine_hour_logs_machine_id_fkey(id, machine_id, model, serial_number, manufacturer, status),
-            client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, city)
+            client:clients!machine_hour_logs_client_id_fkey(id, code, company_name, city),
+            operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)
           `, { count: 'exact' })
           .eq('operator_id', operatorId)
           .abortSignal(signal);
@@ -1658,8 +1659,199 @@ export function useOperationsClientsLazy(enabled: boolean = true) {
 }
 
 /**
+ * Normalized fleet + client shift config types for 0ms Shift Entry & Edit modals.
+ */
+export interface MobileShiftEntryFleetMachine {
+  id: string;
+  machine_id: string;
+  model?: string | null;
+  serial_number?: string | null;
+  status?: string | null;
+  health_status?: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  client_shift_type: 'fixed' | 'variable';
+  client_machine_type?: 'fixed' | 'variable';
+}
+
+export interface MobileClientShiftConfig {
+  clientId: string;
+  companyName?: string | null;
+  shiftType: 'fixed' | 'variable';
+  machineType?: 'fixed' | 'variable';
+  street?: string | null;
+  city?: string | null;
+  district?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  shiftCodes: ClientShiftCode[];
+}
+
+export interface MobileShiftEntryFleetContextPayload {
+  machines: MobileShiftEntryFleetMachine[];
+  clientShifts: Record<string, MobileClientShiftConfig>;
+}
+
+export function normalizeMobileClientShiftCode(raw: Record<string, any>): ClientShiftCode {
+  const code = String(raw.code || '').trim();
+  const rawStart = String(raw.raw_start_time ?? raw.start_time ?? '').trim();
+  const rawEnd = String(raw.raw_end_time ?? raw.end_time ?? '').trim();
+  const scheduled = typeof raw.scheduled_minutes === 'number' ? raw.scheduled_minutes : 480;
+  const normal = typeof raw.normal_minutes === 'number' ? raw.normal_minutes : 480;
+  const explicitDefaultOt =
+    typeof raw.default_ot_minutes === 'number'
+      ? raw.default_ot_minutes
+      : Math.max(0, scheduled - normal);
+
+  return {
+    id: String(raw.id || code),
+    client_id: String(raw.client_id || ''),
+    code,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Shift ${code}`,
+    start_time: (rawStart ? formatTo12Hour(rawStart) : null) || rawStart,
+    end_time: (rawEnd ? formatTo12Hour(rawEnd) : null) || rawEnd,
+    raw_start_time: rawStart,
+    raw_end_time: rawEnd,
+    crosses_midnight: Boolean(raw.crosses_midnight),
+    scheduled_minutes: scheduled,
+    normal_minutes: normal,
+    default_ot_minutes: explicitDefaultOt,
+    display_order: typeof raw.display_order === 'number' ? raw.display_order : 0,
+    is_active: raw.is_active !== false,
+  };
+}
+
+export function normalizeMobileClientShiftConfig(
+  raw: Record<string, any> | null | undefined,
+  fallbackClientId = ''
+): MobileClientShiftConfig {
+  const clientId = String(raw?.clientId ?? raw?.client_id ?? raw?.id ?? fallbackClientId);
+  const shiftType: 'fixed' | 'variable' =
+    raw?.shiftType === 'variable' || raw?.shift_type === 'variable' ? 'variable' : 'fixed';
+  const machineType: 'fixed' | 'variable' =
+    raw?.machineType === 'variable' || raw?.machine_type === 'variable' ? 'variable' : 'fixed';
+
+  const rawList = Array.isArray(raw?.shiftCodes)
+    ? raw.shiftCodes
+    : Array.isArray(raw?.shifts)
+    ? raw.shifts
+    : [];
+
+  const shiftCodes: ClientShiftCode[] =
+    shiftType === 'variable'
+      ? []
+      : rawList
+          .filter((item: any) => item && typeof item === 'object' && item.is_active !== false)
+          .map((item: any) => normalizeMobileClientShiftCode(item))
+          .sort(
+            (a, b) =>
+              (a.display_order ?? 0) - (b.display_order ?? 0) ||
+              a.code.localeCompare(b.code)
+          );
+
+  return {
+    clientId,
+    companyName:
+      typeof raw?.companyName === 'string'
+        ? raw.companyName
+        : typeof raw?.company_name === 'string'
+        ? raw.company_name
+        : null,
+    shiftType,
+    machineType,
+    street: typeof raw?.street === 'string' ? raw.street : null,
+    city: typeof raw?.city === 'string' ? raw.city : null,
+    district: typeof raw?.district === 'string' ? raw.district : null,
+    state: typeof raw?.state === 'string' ? raw.state : null,
+    pincode: typeof raw?.pincode === 'string' ? raw.pincode : null,
+    shiftCodes,
+  };
+}
+
+/**
+ * Fetches single-client shift type + active shift slots in ONE Postgres RPC round-trip
+ * with strict actor/scope authorization.
+ */
+export async function fetchClientShiftConfigRpc(
+  clientId: string,
+  signal?: AbortSignal
+): Promise<MobileClientShiftConfig | null> {
+  if (!clientId) return null;
+  const query = supabase.rpc('get_client_shift_config', { p_client_id: clientId });
+  const { data, error } = signal ? await query.abortSignal(signal) : await query;
+  if (error) {
+    if (isAbortError(error, signal)) return null;
+    throw error;
+  }
+  const payload = data as Record<string, any> | null;
+  if (!payload || payload.success === false) return null;
+  return normalizeMobileClientShiftConfig(payload, clientId);
+}
+
+/**
+ * Single-roundtrip TanStack Query hook powering Mobile Shift Entry & Edit modals
+ * (`MeterLogModal`): fetches scoped fleet machines + every active client's
+ * `shift_type` and active `client_shift_codes` in ONE RPC call (`30s` stale time).
+ */
+export function useShiftEntryFleetContext(options?: {
+  enabled?: boolean;
+  userRole?: string | null;
+}) {
+  return useQuery<MobileShiftEntryFleetContextPayload>({
+    queryKey: OPERATIONS_QUERY_KEYS.shiftEntryContext(options?.userRole),
+    enabled: Boolean(options?.enabled),
+    staleTime: OPERATIONS_CACHE_TTLS.shiftEntryContext * 1000,
+    gcTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .rpc('get_shift_entry_fleet_context')
+        .abortSignal(signal);
+
+      if (error) {
+        if (isAbortError(error, signal)) {
+          return { machines: [], clientShifts: {} };
+        }
+        reportRpcFailure('useShiftEntryFleetContext', error);
+        throw error;
+      }
+
+      const payload = (data || {}) as {
+        machines?: Record<string, any>[];
+        clientShifts?: Record<string, Record<string, any>>;
+      };
+
+      const machines: MobileShiftEntryFleetMachine[] = (Array.isArray(payload.machines) ? payload.machines : []).map(
+        (m) => ({
+          id: String(m.id || ''),
+          machine_id: String(m.machine_id || ''),
+          model: m.model ?? null,
+          serial_number: m.serial_number ?? null,
+          status: m.status ?? 'available',
+          health_status: m.health_status ?? 'active',
+          client_id: m.client_id ?? null,
+          client_name: m.client_name ?? null,
+          client_shift_type: m.client_shift_type === 'variable' ? 'variable' : 'fixed',
+          client_machine_type: m.client_machine_type === 'variable' ? 'variable' : 'fixed',
+        })
+      );
+
+      const clientShifts: Record<string, MobileClientShiftConfig> = {};
+      if (payload.clientShifts && typeof payload.clientShifts === 'object') {
+        for (const [cid, rawCfg] of Object.entries(payload.clientShifts)) {
+          if (!cid || !rawCfg || typeof rawCfg !== 'object') continue;
+          clientShifts[cid] = normalizeMobileClientShiftConfig(rawCfg, cid);
+        }
+      }
+
+      return { machines, clientShifts };
+    },
+  });
+}
+
+/**
  * Hook to fetch canonical shift codes and timings for a specific rented client.
- * Explicit column projections with automatic request cancellation and 60s caching.
+ * Uses the indexed single-roundtrip `get_client_shift_config` RPC with 60s caching.
  */
 export function useOperationsClientShifts(clientId?: string | null, enabled: boolean = true) {
   return useQuery<ClientShiftCode[]>({
@@ -1670,53 +1862,8 @@ export function useOperationsClientShifts(clientId?: string | null, enabled: boo
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       if (!clientId) return [];
-      const { data: clientRow } = await supabase
-        .from('clients')
-        .select('shift_type')
-        .eq('id', clientId)
-        .abortSignal(signal)
-        .maybeSingle();
-
-      if (clientRow?.shift_type === 'variable') {
-        return [] as ClientShiftCode[];
-      }
-
-      const { data, error } = await supabase
-        .from('client_shift_codes')
-        .select(`
-          id,
-          client_id,
-          code,
-          name,
-          start_time,
-          end_time,
-          crosses_midnight,
-          scheduled_minutes,
-          normal_minutes,
-          display_order,
-          is_active
-        `)
-        .eq('client_id', clientId)
-        .eq('is_active', true)
-        .order('display_order', { ascending: true })
-        .order('code', { ascending: true })
-        .abortSignal(signal);
-
-      if (error) {
-        if (isAbortError(error, signal)) {
-          return [] as ClientShiftCode[];
-        }
-        throw error;
-      }
-
-      return (data || []).map((sc: any) => ({
-        ...sc,
-        default_ot_minutes: Math.max(0, (sc.scheduled_minutes || 0) - (sc.normal_minutes || 0)),
-        start_time: sc.start_time ? formatTo12Hour(sc.start_time) : sc.start_time,
-        end_time: sc.end_time ? formatTo12Hour(sc.end_time) : sc.end_time,
-        raw_start_time: sc.start_time,
-        raw_end_time: sc.end_time,
-      })) as ClientShiftCode[];
+      const cfg = await fetchClientShiftConfigRpc(clientId, signal);
+      return cfg?.shiftCodes ?? [];
     },
   });
 }

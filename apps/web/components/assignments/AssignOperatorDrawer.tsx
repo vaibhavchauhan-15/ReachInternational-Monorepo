@@ -13,6 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import { AssignmentSelectionSummary, type SelectedAssignmentSummaryItem } from "./AssignmentSelectionSummary";
 import { AssignmentShiftPicker } from "./AssignmentShiftPicker";
 import { AssignmentActions } from "./AssignmentActions";
@@ -133,6 +134,7 @@ export interface AssignPersonnelSuccessResult {
 export interface AssignOperatorDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   machine?: MachineWithEngineer | any | null;
   machineId?: string;
   machines?: any[];
@@ -161,6 +163,7 @@ export interface AssignOperatorDrawerProps {
 export function AssignOperatorDrawer({
   isOpen,
   onClose,
+  origin,
   machine,
   machineId: propMachineId,
   machines = [],
@@ -2051,6 +2054,7 @@ export function AssignOperatorDrawer({
         open={isOpen}
         suspended={Boolean(pendingCandidateConflict || pendingSaveConflict)}
         onClose={onClose}
+        origin={origin}
         title={drawerTitle}
         position="responsive"
         size="lg"

@@ -904,6 +904,9 @@ export default function ClientsScreen() {
               }
             }
           }
+          queryClient.invalidateQueries({ queryKey: ['clients'] });
+          queryClient.invalidateQueries({ queryKey: ['operations'] });
+          queryClient.invalidateQueries({ queryKey: ['machines'] });
           haptics.confirm();
           toast('success', 'Client Added', `${companyName.trim()} registered.`);
         } catch (err: any) {

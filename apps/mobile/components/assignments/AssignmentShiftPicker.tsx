@@ -20,7 +20,7 @@ import {
 import { Text } from '../ui/Text';
 import { useTheme } from '../ui/ThemeProvider';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
-import { formatTo12Hour } from '@reachinternational/utils';
+import { formatShiftSlotName, formatTo12Hour } from '@reachinternational/utils';
 import { AlertCircle, Check } from '../ui/icon';
 import { Pressable } from '../ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
@@ -72,14 +72,7 @@ export const AssignmentShiftPicker: React.FC<AssignmentShiftPickerProps> = ({
           const formattedEnd = formatTo12Hour(shift.end_time) || shift.end_time;
           const timeRange = formattedStart && formattedEnd ? `${formattedStart} – ${formattedEnd}` : '';
 
-          const shiftName =
-            shift.name && shift.name.trim()
-              ? shift.name.trim()
-              : shift.code?.trim()
-              ? shift.code.toLowerCase().startsWith('shift')
-                ? shift.code.trim()
-                : `Shift ${shift.code.trim()}`
-              : 'Shift';
+          const shiftName = formatShiftSlotName(shift);
 
           return (
             <Pressable

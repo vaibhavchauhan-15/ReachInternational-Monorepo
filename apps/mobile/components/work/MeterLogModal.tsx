@@ -4,21 +4,25 @@ import {
   StyleSheet,
   ScrollView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { Button, Input, TimeInput, useTheme, SearchableSelect, type SelectOption, ShiftCardSelector, Text, useTypeStyle, Touchable, AppModal, Switch, Badge, MotionCollapsible, showToast } from '../ui';
+import { Button, Input, TimeInput, CustomDatePicker, useTheme, SearchableSelect, type SelectOption, ShiftCardSelector, Text, useTypeStyle, Touchable, AppModal, Switch, Badge, MotionCollapsible, showToast } from '../ui';
+import type { MorphOriginSource } from '../ui/MorphSurface';
 import { haptics } from '@/lib/haptics';
 import { supabase } from '../../lib/supabase';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import { X, Clock, AlertTriangle, User, CheckCircle2, Building2, Lock, Truck } from '../ui/icon';
 import { validateMobileClipboardInput } from '../../lib/security/clipboard';
 import { HmrSchema, CreateHourLogSchema } from '@reachinternational/validation';
-import { isAdminRole } from '@reachinternational/permissions';
+import { isManagerOrAbove } from '@reachinternational/permissions';
 import {
   computeShiftTiming,
   computeBreakdownDuration,
   findLatestMachineLogTimeline,
   formatTo12Hour,
   formatDate,
+  formatShiftOverrideWarning,
+  formatShiftSlotName,
   addDaysToDateStr,
   getISTDateString,
   resolveDefaultOperatorShift,
@@ -33,10 +37,16 @@ import {
 import { useNetworkStatus } from '../../lib/offline/useNetworkStatus';
 import { offlineQueueManager } from '../../lib/offline/OfflineQueueManager';
 import { notifyLogEntryCreated, notifyMachineStatusChanged, notifyAssistedShiftLogged } from '../../lib/notifications';
+import {
+  fetchClientShiftConfigRpc,
+  useShiftEntryFleetContext,
+  type MobileShiftEntryFleetMachine,
+} from '../../lib/hooks/useOperationsData';
 
 export interface MeterLogModalProps {
   visible: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   machineId?: string;
   machineCode?: string;
   model?: string;
@@ -46,6 +56,7 @@ export interface MeterLogModalProps {
   editingLogId?: string;
   targetOperatorId?: string;
   targetOperatorName?: string;
+  targetOperatorEmployeeId?: string;
   currentUserId?: string;
   currentUserRole?: string;
   currentUserName?: string;
@@ -60,6 +71,7 @@ export interface MeterLogModalProps {
 export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   visible,
   onClose,
+  origin,
   machineId = '',
   machineCode = '',
   model = '',
@@ -69,6 +81,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   editingLogId,
   targetOperatorId,
   targetOperatorName,
+  targetOperatorEmployeeId,
   currentUserId,
   currentUserRole,
   currentUserName,
@@ -80,30 +93,42 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   initialAssignedShiftCodes,
 }) => {
   const { theme } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const { isOffline } = useNetworkStatus();
   const monoTypeStyle = useTypeStyle('mono');
 
-  const isAdmin = isAdminRole(currentUserRole);
+  const canFullOverride = isManagerOrAbove(currentUserRole);
   const activeLogId: string | null = existingLog?.id || editingLogId || null;
-  const isEditMode = Boolean(isAdmin && activeLogId);
+  const isEditMode = Boolean(canFullOverride && activeLogId);
 
   const [selectedMachineId, setSelectedMachineId] = useState<string>(() => machineId || existingLog?.machine_id || '');
-  const [fleetMachines, setFleetMachines] = useState<Array<{
-    id: string;
-    machine_id: string;
-    model?: string | null;
-    serial_number?: string | null;
-    status?: string | null;
-    health_status?: string | null;
-    client_id?: string | null;
-    client_name?: string | null;
-    client_shift_type?: 'fixed' | 'variable';
-  }>>([]);
-  const [loadingFleetMachines, setLoadingFleetMachines] = useState<boolean>(false);
+  const prevEnterMachineIdRef = useRef<string | null>(null);
+  const prevAppliedClientIdRef = useRef<string | null>(initialClientId || existingLog?.client_id || null);
+  const hasManualOvertimeRef = useRef<boolean>(false);
+  const hasUserEditedShiftRef = useRef<boolean>(false);
+  const hasUserEditedMetersRef = useRef<boolean>(false);
+  const hasUserEditedDateRef = useRef<boolean>(false);
+  const isPrivilegedCaller = ['super_admin', 'admin', 'manager', 'supervisor', 'site_supervisor'].includes(
+    (currentUserRole || '').toLowerCase().trim().replace(/[\s-]/g, '_')
+  );
+
+  const {
+    data: shiftEntryContext,
+    isLoading: loadingShiftEntryContext,
+  } = useShiftEntryFleetContext({
+    enabled: visible && isPrivilegedCaller,
+    userRole: currentUserRole,
+  });
+
+  const fleetMachines = React.useMemo<MobileShiftEntryFleetMachine[]>(() => {
+    if (!canFullOverride) return [];
+    return shiftEntryContext?.machines ?? [];
+  }, [canFullOverride, shiftEntryContext?.machines]);
+  const loadingFleetMachines = Boolean(canFullOverride && loadingShiftEntryContext && fleetMachines.length === 0);
   const [overlapMachineLogs, setOverlapMachineLogs] = useState<ShiftLogOverlapCandidate[]>([]);
   const [overlapOperatorLogs, setOverlapOperatorLogs] = useState<ShiftLogOverlapCandidate[]>([]);
 
-  const activeTargetMachineId = isEditMode && selectedMachineId ? selectedMachineId : machineId;
+  const activeTargetMachineId = canFullOverride && selectedMachineId ? selectedMachineId : machineId;
   const activeFleetMachine = React.useMemo(
     () => fleetMachines.find((m) => m.id === activeTargetMachineId) || null,
     [fleetMachines, activeTargetMachineId]
@@ -126,9 +151,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   const [isStandby, setIsStandby] = useState(false);
   const [standbyReason, setStandbyReason] = useState<string>(DEFAULT_STANDBY_REASON);
 
-  const isPrivilegedCaller = ['super_admin', 'admin', 'manager', 'supervisor', 'site_supervisor'].includes(
-    (currentUserRole || '').toLowerCase().trim().replace(/[\s-]/g, '_')
-  );
   const needsOperatorPicker = Boolean(!isEditMode && isPrivilegedCaller && !targetOperatorId && !existingLog?.operator_id);
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>('');
   const [hydratedOperatorId, setHydratedOperatorId] = useState<string>('');
@@ -137,10 +159,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
   useEffect(() => {
     if (visible) {
+      prevEnterMachineIdRef.current = machineId || existingLog?.machine_id || '';
+      prevAppliedClientIdRef.current = initialClientId || existingLog?.client_id || null;
+      hasManualOvertimeRef.current = Boolean(isEditMode && existingLog?.overtime_hours != null);
       setSelectedMachineId(machineId || existingLog?.machine_id || '');
       setHydratedOperatorId(existingLog?.operator_id || targetOperatorId || '');
+      setSelectedOperatorId(existingLog?.operator_id || targetOperatorId || '');
     }
-  }, [visible, machineId, existingLog?.machine_id, existingLog?.operator_id, targetOperatorId]);
+  }, [visible, machineId, existingLog?.machine_id, existingLog?.operator_id, existingLog?.client_id, existingLog?.overtime_hours, targetOperatorId, initialClientId, isEditMode]);
 
   useEffect(() => {
     if (visible && existingLog) {
@@ -181,14 +207,25 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           .maybeSingle();
         if (!active || !data) return;
         if (data.machine_id) setSelectedMachineId(data.machine_id);
-        if (data.operator_id) setHydratedOperatorId(data.operator_id);
+        if (data.operator_id) {
+          setHydratedOperatorId(data.operator_id);
+          setSelectedOperatorId(data.operator_id);
+        }
         if (data.client_id) setSelectedClientId(data.client_id);
-        if (data.log_date) setLogDate(String(data.log_date).split('T')[0]);
-        if (data.start_meter != null) setStartMeter(String(data.start_meter));
-        if (data.end_meter != null) setEndMeter(String(data.end_meter));
-        if (data.start_time) setStartTime(formatTo12Hour(data.start_time) || data.start_time);
-        if (data.end_time) setEndTime(formatTo12Hour(data.end_time) || data.end_time);
-        if (data.overtime_hours != null) setOvertimeHours(String(data.overtime_hours));
+        if (data.log_date && !hasUserEditedDateRef.current) setLogDate(String(data.log_date).split('T')[0]);
+        if (!hasUserEditedMetersRef.current) {
+          if (data.start_meter != null) setStartMeter(String(data.start_meter));
+          if (data.end_meter != null) setEndMeter(String(data.end_meter));
+        }
+        if (!hasUserEditedShiftRef.current) {
+          if (data.start_time) setStartTime(formatTo12Hour(data.start_time) || data.start_time);
+          if (data.end_time) setEndTime(formatTo12Hour(data.end_time) || data.end_time);
+          if (data.overtime_hours != null) {
+            setOvertimeHours(String(data.overtime_hours));
+            hasManualOvertimeRef.current = true;
+          }
+          if (data.shift_code) setSelectedShiftCode(data.shift_code);
+        }
         if (data.location) setLocation(data.location);
         const bkd = Boolean(data.is_breakdown);
         setIsBreakdown(bkd);
@@ -203,7 +240,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         } else {
           setRemarks('');
         }
-        if (data.shift_code) setSelectedShiftCode(data.shift_code);
       } catch {
         // Initial monitor row fields remain intact
       }
@@ -212,49 +248,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       active = false;
     };
   }, [visible, isEditMode, activeLogId]);
-
-  useEffect(() => {
-    if (!visible || !isEditMode) {
-      setFleetMachines([]);
-      setLoadingFleetMachines(false);
-      return;
-    }
-    let active = true;
-    setLoadingFleetMachines(true);
-    void (async () => {
-      try {
-        const { data } = await supabase
-          .from('machines')
-          .select('id, machine_id, model, serial_number, status, health_status, client_id, client:clients!machines_client_id_fkey(id, company_name, shift_type)')
-          .not('status', 'in', '("decommissioned","scrapped")')
-          .order('machine_id', { ascending: true });
-        if (!active || !data) return;
-        setFleetMachines(
-          (data as any[]).map((m) => {
-            const cl = Array.isArray(m.client) ? m.client[0] : m.client;
-            return {
-              id: m.id,
-              machine_id: m.machine_id,
-              model: m.model,
-              serial_number: m.serial_number,
-              status: m.status,
-              health_status: m.health_status,
-              client_id: m.client_id,
-              client_name: cl?.company_name || null,
-              client_shift_type: cl?.shift_type === 'variable' ? 'variable' : 'fixed',
-            };
-          })
-        );
-      } catch {
-        if (active) setFleetMachines([]);
-      } finally {
-        if (active) setLoadingFleetMachines(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [visible, isEditMode]);
 
   const machineSelectOptions = React.useMemo<SelectOption[]>(() => {
     const mapped: SelectOption[] = fleetMachines.map((m) => {
@@ -307,21 +300,49 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     return () => {
       active = false;
     };
-  }, [visible, needsOperatorPicker]);
+  }, [visible, needsOperatorPicker, canFullOverride]);
+
+  const effectiveOperatorIdUi = selectedOperatorId || hydratedOperatorId || targetOperatorId || '';
 
   const operatorOptions = React.useMemo<SelectOption[]>(() => {
-    return operatorList.map((op) => ({
+    const mapped: SelectOption[] = operatorList.map((op) => ({
       value: op.id,
       label: op.full_name,
       code: op.employee_id || undefined,
     }));
-  }, [operatorList]);
+    const seedOpId = hydratedOperatorId || targetOperatorId;
+    if (seedOpId && !mapped.some((o) => o.value === seedOpId)) {
+      mapped.unshift({
+        value: seedOpId,
+        label: targetOperatorName && targetOperatorName !== 'Unassigned' ? targetOperatorName : 'Assigned Operator',
+      });
+    }
+    return mapped;
+  }, [operatorList, hydratedOperatorId, targetOperatorId, targetOperatorName]);
+
+  const hasAssignedOperator = Boolean(
+    existingLog?.operator_id || hydratedOperatorId || targetOperatorId
+  );
 
   const resolvedOperatorDisplayName = React.useMemo(() => {
+    const currentId = selectedOperatorId || hydratedOperatorId || targetOperatorId;
+    if (currentId) {
+      const picked = operatorList.find((o) => o.id === currentId);
+      if (picked?.full_name) return picked.full_name;
+    }
+    if (existingLog?.operator?.full_name) return existingLog.operator.full_name;
     if (targetOperatorName && targetOperatorName !== 'Unassigned') return targetOperatorName;
-    const picked = operatorList.find((o) => o.id === selectedOperatorId);
-    return picked?.full_name || targetOperatorName || '';
-  }, [targetOperatorName, operatorList, selectedOperatorId]);
+    return '';
+  }, [selectedOperatorId, hydratedOperatorId, targetOperatorId, targetOperatorName, operatorList, existingLog?.operator?.full_name]);
+
+  const resolvedOperatorEmployeeId = React.useMemo(() => {
+    const currentId = selectedOperatorId || hydratedOperatorId || targetOperatorId;
+    if (currentId) {
+      const picked = operatorList.find((o) => o.id === currentId);
+      if (picked?.employee_id) return picked.employee_id;
+    }
+    return targetOperatorEmployeeId || existingLog?.operator?.employee_id || null;
+  }, [selectedOperatorId, hydratedOperatorId, targetOperatorId, operatorList, targetOperatorEmployeeId, existingLog?.operator?.employee_id]);
 
   const breakdownStats = React.useMemo(() => {
     if (isStandby || !isBreakdown) return null;
@@ -360,6 +381,35 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   const [clientMachineType, setClientMachineType] = useState<'fixed' | 'variable'>('fixed');
   const isVariableShift = clientShiftType === 'variable';
 
+  React.useEffect(() => {
+    if (!visible || !shiftEntryContext?.clientShifts) return;
+    const contextClients = Object.values(shiftEntryContext.clientShifts).map((cfg) => ({
+      id: cfg.clientId,
+      name: cfg.companyName || 'Client',
+      client_name: cfg.companyName || 'Client',
+      shift_type: cfg.shiftType,
+      machine_type: cfg.machineType || 'fixed',
+      street: cfg.street || undefined,
+      city: cfg.city || undefined,
+      district: cfg.district || undefined,
+      state: cfg.state || undefined,
+      pincode: cfg.pincode || undefined,
+    }));
+    contextClients.sort((a, b) => a.name.localeCompare(b.name));
+    setClients(contextClients);
+
+    const activeId = selectedClientId || initialClientId;
+    const matched = activeId ? contextClients.find((c) => c.id === activeId) : null;
+    if (matched && !location) {
+      const fullAddr = [matched.street, matched.city, matched.district, matched.state, matched.pincode]
+        .filter(Boolean)
+        .map((s: any) => String(s).trim())
+        .filter(Boolean)
+        .join(', ');
+      if (fullAddr) setLocation(fullAddr);
+    }
+  }, [visible, shiftEntryContext?.clientShifts, selectedClientId, initialClientId]);
+
   const clientOptions = React.useMemo<SelectOption[]>(() => {
     return clients.map((c) => {
       const parts = [c.street, c.city, c.district, c.state, c.pincode]
@@ -376,6 +426,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   }, [clients]);
 
   const [shiftCodes, setShiftCodes] = useState<any[]>([]);
+  const [loadingShifts, setLoadingShifts] = useState<boolean>(false);
   const [selectedShiftCode, setSelectedShiftCode] = useState<string | null>(null);
   const [assignedShiftCodes, setAssignedShiftCodes] = useState<string[]>(() => initialAssignedShiftCodes || []);
   const [assignedShiftRecords, setAssignedShiftRecords] = useState<Array<{ id: string; shift_code: string | null }>>([]);
@@ -393,12 +444,12 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       const prevDateStr = addDaysToDateStr(targetDateStr, -1);
       const nextDateStr = addDaysToDateStr(targetDateStr, 1);
       const effectiveOpForOverlap =
-        hydratedOperatorId || targetOperatorId || selectedOperatorId || undefined;
+        selectedOperatorId || hydratedOperatorId || targetOperatorId || undefined;
 
       const [windowRes, opRes] = await Promise.all([
         supabase
           .from('machine_hour_logs')
-          .select('id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, replaces_log_id')
+          .select('id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, replaces_log_id, is_active_slot')
           .eq('machine_id', activeMachine)
           .gte('log_date', prevDateStr)
           .lte('log_date', nextDateStr)
@@ -406,7 +457,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         effectiveOpForOverlap
           ? supabase
               .from('machine_hour_logs')
-              .select('id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, machine:machines(machine_id)')
+              .select('id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)')
               .eq('operator_id', effectiveOpForOverlap)
               .neq('machine_id', activeMachine)
               .gte('log_date', prevDateStr)
@@ -430,10 +481,10 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       }
 
       const validWindowRows = windowRows.filter(
-        (r) => r.id !== activeLogId && !rejectedIds.has(r.id) && !replacedIds.has(r.id)
+        (r) => r.id !== activeLogId && r.is_active_slot !== false && !rejectedIds.has(r.id) && !replacedIds.has(r.id)
       );
       const validOpRows = opRows
-        .filter((r) => r.id !== activeLogId && !rejectedIds.has(r.id) && !replacedIds.has(r.id))
+        .filter((r) => r.id !== activeLogId && r.is_active_slot !== false && !rejectedIds.has(r.id) && !replacedIds.has(r.id))
         .map((r) => ({
           ...r,
           machine_code: Array.isArray(r.machine) ? r.machine[0]?.machine_id : r.machine?.machine_id,
@@ -501,72 +552,167 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     return [];
   };
 
+  const shiftFetchSeqRef = useRef<number>(0);
+
+  const applyClientShiftConfig = (
+    cId: string,
+    resolvedType: 'fixed' | 'variable',
+    resolvedMachineType: 'fixed' | 'variable',
+    data: any[],
+    currentAssignedCodes?: string[],
+    currentLoggedCodes?: string[]
+  ) => {
+    setClientShiftType(resolvedType);
+    setClientMachineType(resolvedMachineType);
+
+    const didSwitchClient = Boolean(
+      canFullOverride && cId !== prevAppliedClientIdRef.current
+    );
+
+    if (resolvedType === 'variable') {
+      if (didSwitchClient) {
+        prevAppliedClientIdRef.current = cId;
+        hasManualOvertimeRef.current = false;
+        const est = estimateShiftHoursAndOvertime({
+          startTime,
+          endTime,
+          existingShiftsTodayMinutes: 0,
+          standardDailyMinutes: 480,
+          startMeter: parseFloat(startMeter) || 0,
+          endMeter: parseFloat(endMeter) || 0,
+        });
+        setOvertimeHours(est.overtimeHours.toString());
+      }
+      setShiftCodes([]);
+      setSelectedShiftCode(null);
+      setLoadingShifts(false);
+      return;
+    }
+
+    if (data && data.length > 0) {
+      setShiftCodes(data);
+      const effectiveAssigned = currentAssignedCodes !== undefined ? currentAssignedCodes : assignedShiftCodes;
+      const effectiveLogged = currentLoggedCodes !== undefined ? currentLoggedCodes : todayLoggedCodes;
+      const assignedMatch = effectiveAssigned.length > 0
+        ? data.find((sc: any) => effectiveAssigned.some((ac) => isShiftCodeEqual(ac, sc.code)))
+        : null;
+      let match = assignedMatch || resolveDefaultOperatorShift({ assigned_shift_code: initialShiftCode }, data);
+      if (match && effectiveLogged.some((lc) => isShiftCodeEqual(lc, match!.code))) {
+        const allowedSet = !isPrivilegedCaller && effectiveAssigned.length > 0 ? data.filter((sc: any) => effectiveAssigned.some((ac) => isShiftCodeEqual(ac, sc.code))) : data;
+        const nextOpen = allowedSet.find((sc: any) => !effectiveLogged.some((lc) => isShiftCodeEqual(lc, sc.code)));
+        if (nextOpen) match = nextOpen;
+      }
+      const target = match || (!selectedShiftCode ? data[0] : null);
+      if (didSwitchClient) {
+        prevAppliedClientIdRef.current = cId;
+        const matchingExisting = data.find((sc: any) => isShiftCodeEqual(sc.code, selectedShiftCode));
+        const switchedTarget = matchingExisting || data[0];
+        if (switchedTarget) {
+          setSelectedShiftCode(switchedTarget.code);
+          const s = formatTo12Hour(switchedTarget.start_time) || switchedTarget.start_time;
+          const e = formatTo12Hour(switchedTarget.end_time) || switchedTarget.end_time;
+          if (s) setStartTime(s);
+          if (e) setEndTime(e);
+          const targetOt = (switchedTarget as any).default_ot_minutes;
+          setOvertimeHours(targetOt ? String(targetOt / 60) : '0');
+        }
+      } else if (target) {
+        if (isEditMode) {
+          if (!selectedShiftCode || !data.some((sc: any) => isShiftCodeEqual(sc.code, selectedShiftCode))) {
+            setSelectedShiftCode(target.code);
+          }
+        } else {
+          setSelectedShiftCode(target.code);
+          const s = formatTo12Hour(target.start_time) || target.start_time;
+          const e = formatTo12Hour(target.end_time) || target.end_time;
+          if (s) setStartTime(s);
+          if (e) setEndTime(e);
+          const targetOt = (target as any).default_ot_minutes;
+          const defaultOt = targetOt ? String(targetOt / 60) : '0';
+          setOvertimeHours(defaultOt);
+        }
+      }
+    } else {
+      if (didSwitchClient) {
+        prevAppliedClientIdRef.current = cId;
+      }
+      setShiftCodes([]);
+    }
+    setLoadingShifts(false);
+  };
+
   const fetchShiftCodes = async (cId: string, currentAssignedCodes?: string[], currentLoggedCodes?: string[]) => {
+    const reqSeq = ++shiftFetchSeqRef.current;
+
+    const cachedCfg = shiftEntryContext?.clientShifts?.[cId];
+    if (cachedCfg) {
+      applyClientShiftConfig(
+        cId,
+        cachedCfg.shiftType,
+        cachedCfg.machineType || 'fixed',
+        cachedCfg.shiftCodes,
+        currentAssignedCodes,
+        currentLoggedCodes
+      );
+      return;
+    }
+
+    setLoadingShifts(true);
     try {
-      const { data: clientRow } = await supabase
-        .from('clients')
-        .select('shift_type, machine_type')
-        .eq('id', cId)
-        .maybeSingle();
+      const cfg = await fetchClientShiftConfigRpc(cId);
+      if (reqSeq !== shiftFetchSeqRef.current) return;
 
-      const resolvedType: 'fixed' | 'variable' =
-        clientRow?.shift_type === 'variable' ? 'variable' : 'fixed';
-      setClientShiftType(resolvedType);
-      setClientMachineType(clientRow?.machine_type === 'variable' ? 'variable' : 'fixed');
-
-      if (resolvedType === 'variable') {
+      if (!cfg) {
         setShiftCodes([]);
-        setSelectedShiftCode(null);
+        setLoadingShifts(false);
         return;
       }
 
-      const { data } = await supabase
-        .from('client_shift_codes')
-        .select('id, client_id, code, name, start_time, end_time, crosses_midnight, scheduled_minutes, normal_minutes, display_order, is_active')
-        .eq('client_id', cId)
-        .eq('is_active', true)
-        .order('display_order', { ascending: true })
-        .order('code', { ascending: true });
-      if (data && data.length > 0) {
-        setShiftCodes(data);
-        const effectiveAssigned = currentAssignedCodes !== undefined ? currentAssignedCodes : assignedShiftCodes;
-        const effectiveLogged = currentLoggedCodes !== undefined ? currentLoggedCodes : todayLoggedCodes;
-        const assignedMatch = effectiveAssigned.length > 0
-          ? data.find((sc: any) => effectiveAssigned.some((ac) => isShiftCodeEqual(ac, sc.code)))
-          : null;
-        let match = assignedMatch || resolveDefaultOperatorShift({ assigned_shift_code: initialShiftCode }, data);
-        if (match && effectiveLogged.some((lc) => isShiftCodeEqual(lc, match!.code))) {
-          const allowedSet = !isPrivilegedCaller && effectiveAssigned.length > 0 ? data.filter((sc: any) => effectiveAssigned.some((ac) => isShiftCodeEqual(ac, sc.code))) : data;
-          const nextOpen = allowedSet.find((sc: any) => !effectiveLogged.some((lc) => isShiftCodeEqual(lc, sc.code)));
-          if (nextOpen) match = nextOpen;
-        }
-        const target = match || (!selectedShiftCode ? data[0] : null);
-        if (target) {
-          if (isEditMode) {
-            if (!selectedShiftCode || !data.some((sc: any) => isShiftCodeEqual(sc.code, selectedShiftCode))) {
-              setSelectedShiftCode(target.code);
-            }
-          } else {
-            setSelectedShiftCode(target.code);
-            const s = formatTo12Hour(target.start_time) || target.start_time;
-            const e = formatTo12Hour(target.end_time) || target.end_time;
-            if (s) setStartTime(s);
-            if (e) setEndTime(e);
-            const targetOt = (target as any).default_ot_minutes;
-            const defaultOt = targetOt ? String(targetOt / 60) : '0';
-            setOvertimeHours(defaultOt);
-          }
-        }
-      } else {
+      applyClientShiftConfig(
+        cId,
+        cfg.shiftType,
+        cfg.machineType || 'fixed',
+        cfg.shiftCodes,
+        currentAssignedCodes,
+        currentLoggedCodes
+      );
+    } catch {
+      if (reqSeq === shiftFetchSeqRef.current) {
         setShiftCodes([]);
       }
-    } catch {
-      // Non-blocking fallback
+    } finally {
+      if (reqSeq === shiftFetchSeqRef.current) {
+        setLoadingShifts(false);
+      }
     }
   };
 
   const fetchMachineDeployment = async () => {
     if (!activeTargetMachineId) return;
+    if (activeFleetMachine) {
+      setClientMachineType(activeFleetMachine.client_machine_type === 'variable' ? 'variable' : 'fixed');
+      if (activeFleetMachine.client_shift_type === 'variable') {
+        setClientShiftType('variable');
+        setShiftCodes([]);
+        setSelectedShiftCode(null);
+      } else {
+        setClientShiftType('fixed');
+      }
+      if (!activeFleetMachine.client_id) {
+        shiftFetchSeqRef.current += 1;
+        setSelectedClientId(null);
+        setClientShiftType('fixed');
+        setShiftCodes([]);
+        setSelectedShiftCode(null);
+        setLoadingShifts(false);
+      } else if (activeFleetMachine.client_id !== selectedClientId) {
+        setSelectedClientId(activeFleetMachine.client_id);
+        void fetchShiftCodes(activeFleetMachine.client_id);
+      } else {
+        void fetchShiftCodes(activeFleetMachine.client_id);
+      }
+      return;
+    }
     try {
       const { data, error } = await supabase
         .from('machines')
@@ -582,7 +728,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       } else if (cl?.shift_type === 'fixed') {
         setClientShiftType('fixed');
       }
-      if (!error && data?.client_id && data.client_id !== selectedClientId) {
+      if (!error && !data?.client_id) {
+        shiftFetchSeqRef.current += 1;
+        setSelectedClientId(null);
+        setClientShiftType('fixed');
+        setShiftCodes([]);
+        setSelectedShiftCode(null);
+        setLoadingShifts(false);
+      } else if (!error && data?.client_id && data.client_id !== selectedClientId) {
         setSelectedClientId(data.client_id);
         fetchShiftCodes(data.client_id);
       }
@@ -594,14 +747,23 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   useEffect(() => {
     if (selectedClientId) {
       fetchShiftCodes(selectedClientId);
+    } else if (visible) {
+      shiftFetchSeqRef.current += 1;
+      setShiftCodes([]);
+      setSelectedShiftCode(null);
+      setLoadingShifts(false);
     }
-  }, [selectedClientId]);
+  }, [visible, selectedClientId, shiftEntryContext?.clientShifts]);
 
   useEffect(() => {
     if (!visible || !activeTargetMachineId) return;
-    fetchTodayLogs(activeTargetMachineId, logDate);
-    fetchAssignedShifts(activeTargetMachineId, hydratedOperatorId || targetOperatorId || selectedOperatorId, logDate);
-  }, [visible, activeTargetMachineId, logDate, hydratedOperatorId, targetOperatorId, selectedOperatorId]);
+    fetchMachineDeployment();
+  }, [
+    visible,
+    activeTargetMachineId,
+    activeFleetMachine?.client_id,
+    activeFleetMachine?.client_shift_type,
+  ]);
 
   useEffect(() => {
     if (!visible || !activeTargetMachineId) return;
@@ -614,7 +776,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         fetchShiftCodes(selectedClientId, codes, loggedCodes);
       }
     });
-    fetchMachineDeployment();
 
     const realtimeChannel = supabase
       .channel(`rt-meter-log-${activeTargetMachineId}-${Date.now()}`)
@@ -687,6 +848,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   }, [visible, activeTargetMachineId, targetOperatorId, selectedClientId]);
 
   const handleSelectShift = (shift: any) => {
+    hasUserEditedShiftRef.current = true;
     setSelectedShiftCode(shift.code);
     const s = formatTo12Hour(shift.start_time) || shift.start_time;
     const e = formatTo12Hour(shift.end_time) || shift.end_time;
@@ -760,6 +922,65 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     return null;
   }, [isEditMode, isStandby, latestTimeline, shiftStats.isValid, shiftStats.startDateTime, startTime, logDate]);
 
+  const isSelectedFixedShiftAlreadyLogged = React.useMemo(() => {
+    if (isVariableShift || isStandby || !selectedShiftCode) return false;
+    return todayLoggedCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode));
+  }, [isVariableShift, isStandby, selectedShiftCode, todayLoggedCodes]);
+
+  const isShiftUnassigned = React.useMemo(() => {
+    if (isVariableShift || isStandby || !selectedShiftCode) return false;
+    if (isOperatorShiftLocked) return false;
+    if (!(selectedOperatorId || hydratedOperatorId || targetOperatorId || !canFullOverride)) return false;
+    if (assignedShiftCodes.length === 0) return Boolean(canFullOverride || isPrivilegedCaller);
+    return !assignedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode));
+  }, [
+    isVariableShift,
+    isStandby,
+    selectedShiftCode,
+    isOperatorShiftLocked,
+    selectedOperatorId,
+    hydratedOperatorId,
+    targetOperatorId,
+    canFullOverride,
+    isPrivilegedCaller,
+    assignedShiftCodes,
+  ]);
+
+  const isShiftSlotConflicting = React.useCallback(
+    (code: string) => {
+      if (!activeTargetMachineId || !logDate || isStandby || isVariableShift) return false;
+      const sc = shiftCodes.find((c: any) => isShiftCodeEqual(c.code, code));
+      const candStart = sc ? (formatTo12Hour(sc.start_time || sc.raw_start_time) || startTime) : startTime;
+      const candEnd = sc ? (formatTo12Hour(sc.end_time || sc.raw_end_time) || endTime) : endTime;
+      return checkCandidateMachineShiftOverlap({
+        machineLogs: overlapMachineLogs,
+        operatorLogs: overlapOperatorLogs,
+        targetMachineId: activeTargetMachineId,
+        targetMachineCode: displayMachineCode,
+        excludeLogId: isEditMode ? activeLogId : null,
+        startDate: logDate,
+        startTime: candStart,
+        endTime: candEnd,
+        shiftCode: code,
+        isVariableShift: false,
+      }).hasOverlap;
+    },
+    [
+      activeTargetMachineId,
+      logDate,
+      isStandby,
+      isVariableShift,
+      shiftCodes,
+      startTime,
+      endTime,
+      overlapMachineLogs,
+      overlapOperatorLogs,
+      displayMachineCode,
+      isEditMode,
+      activeLogId,
+    ]
+  );
+
   const machineOverlapCheck = React.useMemo(() => {
     if (!activeTargetMachineId || !logDate || isStandby) {
       return { hasOverlap: false as const };
@@ -815,11 +1036,13 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
   useEffect(() => {
     if (visible) {
+      hasUserEditedShiftRef.current = false;
+      hasUserEditedMetersRef.current = false;
+      hasUserEditedDateRef.current = false;
       const initSt = (existingLog as any)?.client_shift_type || initialClientShiftType || 'fixed';
       setClientShiftType(initSt);
       setIsStandby(false);
       setStandbyReason(DEFAULT_STANDBY_REASON);
-      setSelectedOperatorId('');
       if (initSt === 'variable') {
         setShiftCodes([]);
         setSelectedShiftCode(null);
@@ -834,14 +1057,24 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         setEndMeter(smStr);
       }
       fetchTargetUserShift();
-      fetchClients();
+      if (!isPrivilegedCaller) {
+        fetchClients();
+      }
       if (machineId && !isEditMode) {
-        fetchLatestMachineLog();
+        fetchLatestMachineLog(machineId, false);
       } else {
         setLatestTimeline(null);
       }
     }
   }, [visible, machineId, targetOperatorId, initialLogDate, initialShiftCode, initialClientId, initialClientShiftType, initialStartMeter]);
+
+  useEffect(() => {
+    if (!visible || !canFullOverride || isEditMode || !activeTargetMachineId) return;
+    if (prevEnterMachineIdRef.current !== null && prevEnterMachineIdRef.current !== activeTargetMachineId) {
+      prevEnterMachineIdRef.current = activeTargetMachineId;
+      fetchLatestMachineLog(activeTargetMachineId, true);
+    }
+  }, [visible, canFullOverride, isEditMode, activeTargetMachineId]);
 
   const fetchClients = async () => {
     try {
@@ -880,12 +1113,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     }
   };
 
-  const fetchLatestMachineLog = async () => {
+  const fetchLatestMachineLog = async (machineOverride?: string, forceResetMeters = false) => {
+    const targetMId = machineOverride || activeTargetMachineId;
+    if (!targetMId) return;
     try {
       const { data } = await supabase
         .from('machine_hour_logs')
         .select('id, machine_id, log_date, end_date, start_time, end_time, start_datetime, end_datetime, end_meter, location, client_id, is_standby')
-        .eq('machine_id', machineId)
+        .eq('machine_id', targetMId)
         .order('log_date', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(8);
@@ -901,16 +1136,24 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         const validData = data.filter((d: any) => !rejectedIds.has(d.id) && !replacedIds.has(d.id) && !d.is_standby);
 
         if (validData.length > 0) {
-          const timeline = findLatestMachineLogTimeline(validData, machineId);
+          const timeline = findLatestMachineLogTimeline(validData, targetMId);
           setLatestTimeline(timeline);
-          const hasInitMeter = initialStartMeter !== undefined && initialStartMeter !== null && initialStartMeter !== '';
+          const hasInitMeter = !forceResetMeters && initialStartMeter !== undefined && initialStartMeter !== null && initialStartMeter !== '';
           if (!hasInitMeter && timeline.latestLog?.end_meter != null) {
             setStartMeter(String(timeline.latestLog.end_meter));
             setEndMeter(String(timeline.latestLog.end_meter));
           }
-          if (timeline.latestLog?.location && !location) setLocation(timeline.latestLog.location);
-          if (!initialClientId && timeline.latestLog?.client_id) setSelectedClientId(timeline.latestLog.client_id);
+          if (timeline.latestLog?.location && (forceResetMeters || !location)) setLocation(timeline.latestLog.location);
+          if ((forceResetMeters || !initialClientId) && timeline.latestLog?.client_id) setSelectedClientId(timeline.latestLog.client_id);
+          return;
         }
+      }
+      if (forceResetMeters) {
+        setLatestTimeline(null);
+        const { data: mData } = await supabase.from('machines').select('hour_meter').eq('id', targetMId).maybeSingle();
+        const fallbackMeter = mData?.hour_meter != null ? String(mData.hour_meter) : '0';
+        setStartMeter(fallbackMeter);
+        setEndMeter(fallbackMeter);
       }
     } catch {
       // Ignore if no prior log
@@ -933,6 +1176,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   };
 
   const handleStartMeterChange = (val: string) => {
+    hasUserEditedMetersRef.current = true;
     const res = validateMobileClipboardInput(val, HmrSchema);
     setStartMeter(res.sanitizedValue);
     if (isStandby) {
@@ -941,13 +1185,32 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   };
 
   const handleEndMeterChange = (val: string) => {
+    hasUserEditedMetersRef.current = true;
     const res = validateMobileClipboardInput(val, HmrSchema);
     setEndMeter(res.sanitizedValue);
   };
 
-  const startVal = parseFloat(startMeter) || 0;
-  const endVal = isStandby ? startVal : (parseFloat(endMeter) || 0);
-  const runningHours = isStandby ? 0 : Math.max(0, endVal - startVal);
+  const startTrimmed = startMeter.trim();
+  const endTrimmed = endMeter.trim();
+  const startParsed = startTrimmed === '' ? NaN : parseFloat(startTrimmed);
+  const endParsed = endTrimmed === '' ? NaN : parseFloat(endTrimmed);
+  const isStartNegative = !Number.isNaN(startParsed) && startParsed < 0;
+  const isStartInvalid = startTrimmed !== '' && Number.isNaN(startParsed);
+  const isEndNegative = !isStandby && !Number.isNaN(endParsed) && endParsed < 0;
+  const isEndInvalid = !isStandby && endTrimmed !== '' && Number.isNaN(endParsed);
+  const startVal = !Number.isNaN(startParsed) ? startParsed : 0;
+  const endVal = isStandby ? startVal : (!Number.isNaN(endParsed) ? endParsed : 0);
+  const hasStartMeterIssue = isStartNegative || isStartInvalid;
+  const isMeterRegressed =
+    !isStandby &&
+    endTrimmed !== '' &&
+    !hasStartMeterIssue &&
+    !isEndNegative &&
+    !isEndInvalid &&
+    endVal < startVal;
+  const hasEndMeterIssue = isEndNegative || isEndInvalid || isMeterRegressed;
+  const runningHours = isStandby ? 0 : Math.max(0, Math.round((endVal - startVal) * 10) / 10);
+  const isOver24Hours = !isStandby && !hasStartMeterIssue && !hasEndMeterIssue && runningHours > 24;
 
   const shiftEstimate = React.useMemo(() => {
     if (isStandby) {
@@ -977,11 +1240,16 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     });
   }, [isStandby, todayLogs, startTime, endTime, isBreakdown, breakdownStats, startVal, endVal]);
 
+  useEffect(() => {
+    if (!visible || !isVariableShift || isStandby || hasManualOvertimeRef.current) return;
+    setOvertimeHours(shiftEstimate.overtimeHours.toString());
+  }, [visible, isVariableShift, isStandby, shiftEstimate.overtimeHours]);
+
   const handleSubmit = async () => {
     if (submittingRef.current || isSubmitting) return;
 
-    if (activeLogId && !isAdmin) {
-      reportError('Only admins can edit submitted shift logs.', 'Admin Access Required');
+    if (activeLogId && !canFullOverride) {
+      reportError('Only Super Admin, Admin, or Manager can edit submitted shift logs.', 'Management Access Required');
       return;
     }
 
@@ -1033,14 +1301,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       userId = userData?.user?.id;
     }
 
-    if (needsOperatorPicker && !selectedOperatorId) {
+    if ((needsOperatorPicker || canFullOverride) && !(selectedOperatorId || hydratedOperatorId || targetOperatorId)) {
       reportError('Select the operator for this shift.', 'Select an Operator');
       submittingRef.current = false;
       setIsSubmitting(false);
       return;
     }
 
-    const effectiveOperatorId = targetOperatorId || (needsOperatorPicker ? selectedOperatorId : userId);
+    const effectiveOperatorId = selectedOperatorId || hydratedOperatorId || targetOperatorId || userId;
     const isAssisted = Boolean(effectiveOperatorId && userId && effectiveOperatorId !== userId);
     const effectiveEntrySource = isAssisted ? (currentUserRole || 'admin') : 'operator';
 
@@ -1181,7 +1449,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           return;
         }
 
-        const effectiveOvertime = isVariableShift ? shiftEstimate.overtimeHours : shiftStats.overtimeHours;
+        const effectiveOvertime = isVariableShift
+          ? (canFullOverride ? (parseFloat(overtimeHours) || 0) : shiftEstimate.overtimeHours)
+          : (parseFloat(overtimeHours) || shiftStats.overtimeHours || 0);
         const { data: editRes, error: editErr } = await supabase.rpc('admin_edit_shift_hour_log', {
           p_log_id: activeLogId,
           p_machine_id: activeTargetMachineId || null,
@@ -1206,6 +1476,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           p_location: location.trim() || null,
           p_remarks: remarksPayload || null,
           p_actor_id: userId || null,
+          p_operator_id: effectiveOperatorId || null,
         });
 
         if (editErr || !(editRes as any)?.success) {
@@ -1247,17 +1518,23 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         return;
       }
 
+      const submitMachineId = activeTargetMachineId || machineId || '';
+      const submitMachineCode = displayMachineCode || machineCode || 'Equipment';
+      const submitModel = displayModel || model || '';
+      const submitSerial = displaySerialNumber || serialNumber || '';
+      const submitClientId = activeFleetMachine ? (activeFleetMachine.client_id || null) : (selectedClientId || null);
+
       const idempotencyKey = isStandby
-        ? `ihl_m_${machineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_standby`
+        ? `ihl_m_${submitMachineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_standby`
         : isVariableShift
-        ? `ihl_m_${machineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_var_${startTime.replace(/\s+/g, '')}_${endTime.replace(/\s+/g, '')}`
-        : `ihl_m_${machineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_${effectiveShift}`;
+        ? `ihl_m_${submitMachineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_var_${startTime.replace(/\s+/g, '')}_${endTime.replace(/\s+/g, '')}`
+        : `ihl_m_${submitMachineId || 'unknown'}_${effectiveOperatorId || 'unknown'}_${effectiveDate}_${effectiveShift}`;
 
       const effectiveOvertime = isStandby
         ? 0
         : isVariableShift
-        ? shiftEstimate.overtimeHours
-        : shiftStats.overtimeHours;
+        ? (canFullOverride ? (parseFloat(overtimeHours) || 0) : shiftEstimate.overtimeHours)
+        : (parseFloat(overtimeHours) || shiftStats.overtimeHours || 0);
 
       const matchedAssignment = isVariableShift
         ? assignedShiftRecords[0]
@@ -1266,11 +1543,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       logPayload = {
         assignment_id: effectiveAssignmentId,
-        machine_id: machineId || null,
-        machine_code: machineCode || 'Equipment',
-        model: model || '',
-        serial_number: serialNumber || '',
-        client_id: selectedClientId || null,
+        machine_id: submitMachineId || null,
+        machine_code: submitMachineCode,
+        model: submitModel,
+        serial_number: submitSerial,
+        client_id: submitClientId,
         shift_code: isVariableShift || isStandby ? null : (selectedShiftCode || null),
         location: location.trim() || null,
         start_meter: parsedStart,
@@ -1310,7 +1587,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           startTime,
           endTime,
           shiftCode: isVariableShift ? undefined : (selectedShiftCode || 'S1'),
-          machineCode: displayMachineCode,
+          machineCode: submitMachineCode,
           startMeter: parsedStart,
           endMeter: parsedEnd,
           assignedShifts: assignedShiftCodes,
@@ -1323,7 +1600,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       if (!isVariableShift && !isStandby) {
         const dupCheck = offlineQueueManager.checkDuplicateShiftLog({
-          machineId,
+          machineId: submitMachineId,
           operatorId: effectiveOperatorId,
           logDate: effectiveDate,
           shiftCode: effectiveShift,
@@ -1341,9 +1618,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
       if (isOffline) {
         const queuedItem = await offlineQueueManager.enqueue('SUBMIT_HOUR_LOG', logPayload);
-        notifyLogEntryCreated(machineCode || 'Machine', runningHours, effectiveOvertime);
+        notifyLogEntryCreated(submitMachineCode || 'Machine', runningHours, effectiveOvertime);
         if (!isStandby && isBreakdown) {
-          notifyMachineStatusChanged(machineCode || 'Machine', 'breakdown');
+          notifyMachineStatusChanged(submitMachineCode || 'Machine', 'breakdown');
         }
         reportSuccess('Working Offline', 'Shift log queued locally for auto-sync.');
         setTimeout(() => {
@@ -1351,14 +1628,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             onSubmit({
               ...logPayload,
               id: queuedItem.id,
-              machine_code: machineCode || 'M-OFFLINE',
+              machine_code: submitMachineCode || 'M-OFFLINE',
               is_offline_draft: true,
               sync_status: 'pending',
               queued_item: queuedItem,
               machine: {
-                machine_id: machineCode || 'M-OFFLINE',
-                model: model || '',
-                serial_number: serialNumber || '',
+                machine_id: submitMachineCode || 'M-OFFLINE',
+                model: submitModel,
+                serial_number: submitSerial,
               },
             });
           }
@@ -1370,9 +1647,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       let rpcSucceeded = false;
       try {
         const { data: rpcRes, error: rpcErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
-          p_machine_id: machineId,
+          p_machine_id: submitMachineId,
           p_operator_id: effectiveOperatorId,
-          p_client_id: selectedClientId || null,
+          p_client_id: submitClientId,
           p_shift_code: isVariableShift || isStandby ? null : (selectedShiftCode || null),
           p_log_date: effectiveDate,
           p_end_date: isStandby ? effectiveDate : shiftStats.resolvedEndDate,
@@ -1441,7 +1718,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       }
 
       if (isAssisted && resolvedOperatorDisplayName) {
-        notifyAssistedShiftLogged(resolvedOperatorDisplayName, machineCode || 'Equipment', runningHours);
+        notifyAssistedShiftLogged(resolvedOperatorDisplayName, submitMachineCode || 'Equipment', runningHours);
         if (effectiveOperatorId) {
           try {
             const alertChannel = supabase.channel(`operator-alerts:${effectiveOperatorId}`);
@@ -1452,9 +1729,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                   event: 'assisted_shift_logged',
                   payload: {
                     title: 'Shift Logged on Your Behalf',
-                    body: `${currentUserName || 'A manager/admin'} recorded your shift on equipment ${machineCode || 'Equipment'} (${runningHours}h).`,
+                    body: `${currentUserName || 'A manager/admin'} recorded your shift on equipment ${submitMachineCode || 'Equipment'} (${runningHours}h).`,
                     operatorId: effectiveOperatorId,
-                    machineCode: machineCode || 'Equipment',
+                    machineCode: submitMachineCode || 'Equipment',
                     runningHours,
                     logDate: effectiveDate,
                   },
@@ -1466,10 +1743,10 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           }
         }
       } else {
-        notifyLogEntryCreated(machineCode || 'Machine', runningHours, effectiveOvertime);
+        notifyLogEntryCreated(submitMachineCode || 'Machine', runningHours, effectiveOvertime);
       }
       if (!isStandby && isBreakdown) {
-        notifyMachineStatusChanged(machineCode || 'Machine', 'breakdown');
+        notifyMachineStatusChanged(submitMachineCode || 'Machine', 'breakdown');
       }
 
       try {
@@ -1480,7 +1757,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               type: 'broadcast',
               event: 'log_entered',
               payload: {
-                machineId,
+                machineId: submitMachineId,
+                previousMachineId: machineId,
                 operatorId: effectiveOperatorId,
                 shiftCode: isVariableShift || isStandby ? null : (selectedShiftCode || null),
                 startMeter: parsedStart,
@@ -1499,18 +1777,19 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         ...logPayload,
         id: idempotencyKey,
         sync_status: 'synced',
+        machine_changed: Boolean(submitMachineId && machineId && submitMachineId !== machineId),
         machine: {
-          machine_id: machineCode || '',
-          model: model || '',
-          serial_number: serialNumber || '',
+          machine_id: submitMachineCode || '',
+          model: submitModel,
+          serial_number: submitSerial,
         },
       };
 
       reportSuccess(
         isStandby ? 'Standby Recorded' : 'Daily Machine Log Recorded',
         isStandby
-          ? `Marked ${machineCode || 'Machine'} on standby for ${formatDate(effectiveDate)}.`
-          : `Logged ${runningHours} running hours for ${machineCode || 'Machine'}.`
+          ? `Marked ${submitMachineCode || 'Machine'} on standby for ${formatDate(effectiveDate)}.`
+          : `Logged ${runningHours} running hours for ${submitMachineCode || 'Machine'}.`
       );
       setTimeout(() => {
         if (onSubmit) onSubmit(submittedLogRecord);
@@ -1572,22 +1851,57 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     }
   };
 
+  const activeShiftObj = React.useMemo(() => {
+    if (!shiftCodes || shiftCodes.length === 0 || !selectedShiftCode) return null;
+    return shiftCodes.find((s) => isShiftCodeEqual(s.code, selectedShiftCode)) || null;
+  }, [shiftCodes, selectedShiftCode]);
+
+  const effectiveClientName = React.useMemo(() => {
+    if (canFullOverride && activeFleetMachine) {
+      return activeFleetMachine.client_name || null;
+    }
+    const c = clients.find((item) => item.id === selectedClientId);
+    return c?.name || c?.client_name || activeFleetMachine?.client_name || null;
+  }, [canFullOverride, activeFleetMachine, clients, selectedClientId]);
+
+  const mobileShiftBadgeLabel = React.useMemo(() => {
+    if (isStandby) return 'Full-Day Standby';
+    if (isVariableShift) return 'Variable Shift';
+    const code = activeShiftObj?.code || selectedShiftCode || initialShiftCode || 'S1';
+    return formatShiftSlotName({
+      code,
+      name: activeShiftObj?.name,
+    });
+  }, [isStandby, isVariableShift, activeShiftObj?.code, activeShiftObj?.name, selectedShiftCode, initialShiftCode]);
+
   return (
-    <AppModal visible={visible} onClose={onClose} variant="bottom">
+    <AppModal
+      visible={visible}
+      onClose={onClose}
+      origin={origin}
+      variant={origin ? 'center' : 'bottom'}
+      panelStyle={
+        origin
+          ? [styles.dialogPanelOverride, { maxWidth: windowWidth >= 640 ? 540 : 480 }]
+          : undefined
+      }
+    >
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
         <View style={styles.headerLeft}>
           <View style={[styles.iconWrap, { backgroundColor: theme.colors.canvas }]}>
             <Clock size={18} color={theme.colors.link} />
           </View>
-          <View>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text variant="heading" style={{ color: theme.colors.ink }}>
               {isEditMode ? 'Edit Shift Entry' : isPrivilegedCaller ? 'Assisted Shift Entry' : 'Log Machine Running Hours'}
             </Text>
-            <Text variant="caption" style={[styles.subtitle, { color: theme.colors.mute }]}>
-              {resolvedOperatorDisplayName ? `Operator: ${resolvedOperatorDisplayName} • ` : ''}
-              {displayModel || displayMachineCode} {displaySerialNumber ? `• S/N: ${displaySerialNumber}` : ''}
-            </Text>
+            {!canFullOverride && (
+              <Text variant="caption" style={[styles.subtitle, { color: theme.colors.mute }]} numberOfLines={1}>
+                {resolvedOperatorDisplayName ? `Operator: ${resolvedOperatorDisplayName} • ` : ''}
+                {displayModel || displayMachineCode} {displaySerialNumber ? `• S/N: ${displaySerialNumber}` : ''}
+              </Text>
+            )}
           </View>
         </View>
 
@@ -1596,7 +1910,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         </Touchable>
       </View>
 
-      {Boolean(resolvedOperatorDisplayName) && (
+      {Boolean(!canFullOverride && resolvedOperatorDisplayName) && (
         <View
           style={{
             marginHorizontal: spacingNumeric.sm,
@@ -1619,99 +1933,195 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         </View>
       )}
 
-      {Boolean(activeLogId) && !isAdmin && (
+      {Boolean(activeLogId) && !canFullOverride && (
         <View style={[styles.alertBox, { backgroundColor: theme.colors.error + '14', borderColor: theme.colors.error }]}>
           <Text variant="caption" style={{ color: theme.colors.error }}>
-            Only administrators are permitted to edit entered shift entries.
+            Only Super Admin, Admin, or Manager users are permitted to edit entered shift entries.
           </Text>
         </View>
       )}
 
-      <ScrollView style={styles.formScroll} contentContainerStyle={{ gap: spacingNumeric.xs }}>
-        {/* Admin-Only Machine Selector when Editing Shift Entry */}
-        {isEditMode && isAdmin && (
-          <View style={{ marginBottom: 4 }}>
-            <SearchableSelect
-              label="Machine (Admin Edit)"
-              options={machineSelectOptions}
-              value={activeTargetMachineId}
-              onChange={(val) => {
-                if (val) {
-                  setSelectedMachineId(val);
-                  const chosen = fleetMachines.find((m) => m.id === val);
-                  if (chosen) {
-                    if (chosen.client_id !== selectedClientId) {
-                      setSelectedClientId(chosen.client_id || null);
-                    }
-                    setClientShiftType(chosen.client_shift_type === 'variable' ? 'variable' : 'fixed');
-                  }
-                }
-              }}
-              isLoading={loadingFleetMachines}
-              placeholder={loadingFleetMachines ? 'Loading operational machines...' : 'Select machine...'}
-              modalTitle="Select Machine"
-              leftIcon={<Truck size={15} color={theme.colors.link} />}
-              error={machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage : undefined}
-              containerStyle={{ marginBottom: machineOverlapCheck.hasOverlap ? 6 : 8 }}
-            />
-            {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
-              <View
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  backgroundColor: theme.colors.error + '14',
-                  borderColor: theme.colors.error,
-                  borderWidth: 1,
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: 8,
+      <ScrollView
+        style={[styles.formScroll, origin ? styles.formScrollDialog : null]}
+        contentContainerStyle={{ gap: spacingNumeric.xs }}
+      >
+        {/* Full-Override Context Card (SuperAdmin / Admin / Manager: Enter & Edit Shift Entry) */}
+        {canFullOverride && (
+          <View
+            style={[
+              styles.overrideContextCard,
+              {
+                backgroundColor: theme.colors.canvas,
+                borderColor: theme.colors.hairline,
+              },
+            ]}
+          >
+            {/* Row 1: Operator Name (Static when assigned; picker only if unassigned row has no operator) */}
+            {hasAssignedOperator ? (
+              <View testID="mobile-static-operator-row" style={styles.staticOperatorRow}>
+                <View style={styles.staticOperatorLeft}>
+                  <User size={15} color={theme.colors.link} />
+                  <Text
+                    variant="subheading"
+                    weight="semibold"
+                    numberOfLines={1}
+                    style={{ color: theme.colors.ink, flexShrink: 1 }}
+                  >
+                    {resolvedOperatorDisplayName || 'Assigned Operator'}
+                  </Text>
+                </View>
+                {resolvedOperatorEmployeeId ? (
+                  <Text variant="mono" style={{ color: theme.colors.mute }}>
+                    {resolvedOperatorEmployeeId}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <SearchableSelect
+                label="Operator *"
+                options={operatorOptions}
+                value={effectiveOperatorIdUi}
+                onChange={(val) => {
+                  if (val) setSelectedOperatorId(val);
                 }}
-              >
-                <AlertTriangle size={15} color={theme.colors.error} />
-                <Text variant="caption" style={{ color: theme.colors.error, flex: 1 }}>
-                  {machineOverlapCheck.errorMessage}
+                placeholder="Search or select operator..."
+                modalTitle="Select Operating Personnel"
+                leftIcon={<User size={15} color={theme.colors.link} />}
+                compactText
+                containerStyle={{ marginBottom: 4 }}
+              />
+            )}
+
+            {/* Row 2: Shift Name & Shift Time on ONE single row below the user name */}
+            <View style={styles.shiftContextRow}>
+              <View style={styles.shiftBadgeWrap}>
+                <Badge
+                  variant={isStandby ? 'warning' : 'info'}
+                  size="sm"
+                  shape="pill"
+                  label={mobileShiftBadgeLabel}
+                />
+              </View>
+              <View style={styles.shiftTimeInline}>
+                <Clock size={12} color={theme.colors.mute} />
+                <Text
+                  variant="mono"
+                  numberOfLines={1}
+                  style={{ color: theme.colors.mute, fontVariant: ['tabular-nums'] }}
+                >
+                  {isStandby ? '0h Idle Standby' : `${startTime} – ${endTime}`}
                 </Text>
               </View>
-            )}
+            </View>
+
+            {/* Row 3: Machine Selector with Rented Client pill directly above */}
+            <View style={[styles.overrideMachineDivider, { borderTopColor: theme.colors.hairlineSoft }]}>
+              <SearchableSelect
+                label="Machine *"
+                rightElement={
+                  <View
+                    testID="mobile-machine-rented-client-badge"
+                    style={[
+                      styles.rentedClientPill,
+                      {
+                        backgroundColor: effectiveClientName ? 'rgba(2, 132, 199, 0.12)' : theme.colors.hairlineSoft,
+                        borderColor: effectiveClientName ? 'rgba(2, 132, 199, 0.28)' : theme.colors.hairline,
+                      },
+                    ]}
+                  >
+                    <Building2 size={11} color={effectiveClientName ? theme.colors.link : theme.colors.mute} />
+                    <Text
+                      variant="caption"
+                      numberOfLines={1}
+                      style={{
+                        color: effectiveClientName ? theme.colors.link : theme.colors.mute,
+                        flexShrink: 1,
+                      }}
+                    >
+                      {effectiveClientName ? `Rented: ${effectiveClientName}` : 'Not Rented'}
+                    </Text>
+                  </View>
+                }
+                options={machineSelectOptions}
+                value={activeTargetMachineId}
+                onChange={(val) => {
+                  if (val) {
+                    setSelectedMachineId(val);
+                    const chosen = fleetMachines.find((m) => m.id === val);
+                    if (chosen) {
+                      setSelectedClientId(chosen.client_id || null);
+                      if (chosen.client_id) {
+                        setClientShiftType(chosen.client_shift_type === 'variable' ? 'variable' : 'fixed');
+                      } else {
+                        setClientShiftType('fixed');
+                        setShiftCodes([]);
+                        setSelectedShiftCode(null);
+                      }
+                    }
+                  }
+                }}
+                isLoading={loadingFleetMachines}
+                placeholder={loadingFleetMachines ? 'Loading operational machines...' : 'Select machine...'}
+                modalTitle="Select Machine"
+                leftIcon={<Truck size={15} color={theme.colors.link} />}
+                compactText
+                error={machineOverlapCheck.hasOverlap ? 'Shift overlap conflict' : undefined}
+                containerStyle={{ marginBottom: 0 }}
+              />
+            </View>
           </View>
         )}
 
-        {/* Log Date Selector Strip (Separate Row above Shift Controls) */}
+        {/* Log Date Selector (Unrestricted CustomDatePicker for Manager+; 7-day strip otherwise) */}
         <View style={styles.inputGroup}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <Text variant="label" style={[styles.fieldLabel, { color: theme.colors.ink, marginBottom: 0 }]}>Select Date *</Text>
-            <Text variant="caption" style={{ color: theme.colors.link }}>Allowed: 7 days window</Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 2 }}>
-            {pastDates.map((item) => {
-              const isSelected = item.str === logDate;
-              return (
-                <Touchable
-                  key={item.str}
-                  preset="card"
-                  haptic="select"
-                  onPress={() => setLogDate(item.str)}
-                  style={[
-                    styles.dateChip,
-                    {
-                      backgroundColor: isSelected ? theme.colors.primary : theme.colors.hairlineSoft,
-                    },
-                  ]}
-                >
-                  <Text variant="label" style={{ color: isSelected ? theme.colors.onPrimary : theme.colors.ink }}>
-                    {item.label}
-                  </Text>
-                  <Text variant="caption" style={[styles.dateChipSub, { color: isSelected ? 'rgba(255,255,255,0.85)' : theme.colors.mute }]}>
-                    {item.subLabel}
-                  </Text>
-                </Touchable>
-              );
-            })}
-          </ScrollView>
+          {canFullOverride ? (
+            <CustomDatePicker
+              label="Date"
+              outerLabel="Select Date *"
+              value={logDate}
+              onChange={setLogDate}
+              allowAnyPast={true}
+              allowFutureDays={0}
+              presentation="modal"
+            />
+          ) : (
+            <>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <Text variant="label" style={[styles.fieldLabel, { color: theme.colors.ink, marginBottom: 0 }]}>Select Date *</Text>
+                <Text variant="caption" style={{ color: theme.colors.link }}>Allowed: 7 days window</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 2 }}>
+                {pastDates.map((item) => {
+                  const isSelected = item.str === logDate;
+                  return (
+                    <Touchable
+                      key={item.str}
+                      preset="card"
+                      haptic="select"
+                      onPress={() => setLogDate(item.str)}
+                      style={[
+                        styles.dateChip,
+                        {
+                          backgroundColor: isSelected ? theme.colors.primary : theme.colors.hairlineSoft,
+                        },
+                      ]}
+                    >
+                      <Text variant="label" style={{ color: isSelected ? theme.colors.onPrimary : theme.colors.ink }}>
+                        {item.label}
+                      </Text>
+                      <Text variant="caption" style={[styles.dateChipSub, { color: isSelected ? 'rgba(255,255,255,0.85)' : theme.colors.mute }]}>
+                        {item.subLabel}
+                      </Text>
+                    </Touchable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
         </View>
 
-        {/* Active Operator Selector when machine is unassigned */}
-        {needsOperatorPicker && (
+        {/* Active Operator Selector for Supervisor when machine is unassigned */}
+        {!canFullOverride && needsOperatorPicker && (
           <SearchableSelect
             label="Operating Personnel *"
             options={operatorOptions}
@@ -1724,24 +2134,26 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           />
         )}
 
-        {/* Client Selector */}
-        <SearchableSelect
-          label="Client / Customer Site"
-          options={clientOptions}
-          value={selectedClientId || ''}
-          onChange={(val) => {
-            const found = clients.find((c) => c.id === val);
-            if (found) {
-              handleSelectClient(found);
-            } else {
-              setSelectedClientId(val || null);
-            }
-          }}
-          placeholder="Select assigned client..."
-          modalTitle="Select Customer / Client"
-          leftIcon={<Building2 size={15} color={theme.colors.mute} />}
-          containerStyle={{ marginBottom: 14 }}
-        />
+        {/* Client Selector for non-override roles (Manager+ gets rented client dynamically from Machine) */}
+        {!canFullOverride && (
+          <SearchableSelect
+            label="Client / Customer Site"
+            options={clientOptions}
+            value={selectedClientId || ''}
+            onChange={(val) => {
+              const found = clients.find((c) => c.id === val);
+              if (found) {
+                handleSelectClient(found);
+              } else {
+                setSelectedClientId(val || null);
+              }
+            }}
+            placeholder="Select assigned client..."
+            modalTitle="Select Customer / Client"
+            leftIcon={<Building2 size={15} color={theme.colors.mute} />}
+            containerStyle={{ marginBottom: 14 }}
+          />
+        )}
 
         <Input
           label="Site Location / Address"
@@ -1760,13 +2172,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
         {/* Meter Inputs */}
         <View style={styles.rowInputs}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Input
               label="Start Meter (hrs) *"
               value={startMeter}
               onChangeText={handleStartMeterChange}
               keyboardType="numeric"
               inputMode="decimal"
+              error={hasStartMeterIssue ? ' ' : undefined}
               name="start_meter_val"
               id="start_meter_val"
               autoComplete={Platform.OS === 'web' ? ('one-time-code' as any) : 'off'}
@@ -1777,7 +2190,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               aria-autocomplete="none"
             />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Input
               label="End Meter (hrs) *"
               value={isStandby ? startMeter : endMeter}
@@ -1785,6 +2198,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               editable={!isStandby}
               keyboardType="numeric"
               inputMode="decimal"
+              error={hasEndMeterIssue ? ' ' : undefined}
               name="end_meter_val"
               id="end_meter_val"
               autoComplete={Platform.OS === 'web' ? ('one-time-code' as any) : 'off'}
@@ -1796,6 +2210,76 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             />
           </View>
         </View>
+
+        {/* Full-width responsive HMR validation feedback below both Start & End */}
+        {(hasStartMeterIssue || hasEndMeterIssue || isOver24Hours) && (
+          <View style={styles.hmrAlertsStack} accessibilityLiveRegion="polite">
+            {hasStartMeterIssue && (
+              <View
+                style={[
+                  styles.hmrAlertBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={theme.colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
+                  Start meter must be 0 or greater.
+                </Text>
+              </View>
+            )}
+            {(isEndNegative || isEndInvalid) && (
+              <View
+                style={[
+                  styles.hmrAlertBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={theme.colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
+                  End meter must be 0 or greater.
+                </Text>
+              </View>
+            )}
+            {isMeterRegressed && (
+              <View
+                style={[
+                  styles.hmrAlertBanner,
+                  {
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={theme.colors.error} />
+                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
+                  End meter must be ≥ {startVal.toFixed(1)}.
+                </Text>
+              </View>
+            )}
+            {isOver24Hours && (
+              <View
+                style={[
+                  styles.hmrAlertBanner,
+                  {
+                    backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                  },
+                ]}
+              >
+                <AlertTriangle size={14} color={theme.colors.warning} />
+                <Text variant="caption" weight="medium" style={{ color: theme.colors.warning, flex: 1 }}>
+                  Running hours cannot exceed 24h.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Calculated Running Hours Box */}
         <View style={[styles.calcBox, { backgroundColor: theme.colors.hairlineSoft }]}>
@@ -1859,36 +2343,52 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             </View>
           ) : (
             <>
-              {!isVariableShift && shiftCodes.length > 0 && (
+              {!isVariableShift && (
                 <View style={{ marginVertical: 4 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text variant="caption" style={{ color: theme.colors.mute }}>
-                      Select Shift *
+                      Select Shift Slot *
                     </Text>
                   </View>
-                  <ShiftCardSelector
-                    shiftCodes={shiftCodes}
-                    selectedCode={selectedShiftCode || undefined}
-                    onSelect={(s) => handleSelectShift(s)}
-                    todayLoggedShiftCodes={todayLoggedCodes}
-                    allowedCodes={assignedShiftCodes}
-                    isLocked={isOperatorShiftLocked}
-                  />
-                  {selectedShiftCode && todayLoggedCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode)) && (
+                  {loadingShifts && shiftCodes.length === 0 ? (
                     <View
                       style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        backgroundColor: 'rgba(16, 185, 129, 0.10)',
+                        paddingVertical: 14,
+                        paddingHorizontal: 12,
                         borderRadius: radiusNumeric.sm,
-                        padding: 10,
-                        marginTop: 8,
-                        gap: 6,
+                        borderWidth: 1,
+                        borderColor: theme.colors.hairline,
+                        backgroundColor: theme.colors.canvasElevated,
                       }}
                     >
-                      <CheckCircle2 size={15} color="#059669" />
-                      <Text variant="caption" style={{ color: '#047857', flex: 1 }}>
-                        This shift has already been entered for this date.
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        Loading client shift slots...
+                      </Text>
+                    </View>
+                  ) : shiftCodes.length > 0 ? (
+                    <ShiftCardSelector
+                      shiftCodes={shiftCodes}
+                      selectedCode={selectedShiftCode || undefined}
+                      onSelect={(s) => handleSelectShift(s)}
+                      todayLoggedShiftCodes={todayLoggedCodes}
+                      isConflicting={isShiftSlotConflicting}
+                      allowedCodes={assignedShiftCodes}
+                      isLocked={isOperatorShiftLocked}
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                        borderRadius: radiusNumeric.sm,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: theme.colors.hairline,
+                        backgroundColor: theme.colors.canvasElevated,
+                      }}
+                    >
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        No fixed shifts have been created for this client yet. Create shifts in Client → Shifts.
                       </Text>
                     </View>
                   )}
@@ -1897,26 +2397,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                       <Lock size={12} color={theme.colors.mute} />
                       <Text variant="caption" style={{ color: theme.colors.mute, flex: 1 }}>
                         Locked to assigned shift ({assignedShiftCodes.join(', ')}) · {clientMachineType === 'variable' ? 'Variable Machine' : 'Fixed Machine'}
-                      </Text>
-                    </View>
-                  )}
-                  {!isOperatorShiftLocked && assignedShiftCodes.length > 0 && selectedShiftCode && !assignedShiftCodes.some((c) => isShiftCodeEqual(c, selectedShiftCode)) && (
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        backgroundColor: 'rgba(245, 158, 11, 0.10)',
-                        borderRadius: radiusNumeric.sm,
-                        padding: 10,
-                        marginTop: 8,
-                        gap: 6,
-                      }}
-                    >
-                      <AlertTriangle size={15} color="#d97706" />
-                      <Text variant="caption" style={{ color: '#b45309', flex: 1 }}>
-                        {isAssistedMode
-                          ? `Shift Override: Logging Shift ${selectedShiftCode} for ${resolvedOperatorDisplayName || 'Operator'} (rostered: ${assignedShiftCodes.join(', ')}).`
-                          : `Assigned: Shift ${assignedShiftCodes.join(', ')} · Logging: Shift ${selectedShiftCode} (Client Scope)`}
                       </Text>
                     </View>
                   )}
@@ -1942,14 +2422,17 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                 </View>
               )}
 
-              {(isVariableShift || shiftCodes.length === 0) && (
+              {isVariableShift && (
                 <View style={styles.rowInputs}>
                   <View style={{ flex: 1 }}>
                     <TimeInput
                       label="Start Time *"
                       required
                       value={startTime}
-                      onChangeText={setStartTime}
+                      onChangeText={(val) => {
+                        hasManualOvertimeRef.current = false;
+                        setStartTime(val);
+                      }}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
@@ -1957,7 +2440,10 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                       label="End Time *"
                       required
                       value={endTime}
-                      onChangeText={setEndTime}
+                      onChangeText={(val) => {
+                        hasManualOvertimeRef.current = false;
+                        setEndTime(val);
+                      }}
                       isInvalid={shiftStats.isFutureEnd}
                     />
                   </View>
@@ -1975,67 +2461,196 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                 </View>
               )}
 
-              {isVariableShift && shiftEstimate.mechanicalWarning && (
-                <View style={[styles.alertBox, { backgroundColor: theme.colors.warning + '15', borderColor: theme.colors.warning, marginHorizontal: 0 }]}>
-                  <Text variant="caption" style={{ color: theme.colors.warning }}>
-                    {shiftEstimate.mechanicalWarning}
-                  </Text>
+              {/* Unified Shift-Related Errors & Warnings Slot */}
+              {(machineOverlapCheck.hasOverlap ||
+                (!isVariableShift && !isStandby && isSelectedFixedShiftAlreadyLogged) ||
+                sequencingError?.isInvalid ||
+                !shiftStats.isValid ||
+                (isVariableShift && Boolean(shiftEstimate.mechanicalWarning)) ||
+                (!isVariableShift && !isStandby && isShiftUnassigned)) && (
+                <View style={styles.hmrAlertsStack} accessibilityLiveRegion="polite">
+                  {machineOverlapCheck.hasOverlap && machineOverlapCheck.errorMessage && (
+                    <View
+                      style={[
+                        styles.hmrAlertBanner,
+                        {
+                          backgroundColor: theme.colors.error + '14',
+                          borderColor: theme.colors.error + '50',
+                        },
+                      ]}
+                    >
+                      <AlertTriangle size={14} color={theme.colors.error} />
+                      <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
+                        {machineOverlapCheck.errorMessage}
+                      </Text>
+                    </View>
+                  )}
+
+                  {!isVariableShift && !isStandby && isSelectedFixedShiftAlreadyLogged && !machineOverlapCheck.hasOverlap && (
+                    <View
+                      style={[
+                        styles.hmrAlertBanner,
+                        {
+                          backgroundColor: theme.colors.error + '14',
+                          borderColor: theme.colors.error + '50',
+                        },
+                      ]}
+                    >
+                      <AlertTriangle size={14} color={theme.colors.error} />
+                      <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
+                        Shift {selectedShiftCode} already logged on {displayMachineCode || 'this machine'} ({logDate}).
+                      </Text>
+                    </View>
+                  )}
+
+                  {sequencingError?.isInvalid && (
+                    <View
+                      style={[
+                        styles.hmrAlertBanner,
+                        {
+                          backgroundColor: theme.colors.error + '14',
+                          borderColor: theme.colors.error + '50',
+                          flexDirection: 'column',
+                        },
+                      ]}
+                    >
+                      <Text variant="caption" weight="medium" style={{ color: theme.colors.error }}>
+                        {sequencingError.message}
+                      </Text>
+                      <Touchable
+                        preset="button"
+                        onPress={() => {
+                          if (sequencingError.recommendedTime) setStartTime(sequencingError.recommendedTime);
+                          if (sequencingError.recommendedDate) setLogDate(sequencingError.recommendedDate);
+                        }}
+                        style={{
+                          minHeight: 44,
+                          backgroundColor: theme.colors.error,
+                          borderRadius: 8,
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                          paddingHorizontal: 12,
+                          alignSelf: 'flex-start',
+                        }}
+                      >
+                        <Text variant="label" style={{ color: '#ffffff' }}>
+                          Align to {sequencingError.recommendedTime}
+                        </Text>
+                      </Touchable>
+                    </View>
+                  )}
+
+                  {!shiftStats.isValid && !sequencingError?.isInvalid && (
+                    <View
+                      style={[
+                        styles.hmrAlertBanner,
+                        {
+                          backgroundColor: shiftStats.isFutureEnd ? 'rgba(2, 132, 199, 0.10)' : theme.colors.error + '14',
+                          borderColor: shiftStats.isFutureEnd ? 'rgba(2, 132, 199, 0.35)' : theme.colors.error + '50',
+                        },
+                      ]}
+                    >
+                      {shiftStats.isFutureEnd ? (
+                        <Clock size={14} color={theme.colors.link} />
+                      ) : (
+                        <AlertTriangle size={14} color={theme.colors.error} />
+                      )}
+                      <Text
+                        variant="caption"
+                        weight="medium"
+                        style={{
+                          color: shiftStats.isFutureEnd ? theme.colors.link : theme.colors.error,
+                          flex: 1,
+                        }}
+                      >
+                        {shiftStats.isFutureEnd
+                          ? `Shift in progress · ends at ${formatTo12Hour(endTime) || endTime}.`
+                          : (shiftStats.errorMessage || 'Shift end time must be after start time.')}
+                      </Text>
+                    </View>
+                  )}
+
+                  {isVariableShift && shiftEstimate.mechanicalWarning && (
+                    <View
+                      style={[
+                        styles.hmrAlertBanner,
+                        {
+                          backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                          borderColor: 'rgba(245, 158, 11, 0.35)',
+                        },
+                      ]}
+                    >
+                      <AlertTriangle size={14} color={theme.colors.warning} />
+                      <Text variant="caption" weight="medium" style={{ color: theme.colors.warning, flex: 1 }}>
+                        {shiftEstimate.mechanicalWarning}
+                      </Text>
+                    </View>
+                  )}
+
+                  {!isVariableShift &&
+                    !isStandby &&
+                    isShiftUnassigned &&
+                    !isSelectedFixedShiftAlreadyLogged &&
+                    !machineOverlapCheck.hasOverlap && (
+                      <View
+                        style={[
+                          styles.hmrAlertBanner,
+                          {
+                            backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                            borderColor: 'rgba(245, 158, 11, 0.35)',
+                          },
+                        ]}
+                      >
+                        <AlertTriangle size={14} color={theme.colors.warning} />
+                        <Text variant="caption" style={{ color: theme.colors.warning, flex: 1 }}>
+                          <Text variant="caption" weight="semibold" style={{ color: theme.colors.warning }}>
+                            Shift Override:{' '}
+                          </Text>
+                          {formatShiftOverrideWarning({
+                            selectedShiftCode,
+                            assignedShiftCodes,
+                            logDate,
+                          })}
+                        </Text>
+                      </View>
+                    )}
                 </View>
               )}
 
-              {sequencingError?.isInvalid && (
-                <View style={[styles.alertBox, { backgroundColor: theme.colors.error + '1a', borderColor: theme.colors.error, marginVertical: 2, padding: 10, gap: 8 }]}>
-                  <Text variant="caption" style={{ color: theme.colors.error }}>
-                    {sequencingError.message}
-                  </Text>
-                  <Touchable
-                    preset="button"
-                    onPress={() => {
-                      if (sequencingError.recommendedTime) setStartTime(sequencingError.recommendedTime);
-                      if (sequencingError.recommendedDate) setLogDate(sequencingError.recommendedDate);
-                    }}
-                    style={{
-                      minHeight: 44,
-                      backgroundColor: theme.colors.error,
-                      borderRadius: 8,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      paddingHorizontal: 12,
-                    }}
-                  >
-                    <Text variant="label" style={{ color: '#ffffff' }}>
-                      Align to {sequencingError.recommendedTime}
-                    </Text>
-                  </Touchable>
-                </View>
-              )}
-
-              {!shiftStats.isValid && !sequencingError?.isInvalid && (
-                <View style={[styles.alertBox, {
-                  backgroundColor: theme.colors.error + '14',
-                  borderColor: theme.colors.error + '40',
-                  borderWidth: 1,
-                  marginVertical: 2,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                }]}>
-                  <AlertTriangle size={14} color={theme.colors.error} />
-                  <Text variant="caption" style={{ color: theme.colors.error, flex: 1 }}>
-                    {shiftStats.errorMessage || 'Shift is in progress. Logs can be submitted after shift ends.'}
-                  </Text>
-                </View>
-              )}
-
-              {!isVariableShift && (
+              {isVariableShift && (canFullOverride || isPrivilegedCaller) && (
                 <Input
-                  label="Overtime Hours (Optional)"
-                  placeholder="e.g. 0.0"
-                  value={overtimeHours}
-                  onChangeText={setOvertimeHours}
+                  label={
+                    <View
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                        <Clock size={14} color={theme.colors.link} />
+                        <Text variant="label" weight="semibold" numberOfLines={1} style={{ color: theme.colors.ink }}>
+                          Overtime Hours
+                        </Text>
+                      </View>
+                      <Text variant="caption" style={{ color: theme.colors.mute }}>
+                        {canFullOverride ? 'Optional (0–16 hrs)' : 'Auto (>8h daily)'}
+                      </Text>
+                    </View>
+                  }
+                  placeholder="0"
+                  value={canFullOverride ? overtimeHours : shiftEstimate.overtimeHours.toFixed(1)}
+                  editable={canFullOverride}
+                  onChangeText={
+                    canFullOverride
+                      ? (val) => {
+                          hasManualOvertimeRef.current = true;
+                          setOvertimeHours(val);
+                        }
+                      : undefined
+                  }
                   keyboardType="numeric"
                   inputMode="decimal"
                   name="overtime_hours_input"
@@ -2046,8 +2661,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
                   autoCorrect={false}
                   spellCheck={false}
                   aria-autocomplete="none"
-                  containerStyle={{ maxWidth: 140 }}
-                  style={[monoTypeStyle, { textAlign: 'center' }]}
+                  style={monoTypeStyle}
                 />
               )}
 
@@ -2170,7 +2784,14 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           label={isEditMode ? 'Save Changes' : 'Submit'}
           onPress={handleSubmit}
           isLoading={isSubmitting}
-          disabled={Boolean(activeLogId) && !isAdmin}
+          disabled={Boolean(
+            (activeLogId && !canFullOverride) ||
+            machineOverlapCheck.hasOverlap ||
+            isSelectedFixedShiftAlreadyLogged ||
+            hasStartMeterIssue ||
+            hasEndMeterIssue ||
+            (canFullOverride && !effectiveOperatorIdUi)
+          )}
           variant="primary"
           size="md"
           style={{ flex: 1, minHeight: 44 }}
@@ -2219,6 +2840,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacingNumeric.lg,
     paddingVertical: spacingNumeric.sm,
   },
+  formScrollDialog: {
+    flexShrink: 1,
+  },
+  dialogPanelOverride: {
+    width: '100%',
+  },
   inputGroup: {
     marginBottom: spacingNumeric.xs,
   },
@@ -2240,6 +2867,21 @@ const styles = StyleSheet.create({
   rowInputs: {
     flexDirection: 'row',
     gap: 10,
+  },
+  hmrAlertsStack: {
+    gap: 6,
+    width: '100%',
+    marginTop: 4,
+  },
+  hmrAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radiusNumeric.sm,
+    borderWidth: 1,
+    width: '100%',
   },
   calcBox: {
     padding: 12,
@@ -2272,5 +2914,59 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacingNumeric.lg,
     paddingVertical: spacingNumeric.md,
     borderTopWidth: 1,
+  },
+  overrideContextCard: {
+    padding: 12,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+    gap: 10,
+    marginBottom: 4,
+  },
+  staticOperatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    minWidth: 0,
+  },
+  staticOperatorLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  shiftContextRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  shiftBadgeWrap: {
+    flexShrink: 1,
+    minWidth: 0,
+    alignItems: 'flex-start',
+  },
+  shiftTimeInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
+  },
+  overrideMachineDivider: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  rentedClientPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: '100%',
   },
 });

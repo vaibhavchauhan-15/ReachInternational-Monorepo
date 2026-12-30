@@ -4,9 +4,9 @@ import React, { useEffect } from "react";
 import { Clock, CheckCircle2, AlertTriangle, PauseCircle, Lock } from "lucide-react";
 import { CustomDatePicker, CustomTimePicker } from "@/components/ui";
 import type { ClientShiftCode } from "@reachinternational/types";
-import { formatTo12Hour, isShiftCodeEqual } from "@reachinternational/utils";
-import { ShiftCardSelector, getShiftDisplayTitle } from "./ShiftCardSelector";
-export { ShiftCardSelector, formatCompactTime, formatCompactShiftRange, getShiftDisplayTitle, getShiftSubtitle } from "./ShiftCardSelector";
+import { formatShiftOverrideWarning, formatTo12Hour, isShiftCodeEqual } from "@reachinternational/utils";
+import { ShiftCardSelector, formatShiftSlotName, getShiftDisplayTitle } from "./ShiftCardSelector";
+export { ShiftCardSelector, formatCompactTime, formatCompactShiftRange, formatShiftSlotName, getShiftDisplayTitle, getShiftSubtitle } from "./ShiftCardSelector";
 
 import { STANDBY_REASONS, DEFAULT_STANDBY_REASON } from "@reachinternational/utils";
 export { STANDBY_REASONS };
@@ -138,6 +138,11 @@ interface ShiftInputsProps {
   mechanicalWarning?: string | null;
   regularHoursToday?: number;
   allowAnyPast?: boolean;
+  allowOvertimeInput?: boolean;
+  isLoadingShifts?: boolean;
+  emptyShiftsMessage?: string;
+  isConflicting?: (code: string) => boolean;
+  hideInlineAlerts?: boolean;
 }
 
 export function ShiftInputs({
@@ -166,6 +171,11 @@ export function ShiftInputs({
   mechanicalWarning,
   regularHoursToday,
   allowAnyPast = false,
+  allowOvertimeInput = false,
+  isLoadingShifts = false,
+  emptyShiftsMessage,
+  isConflicting,
+  hideInlineAlerts = false,
 }: ShiftInputsProps) {
   const effectiveShiftCodes = isVariableShift
     ? []
@@ -268,7 +278,7 @@ export function ShiftInputs({
           ) : (
             activeShift && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 whitespace-nowrap">
-                {getShiftDisplayTitle(activeShift)}
+                {formatShiftSlotName(activeShift)}
               </span>
             )
           )}
@@ -364,7 +374,7 @@ export function ShiftInputs({
             />
           </div>
 
-          {/* Row 2: Shift Start & End Timings */}
+          {/* Row 2: Shift Start & End Timings (Variable client shift only) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-start">
             <div className="min-w-0">
               <CustomTimePicker
@@ -385,8 +395,38 @@ export function ShiftInputs({
             </div>
           </div>
 
+          {/* Row 3: Overtime Hours (SuperAdmin/Admin/Manager on Variable machine shifts only) */}
+          {allowOvertimeInput && (
+            <div className="min-w-0">
+              <label
+                htmlFor="shift-overtime-hours-input"
+                className="block text-[13px] sm:text-[13.5px] font-semibold text-[var(--color-ink)] mb-1 flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Clock size={14} className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span className="truncate">Overtime Hours</span>
+                </span>
+                <span className="text-[11px] font-mono text-[var(--color-mute)] font-normal shrink-0">
+                  Optional (0–16 hrs)
+                </span>
+              </label>
+              <input
+                id="shift-overtime-hours-input"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={16}
+                step={0.5}
+                value={overtimeHours}
+                onChange={(e) => onOvertimeChange(e.target.value)}
+                placeholder="0"
+                className="w-full min-h-[44px] h-[44px] sm:h-10 px-3.5 rounded-lg border border-neutral-300 dark:border-neutral-700 [html:not(.dark)_&]:border-neutral-300 bg-[var(--color-canvas)] text-[14px] font-mono font-semibold text-[var(--color-ink)] tabular-nums focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 focus:ring-2 focus:ring-sky-500/15"
+              />
+            </div>
+          )}
+
           {/* Mechanical Plausibility Warning */}
-          {mechanicalWarning && (
+          {!hideInlineAlerts && mechanicalWarning && (
             <div className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg flex items-start gap-2 animate-in fade-in duration-150">
               <AlertTriangle size={15} className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <span className="leading-snug">{mechanicalWarning}</span>
@@ -423,41 +463,57 @@ export function ShiftInputs({
                   </span>
                   <span className="text-rose-500 font-semibold ml-0.5 shrink-0 select-none leading-none">*</span>
                 </label>
-                {effectiveShiftCodes.length > 0 ? (
+                {isLoadingShifts && effectiveShiftCodes.length === 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" aria-busy="true" aria-label="Loading shift slots">
+                    {[0, 1, 2].map((idx) => (
+                      <div
+                        key={`shift-slot-skeleton-${idx}`}
+                        className="h-[62px] rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : effectiveShiftCodes.length > 0 ? (
                   <ShiftCardSelector
                     shiftCodes={effectiveShiftCodes}
                     selectedCode={selectedShiftCode}
                     onSelect={handlePickShift}
                     todayLoggedShiftCodes={todayLoggedShiftCodes}
                     todayLogs={todayLogs}
+                    isConflicting={isConflicting}
                     allowedCodes={allowedShiftCodes}
                     isLocked={isShiftLocked}
                   />
                 ) : (
                   <div className="rounded-lg border border-dashed border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] px-3 py-2.5 text-xs text-muted-foreground">
-                    No fixed shifts have been created for this client yet. Create shifts in Client &rarr; Shifts.
+                    {emptyShiftsMessage || "No fixed shifts have been created for this client yet. Create shifts in Client \u2192 Shifts."}
                   </div>
                 )}
-                {isShiftLocked && allowedShiftCodes && allowedShiftCodes.length > 0 && (
+                {!hideInlineAlerts && isShiftLocked && allowedShiftCodes && allowedShiftCodes.length > 0 && (
                   <p className="mt-1.5 text-[11px] font-medium text-[var(--color-mute)] flex items-center gap-1.5">
                     <Lock size={12} className="h-3 w-3 shrink-0" />
                     <span>
-                      Locked to supervisor-assigned shift ({allowedShiftCodes.join(", ")}). Switch shifts only via your supervisor.
+                      Locked to assigned shift ({allowedShiftCodes.join(", ")}). Switch shifts only via your supervisor.
                     </span>
                   </p>
                 )}
-                {!isVariableShift && isCurrentShiftLogged && (
+                {!hideInlineAlerts && !isVariableShift && isCurrentShiftLogged && (
                   <div className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg flex items-start gap-2 animate-in fade-in duration-150">
                     <AlertTriangle size={15} className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 leading-snug">
-                      <span className="font-semibold">{selectedShiftCode} is already recorded on this machine for {logDate}.</span> To prevent entry or time conflicts, please select an open shift above or switch to another machine from your worksite fleet.
+                      <span className="font-semibold">Shift {selectedShiftCode} already logged for {logDate}.</span> Choose an open shift or another machine.
                     </div>
                   </div>
                 )}
-                {!isShiftLocked && isCurrentShiftUnassigned && (
+                {!hideInlineAlerts && !isShiftLocked && isCurrentShiftUnassigned && (
                   <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
                     <AlertTriangle size={13} className="h-3.5 w-3.5 shrink-0" />
-                    <span>Assigned to Shift {assignedShiftCodes.join(", ")} · Logging Shift {selectedShiftCode} (client scope).</span>
+                    <span className="min-w-0 break-words">
+                      {formatShiftOverrideWarning({
+                        selectedShiftCode,
+                        assignedShiftCodes,
+                        logDate,
+                      })}
+                    </span>
                   </p>
                 )}
             </div>

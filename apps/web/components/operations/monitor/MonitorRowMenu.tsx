@@ -7,7 +7,9 @@ import {
   ActionDrawerTrigger,
   Button,
   WhatsAppIcon,
+  captureMorphOrigin,
   useToast,
+  type MorphOriginSource,
 } from "@/components/ui";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
@@ -26,6 +28,7 @@ export interface MonitorRowMenuProps {
   row: TodayShiftMonitorRow;
   canEnterLog: boolean;
   isAdmin?: boolean;
+  canEditEntry?: boolean;
   selectedDate?: string;
   operators?: User[];
   /**
@@ -35,8 +38,8 @@ export interface MonitorRowMenuProps {
    *   opening the universal `<ActionDrawer />` (Bottom Sheet on mobile, popover on tablet).
    */
   layout?: "table" | "card" | "card-menu";
-  onInitiateAssign: (row: TodayShiftMonitorRow) => void;
-  onEnterLog: (row: TodayShiftMonitorRow) => void;
+  onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /**
@@ -47,6 +50,7 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   row,
   canEnterLog,
   isAdmin = false,
+  canEditEntry,
   selectedDate,
   operators = [],
   layout = "table",
@@ -55,7 +59,9 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
 }: MonitorRowMenuProps) {
   const { toast } = useToast();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerVisualRef = useRef<HTMLSpanElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOrigin, setDrawerOrigin] = useState<MorphOriginSource | null>(null);
 
   const { isUnassigned, isEntered, isBreakdown, isMaintenance } = getMonitorRowFlags(row);
   const operatorPhone = getOperatorPhone(row, operators);
@@ -63,14 +69,16 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   const isCardMenu = layout === "card-menu";
   const operatorLabel = row.operator_name || "Operator";
 
+  const canEdit = canEditEntry ?? isAdmin;
   const drawerConfig = useMemo(
     () =>
       buildShiftActionDrawerConfig(row, {
         canEnterLog,
         isAdmin,
+        canEditEntry: canEdit,
         hasPhone: Boolean(operatorPhone),
       }),
-    [row, canEnterLog, isAdmin, operatorPhone]
+    [row, canEnterLog, isAdmin, canEdit, operatorPhone]
   );
 
   const handleCall = useCallback(
@@ -115,10 +123,19 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
         handleCall(e);
       } else if (actionId === "whatsapp") {
         handleWhatsApp(e);
+      } else if (actionId === "fill_shift") {
+        e.stopPropagation();
+        const origin = captureMorphOrigin(e, {
+          fallbackElement: triggerVisualRef.current ?? triggerRef.current,
+        });
+        onEnterLog(row, origin);
       } else if (actionId === "primary") {
         e.stopPropagation();
-        if (isUnassigned) onInitiateAssign(row);
-        else onEnterLog(row);
+        const origin = captureMorphOrigin(e, {
+          fallbackElement: triggerVisualRef.current ?? triggerRef.current,
+        });
+        if (isUnassigned) onInitiateAssign(row, origin);
+        else onEnterLog(row, origin);
       }
     },
     [handleCall, handleWhatsApp, isUnassigned, onInitiateAssign, onEnterLog, row]
@@ -132,21 +149,40 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
     return (
       <div
         onTouchStart={() => {
-          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
-            m.prefetchAssignDrawer()
-          );
+          if (isUnassigned) {
+            void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+              m.prefetchAssignDrawer()
+            );
+          } else if (canEnterLog) {
+            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+              m.prefetchShiftEntryModalAndContext()
+            );
+          }
         }}
         onMouseEnter={() => {
-          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
-            m.prefetchAssignDrawer()
-          );
+          if (isUnassigned) {
+            void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+              m.prefetchAssignDrawer()
+            );
+          } else if (canEnterLog) {
+            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+              m.prefetchShiftEntryModalAndContext()
+            );
+          }
         }}
       >
         <ActionDrawerTrigger
           triggerRef={triggerRef}
+          visualRef={triggerVisualRef}
           ariaLabel={`More ${drawerConfig.ariaLabel.replace(/^Actions/, "actions")}`}
           expanded={drawerOpen}
-          onClick={() => setDrawerOpen((prev) => !prev)}
+          onClick={(e) => {
+            const nextOrigin = captureMorphOrigin(triggerVisualRef.current ?? e, {
+              fallbackElement: triggerVisualRef.current ?? triggerRef.current,
+            });
+            setDrawerOrigin(nextOrigin);
+            setDrawerOpen((prev) => !prev);
+          }}
         />
         <ActionDrawer
           open={drawerOpen}
@@ -154,6 +190,9 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
           config={drawerConfig}
           onAction={handleDrawerAction}
           anchorRef={triggerRef}
+          variant="dialog"
+          origin={drawerOrigin}
+          suppressExitMorphOnActionIds={["primary"]}
         />
       </div>
     );
@@ -173,34 +212,57 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
 
   if (isUnassigned) {
     return (
-      <Button
-        variant={isBreakdown ? "danger-sm" : "primary-sm"}
-        size="sm"
-        onMouseEnter={() => {
-          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
-            m.prefetchAssignDrawer()
-          );
-        }}
-        onFocus={() => {
-          void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
-            m.prefetchAssignDrawer()
-          );
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onInitiateAssign(row);
-        }}
-        className={`h-8 px-3 text-[11px] mx-auto font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-          isBreakdown
-            ? "bg-rose-600 hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500 text-white shadow-xs"
-            : isMaintenance
-              ? "bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 text-white shadow-xs"
-              : "bg-sky-600 hover:bg-sky-500 text-white shadow-xs"
-        }`}
-      >
-        {isBreakdown || isMaintenance ? <Wrench size={12} /> : <UserPlus size={12} />}
-        <span>{isBreakdown || isMaintenance ? "Activate & Assign" : "Assign"}</span>
-      </Button>
+      <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+        <Button
+          variant={isBreakdown ? "danger-sm" : "primary-sm"}
+          size="sm"
+          onMouseEnter={() => {
+            void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+              m.prefetchAssignDrawer()
+            );
+          }}
+          onFocus={() => {
+            void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
+              m.prefetchAssignDrawer()
+            );
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onInitiateAssign(row, captureMorphOrigin(e));
+          }}
+          data-assign-trigger="true"
+          className={`h-8 px-3 text-[11px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            isBreakdown
+              ? "bg-rose-600 hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500 text-white shadow-xs"
+              : isMaintenance
+                ? "bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 text-white shadow-xs"
+                : "bg-sky-600 hover:bg-sky-500 text-white shadow-xs"
+          }`}
+        >
+          {isBreakdown || isMaintenance ? <Wrench size={12} /> : <UserPlus size={12} />}
+          <span>{isBreakdown || isMaintenance ? "Activate & Assign" : "Assign"}</span>
+        </Button>
+        {canEnterLog && canEdit && !isBreakdown && !isMaintenance && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onMouseEnter={() => {
+              void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                m.prefetchShiftEntryModalAndContext()
+              );
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEnterLog(row, captureMorphOrigin(e));
+            }}
+            className="h-8 px-2.5 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer bg-sky-500/12 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20"
+            title="Fill unassigned shift log (Manager+)"
+          >
+            <Edit2 size={11} className="shrink-0" />
+            <span>Enter Shift</span>
+          </Button>
+        )}
+      </div>
     );
   }
 
@@ -231,18 +293,28 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
       {canEnterLog ? (
         <Button
           variant={isEntered ? "ghost" : "primary"}
+          onMouseEnter={() => {
+            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+              m.prefetchShiftEntryModalAndContext()
+            );
+          }}
+          onFocus={() => {
+            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+              m.prefetchShiftEntryModalAndContext()
+            );
+          }}
           onClick={(e) => {
             e.stopPropagation();
-            onEnterLog(row);
+            onEnterLog(row, captureMorphOrigin(e));
           }}
           className={`${actionButton} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
             isEntered
-              ? "bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20"
+              ? "bg-sky-500/12 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20"
               : "bg-sky-600 hover:bg-sky-500 text-white"
           }`}
         >
           <Edit2 size={11} className="shrink-0" />
-          <span>{isEntered ? (isAdmin ? "Edit Shift" : "Add Shift") : "Enter Shift"}</span>
+          <span>{isEntered ? (canEdit ? "Edit Shift" : "Add Shift") : "Enter Shift"}</span>
         </Button>
       ) : row.status === "pending" ? (
         <span className="text-muted-foreground/60 text-[10px] font-medium px-1">Pending</span>

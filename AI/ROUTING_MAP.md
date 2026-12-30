@@ -38,6 +38,7 @@ All routes inside `(app)` require an active session and inherit layout from `app
 | `/clients` | `app/(app)/clients/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor`, `sales` | Client CRM directory, site locations, deployments, compliance info |
 | `/clients/[id]` | `app/(app)/clients/[id]/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor` (assigned), `sales` | Client detail overview, fleet, assignments & running logs |
 | `/operations` | `app/(app)/operations/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor`, `operator` | Today's shift log monitor (management) & operator single-shift fast entry |
+| `/operations/logsheeteditor` | `app/(app)/operations/logsheeteditor/page.tsx` | `super_admin`, `admin` | Desktop Monthly Machine Logsheet Editor for shift/HMR batch reconciliation |
 | `/running-logs` | `app/(app)/running-logs/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor`, `hr` | Daily running hour logs summary, machine/client/operator views & exports (Operator disallowed) |
 | `/users` | `app/(app)/users/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor`, `hr` | Employee & account management |
 | `/users/[id]` | `app/(app)/users/[id]/page.tsx` | `super_admin`, `admin`, `manager`, `supervisor`, `hr` (or self) | Employee profile, KYC documents, assignments & running telemetry |

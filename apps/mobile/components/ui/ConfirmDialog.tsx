@@ -11,6 +11,7 @@ import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens
 import { AlertTriangle, Info, LogOut } from './icon';
 import { Text } from './Text';
 import { Dialog } from './overlay/Dialog';
+import type { MorphOriginSource } from './MorphSurface';
 import { Touchable } from './Touchable';
 import { haptics } from '../../lib/haptics';
 
@@ -18,6 +19,7 @@ export interface ConfirmDialogProps {
   visible: boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
+  origin?: MorphOriginSource | null;
   title: string;
   message: string;
   confirmText?: string;
@@ -31,6 +33,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   visible,
   onClose,
   onConfirm,
+  origin,
   title,
   message,
   confirmText = 'Confirm',
@@ -81,6 +84,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     <Dialog
       visible={visible}
       onClose={onClose}
+      origin={origin}
       persistent={isLoading}
       contentStyle={[
         styles.dialogCardOverride,

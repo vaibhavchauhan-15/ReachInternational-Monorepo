@@ -46,6 +46,8 @@ import {
   useRetainedValue,
   showToast,
 } from '../ui';
+import { Dialog } from '../ui/overlay/Dialog';
+import type { MorphOriginSource } from '../ui/MorphSurface';
 import { haptics } from '../../lib/haptics';
 import { Pressable } from '../ui/touch/Pressable';
 import { PRESS } from '../../lib/motion/tokens';
@@ -193,6 +195,7 @@ DropdownOptionSkeletonRows.displayName = 'DropdownOptionSkeletonRows';
 export interface AssignOperatorDrawerProps {
   visible: boolean;
   onClose: () => void;
+  origin?: MorphOriginSource | null;
   initialMachineId?: string;
   machines?: MachineOptionItem[];
   lockMachinesToProp?: boolean;
@@ -336,6 +339,7 @@ const AssignOperatorDrawerSkeleton: React.FC = () => {
 const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
   visible,
   onClose,
+  origin,
   initialMachineId,
   machines: propMachines,
   lockMachinesToProp = false,
@@ -2825,6 +2829,48 @@ const AssignOperatorDrawerBase: React.FC<AssignOperatorDrawerProps> = ({
     />
   );
 
+  const dialogBodyHeight = useMemo(
+    () =>
+      Math.max(
+        360,
+        Math.min(
+          Math.round(
+            (windowHeight - Math.max(insets.top, 8) - Math.max(insets.bottom, 8) - 24) * 0.88
+          ),
+          760
+        )
+      ),
+    [windowHeight, insets.top, insets.bottom]
+  );
+
+  // Container Transform Dialog morph when opened from an explicit origin trigger
+  if (origin) {
+    return (
+      <>
+        <Dialog
+          visible={visible}
+          suspended={isConflictDialogOpen}
+          onClose={onClose}
+          origin={origin}
+          persistent={isSavingRoster}
+          contentStyle={[
+            styles.dialogContainerOverride,
+            { maxWidth: isSideDrawer ? 560 : 480, height: dialogBodyHeight },
+          ]}
+          testID="assign-operator-drawer"
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.flexOne}
+          >
+            {drawerBody}
+          </KeyboardAvoidingView>
+        </Dialog>
+        {conflictDialogs}
+      </>
+    );
+  }
+
   // Reuse canonical Drawer on tablet/desktop (>= 640px) and canonical Sheet on mobile (< 640px)
   if (isSideDrawer) {
     return (
@@ -2878,6 +2924,9 @@ const styles = StyleSheet.create({
   flexMinWidthZero: {
     flex: 1,
     minWidth: 0,
+  },
+  dialogContainerOverride: {
+    width: '100%',
   },
   sheetPanelOverride: {
     height: '90%',

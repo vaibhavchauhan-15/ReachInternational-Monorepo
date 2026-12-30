@@ -895,12 +895,15 @@ const styles: any = StyleSheet.create({
   labelLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 1,
+    flexShrink: 0,
   },
   labelRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 0,
+    justifyContent: 'flex-end',
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: '68%',
   },
   label: {},
   trigger: {

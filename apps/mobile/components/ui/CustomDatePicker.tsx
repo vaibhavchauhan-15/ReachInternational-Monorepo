@@ -18,22 +18,26 @@
  * - 100% Geist Design System tokens and zero raw typography properties
  */
 
-import React, { useState, useRef, useMemo, useEffect, useCallback, useId } from 'react';
+import React, { useState, useMemo, useEffect, useId, useCallback } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
   Platform,
-  Dimensions,
-  Modal,
-  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Portal } from '@rn-primitives/portal';
 import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { useOverlayHost } from './overlay/OverlayHost';
-import { MotionPopoverSurface, usePopoverSurfaceMotion } from './overlay/MotionPopoverSurface';
+import { Dialog } from './overlay/Dialog';
+import {
+  MorphPopoverSurface,
+  useMorphOrigin,
+  useMorphPopoverMotion,
+} from './MorphSurface';
 import { MotionCollapsible } from './MotionCollapsible';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import {
@@ -143,10 +147,32 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   const { registerOverlay, unregisterOverlay } = useOverlayHost();
   const colors = useThemeColors();
   const isDark = colors === DARK_THEME.colors;
+  const { width: winWidth } = useWindowDimensions();
   const [open, setOpen] = useState(false);
-  const { mounted: popoverMounted, animatedStyle: popoverAnimStyle } =
-    usePopoverSurfaceMotion(open && presentation === 'portal', -6);
-  const buttonRef = useRef<any>(null);
+  const triggerMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
+
+  const desiredPopoverWidth = Math.min(320, Math.max(240, winWidth - 16));
+  const {
+    mounted: popoverMounted,
+    portalRootRef,
+    popoverRef,
+    onPopoverLayout,
+    containerAnimatedStyle,
+    contentAnimatedStyle,
+    backdropAnimatedStyle,
+    maxContentHeight,
+  } = useMorphPopoverMotion(open && presentation === 'portal', {
+    anchorAnimatedRef: triggerMorph.animatedRef,
+    origin: triggerMorph.origin,
+    desiredWidth: desiredPopoverWidth,
+    estimatedHeight: 356,
+    preferredPlacement: align === 'right' ? 'bottom-right' : 'bottom-left',
+    autoFlip: true,
+    offsetPx: 6,
+    backgroundColor: colors.canvasElevated,
+    borderColor: colors.hairline,
+    targetBorderRadius: radiusNumeric.lg,
+  });
 
   useEffect(() => {
     if (open && presentation === 'portal') {
@@ -156,66 +182,6 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     }
     return () => unregisterOverlay(`datepicker-${instanceId}`);
   }, [open, presentation, instanceId, registerOverlay, unregisterOverlay]);
-
-  // Responsive width tracking
-  const [windowWidth, setWindowWidth] = useState(() =>
-    Platform.OS === 'web' && typeof window !== 'undefined'
-      ? window.innerWidth
-      : Dimensions.get('window').width
-  );
-
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const updateDimensions = () => {
-      const w =
-        Platform.OS === 'web' && typeof window !== 'undefined'
-          ? window.innerWidth
-          : Dimensions.get('window').width;
-      setWindowWidth(w);
-    };
-
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.addEventListener('resize', updateDimensions);
-      return () => window.removeEventListener('resize', updateDimensions);
-    } else {
-      const sub = Dimensions.addEventListener('change', updateDimensions);
-      return () => sub.remove();
-    }
-  }, []);
-
-  // Keyboard awareness so popover is never hidden behind phone keyboard
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
-  // Popover coordinates for anchored layout
-  const [coords, setCoords] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    maxHeight: number;
-  }>({
-    top: 0,
-    left: 0,
-    width: 320,
-    maxHeight: 400,
-  });
 
   // Current today string
   const todayStr = useMemo(() => getISTDateString(), []);
@@ -235,57 +201,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     }
   }, [value]);
 
-  // Compute anchored position for popover just below or above trigger
-  const computeViewportPosition = (
-    triggerX: number,
-    triggerY: number,
-    triggerW: number,
-    triggerH: number
-  ) => {
-    const currentWindowW =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerWidth
-        : Dimensions.get('window').width;
-
-    const currentWindowH =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.innerHeight
-        : Dimensions.get('window').height;
-
-    const effectiveWindowH = Math.max(300, currentWindowH - keyboardHeight);
-    const desiredMenuWidth = 320;
-    // Dynamic width clamping for small mobile screens (e.g. 320px-360px)
-    const menuWidth = Math.min(desiredMenuWidth, currentWindowW - 16);
-
-    let left = align === 'right' ? triggerX + triggerW - menuWidth : triggerX;
-
-    // Viewport horizontal clamp with 8px margin from edges
-    if (left < 8) left = 8;
-    if (left + menuWidth > currentWindowW - 8) {
-      left = Math.max(8, currentWindowW - menuWidth - 8);
-    }
-
-    const desiredMenuHeight = 380;
-    const spaceBelow = effectiveWindowH - (triggerY + triggerH) - 12;
-    const spaceAbove = triggerY - 12;
-
-    const shouldOpenUpwards = spaceBelow < desiredMenuHeight && spaceAbove > spaceBelow;
-    const availableSpace = shouldOpenUpwards ? spaceAbove : spaceBelow;
-    const maxHeight = Math.min(420, Math.max(220, availableSpace));
-    const top = shouldOpenUpwards
-      ? Math.max(8, triggerY - Math.min(desiredMenuHeight, maxHeight) - 4)
-      : triggerY + triggerH + 4;
-
-    setCoords({
-      top: Math.round(top),
-      left: Math.round(left),
-      width: Math.round(menuWidth),
-      maxHeight: Math.round(maxHeight),
-    });
-    setOpen(true);
-  };
-
-  const measureAndOpen = () => {
+  const measureAndOpen = useCallback(() => {
     if (disabled) return;
     if (open) {
       setOpen(false);
@@ -297,21 +213,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       return;
     }
 
-    if (!buttonRef.current) {
-      setOpen(true);
-      return;
-    }
-
-    if (Platform.OS === 'web' && (buttonRef.current as any).getBoundingClientRect) {
-      const rect = (buttonRef.current as any).getBoundingClientRect();
-      computeViewportPosition(rect.left, rect.top, rect.width, rect.height);
-      return;
-    }
-
-    buttonRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
-      computeViewportPosition(x, y, width, height);
-    });
-  };
+    triggerMorph.captureOrigin();
+    setOpen(true);
+  }, [disabled, open, presentation, triggerMorph]);
 
   // Close on Escape key on web
   useEffect(() => {
@@ -643,12 +547,13 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       ) : null}
 
       {/* Anchor Trigger Button */}
-      <View ref={buttonRef} collapsable={false}>
+      <Animated.View ref={triggerMorph.animatedRef} collapsable={false}>
         <Pressable
           variant="outline"
           haptic="select"
           hitSlopToMin48
           disabled={disabled}
+          onPressIn={triggerMorph.onPressIn}
           onPress={measureAndOpen}
           style={[
             styles.triggerBtn,
@@ -732,9 +637,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             )}
           </View>
         </Pressable>
-      </View>
+      </Animated.View>
 
-      {/* Calendar presentation: smooth collapsible inline accordion, zero-Modal Portal, or native Modal */}
+      {/* Calendar presentation: inline accordion, UI-thread MorphPopoverSurface Portal, or Container-Transform Dialog */}
       {presentation === 'inline' ? (
         <MotionCollapsible expanded={open} maxHeight={380}>
           <View
@@ -752,7 +657,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
       ) : presentation === 'portal' ? (
         popoverMounted ? (
           <Portal name={`datepicker-${instanceId}`}>
-            <View
+            <Animated.View
+              ref={portalRootRef}
+              collapsable={false}
               style={[
                 styles.portalOverlayRoot,
                 Platform.OS === 'web' ? ({ position: 'fixed' } as any) : null,
@@ -764,77 +671,49 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 onPress={() => setOpen(false)}
                 accessibilityLabel="Close calendar"
               >
-                <View style={StyleSheet.absoluteFill} />
+                <Animated.View style={[StyleSheet.absoluteFill, backdropAnimatedStyle]} />
               </Pressable>
 
-              <MotionPopoverSurface
-                style={[
-                  styles.calendarPopoverMenu,
-                  {
-                    top: coords.top,
-                    left: coords.left,
-                    width: coords.width,
-                    maxHeight: coords.maxHeight,
-                    backgroundColor: colors.canvasElevated,
-                    borderColor: colors.hairline,
-                  },
-                ]}
-                animatedStyle={popoverAnimStyle}
+              <MorphPopoverSurface
+                popoverRef={popoverRef}
+                onLayout={onPopoverLayout}
+                animatedStyle={containerAnimatedStyle}
+                contentAnimatedStyle={contentAnimatedStyle}
+                style={styles.calendarPopoverShadowShell}
+                contentStyle={styles.calendarPopoverContent}
               >
                 <ScrollView
-                  style={styles.popoverScroll}
+                  style={[styles.popoverScroll, { maxHeight: Math.max(220, maxContentHeight) }]}
                   contentContainerStyle={styles.popoverScrollContent}
                   keyboardShouldPersistTaps="handled"
                   nestedScrollEnabled
                 >
                   {renderCalendarContent()}
                 </ScrollView>
-              </MotionPopoverSurface>
-            </View>
+              </MorphPopoverSurface>
+            </Animated.View>
           </Portal>
         ) : null
-      ) : open ? (
-          <Modal
-            visible={open}
-            transparent={true}
-            animationType="fade"
-            onRequestClose={() => setOpen(false)}
-            statusBarTranslucent={true}
+      ) : (
+        <Dialog
+          visible={open}
+          onClose={() => setOpen(false)}
+          origin={triggerMorph.origin}
+          contentStyle={[
+            styles.modalCalendarDialog,
+            { maxWidth: Math.min(340, Math.max(260, winWidth - 24)) },
+          ]}
+        >
+          <ScrollView
+            style={styles.popoverScroll}
+            contentContainerStyle={styles.popoverScrollContent}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
           >
-            {/* Fullscreen transparent backdrop for outside dismissal */}
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setOpen(false)}
-              accessibilityLabel="Close calendar"
-            >
-              <View style={StyleSheet.absoluteFill} />
-            </Pressable>
-
-            {/* Dynamic Anchored Popover Box positioned just below/up the trigger */}
-            <View
-              style={[
-                styles.calendarPopoverMenu,
-                {
-                  top: coords.top,
-                  left: coords.left,
-                  width: coords.width,
-                  maxHeight: coords.maxHeight,
-                  backgroundColor: colors.canvasElevated,
-                  borderColor: colors.hairline,
-                },
-              ]}
-            >
-              <ScrollView
-                style={styles.popoverScroll}
-                contentContainerStyle={styles.popoverScrollContent}
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-              >
-                {renderCalendarContent()}
-              </ScrollView>
-            </View>
-          </Modal>
-      ) : null}
+            {renderCalendarContent()}
+          </ScrollView>
+        </Dialog>
+      )}
     </View>
   );
 };
@@ -891,11 +770,7 @@ const styles = StyleSheet.create({
   triggerValue: {
     flexShrink: 1,
   },
-  calendarPopoverMenu: {
-    position: 'absolute',
-    borderRadius: radiusNumeric.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
+  calendarPopoverShadowShell: {
     zIndex: 99999,
     ...Platform.select({
       web: {
@@ -909,6 +784,14 @@ const styles = StyleSheet.create({
         elevation: 16,
       },
     }),
+  },
+  calendarPopoverContent: {
+    padding: 0,
+  },
+  modalCalendarDialog: {
+    width: '100%',
+    padding: 0,
+    overflow: 'hidden',
   },
   popoverScroll: {
     flexGrow: 0,

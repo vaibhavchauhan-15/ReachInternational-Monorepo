@@ -155,10 +155,62 @@ export function parseMonitorUrlState(input: MonitorSearchParams): MonitorUrlStat
 
 export function parseMonitorTab(
   input: MonitorSearchParams
-): "entry" | "history" | undefined {
+): "entry" | "history" | "logsheet" | undefined {
   const raw = readParam(input, "tab")?.trim().toLowerCase();
-  if (raw === "entry" || raw === "history") return raw;
+  if (raw === "entry" || raw === "history" || raw === "logsheet") return raw;
   return undefined;
+}
+
+export interface LogsheetUrlState {
+  clientId?: string;
+  machineId?: string;
+  startDate?: string;
+  endDate?: string;
+  mode?: "month" | "cycle" | "custom";
+}
+
+function readUuidParam(
+  input: MonitorSearchParams,
+  key: string
+): string | undefined {
+  const raw = readParam(input, key)?.trim();
+  if (
+    raw &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      raw
+    )
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
+function readIsoDateParam(
+  input: MonitorSearchParams,
+  key: string
+): string | undefined {
+  const raw = readParam(input, key)?.trim();
+  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+  return undefined;
+}
+
+export function parseLogsheetUrlState(
+  input: MonitorSearchParams
+): LogsheetUrlState {
+  const rawMode = readParam(input, "lsmode")?.trim().toLowerCase();
+  const mode =
+    rawMode === "month" || rawMode === "cycle" || rawMode === "custom"
+      ? rawMode
+      : undefined;
+  return {
+    clientId: readUuidParam(input, "lsclient"),
+    machineId: readUuidParam(input, "lsmachine"),
+    startDate: readIsoDateParam(input, "lsfrom"),
+    endDate: readIsoDateParam(input, "lsto"),
+    mode,
+  };
 }
 
 export function monitorStateKey(state: MonitorUrlState): string {

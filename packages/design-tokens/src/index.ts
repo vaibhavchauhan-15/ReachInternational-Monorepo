@@ -17,6 +17,7 @@ export * from './tokens/breakpoints';
 // Component Visual Contracts
 export * from './contracts/badge';
 export * from './contracts/icons';
+export * from './contracts/interactive';
 
 // Platform Adapters
 export * from './adapters/cssVariables';

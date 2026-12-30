@@ -75,6 +75,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY20_A`,
+          ot_basis: "daily",
         },
         {
           machine_id: MACHINE_1_ID,
@@ -95,6 +96,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY20_B`,
+          ot_basis: "daily",
         },
         {
           machine_id: MACHINE_1_ID,
@@ -115,6 +117,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY20_C`,
+          ot_basis: "daily",
         },
         {
           machine_id: MACHINE_1_ID,
@@ -135,6 +138,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY21_A`,
+          ot_basis: "daily",
         },
         {
           machine_id: MACHINE_1_ID,
@@ -155,6 +159,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY21_B`,
+          ot_basis: "daily",
         },
         {
           machine_id: MACHINE_1_ID,
@@ -175,6 +180,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           overtime_hours: 0,
           location: "Variable Client - Main Site",
           remarks: `${tempPrefix}_DAY21_C2`,
+          ot_basis: "daily",
         },
       ];
 
@@ -215,7 +221,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
         // Verify Day 20-Dec-26 repeats VAIBHAV CHAuhannn TWICE + secondOpName ONCE in shift A/B/C order
         const rowDay20 = page.locator("tr", { hasText: "20-Dec-26" }).first();
         await expect(rowDay20).toBeVisible();
-        await expect(rowDay20).toContainText("A/B/C");
+        await expect(rowDay20).toContainText("S1/S2/S3");
         const day20OpBadges = rowDay20.locator("td").nth(2).locator("span.inline-flex");
         await expect(day20OpBadges).toHaveCount(3);
         await expect(day20OpBadges.nth(0)).toHaveText("VAIBHAV CHAuhannn");
@@ -225,7 +231,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
         // Verify Day 21-Dec-26 repeats VAIBHAV CHAuhannn THREE times in shift A/B/C2 order
         const rowDay21 = page.locator("tr", { hasText: "21-Dec-26" }).first();
         await expect(rowDay21).toBeVisible();
-        await expect(rowDay21).toContainText("A/B/C2");
+        await expect(rowDay21).toContainText("S1/S2/S3");
         const day21OpBadges = rowDay21.locator("td").nth(2).locator("span.inline-flex");
         await expect(day21OpBadges).toHaveCount(3);
         await expect(day21OpBadges.nth(0)).toHaveText("VAIBHAV CHAuhannn");
@@ -244,8 +250,8 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
         const locationTrigger = page.getByRole("button", { name: /All Sites & Locations/i }).first();
         await locationTrigger.click();
         await page.getByRole("button", { name: /Variable Client - Main Site/i }).first().click();
-        await expect(page.locator("tr", { hasText: "20-Dec-26" }).first()).toContainText("A/B/C");
-        await expect(page.locator("tr", { hasText: "21-Dec-26" }).first()).toContainText("A/B/C2");
+        await expect(page.locator("tr", { hasText: "20-Dec-26" }).first()).toContainText("S1/S2/S3");
+        await expect(page.locator("tr", { hasText: "21-Dec-26" }).first()).toContainText("S1/S2/S3");
 
         // Clear Location back to All Sites & Locations (must reset cleanly, not get stuck!)
         await page.getByRole("button", { name: /Variable Client - Main Site/i }).first().click();
@@ -354,7 +360,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
         const mobileList = darkPage.locator("div.block.sm\\:hidden");
         await expect(mobileList.getByText("21-Dec-26").first()).toBeVisible({ timeout: 15_000 });
         const day21MobileCard = mobileList.locator("div.rounded-xl", { hasText: "21-Dec-26" }).first();
-        await expect(day21MobileCard).toContainText("A/B/C2");
+        await expect(day21MobileCard).toContainText("S1/S2/S3");
         await expect(day21MobileCard.locator("span.inline-flex", { hasText: "VAIBHAV CHAuhannn" })).toHaveCount(3);
         await assertVisualIntegrity(darkPage, "running-logs mobile 375x812 dark");
 

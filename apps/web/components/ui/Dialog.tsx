@@ -16,6 +16,7 @@ export interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   from?: DialogFrom;
   origin?: MorphOriginSource | null;
+  suppressExitMorph?: boolean;
   showCloseButton?: boolean;
   zClassName?: string;
   scrimClassName?: string;
@@ -115,6 +116,7 @@ export const DialogContent = React.forwardRef<
       children,
       from = "center",
       origin: originProp,
+      suppressExitMorph = false,
       showCloseButton = true,
       zClassName = "z-50",
       scrimClassName,
@@ -145,7 +147,12 @@ export const DialogContent = React.forwardRef<
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className={cn("fixed inset-0 bg-black/40 sm:backdrop-blur-[2px]", scrimClassName, zClassName)}
+                className={cn(
+                  "fixed inset-0 bg-black/45",
+                  !resolvedOrigin && "sm:backdrop-blur-[2px]",
+                  scrimClassName,
+                  zClassName
+                )}
               />
             </DialogPrimitive.Overlay>
 
@@ -185,6 +192,7 @@ export const DialogContent = React.forwardRef<
               >
                 <MorphOverlaySurface
                   origin={resolvedOrigin}
+                  suppressExitMorph={suppressExitMorph}
                   fallbackInitial={
                     shouldReduceMotion ? { opacity: 0 } : variants.initial
                   }

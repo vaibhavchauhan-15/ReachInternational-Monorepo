@@ -7,6 +7,11 @@
 
 import { AUDIT_CATEGORIES, AUDIT_CATEGORY_LABELS, AUDIT_SEVERITY_LABELS } from "@reachinternational/types";
 import type { AuditCategory, AuditSeverity } from "@reachinternational/types";
+import {
+  getAuditActionLabel,
+  buildAuditModificationSummary,
+  type AuditFormattableLog,
+} from "@reachinternational/utils";
 
 // ---------------------------------------------------------------------------
 // Action → Human Label Map
@@ -136,16 +141,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 // Format action key to human label
 // ---------------------------------------------------------------------------
 
-export function formatAuditAction(action: string): string {
-  if (!action) return "Unknown Action";
-  if (AUDIT_ACTION_LABELS[action]) return AUDIT_ACTION_LABELS[action];
-
-  // Fallback: "user.approved" → "User Approved"
-  return action
-    .split(/[._]/)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(" ");
+export function formatAuditAction(action: string, entityType?: string | null): string {
+  return getAuditActionLabel(action, entityType);
 }
 
 // ---------------------------------------------------------------------------
@@ -172,8 +169,8 @@ export function getAuditActionStyle(action: string): {
   ) {
     return {
       badgeVariant: "success",
-      bgClass: "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400",
-      textClass: "text-emerald-600 dark:text-emerald-400",
+      bgClass: "bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-400",
+      textClass: "text-emerald-700 dark:text-emerald-400",
     };
   }
 
@@ -189,8 +186,8 @@ export function getAuditActionStyle(action: string): {
   ) {
     return {
       badgeVariant: "error",
-      bgClass: "bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400",
-      textClass: "text-rose-600 dark:text-rose-400",
+      bgClass: "bg-rose-500/10 border-rose-500/20 text-rose-700 dark:text-rose-400",
+      textClass: "text-rose-700 dark:text-rose-400",
     };
   }
 
@@ -208,15 +205,15 @@ export function getAuditActionStyle(action: string): {
   ) {
     return {
       badgeVariant: "warning",
-      bgClass: "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400",
-      textClass: "text-amber-600 dark:text-amber-400",
+      bgClass: "bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-400",
+      textClass: "text-amber-800 dark:text-amber-400",
     };
   }
 
   return {
     badgeVariant: "default",
-    bgClass: "bg-sky-500/10 border-sky-500/20 text-sky-600 dark:text-sky-400",
-    textClass: "text-sky-600 dark:text-sky-400",
+    bgClass: "bg-sky-500/10 border-sky-500/20 text-sky-700 dark:text-sky-400",
+    textClass: "text-sky-700 dark:text-sky-400",
   };
 }
 
@@ -235,21 +232,21 @@ export function getAuditSeverityStyle(severity: string): {
       return {
         label: "Critical",
         bgClass: "bg-rose-500/10 border-rose-500/20",
-        textClass: "text-rose-600 dark:text-rose-400",
+        textClass: "text-rose-700 dark:text-rose-400",
         dotClass: "bg-rose-500",
       };
     case "warning":
       return {
         label: "Warning",
         bgClass: "bg-amber-500/10 border-amber-500/20",
-        textClass: "text-amber-600 dark:text-amber-400",
+        textClass: "text-amber-800 dark:text-amber-400",
         dotClass: "bg-amber-500",
       };
     default:
       return {
         label: "Info",
         bgClass: "bg-sky-500/10 border-sky-500/20",
-        textClass: "text-sky-600 dark:text-sky-400",
+        textClass: "text-sky-700 dark:text-sky-400",
         dotClass: "bg-sky-500",
       };
   }
@@ -265,167 +262,28 @@ export function getAuditCategoryStyle(category: string): {
   textClass: string;
 } {
   const categoryLabels: Record<string, { label: string; bgClass: string; textClass: string }> = {
-    auth: { label: "Authentication", bgClass: "bg-violet-500/10 border-violet-500/20", textClass: "text-violet-600 dark:text-violet-400" },
-    employee: { label: "Employees", bgClass: "bg-blue-500/10 border-blue-500/20", textClass: "text-blue-600 dark:text-blue-400" },
-    machine: { label: "Machines", bgClass: "bg-emerald-500/10 border-emerald-500/20", textClass: "text-emerald-600 dark:text-emerald-400" },
-    assignment: { label: "Assignments", bgClass: "bg-cyan-500/10 border-cyan-500/20", textClass: "text-cyan-600 dark:text-cyan-400" },
-    rental: { label: "Rental", bgClass: "bg-orange-500/10 border-orange-500/20", textClass: "text-orange-600 dark:text-orange-400" },
-    client: { label: "Clients", bgClass: "bg-teal-500/10 border-teal-500/20", textClass: "text-teal-600 dark:text-teal-400" },
-    operations: { label: "Operations", bgClass: "bg-indigo-500/10 border-indigo-500/20", textClass: "text-indigo-600 dark:text-indigo-400" },
-    service: { label: "Services", bgClass: "bg-sky-500/10 border-sky-500/20", textClass: "text-sky-600 dark:text-sky-400" },
-    sales: { label: "Sales & CRM", bgClass: "bg-pink-500/10 border-pink-500/20", textClass: "text-pink-600 dark:text-pink-400" },
-    security: { label: "Security", bgClass: "bg-rose-500/10 border-rose-500/20", textClass: "text-rose-600 dark:text-rose-400" },
-    system: { label: "System", bgClass: "bg-zinc-500/10 border-zinc-500/20", textClass: "text-zinc-600 dark:text-zinc-400" },
+    auth: { label: "Authentication", bgClass: "bg-violet-500/10 border-violet-500/20", textClass: "text-violet-700 dark:text-violet-400" },
+    employee: { label: "Employees", bgClass: "bg-blue-500/10 border-blue-500/20", textClass: "text-blue-700 dark:text-blue-400" },
+    machine: { label: "Machines", bgClass: "bg-emerald-500/10 border-emerald-500/20", textClass: "text-emerald-700 dark:text-emerald-400" },
+    assignment: { label: "Assignments", bgClass: "bg-cyan-500/10 border-cyan-500/20", textClass: "text-cyan-800 dark:text-cyan-400" },
+    rental: { label: "Rental", bgClass: "bg-orange-500/10 border-orange-500/20", textClass: "text-orange-800 dark:text-orange-400" },
+    client: { label: "Clients", bgClass: "bg-teal-500/10 border-teal-500/20", textClass: "text-teal-800 dark:text-teal-400" },
+    operations: { label: "Operations", bgClass: "bg-indigo-500/10 border-indigo-500/20", textClass: "text-indigo-700 dark:text-indigo-400" },
+    service: { label: "Services", bgClass: "bg-sky-500/10 border-sky-500/20", textClass: "text-sky-700 dark:text-sky-400" },
+    sales: { label: "Sales & CRM", bgClass: "bg-pink-500/10 border-pink-500/20", textClass: "text-pink-700 dark:text-pink-400" },
+    security: { label: "Security", bgClass: "bg-rose-500/10 border-rose-500/20", textClass: "text-rose-700 dark:text-rose-400" },
+    system: { label: "System", bgClass: "bg-zinc-500/10 border-zinc-500/20", textClass: "text-zinc-700 dark:text-zinc-400" },
   };
 
-  return categoryLabels[category] || { label: category || "Unknown", bgClass: "bg-zinc-500/10 border-zinc-500/20", textClass: "text-zinc-600 dark:text-zinc-400" };
+  return categoryLabels[category] || { label: category || "Unknown", bgClass: "bg-zinc-500/10 border-zinc-500/20", textClass: "text-zinc-700 dark:text-zinc-400" };
 }
 
 // ---------------------------------------------------------------------------
 // Audit Log Description Generator
 // ---------------------------------------------------------------------------
 
-export function getAuditLogDescription(log: {
-  action: string;
-  metadata?: Record<string, unknown> | null;
-  entity_type?: string | null;
-  entity_id?: string | null;
-  actor_name?: string | null;
-  entity_name?: string | null;
-}): string | null {
-  const meta = log.metadata || {};
-  const action = log.action;
-
-  const userName = (meta.user_name || meta.full_name) as string | undefined;
-  const userEmail = (meta.user_email || meta.email) as string | undefined;
-  const machineName = (meta.machine_name || meta.name || meta.code || log.entity_name) as string | undefined;
-  const targetUser = userName ? `${userName}${userEmail ? ` (${userEmail})` : ""}` : userEmail;
-
-  const approvedBy = meta.approved_by_name
-    ? `${meta.approved_by_name}${meta.approved_by_email ? ` (${meta.approved_by_email})` : ""}`
-    : (meta.approved_by_email as string | undefined);
-  const rejectedBy = meta.rejected_by_name
-    ? `${meta.rejected_by_name}${meta.rejected_by_email ? ` (${meta.rejected_by_email})` : ""}`
-    : (meta.rejected_by_email as string | undefined);
-  const performedBy = (log.actor_name || meta.performed_by_name) as string | undefined;
-
-  switch (action) {
-    // Auth
-    case "auth.login":
-      return userEmail ? `Signed in: ${userEmail}` : "Successfully authenticated";
-    case "auth.logout":
-      return userEmail ? `Signed out: ${userEmail}` : "Session ended";
-    case "auth.login_failed":
-      return userEmail ? `Failed login attempt: ${userEmail}` : "Failed authentication attempt";
-
-    // Users / Employees
-    case "user.approved":
-    case "employee.approved":
-      return targetUser
-        ? `Approved ${targetUser}${approvedBy ? ` by ${approvedBy}` : ""}`
-        : `Approved pending account${approvedBy ? ` by ${approvedBy}` : ""}`;
-    case "user.rejected":
-    case "employee.rejected":
-      return targetUser
-        ? `Rejected ${targetUser}${rejectedBy ? ` by ${rejectedBy}` : ""}`
-        : `Rejected application${rejectedBy ? ` by ${rejectedBy}` : ""}`;
-    case "user.created":
-    case "employee.created":
-      return targetUser ? `Created account for ${targetUser}` : "Created new account";
-    case "user.signup":
-      return targetUser ? `Registered: ${targetUser}` : "New signup";
-    case "user.edited":
-    case "user.updated":
-    case "employee.updated":
-      return targetUser ? `Updated ${targetUser}` : "Updated profile";
-    case "user.password_reset":
-    case "employee.password_reset":
-      return targetUser ? `Reset password for ${targetUser}` : "Password reset";
-    case "user.activated":
-    case "employee.activated":
-      return targetUser ? `Activated ${targetUser}` : "Account activated";
-    case "user.deactivated":
-    case "employee.deactivated":
-      return targetUser ? `Deactivated ${targetUser}` : "Account deactivated";
-    case "user.role_updated":
-    case "employee.role_changed":
-    case "permission.role_changed":
-      return targetUser && meta.new_role
-        ? `Changed role of ${targetUser} to ${meta.new_role}`
-        : "Updated role";
-    case "user.deleted":
-    case "employee.deleted":
-      return targetUser ? `Deleted ${targetUser}` : "Deleted account";
-
-    // Machines
-    case "machine.created":
-      return machineName ? `Created machine: ${machineName}` : "Created machine";
-    case "machine.updated":
-      return machineName ? `Updated ${machineName}` : "Updated machine";
-    case "machine.deleted":
-      return machineName ? `Deleted ${machineName}` : "Deleted machine";
-    case "machine.status_changed":
-      return machineName ? `Status changed: ${machineName}` : "Machine status changed";
-    case "machine.hmr_updated":
-      return machineName ? `Hour meter updated: ${machineName}` : "HMR updated";
-    case "machine.assigned_to_client":
-      return machineName ? `${machineName} assigned to client` : "Machine assigned to client";
-    case "machine.removed_from_client":
-      return machineName ? `${machineName} removed from client` : "Machine removed from client";
-
-    // Assignments
-    case "assignment.operator_assigned":
-      return `Operator assigned${machineName ? ` to ${machineName}` : ""}${performedBy ? ` by ${performedBy}` : ""}`;
-    case "assignment.operator_changed":
-      return `Operator changed${machineName ? ` on ${machineName}` : ""}`;
-    case "assignment.operator_unassigned":
-      return `Operator unassigned${machineName ? ` from ${machineName}` : ""}`;
-    case "assignment.supervisor_assigned":
-      return `Supervisor assigned${machineName ? ` to ${machineName}` : ""}`;
-    case "assignment.supervisor_changed":
-      return `Supervisor changed${machineName ? ` on ${machineName}` : ""}`;
-    case "assignment.supervisor_unassigned":
-      return `Supervisor unassigned${machineName ? ` from ${machineName}` : ""}`;
-
-    // Rental
-    case "rental.machine_rented":
-      return machineName ? `${machineName} rented` : "Machine rented";
-    case "rental.rental_ended":
-      return machineName ? `Rental ended: ${machineName}` : "Rental ended";
-
-    // Operations
-    case "operations.log_created":
-      return machineName ? `Log created for ${machineName}` : "Machine log created";
-    case "operations.log_updated":
-      return machineName ? `Log updated for ${machineName}` : "Machine log updated";
-    case "operations.log_deleted":
-      return machineName ? `Log deleted for ${machineName}` : "Machine log deleted";
-
-    // Services
-    case "service.completed":
-      return machineName ? `Service completed: ${machineName}` : "Service logged";
-
-    // System
-    case "manual.reminder.sent":
-      return meta.recipient_email ? `Reminder sent to ${meta.recipient_email}` : "Reminder sent";
-    case "reminders.sent":
-      return meta.count ? `Dispatched ${meta.count} reminders` : "Reminders dispatched";
-    case "notification.resent":
-      return meta.recipient ? `Resent to ${meta.recipient}` : "Notification resent";
-
-    // Security
-    case "security.unauthorized_action":
-      return "Unauthorized action blocked";
-    case "security.rls_violation":
-      return "Row-level security violation";
-    case "security.blocked_mutation":
-      return "Blocked mutation attempt";
-
-    default:
-      if (log.entity_name) return `${formatAuditAction(action)}: ${log.entity_name}`;
-      if (log.entity_type) return `${log.entity_type} ID: ${log.entity_id || "N/A"}`;
-      return null;
-  }
+export function getAuditLogDescription(log: AuditFormattableLog): string {
+  return buildAuditModificationSummary(log);
 }
 
 // Re-export category/severity constants for convenience

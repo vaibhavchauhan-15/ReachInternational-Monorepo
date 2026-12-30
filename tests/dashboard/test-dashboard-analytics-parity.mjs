@@ -390,8 +390,10 @@ check("Web & Mobile: unified dual-line outcomes chart, high-contrast chips, and 
   const globalsCss = read("apps/web/app/globals.css");
   assert(/@layer base\s*\{[\s\S]*?\*\s*\{\s*border-color:\s*var\(--color-hairline\);/.test(globalsCss), "globals.css must wrap base * border-color inside @layer base so Tailwind chip borders apply");
   const webCard = read("apps/web/components/dashboard/charts/ChartCard.tsx");
-  assert(webCard.includes("CHART_TONE_DOT_CLASS"), "Web ChartCard chips must render semantic indicator dots");
-  assert(!webCard.includes("text-[var(--color-body)] font-normal"), "Web ChartCard chip labels must not use low-contrast muted body text");
+  const webPrimitives = read("apps/web/components/dashboard/charts/ChartInteractivePrimitives.tsx");
+  assert(webCard.includes("<ChartMetricPill"), "Web ChartCard chips must render canonical ChartMetricPill");
+  assert(webPrimitives.includes("CHART_TONE_DOT_CLASS"), "Web ChartMetricPill chips must render semantic indicator dots");
+  assert(!webCard.includes("text-[var(--color-body)] font-normal") && !webPrimitives.includes("text-[var(--color-body)] font-normal"), "Web ChartCard chip labels must not use low-contrast muted body text");
 
   const mobileHist = read("apps/mobile/components/dashboard/charts/DistributionHistogramChart.tsx");
   assert((mobileHist.includes("theme.colors.hairlineSoft") || mobileHist.includes("colors.hairlineSoft")) && mobileHist.includes("<Rect"), "Mobile DistributionHistogramChart must render behind-bar highlight Rect");

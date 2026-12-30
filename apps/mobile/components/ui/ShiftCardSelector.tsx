@@ -1,15 +1,17 @@
 /**
  * ReachInternational Mobile — Canonical Reusable ShiftCardSelector
  * 100% Visual & Behavioral Parity with apps/web/components/operations/entry/ShiftCardSelector.tsx:
- * - Discrete rounded-xl flex cards (flex-grow active card + 1-line compact unselected cards)
+ * - Discrete rounded-xl cards displaying client-created shift name + compact shift time on every card
  * - Clean calm tonal emerald for already-logged shifts, Reach Sky Blue for active unlogged shift
  * - Zero capsule sausage distortion, zero containerWidth === 0 flicker, zero unwanted heavy outlines
- * - 48px touch targets conforming to Apple HIG & Material 3
+ * - >= 44px touch targets conforming to Apple HIG & Material 3
  */
 
 import React, { useEffect, useMemo } from 'react';
 import { View, StyleSheet, type ViewStyle } from 'react-native';
 import Animated, {
+  FadeIn,
+  FadeOut,
   ReduceMotion,
   cancelAnimation,
   useAnimatedStyle,
@@ -18,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Moon, Lock } from './icon';
-import { formatTo12Hour, isShiftCodeEqual } from '@reachinternational/utils';
+import { formatShiftSlotName, formatTo12Hour, isShiftCodeEqual } from '@reachinternational/utils';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
 import { radiusNumeric } from '@reachinternational/design-tokens';
@@ -77,9 +79,9 @@ export function resolveShiftTimeRange(sc?: ShiftCardItem | null): string {
   return '';
 }
 
-export { getShiftDisplayTitle } from '@reachinternational/utils';
+export { formatShiftSlotName, getShiftDisplayTitle } from '@reachinternational/utils';
 
-export function formatShiftBadgeTitle(sc: { code: string; name?: string | null }): string {
+export function formatShiftBadgeTitle(sc: { code?: string | null; name?: string | null }): string {
   const code = (sc.code || '').trim().toUpperCase();
   if (code === 'S1' || code === 'SHIFT S1' || code === 'SHIFT-S1') return 'Shift S1';
   if (code === 'S2' || code === 'SHIFT S2' || code === 'SHIFT-S2') return 'Shift S2';
@@ -93,14 +95,15 @@ export function formatShiftBadgeTitle(sc: { code: string; name?: string | null }
       return cleaned;
     }
   }
-  if (/^shift\s+/i.test(sc.code)) {
+  if (sc.code && /^shift\s+/i.test(sc.code)) {
     return sc.code.replace(/\s*\([^)]*\)/g, '').trim();
   }
-  return `Shift ${sc.code}`;
+  return formatShiftSlotName(sc);
 }
 
 interface ShiftOptionCardProps {
   sc: ShiftCardItem;
+  totalCount: number;
   isSelected: boolean;
   isLogged: boolean;
   hasConflict: boolean;
@@ -110,11 +113,12 @@ interface ShiftOptionCardProps {
   onSelect: (sc: ShiftCardItem) => void;
 }
 
-const FLEX_SPRING = { stiffness: 360, damping: 30, mass: 0.78 };
+const FLEX_SPRING = { stiffness: 320, damping: 26, mass: 0.75 };
 
 const ShiftOptionCard: React.FC<ShiftOptionCardProps> = React.memo(
   ({
     sc,
+    totalCount,
     isSelected,
     isLogged,
     hasConflict,
@@ -127,11 +131,11 @@ const ShiftOptionCard: React.FC<ShiftOptionCardProps> = React.memo(
     const isDark = colors === DARK_THEME.colors;
     const prefersReducedMotion = useReducedMotion();
 
-    // Smooth UI-thread active expansion (flex 1 -> 1.45) matching Web flex-[1.5]
-    const flexGrowSV = useSharedValue(isSelected ? 1.45 : 1);
+    // Smooth expand/shrink emphasis on UI thread: selected slot expands while unselected slots shrink cleanly
+    const flexGrowSV = useSharedValue(isSelected ? 1.55 : 0.75);
 
     useEffect(() => {
-      const target = isSelected ? 1.45 : 1;
+      const target = isSelected ? 1.55 : 0.75;
       cancelAnimation(flexGrowSV);
       if (prefersReducedMotion) {
         flexGrowSV.set(target);
@@ -152,7 +156,7 @@ const ShiftOptionCard: React.FC<ShiftOptionCardProps> = React.memo(
       };
     });
 
-    const displayTitle = formatShiftBadgeTitle(sc);
+    const displayTitle = formatShiftSlotName(sc);
     const timeRange = resolveShiftTimeRange(sc);
 
     // Web-exact visual surface mapping without harsh outline clutter
@@ -160,37 +164,49 @@ const ShiftOptionCard: React.FC<ShiftOptionCardProps> = React.memo(
     let borderColor: string = colors.hairline;
     let borderWidth = 1;
     let titleColor: string = colors.ink;
-    const subtitleColor = isDark ? 'rgba(255, 255, 255, 0.78)' : 'rgba(255, 255, 255, 0.86)';
+    let timeColor: string = colors.mute;
+    const subtitleColor = isDark ? 'rgba(255, 255, 255, 0.82)' : 'rgba(255, 255, 255, 0.88)';
 
     if (isDisallowed) {
       backgroundColor = colors.canvas;
       borderColor = colors.hairlineSoft;
       titleColor = colors.mute;
+      timeColor = colors.mute;
     } else if (hasConflict && isSelected) {
       backgroundColor = '#e11d48';
       borderColor = 'transparent';
       borderWidth = 0;
       titleColor = '#ffffff';
+      timeColor = subtitleColor;
     } else if (isLogged) {
       if (isSelected) {
         backgroundColor = '#059669';
         borderColor = 'transparent';
         borderWidth = 0;
         titleColor = '#ffffff';
+        timeColor = subtitleColor;
       } else {
         backgroundColor = isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5';
         borderColor = isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(5, 150, 105, 0.22)';
         titleColor = isDark ? '#6ee7b7' : '#047857';
+        timeColor = isDark ? 'rgba(110, 231, 183, 0.85)' : '#059669';
       }
     } else if (isSelected) {
       backgroundColor = isDark ? '#0ea5e9' : '#0284c7';
       borderColor = 'transparent';
       borderWidth = 0;
       titleColor = '#ffffff';
+      timeColor = subtitleColor;
     }
 
     return (
-      <Animated.View style={[styles.cardSlot, animatedFlexStyle]}>
+      <Animated.View
+        style={[
+          styles.cardSlot,
+          totalCount > 3 && styles.cardSlotWrapped,
+          totalCount <= 3 ? animatedFlexStyle : undefined,
+        ]}
+      >
         <Pressable
           variant="cardSelect"
           haptic="select"
@@ -209,50 +225,41 @@ const ShiftOptionCard: React.FC<ShiftOptionCardProps> = React.memo(
             },
           ]}
         >
-          {isSelected ? (
-            <View style={styles.selectedContent}>
-              <View style={styles.titleRow}>
-                {isLocked && isDisallowed ? (
-                  <Lock size={10} color={titleColor} />
-                ) : null}
-                <Text
-                  variant="caption"
-                  weight="semibold"
-                  numberOfLines={1}
-                  style={{ color: titleColor, flexShrink: 1 }}
-                >
-                  {isLogged ? `✓ ${displayTitle}` : displayTitle}
-                </Text>
-                {sc.crosses_midnight ? (
-                  <Moon size={10} color={titleColor} />
-                ) : null}
-                {isLocked && !isDisallowed ? (
-                  <Lock size={10} color={subtitleColor} style={styles.trailingLock} />
-                ) : null}
-              </View>
-              {isSelected && timeRange ? (
-                <Text
-                  variant="micro"
-                  numberOfLines={1}
-                  style={{ color: subtitleColor, marginTop: 1 }}
-                >
-                  {timeRange}
-                </Text>
+          <View style={styles.selectedContent}>
+            <View style={styles.titleRow}>
+              {isDisallowed ? (
+                <Lock size={10} color={titleColor} />
               ) : null}
-            </View>
-          ) : (
-            <View style={styles.unselectedContent}>
-              {isDisallowed ? <Lock size={10} color={colors.mute} /> : null}
               <Text
                 variant="caption"
                 weight="semibold"
                 numberOfLines={1}
-                style={{ color: titleColor, textAlign: 'center', flexShrink: 1 }}
+                style={{ color: titleColor, flexShrink: 1 }}
               >
                 {isLogged ? `✓ ${displayTitle}` : displayTitle}
               </Text>
+              {sc.crosses_midnight ? (
+                <Moon size={10} color={titleColor} style={styles.trailingLock} />
+              ) : null}
+              {isLocked && !isDisallowed && !sc.crosses_midnight ? (
+                <Lock size={10} color={timeColor} style={styles.trailingLock} />
+              ) : null}
             </View>
-          )}
+            {isSelected && timeRange ? (
+              <Animated.View
+                entering={prefersReducedMotion ? undefined : FadeIn.duration(180)}
+                exiting={prefersReducedMotion ? undefined : FadeOut.duration(120)}
+              >
+                <Text
+                  variant="micro"
+                  numberOfLines={1}
+                  style={{ color: timeColor, marginTop: 2 }}
+                >
+                  {timeRange}
+                </Text>
+              </Animated.View>
+            ) : null}
+          </View>
         </Pressable>
       </Animated.View>
     );
@@ -293,7 +300,11 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel="Select Shift Schedule"
-      style={[styles.rowContainer, containerStyle]}
+      style={[
+        styles.rowContainer,
+        shiftCodes.length > 3 && styles.rowContainerWrap,
+        containerStyle,
+      ]}
     >
       {shiftCodes.map((sc, idx) => {
         const isSelected = idx === activeIndex;
@@ -310,6 +321,7 @@ export const ShiftCardSelector: React.FC<ShiftCardSelectorProps> = ({
           <ShiftOptionCard
             key={sc.id || sc.code}
             sc={sc}
+            totalCount={shiftCodes.length}
             isSelected={isSelected}
             isLogged={itemIsLogged}
             hasConflict={hasConflict}
@@ -331,17 +343,24 @@ const styles = StyleSheet.create({
     gap: 6,
     width: '100%',
   },
+  rowContainerWrap: {
+    flexWrap: 'wrap',
+  },
   cardSlot: {
     flex: 1,
     minWidth: 0,
   },
+  cardSlotWrapped: {
+    flexGrow: 1,
+    flexBasis: '47%',
+    minWidth: 130,
+  },
   cardBtn: {
     width: '100%',
-    minHeight: 46,
-    height: 46,
+    minHeight: 54,
     borderRadius: radiusNumeric.md,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
     justifyContent: 'center',
   },
   selectedContent: {
@@ -349,14 +368,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'flex-start',
     justifyContent: 'center',
-  },
-  unselectedContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    width: '100%',
-    minWidth: 0,
   },
   titleRow: {
     flexDirection: 'row',

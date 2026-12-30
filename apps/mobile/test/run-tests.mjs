@@ -331,8 +331,8 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
  assert(errorStateContent.includes('isNetworkError(error)') && errorStateContent.includes('@reachinternational/utils'), 'ErrorState classifies Android UnknownHostException / DNS failures as network (zero host leakage)');
   assert(operatorEntryContent.includes('isError && !entryContext') && operatorEntryContent.includes('<ErrorState'), 'MobileOperatorEntryCard renders ErrorState on query failure');
   assert(operatorEntryContent.includes('No Equipment Assigned') && operatorEntryContent.includes('<EmptyState'), 'MobileOperatorEntryCard renders EmptyState when unassigned');
-  assert(operatorEntryContent.includes('isMeterRegressed') && operatorEntryContent.includes('<FormError'), 'MobileOperatorEntryCard validates meter regression via FormError');
-  assert(operatorEntryContent.includes('isOver24Hours') && operatorEntryContent.includes('<FormError'), 'MobileOperatorEntryCard validates running hours cap via FormError');
+  assert(operatorEntryContent.includes('isMeterRegressed') && operatorEntryContent.includes('End meter must be ≥'), 'MobileOperatorEntryCard validates meter regression via full-width alert');
+  assert(operatorEntryContent.includes('isOver24Hours') && operatorEntryContent.includes('Running hours cannot exceed 24h.'), 'MobileOperatorEntryCard validates running hours cap via full-width alert');
   assert(operatorEntryContent.includes('isFutureShift') && operatorEntryContent.includes('Shift in progress · Submit logs after'), 'MobileOperatorEntryCard displays short & informative in-progress shift advisory banner');
   assert(monitorContent.includes('if (isError && rows.length === 0)') && monitorContent.includes('<ErrorState'), 'MobileTodayShiftMonitorTab renders ErrorState on query failure');
   assert(monitorContent.includes('variant="no-results"') && monitorContent.includes('variant="filtered"') && monitorContent.includes('variant="empty"'), 'MobileTodayShiftMonitorTab handles all semantic EmptyState variants');

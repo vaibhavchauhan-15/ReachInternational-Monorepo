@@ -23,6 +23,7 @@ import {
   useToast,
   usePullToRefresh,
 } from "@/components/ui";
+import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import { AlertCircle } from "lucide-react";
 import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
 import type {
@@ -221,12 +222,19 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
 
   // Modals & export on demand
   const { toast } = useToast();
+  const [printModalMounted, setPrintModalMounted] = useState(false);
   const [showSupervisorPrintModal, setShowSupervisorPrintModal] = useState(false);
+  const [printOrigin, setPrintOrigin] = useState<MorphOriginSource | null>(null);
 
   // Listen for global mobile header and desktop header export/print trigger
   useEffect(() => {
     const handleExportPrint = (e: Event) => {
       e.preventDefault();
+      const origin =
+        (e as CustomEvent<{ origin?: MorphOriginSource | null }>).detail
+          ?.origin ?? null;
+      setPrintOrigin(origin);
+      setPrintModalMounted(true);
       setShowSupervisorPrintModal(true);
     };
     window.addEventListener("reach:export-print", handleExportPrint);
@@ -2627,10 +2635,11 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
         />
       )}
 
-      {showSupervisorPrintModal && (
+      {printModalMounted && (
         <PrintableSupervisorLogsModal
-          open={true}
+          open={showSupervisorPrintModal}
           onClose={() => setShowSupervisorPrintModal(false)}
+          origin={printOrigin}
           logs={renderedLogs}
           totalLogsCount={renderedTotalCount}
           preloadedSummary={{

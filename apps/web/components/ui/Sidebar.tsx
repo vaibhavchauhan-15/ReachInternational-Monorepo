@@ -149,7 +149,7 @@ export function Sidebar({ className, style, children, ...props }: SidebarProps) 
         ...style,
       }}
       className={cn(
-        "fixed top-0 left-0 bottom-0 z-40 hidden md:flex flex-col bg-[var(--color-canvas-elevated)] select-none overflow-hidden [contain:layout_style] print:hidden after:content-[''] after:absolute after:top-0 after:bottom-0 after:right-0 after:w-px after:bg-[var(--color-hairline)] after:pointer-events-none after:z-20",
+        "fixed top-0 left-0 bottom-0 z-40 hidden md:flex flex-col bg-[var(--color-canvas-elevated)] border-y border-r border-[var(--color-hairline)] rounded-r-lg select-none overflow-hidden [contain:layout_style] print:hidden",
         isInteractive
           ? "transition-[width] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-[width] motion-reduce:transition-none"
           : "transition-none",
@@ -166,7 +166,7 @@ export function SidebarHeader({ className, children, ...props }: React.HTMLAttri
   return (
     <div
       className={cn(
-        "shrink-0 flex items-center border-b border-[var(--color-hairline)]",
+        "shrink-0 flex items-center rounded-tr-lg border-b border-[var(--color-hairline)]",
         className
       )}
       {...props}
@@ -177,16 +177,15 @@ export function SidebarHeader({ className, children, ...props }: React.HTMLAttri
 }
 
 export function SidebarContent({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  const { collapsed, isInteractive } = useSidebar();
+  const { isInteractive } = useSidebar();
 
   return (
     <div
       className={cn(
-        "flex-1 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 min-w-0",
+        "flex-1 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 py-3 gap-2 min-w-0",
         isInteractive
           ? "transition-[padding,gap] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
           : "transition-none",
-        collapsed ? "py-3 gap-1.5" : "py-2.5 gap-2",
         className
       )}
       {...props}
@@ -202,7 +201,7 @@ export function SidebarFooter({ className, children, ...props }: React.HTMLAttri
   return (
     <div
       className={cn(
-        "px-3 py-2 border-t border-[var(--color-hairline)] shrink-0 overflow-hidden bg-[var(--color-canvas-elevated)]",
+        "px-3 py-2 rounded-br-lg border-t border-[var(--color-hairline)] shrink-0 overflow-hidden bg-[var(--color-canvas-elevated)]",
         isInteractive
           ? "transition-[padding] duration-[360ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
           : "transition-none",
@@ -242,7 +241,7 @@ export function SidebarGroupLabel({
           ? hideDividerWhenCollapsed
             ? "h-0 my-0 px-0 opacity-0 pointer-events-none"
             : "h-3 my-0.5 px-0"
-          : "min-h-5 mb-0.5 px-2.5",
+          : "min-h-5 mb-0.5 px-3",
         className
       )}
       {...props}
@@ -320,19 +319,14 @@ export const SidebarMenuButton = React.forwardRef<HTMLElement, SidebarMenuButton
         data-active={active ? "true" : undefined}
         data-collapsed={collapsed ? "true" : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center w-full min-h-9 py-1 rounded-sm cursor-pointer select-none text-[13.5px] leading-snug overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
+          "group group/nav interactive-parent relative flex items-center w-full min-h-9 h-9 rounded-lg cursor-pointer select-none text-sm leading-snug overflow-hidden touch-manipulation [-webkit-tap-highlight-color:transparent] active:scale-[0.98] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
           isInteractive
             ? "transition-[background-color,color,box-shadow,scale,padding] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
-            : "transition-none",
-          collapsed ? "pr-0" : "pr-2.5",
+            : "transition-[background-color,color,box-shadow,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          collapsed ? "pr-0" : "pr-3",
           active
-            ? cn(
-                "bg-[#0284c7]/[0.09] dark:bg-[#0ea5e9]/[0.15] text-[#0369a1] dark:text-[#38bdf8] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[2.5px] before:rounded-r-full before:bg-[var(--color-primary)] before:transition-[height,opacity,scale] before:duration-[220ms] before:ease-[cubic-bezier(0.32,0.72,0,1)]",
-                collapsed
-                  ? "before:h-0 before:opacity-0 before:scale-y-50"
-                  : "before:h-4 hover:before:h-[18px] before:opacity-100 before:scale-y-100"
-              )
-            : "font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] active:bg-[var(--color-hairline)]/60",
+            ? "bg-[#0284c7]/[0.09] dark:bg-[#0ea5e9]/[0.15] text-[#0369a1] dark:text-[#38bdf8] font-semibold ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 active:bg-[#0284c7]/[0.14] dark:active:bg-[#0ea5e9]/[0.22]"
+            : "font-medium text-[var(--color-body)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] active:bg-[var(--color-hairline)]/70",
           className
         )}
         {...props}
@@ -348,7 +342,7 @@ export function SidebarMenuSub({ className, children, ...props }: React.HTMLAttr
   return (
     <div
       className={cn(
-        "ml-[19.5px] pl-3.5 space-y-0.5 border-l border-[var(--color-hairline)] my-1",
+        "ml-[19px] pl-3 space-y-1 border-l border-[var(--color-hairline)]",
         className
       )}
       {...props}
@@ -380,10 +374,10 @@ export const SidebarMenuSubButton = React.forwardRef<HTMLElement, SidebarMenuSub
         ref={ref}
         type={Component === "button" ? (type || "button") : undefined}
         className={cn(
-          "group group/nav interactive-parent relative flex items-center gap-2 w-full min-h-8 py-1 px-2.5 rounded-sm text-[12.5px] leading-snug transition-[background-color,color,translate,scale] duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent]",
+          "group group/nav interactive-parent relative flex items-center gap-2 w-full min-h-8.5 h-8.5 px-3 rounded-lg text-[length:calc(12.5px*var(--font-scale,1))] leading-snug transition-[background-color,color,box-shadow,translate,scale] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)]",
           active
-            ? "text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14]"
-            : "font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:translate-x-0.5",
+            ? "text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0284c7]/[0.08] dark:bg-[#0ea5e9]/[0.14] ring-1 ring-inset ring-[#0284c7]/20 dark:ring-[#0ea5e9]/25 active:bg-[#0284c7]/[0.14] dark:active:bg-[#0ea5e9]/[0.22]"
+            : "font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft-surface)] hover:shadow-[inset_0_0_0_1px_var(--color-hairline)] hover:translate-x-0.5 active:bg-[var(--color-hairline)]/70",
           className
         )}
         {...props}
@@ -492,12 +486,25 @@ export function CollapsibleContent({
       aria-hidden={!open}
       inert={!open ? true : undefined}
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
-        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none",
+        "grid will-change-[grid-template-rows] motion-reduce:transition-none",
+        open
+          ? "grid-rows-[1fr] transition-[grid-template-rows] duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
+          : "grid-rows-[0fr] pointer-events-none transition-[grid-template-rows] duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] delay-[30ms]",
         className
       )}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-hidden">
+        <div
+          className={cn(
+            "pt-1.5 pb-0.5 origin-top will-change-[opacity,transform] motion-reduce:transition-none motion-reduce:transform-none",
+            open
+              ? "opacity-100 translate-y-0 scale-100 transition-[opacity,transform] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] delay-[40ms]"
+              : "opacity-0 -translate-y-1.5 scale-[0.985] transition-[opacity,transform] duration-[180ms] ease-[cubic-bezier(0.4,0,1,1)] delay-0"
+          )}
+        >
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

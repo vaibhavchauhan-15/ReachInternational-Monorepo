@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge } from "./Badge";
+import { MorphOverlaySurface, type MorphOriginSource } from "./MorphSurface";
 import { WhatsAppIcon } from "./WhatsAppIcon";
 import { AnimatedMoreVertical } from "./animated-icons";
 import { useIsMobileViewport } from "@/lib/navigation/menuStore";
@@ -153,6 +154,7 @@ function mapBadgeVariant(
 
 export interface ActionDrawerTriggerProps {
   triggerRef?: React.Ref<HTMLButtonElement>;
+  visualRef?: React.Ref<HTMLSpanElement>;
   ariaLabel: string;
   expanded: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -166,6 +168,7 @@ export interface ActionDrawerTriggerProps {
  */
 export const ActionDrawerTrigger = React.memo(function ActionDrawerTrigger({
   triggerRef,
+  visualRef,
   ariaLabel,
   expanded,
   onClick,
@@ -195,6 +198,8 @@ export const ActionDrawerTrigger = React.memo(function ActionDrawerTrigger({
         className="h-11 w-11 min-h-[44px] min-w-[44px] -mr-2 -my-1.5 flex items-center justify-center rounded-xl touch-manipulation [-webkit-tap-highlight-color:transparent] cursor-pointer group/more focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)]/60 shrink-0"
       >
         <span
+          ref={visualRef}
+          data-action-drawer-trigger-visual="true"
           className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all duration-150 group-active/more:scale-95 ${
             expanded
               ? "border-[var(--color-ink)] bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
@@ -271,10 +276,20 @@ export interface ActionDrawerProps {
   onAction: (actionId: string, e: React.MouseEvent) => void;
   /** Optional trigger ref for tablet popover anchoring and focus restoration on Escape/Cancel. */
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * Presentation mode:
+   * - `"auto"` (default): Mobile bottom sheet (<640px) + tablet anchored popover (>=640px).
+   * - `"dialog"`: Universal centered Container Transform Dialog across all viewports.
+   */
+  variant?: "auto" | "dialog";
+  /** Container Transform origin captured from the trigger (used by `variant="dialog"` or when supplied). */
+  origin?: MorphOriginSource | null;
+  /** Action IDs that hand off cleanly into a secondary dialog (80ms fade exit instead of reverse morph). */
+  suppressExitMorphOnActionIds?: string[];
 }
 
 /**
- * Universal, lightweight, GPU-composited Action Drawer (Mobile Bottom Sheet + Tablet Popover).
+ * Universal, lightweight, GPU-composited Action Drawer / Container-Transform Dialog.
  *
  * Reusable on ANY page: format page actions into an `ActionDrawerConfig` and handle
  * clicks in a single `onAction(actionId)` callback. Lazy-mounts the portal on first
@@ -286,8 +301,12 @@ export const ActionDrawer = React.memo(function ActionDrawer({
   config,
   onAction,
   anchorRef,
+  variant = "auto",
+  origin,
+  suppressExitMorphOnActionIds,
 }: ActionDrawerProps) {
   const isMobileViewport = useIsMobileViewport();
+  const isDialogMode = variant === "dialog" || Boolean(origin);
   const shouldReduceMotion = useReducedMotion();
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -305,13 +324,23 @@ export const ActionDrawer = React.memo(function ActionDrawer({
   const menuRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const prevOpenRef = useRef(open);
+  const handoffExitRef = useRef(false);
+  const suppressExitIdsRef = useRef(suppressExitMorphOnActionIds);
+  suppressExitIdsRef.current = suppressExitMorphOnActionIds;
 
   if (open && !hasOpened) {
     setHasOpened(true);
   }
 
+  useEffect(() => {
+    if (open) {
+      handoffExitRef.current = false;
+    }
+  }, [open]);
+
   const closeDrawer = useCallback(
-    (restoreFocus: boolean) => {
+    (restoreFocus: boolean, isHandoff = false) => {
+      handoffExitRef.current = isHandoff;
       onClose();
       if (restoreFocus && anchorRef?.current) {
         const el = anchorRef.current;
@@ -360,20 +389,20 @@ export const ActionDrawer = React.memo(function ActionDrawer({
     setCoords({ top, left, maxHeight });
   }, [anchorRef, config.sections.length, config.primaryAction]);
 
-  // Reposition popover immediately whenever opened on tablet/desktop
+  // Reposition popover immediately whenever opened on tablet/desktop in auto drawer mode
   useEffect(() => {
-    if (open && !prevOpenRef.current && !isMobileViewport) {
+    if (open && !prevOpenRef.current && !isDialogMode && !isMobileViewport) {
       updatePosition();
     }
     prevOpenRef.current = open;
-  }, [open, isMobileViewport, updatePosition]);
+  }, [open, isDialogMode, isMobileViewport, updatePosition]);
 
   // Escape, Tab focus trap, and scroll/resize repositioning
   useEffect(() => {
     if (!open) return;
 
     const handleScrollOrResize = () => {
-      if (!isMobileViewport) updatePosition();
+      if (!isDialogMode && !isMobileViewport) updatePosition();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -412,14 +441,14 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       window.removeEventListener("resize", handleScrollOrResize);
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [open, isMobileViewport, updatePosition, closeDrawer]);
+  }, [open, isDialogMode, isMobileViewport, updatePosition, closeDrawer]);
 
-  // Initial focus transfer + mobile body scroll lock
+  // Initial focus transfer + modal/mobile body scroll lock
   useEffect(() => {
     if (!open) return;
 
     const focusTimer = requestAnimationFrame(() => {
-      if (isMobileViewport && closeBtnRef.current) {
+      if ((isDialogMode || isMobileViewport) && closeBtnRef.current) {
         closeBtnRef.current.focus();
       } else {
         const firstBtn = menuRef.current?.querySelector<HTMLElement>("button:not([disabled])");
@@ -427,7 +456,7 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       }
     });
 
-    if (!isMobileViewport) {
+    if (!isDialogMode && !isMobileViewport) {
       return () => cancelAnimationFrame(focusTimer);
     }
 
@@ -437,11 +466,12 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       cancelAnimationFrame(focusTimer);
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, isMobileViewport]);
+  }, [open, isDialogMode, isMobileViewport]);
 
   const handleSelectItem = useCallback(
     (item: ActionDrawerItem, e: React.MouseEvent) => {
-      closeDrawer(false);
+      const isHandoff = Boolean(suppressExitIdsRef.current?.includes(item.id));
+      closeDrawer(false, isHandoff);
       onAction(item.id, e);
     },
     [closeDrawer, onAction]
@@ -492,7 +522,11 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       {/* Header: either Row 1 inline Model/Serial + Close and Row 2 ID (left) + Badges (right) (Machines),
           or Avatar+Title/Subtitle + Badge+Close row (Operations & general pages). */}
       {hasEyebrowRow ? (
-        <div className="px-4 pb-2.5 border-b border-[var(--color-hairline)] shrink-0 space-y-2">
+        <div
+          className={`px-4 pb-2.5 border-b border-[var(--color-hairline)] shrink-0 space-y-2 ${
+            isDialogMode ? "pt-3.5 sm:pt-4" : ""
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-baseline gap-1.5 min-w-0 flex-1 overflow-hidden">
               <h4 className="text-[15px] font-bold text-[var(--color-ink)] leading-snug truncate shrink-0 max-w-[55%]">
@@ -549,8 +583,8 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       ) : (
         <div
           className={`px-4 pb-2.5 border-b border-[var(--color-hairline)] flex justify-between gap-2 shrink-0 ${
-            hasSubtitle ? "items-start" : "items-center"
-          }`}
+            isDialogMode ? "pt-3.5 sm:pt-4" : ""
+          } ${hasSubtitle ? "items-start" : "items-center"}`}
         >
           <div
             className={`flex gap-2.5 min-w-0 flex-1 ${
@@ -618,9 +652,11 @@ export const ActionDrawer = React.memo(function ActionDrawer({
       {/* Body */}
       <div
         className={
-          isMobileViewport
-            ? "flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-1.5 space-y-3"
-            : "overflow-y-auto overscroll-contain px-3.5 pt-3 pb-3 space-y-3"
+          isDialogMode
+            ? "flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-4 space-y-3"
+            : isMobileViewport
+              ? "flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-1.5 space-y-3"
+              : "overflow-y-auto overscroll-contain px-3.5 pt-3 pb-3 space-y-3"
         }
       >
         {/* Contextual Status Banner */}
@@ -757,7 +793,54 @@ export const ActionDrawer = React.memo(function ActionDrawer({
   return createPortal(
     <AnimatePresence>
       {open &&
-        (isMobileViewport ? (
+        (isDialogMode ? (
+          <div
+            key="morph-action-dialog"
+            data-portal-container="true"
+            className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Flat lightweight scrim: opacity only, zero backdrop-blur */}
+            <motion.div
+              data-action-drawer-scrim="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: "linear" }}
+              className="fixed inset-0 bg-black/45 will-change-[opacity]"
+              onClick={() => closeDrawer(true)}
+              aria-hidden="true"
+            />
+
+            {/* Container Transform Centered Action Dialog (GPU transform + clip-path) */}
+            <MorphOverlaySurface
+              ref={menuRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={config.ariaLabel}
+              origin={origin}
+              suppressExitMorphRef={handoffExitRef}
+              fallbackInitial={
+                shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }
+              }
+              fallbackAnimate={{ opacity: 1, scale: 1, y: 0 }}
+              fallbackExit={
+                shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }
+              }
+              fallbackTransition={{
+                duration: shouldReduceMotion ? 0.1 : 0.2,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              data-portal-container="true"
+              data-action-dialog="true"
+              onClick={(e) => e.stopPropagation()}
+              style={{ borderRadius: "var(--radius-lg, 16px)" }}
+              className="relative z-10 w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[min(90dvh,640px)] rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-2xl flex flex-col overflow-hidden focus:outline-none"
+            >
+              {drawerContent}
+            </MorphOverlaySurface>
+          </div>
+        ) : isMobileViewport ? (
           <div
             key="mobile-action-drawer"
             className="fixed inset-0 z-[60] flex items-end justify-center"

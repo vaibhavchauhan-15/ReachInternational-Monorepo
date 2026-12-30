@@ -1267,6 +1267,33 @@ export interface ImportError {
   raw_data: Record<string, unknown>;
 }
 
+export interface AuditMachineInfo {
+  id: string;
+  machine_id: string | null;
+  machine_name: string | null;
+  model: string | null;
+  serial_number: string | null;
+  manufacturer: string | null;
+}
+
+export interface AuditClientInfo {
+  id: string;
+  company_name: string | null;
+  client_id: string | null;
+}
+
+export interface AuditSiteInfo {
+  id: string;
+  site_name: string | null;
+  city: string | null;
+}
+
+export interface AuditResolvedUserInfo {
+  id: string;
+  full_name: string | null;
+  role: string | null;
+}
+
 export interface AuditLog {
   id: string;
   user_id: string | null;
@@ -1284,6 +1311,11 @@ export interface AuditLog {
   entity_name?: string | null;
   ip_address?: string | null;
   created_at: string;
+  /** Enriched read-time display references (never persisted to audit_logs) */
+  machine_info?: AuditMachineInfo | null;
+  client_info?: AuditClientInfo | null;
+  site_info?: AuditSiteInfo | null;
+  resolved_names?: Record<string, string> | null;
 }
 
 export interface AuditLogWithUser extends AuditLog {

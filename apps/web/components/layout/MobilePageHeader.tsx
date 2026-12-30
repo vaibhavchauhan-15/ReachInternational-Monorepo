@@ -150,9 +150,11 @@ export const MobilePageHeader = memo(function MobilePageHeader({
   const { showProgressBar } = useMobileNavState();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [popoverHandoff, setPopoverHandoff] = useState(false);
   const headerChromeRef = useRef<HTMLDivElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
   const moreVisualRef = useRef<HTMLSpanElement | null>(null);
+  const unifiedExportVisualRef = useRef<HTMLSpanElement | null>(null);
   const { actions } = usePageActions();
   const title = actions?.pageTitle || resolveTitle(pathname);
   const showBack = !ROOT_PAGES.has(pathname);
@@ -291,6 +293,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
       const origin: MorphOriginSource | null = captureMorphOrigin(e, {
         fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
       });
+      setPopoverHandoff(true);
       setMoreOpen(false);
       if (actions?.onQuickAssign) {
         actions.onQuickAssign(origin);
@@ -308,6 +311,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
       const origin: MorphOriginSource | null = captureMorphOrigin(e, {
         fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
       });
+      setPopoverHandoff(true);
       setMoreOpen(false);
       if (format === "excel") {
         if (actions?.onExportExcel) {
@@ -350,9 +354,19 @@ export const MobilePageHeader = memo(function MobilePageHeader({
 
   const handlePrint = useCallback(
     (e?: React.MouseEvent<HTMLButtonElement>) => {
-      const origin: MorphOriginSource | null = captureMorphOrigin(e, {
-        fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
-      });
+      const isDirectExportBtn = showUnifiedExport && !moreOpen;
+      const origin: MorphOriginSource | null = isDirectExportBtn
+        ? captureMorphOrigin(unifiedExportVisualRef.current ?? e, {
+            fallbackElement:
+              unifiedExportVisualRef.current ??
+              (e?.currentTarget instanceof HTMLElement ? e.currentTarget : null),
+          })
+        : captureMorphOrigin(e, {
+            fallbackElement: moreVisualRef.current ?? moreTriggerRef.current,
+          });
+      if (moreOpen) {
+        setPopoverHandoff(true);
+      }
       setMoreOpen(false);
       if (actions?.onPrint) {
         actions.onPrint(origin);
@@ -367,7 +381,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
         window.print();
       }
     },
-    [actions]
+    [actions, showUnifiedExport, moreOpen]
   );
 
   return (
@@ -385,9 +399,9 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               aria-label="Go back to previous page"
               title="Go back to previous page"
               onClick={handleBack}
-              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer shrink-0"
             >
-              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] transition-colors duration-150 group-hover:bg-[var(--color-hairline-soft-surface)]">
+              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full overflow-hidden border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] transition-colors duration-150 group-hover:bg-[var(--color-hairline-soft-surface)] group-active:bg-[var(--color-hairline)]/70">
                 <ArrowLeft size={16} strokeWidth={2} aria-hidden />
               </span>
             </button>
@@ -409,9 +423,9 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               haptics.tap();
               setCmdOpen(true);
             }}
-            className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
+            className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer shrink-0"
           >
-            <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150">
+            <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full overflow-hidden border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)] group-hover:bg-[var(--color-hairline-soft-surface)] group-active:bg-[var(--color-hairline)]/70 transition-colors duration-150">
               <Search size={15} strokeWidth={1.9} aria-hidden />
             </span>
           </button>
@@ -423,10 +437,27 @@ export const MobilePageHeader = memo(function MobilePageHeader({
               type="button"
               aria-label="Export Report"
               title="Export Report"
+              onTouchStart={() => {
+                if (typeof window !== "undefined" && window.location.pathname.startsWith("/running-logs")) {
+                  void import("@/lib/operations/prefetch-export-modal").then((m) =>
+                    m.prefetchRunningLogsExportModal()
+                  );
+                }
+              }}
+              onFocus={() => {
+                if (typeof window !== "undefined" && window.location.pathname.startsWith("/running-logs")) {
+                  void import("@/lib/operations/prefetch-export-modal").then((m) =>
+                    m.prefetchRunningLogsExportModal()
+                  );
+                }
+              }}
               onClick={handlePrint}
-              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer shrink-0"
             >
-              <span className="flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-sky-600 dark:text-sky-400 group-hover:bg-[var(--color-hairline-soft-surface)] transition-colors duration-150">
+              <span
+                ref={unifiedExportVisualRef}
+                className="flex items-center justify-center h-[34px] w-[34px] rounded-full overflow-hidden border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-sky-600 dark:text-sky-400 group-hover:bg-[var(--color-hairline-soft-surface)] group-active:bg-[var(--color-hairline)]/70 transition-colors duration-150"
+              >
                 <Download size={15} strokeWidth={2} aria-hidden />
               </span>
             </button>
@@ -445,6 +476,9 @@ export const MobilePageHeader = memo(function MobilePageHeader({
                   void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
                     m.prefetchAssignDrawer()
                   );
+                  void import("@/lib/operations/prefetch-export-modal").then((m) =>
+                    m.prefetchTodayShiftExportModal()
+                  );
                 }
               }}
               onFocus={() => {
@@ -452,11 +486,15 @@ export const MobilePageHeader = memo(function MobilePageHeader({
                   void import("@/lib/operations/prefetch-assign-drawer").then((m) =>
                     m.prefetchAssignDrawer()
                   );
+                  void import("@/lib/operations/prefetch-export-modal").then((m) =>
+                    m.prefetchTodayShiftExportModal()
+                  );
                 }
               }}
               onClick={() => {
                 haptics.tap();
                 if (!moreOpen) {
+                  setPopoverHandoff(false);
                   lockMobileScrollChrome("mobile-header-popover");
                   const chromeEl = headerChromeRef.current;
                   if (chromeEl && window.getComputedStyle(chromeEl).transform !== "none") {
@@ -465,14 +503,16 @@ export const MobilePageHeader = memo(function MobilePageHeader({
                     void chromeEl.offsetHeight;
                     chromeEl.style.transition = prevTransition;
                   }
+                } else {
+                  setPopoverHandoff(false);
                 }
                 setMoreOpen((prev) => !prev);
               }}
-              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-transform duration-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 cursor-pointer shrink-0"
+              className="group flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-full touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] active:duration-[85ms] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] cursor-pointer shrink-0"
             >
               <span
                 ref={moreVisualRef}
-                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] transition-colors duration-150 ${
+                className={`flex items-center justify-center h-[34px] w-[34px] rounded-full overflow-hidden border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] transition-colors duration-150 ${
                   moreOpen
                     ? "text-[var(--color-ink)]"
                     : "text-[var(--color-ink)]/85 group-hover:text-[var(--color-ink)]"
@@ -523,6 +563,7 @@ export const MobilePageHeader = memo(function MobilePageHeader({
             desiredWidth={224}
             preferredPlacement="bottom-right"
             ghostIcon={<MoreVertical size={15} strokeWidth={1.9} aria-hidden />}
+            suppressExitMorph={popoverHandoff}
             role="menu"
             data-mobile-more-menu="true"
             className="md:hidden fixed right-3 top-[52px] z-50 w-56 rounded-[14px] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-xl overflow-hidden py-1 divide-y divide-[var(--color-hairline)]"

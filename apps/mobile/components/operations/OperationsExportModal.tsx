@@ -1898,8 +1898,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loadingBox: {
-    minHeight: 132,
-    paddingVertical: spacingNumeric.lg,
+    minHeight: 112,
+    paddingVertical: spacingNumeric.md,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,

@@ -13,13 +13,22 @@
  * - Memoized item buttons + single Sheet instance per screen/tab
  */
 
-import React, { useCallback, useRef } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { Badge } from './Badge';
 import { Sheet } from './overlay/Sheet';
+import { Dialog } from './overlay/Dialog';
 import { Pressable } from './touch/Pressable';
+import {
+  isMorphOriginHandle,
+  measureViewInWindow,
+  type MorphAnimatedViewRef,
+  type MorphOriginHandle,
+  type MorphOriginSource,
+} from './MorphSurface';
 import {
   AlertCircle,
   Building2,
@@ -46,6 +55,7 @@ import type {
   ActionDrawerItem,
   ActionDrawerSection,
   ActionDrawerTone,
+  MorphOriginRect,
 } from '@reachinternational/utils';
 
 interface TonePalette {
@@ -156,9 +166,16 @@ function renderDrawerIcon(name: ActionDrawerIconName | undefined, color: string,
   }
 }
 
+export interface ActionDrawerTriggerMorph {
+  animatedRef: MorphAnimatedViewRef;
+  sourceAnimatedStyle: React.ComponentProps<typeof Animated.View>['style'];
+  onPressIn?: () => void;
+}
+
 export interface ActionDrawerTriggerProps {
   accessibilityLabel: string;
   onPress: () => void;
+  morph?: ActionDrawerTriggerMorph;
 }
 
 /**
@@ -167,13 +184,15 @@ export interface ActionDrawerTriggerProps {
 export const ActionDrawerTrigger = React.memo(function ActionDrawerTrigger({
   accessibilityLabel,
   onPress,
+  morph,
 }: ActionDrawerTriggerProps) {
   const { theme } = useTheme();
-  return (
+  const button = (
     <Pressable
       variant="iconButton"
       haptic="tap"
       hitSlopToMin48
+      onPressIn={morph?.onPressIn}
       onPress={(e) => {
         e?.stopPropagation?.();
         onPress();
@@ -191,6 +210,20 @@ export const ActionDrawerTrigger = React.memo(function ActionDrawerTrigger({
       <MoreVertical size={16} color={theme.colors.mute} />
     </Pressable>
   );
+
+  if (morph) {
+    return (
+      <Animated.View
+        ref={morph.animatedRef}
+        collapsable={false}
+        style={morph.sourceAnimatedStyle}
+      >
+        {button}
+      </Animated.View>
+    );
+  }
+
+  return button;
 });
 
 const ActionDrawerTile = React.memo(function ActionDrawerTile({
@@ -198,11 +231,13 @@ const ActionDrawerTile = React.memo(function ActionDrawerTile({
   isStack,
   isDark,
   onSelect,
+  tileRef,
 }: {
   item: ActionDrawerItem;
   isStack: boolean;
   isDark: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, label?: string) => void;
+  tileRef?: (node: React.ComponentRef<typeof View> | null) => void;
 }) {
   const { theme } = useTheme();
   const colors = theme.colors;
@@ -218,12 +253,17 @@ const ActionDrawerTile = React.memo(function ActionDrawerTile({
       : getSoftPalette(tone, isDark);
 
   return (
-    <Pressable
-      variant="cardSelect"
-      haptic={item.haptic ?? 'select'}
-      hitSlopToMin48
-      disabled={item.disabled}
-      onPress={() => onSelect(item.id)}
+    <View
+      ref={tileRef}
+      collapsable={false}
+      style={isStack ? undefined : styles.gridTileFlex}
+    >
+      <Pressable
+        variant="cardSelect"
+        haptic={item.haptic ?? 'select'}
+        hitSlopToMin48
+        disabled={item.disabled}
+        onPress={() => onSelect(item.id, item.label)}
       accessibilityRole="button"
       accessibilityLabel={item.label}
       accessibilityHint={item.disabled ? item.disabledReason : undefined}
@@ -258,7 +298,8 @@ const ActionDrawerTile = React.memo(function ActionDrawerTile({
       >
         {item.label}
       </Text>
-    </Pressable>
+      </Pressable>
+    </View>
   );
 });
 
@@ -266,13 +307,23 @@ export interface ActionDrawerProps {
   visible: boolean;
   config: ActionDrawerConfig | null;
   onClose: () => void;
-  onAction: (actionId: string) => void;
+  onAction: (actionId: string, origin?: MorphOriginSource | null) => void;
+  /**
+   * Presentation mode:
+   * - `'sheet'` (default): Bottom sheet via `Sheet` (existing callers without dialog variant).
+   * - `'dialog'`: Centered Container Transform `Dialog` via `triggerOrigin` (zero bottom-sheet drawer).
+   */
+  variant?: 'sheet' | 'dialog';
+  /** Origin trigger handle (e.g. 3-dot card menu) used as open & exit-morph target. */
+  triggerOrigin?: MorphOriginSource | null;
+  /** Action IDs that hand off cleanly into a secondary dialog (80ms fade exit instead of reverse morph). */
+  suppressExitMorphOnActionIds?: string[];
   testID?: string;
 }
 
 /**
- * Universal Native Action Drawer built on top of `Sheet`.
- * Retains the last non-null `config` during the closing slide transition so the drawer
+ * Universal Native Action Drawer / Container-Transform Dialog (`Sheet` or centered `Dialog`).
+ * Retains the last non-null `config` during the closing transition so the overlay
  * never flashes empty while dismissing.
  */
 export const ActionDrawer = React.memo(function ActionDrawer({
@@ -280,22 +331,85 @@ export const ActionDrawer = React.memo(function ActionDrawer({
   config,
   onClose,
   onAction,
+  variant = 'sheet',
+  triggerOrigin,
+  suppressExitMorphOnActionIds,
   testID,
 }: ActionDrawerProps) {
   const { theme, isDark } = useTheme();
   const colors = theme.colors;
+  const { width: winWidth } = useWindowDimensions();
+  const isDialogMode = variant === 'dialog';
   const lastConfigRef = useRef<ActionDrawerConfig | null>(null);
   if (config) {
     lastConfigRef.current = config;
   }
   const activeConfig = config ?? lastConfigRef.current;
+  const primaryBtnRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const tileRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
+  const handoffExitRef = useRef(false);
+  const suppressExitIdsRef = useRef(suppressExitMorphOnActionIds);
+  suppressExitIdsRef.current = suppressExitMorphOnActionIds;
+
+  useEffect(() => {
+    if (visible) {
+      handoffExitRef.current = false;
+    }
+  }, [visible]);
+
+  const handleClose = useCallback(() => {
+    handoffExitRef.current = false;
+    onClose();
+  }, [onClose]);
 
   const handleSelectAction = useCallback(
-    (actionId: string) => {
-      onClose();
-      onAction(actionId);
+    (actionId: string, label?: string) => {
+      const isHandoff = Boolean(suppressExitIdsRef.current?.includes(actionId));
+      handoffExitRef.current = isHandoff;
+      const targetNode =
+        tileRefs.current[actionId] ??
+        (actionId === activeConfig?.primaryAction?.id ? primaryBtnRef.current : null);
+      const fallbackHandle = isMorphOriginHandle(triggerOrigin) ? triggerOrigin : null;
+
+      let dispatched = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const finishDispatch = (rect: MorphOriginRect | null) => {
+        if (dispatched) return;
+        dispatched = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        onClose();
+        if (rect) {
+          const resolvedOrigin: MorphOriginHandle = {
+            rect: label ? { ...rect, ghostLabel: label } : rect,
+            x: rect.x + rect.width / 2,
+            y: rect.y + rect.height / 2,
+            fallbackAnimatedRef: fallbackHandle?.animatedRef ?? fallbackHandle?.fallbackAnimatedRef,
+            fallbackSourceOpacitySV:
+              fallbackHandle?.sourceOpacitySV ?? fallbackHandle?.fallbackSourceOpacitySV,
+          };
+          onAction(actionId, resolvedOrigin);
+          return;
+        }
+        onAction(actionId, triggerOrigin ?? null);
+      };
+
+      if (!targetNode) {
+        finishDispatch(null);
+        return;
+      }
+
+      fallbackTimer = setTimeout(() => finishDispatch(null), 16);
+      measureViewInWindow(targetNode as any, finishDispatch, radiusNumeric.md);
     },
-    [onClose, onAction]
+    [
+      activeConfig?.primaryAction?.id,
+      onAction,
+      onClose,
+      triggerOrigin,
+    ]
   );
 
   const renderSection = (section: ActionDrawerSection) => {
@@ -311,6 +425,9 @@ export const ActionDrawer = React.memo(function ActionDrawer({
             isStack
             isDark={isDark}
             onSelect={handleSelectAction}
+            tileRef={(node) => {
+              tileRefs.current[item.id] = node;
+            }}
           />
         ))}
       </View>
@@ -329,6 +446,9 @@ export const ActionDrawer = React.memo(function ActionDrawer({
                 isStack={false}
                 isDark={isDark}
                 onSelect={handleSelectAction}
+                tileRef={(node) => {
+                  tileRefs.current[item.id] = node;
+                }}
               />
             ))}
           </View>
@@ -394,14 +514,15 @@ export const ActionDrawer = React.memo(function ActionDrawer({
   const cancelBtnBorder = isDark ? 'rgba(251, 113, 133, 0.25)' : '#fecdd3';
   const cancelBtnFg = isDark ? '#fda4af' : '#be123c';
 
-  return (
-    <Sheet visible={visible} onClose={onClose} style={styles.sheetContainer} testID={testID}>
-      {activeConfig ? (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-          contentContainerStyle={styles.scrollContent}
-        >
+  const bodyContent = activeConfig ? (
+    <ScrollView
+      style={isDialogMode ? styles.dialogScroll : undefined}
+      showsVerticalScrollIndicator={false}
+      bounces={false}
+      contentContainerStyle={
+        isDialogMode ? styles.dialogScrollContent : styles.scrollContent
+      }
+    >
           <View style={styles.container}>
             {/* Header: Row 1 inline Model/Serial + Close and Row 2 ID (left) + Badges (right) (Machines),
                 or Avatar+Title/Subtitle + Badge+Close row (Operations & general pages). */}
@@ -432,7 +553,7 @@ export const ActionDrawer = React.memo(function ActionDrawer({
                     variant="iconButton"
                     haptic="tap"
                     hitSlopToMin48
-                    onPress={onClose}
+                    onPress={handleClose}
                     accessibilityRole="button"
                     accessibilityLabel="Close actions"
                     style={[
@@ -562,7 +683,7 @@ export const ActionDrawer = React.memo(function ActionDrawer({
                     variant="iconButton"
                     haptic="tap"
                     hitSlopToMin48
-                    onPress={onClose}
+                    onPress={handleClose}
                     accessibilityRole="button"
                     accessibilityLabel="Close actions"
                     style={[
@@ -719,32 +840,39 @@ export const ActionDrawer = React.memo(function ActionDrawer({
             {/* Primary CTA (Soft Blue-Shaded) + Cancel Button (Soft Red-Shaded) */}
             <View style={styles.actionsStack}>
               {activeConfig.primaryAction ? (
-                <Pressable
-                  variant="buttonSecondary"
-                  haptic={activeConfig.primaryAction.haptic ?? 'select'}
-                  disabled={activeConfig.primaryAction.disabled}
-                  onPress={() => handleSelectAction(activeConfig.primaryAction!.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={activeConfig.primaryAction.label}
-                  accessibilityHint={
-                    activeConfig.primaryAction.disabled
-                      ? activeConfig.primaryAction.disabledReason
-                      : undefined
-                  }
-                  style={[
-                    styles.primaryBtn,
-                    {
-                      backgroundColor: primaryBtnBg,
-                      borderColor: primaryBtnBorder,
-                      opacity: activeConfig.primaryAction.disabled ? 0.45 : 1,
-                    },
-                  ]}
-                >
-                  {renderDrawerIcon(activeConfig.primaryAction.icon, primaryBtnFg, 17)}
-                  <Text variant="body" weight="semibold" style={{ color: primaryBtnFg }}>
-                    {activeConfig.primaryAction.label}
-                  </Text>
-                </Pressable>
+                <View ref={primaryBtnRef} collapsable={false}>
+                  <Pressable
+                    variant="buttonSecondary"
+                    haptic={activeConfig.primaryAction.haptic ?? 'select'}
+                    disabled={activeConfig.primaryAction.disabled}
+                    onPress={() =>
+                      handleSelectAction(
+                        activeConfig.primaryAction!.id,
+                        activeConfig.primaryAction!.label
+                      )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={activeConfig.primaryAction.label}
+                    accessibilityHint={
+                      activeConfig.primaryAction.disabled
+                        ? activeConfig.primaryAction.disabledReason
+                        : undefined
+                    }
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: primaryBtnBg,
+                        borderColor: primaryBtnBorder,
+                        opacity: activeConfig.primaryAction.disabled ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    {renderDrawerIcon(activeConfig.primaryAction.icon, primaryBtnFg, 17)}
+                    <Text variant="body" weight="semibold" style={{ color: primaryBtnFg }}>
+                      {activeConfig.primaryAction.label}
+                    </Text>
+                  </Pressable>
+                </View>
               ) : null}
 
               {activeConfig.secondaryAction ? (
@@ -753,13 +881,16 @@ export const ActionDrawer = React.memo(function ActionDrawer({
                   isStack
                   isDark={isDark}
                   onSelect={handleSelectAction}
+                  tileRef={(node) => {
+                    tileRefs.current[activeConfig.secondaryAction!.id] = node;
+                  }}
                 />
               ) : null}
 
               <Pressable
                 variant="buttonSecondary"
                 haptic="tap"
-                onPress={onClose}
+                onPress={handleClose}
                 accessibilityRole="button"
                 accessibilityLabel={activeConfig.cancelLabel ?? 'Cancel'}
                 style={[
@@ -777,7 +908,30 @@ export const ActionDrawer = React.memo(function ActionDrawer({
             </View>
           </View>
         </ScrollView>
-      ) : null}
+  ) : null;
+
+  if (isDialogMode) {
+    return (
+      <Dialog
+        visible={visible}
+        onClose={handleClose}
+        origin={triggerOrigin}
+        suppressExitMorphRef={handoffExitRef}
+        ghostContent={triggerOrigin ? <MoreVertical size={16} color={colors.mute} /> : undefined}
+        contentStyle={[
+          styles.dialogCardOverride,
+          { maxWidth: winWidth >= 640 ? 440 : 400 },
+        ]}
+        testID={testID}
+      >
+        {bodyContent}
+      </Dialog>
+    );
+  }
+
+  return (
+    <Sheet visible={visible} onClose={handleClose} style={styles.sheetContainer} testID={testID}>
+      {bodyContent}
     </Sheet>
   );
 });
@@ -788,6 +942,19 @@ const styles = StyleSheet.create({
   sheetContainer: {
     paddingHorizontal: spacingNumeric.md,
     paddingTop: spacingNumeric.xs,
+  },
+  dialogCardOverride: {
+    padding: 0,
+    borderRadius: radiusNumeric.lg,
+  },
+  dialogScroll: {
+    flexShrink: 1,
+    flexGrow: 0,
+  },
+  dialogScrollContent: {
+    paddingHorizontal: spacingNumeric.md,
+    paddingTop: spacingNumeric.md,
+    paddingBottom: spacingNumeric.md,
   },
   scrollContent: {
     paddingBottom: spacingNumeric.sm,
@@ -975,6 +1142,10 @@ const styles = StyleSheet.create({
   gridRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  gridTileFlex: {
+    flex: 1,
+    minWidth: 0,
   },
   gridCard: {
     flex: 1,

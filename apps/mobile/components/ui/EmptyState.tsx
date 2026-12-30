@@ -17,6 +17,7 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { DARK_THEME, useThemeColors } from './ThemeProvider';
 import { Text } from './Text';
 import { Pressable } from './touch/Pressable';
@@ -42,6 +43,12 @@ export interface EmptyStateProps {
   actionLabel?: string;
   onAction?: () => void;
   action?: { label: string; onPress: () => void };
+  /** Optional Reanimated morph handle attaching an animatedRef/sourceAnimatedStyle directly to the primary CTA wrapper. */
+  actionMorph?: {
+    animatedRef: any;
+    sourceAnimatedStyle: React.ComponentProps<typeof Animated.View>['style'];
+    onPressIn?: () => void;
+  };
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
   compact?: boolean;
@@ -57,6 +64,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   actionLabel,
   onAction,
   action,
+  actionMorph,
   secondaryActionLabel,
   onSecondaryAction,
   compact = false,
@@ -168,23 +176,47 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       {/* Action Buttons */}
       {Boolean(resolvedActionLabel || secondaryActionLabel) && (
         <View style={styles.actionRow}>
-          {Boolean(resolvedActionLabel && resolvedOnAction) && (
-            <Pressable
-              variant="buttonPrimary"
-              hitSlopToMin48
-              onPress={handleAction}
-              style={[
-                styles.primaryBtn,
-                { backgroundColor: colors.ink },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={resolvedActionLabel}
-            >
-              <Text variant="label" style={{ color: colors.canvas }}>
-                {resolvedActionLabel}
-              </Text>
-            </Pressable>
-          )}
+          {Boolean(resolvedActionLabel && resolvedOnAction) &&
+            (actionMorph ? (
+              <Animated.View
+                ref={actionMorph.animatedRef}
+                collapsable={false}
+                style={actionMorph.sourceAnimatedStyle}
+              >
+                <Pressable
+                  variant="buttonPrimary"
+                  hitSlopToMin48
+                  onPressIn={actionMorph.onPressIn}
+                  onPress={handleAction}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: colors.ink },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={resolvedActionLabel}
+                >
+                  <Text variant="label" style={{ color: colors.canvas }}>
+                    {resolvedActionLabel}
+                  </Text>
+                </Pressable>
+              </Animated.View>
+            ) : (
+              <Pressable
+                variant="buttonPrimary"
+                hitSlopToMin48
+                onPress={handleAction}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: colors.ink },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={resolvedActionLabel}
+              >
+                <Text variant="label" style={{ color: colors.canvas }}>
+                  {resolvedActionLabel}
+                </Text>
+              </Pressable>
+            ))}
 
           {Boolean(secondaryActionLabel && onSecondaryAction) && (
             <Pressable

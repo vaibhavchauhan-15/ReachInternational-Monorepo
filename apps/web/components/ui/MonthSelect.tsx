@@ -3,7 +3,7 @@
 import { haptics } from "@/lib/haptics";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   AnimatedCalendar,
   AnimatedChevronLeft,
@@ -29,6 +29,12 @@ export interface MonthSelectProps {
   className?: string;
   /** Compact styling flag */
   compact?: boolean;
+  /** Expand trigger to fill available width */
+  fullWidth?: boolean;
+  /** Extra classes for the main month dropdown trigger */
+  triggerClassName?: string;
+  /** Extra classes for the quick nav prev/next buttons */
+  navButtonClassName?: string;
 }
 
 const MONTH_NAMES = [
@@ -70,8 +76,13 @@ export function MonthSelect({
   maxYear = 2030,
   className = "",
   compact = false,
+  fullWidth = false,
+  triggerClassName = "",
+  navButtonClassName = "",
 }: MonthSelectProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [isOpen, setIsOpen] = useState(false);
+  const [monthNavDir, setMonthNavDir] = useState<1 | -1>(1);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Parse YYYY-MM
@@ -141,6 +152,7 @@ export function MonthSelect({
     }
     if (nextY >= minYear) {
       haptics.select();
+      setMonthNavDir(-1);
       const formatted = `${nextY}-${String(nextM + 1).padStart(2, "0")}`;
       onChange(formatted);
     }
@@ -157,6 +169,7 @@ export function MonthSelect({
     }
     if (nextY <= maxYear) {
       haptics.select();
+      setMonthNavDir(1);
       const formatted = `${nextY}-${String(nextM + 1).padStart(2, "0")}`;
       onChange(formatted);
     }
@@ -167,10 +180,11 @@ export function MonthSelect({
     (monthIdx: number) => {
       haptics.select();
       const formatted = `${browseYear}-${String(monthIdx + 1).padStart(2, "0")}`;
+      setMonthNavDir(formatted < value ? -1 : 1);
       onChange(formatted);
       setIsOpen(false);
     },
-    [browseYear, onChange]
+    [browseYear, onChange, value]
   );
 
   // Jump to current real-world month
@@ -178,15 +192,16 @@ export function MonthSelect({
     haptics.select();
     const now = new Date();
     const formatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    setMonthNavDir(formatted < value ? -1 : 1);
     onChange(formatted);
     setBrowseYear(now.getFullYear());
     setIsOpen(false);
-  }, [onChange]);
+  }, [onChange, value]);
 
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center gap-1 ${isOpen ? "z-40" : "z-10"} ${className}`}
+      className={`relative ${fullWidth ? "flex w-full" : "inline-flex"} items-center gap-1 ${isOpen ? "z-40" : "z-10"} ${className}`}
     >
       {/* Optional Quick Step: Previous Month Button */}
       {showQuickNav && (
@@ -194,7 +209,7 @@ export function MonthSelect({
           type="button"
           onClick={handlePrevMonth}
           disabled={disabled || (currentYear <= minYear && currentMonthIndex === 0)}
-          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer"
+          className={`h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer ${navButtonClassName}`}
           title="Previous Month"
           aria-label="Previous Month"
         >
@@ -215,16 +230,40 @@ export function MonthSelect({
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         className={`inline-flex items-center justify-between gap-1.5 sm:gap-2 rounded-lg border text-xs font-semibold select-none shadow-xs motion-press cursor-pointer min-w-0 ${
+          fullWidth ? "flex-1" : ""
+        } ${
           compact ? "h-9 sm:h-8 px-2 sm:px-2.5" : "h-10 sm:h-9 px-2.5 sm:px-3"
         } ${
           isOpen
             ? "border-[var(--color-ink)] ring-1 ring-[var(--color-ink)]/10 bg-[var(--color-canvas-elevated)] text-[var(--color-ink)]"
             : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)]"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+        } ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${triggerClassName}`}
       >
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-hidden flex-1">
           <AnimatedCalendar size={14} className="text-[var(--color-mute)] shrink-0" />
-          <span className="font-semibold tracking-tight whitespace-nowrap truncate">{displayLabel}</span>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={value || displayLabel}
+              initial={
+                shouldReduceMotion
+                  ? false
+                  : { opacity: 0, x: monthNavDir * 10 }
+              }
+              animate={{ opacity: 1, x: 0 }}
+              exit={
+                shouldReduceMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, x: -monthNavDir * 10 }
+              }
+              transition={{
+                duration: shouldReduceMotion ? 0.05 : 0.16,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="font-semibold tracking-tight whitespace-nowrap truncate"
+            >
+              {displayLabel}
+            </motion.span>
+          </AnimatePresence>
         </div>
         <ChevronDown
           size={13}
@@ -240,7 +279,7 @@ export function MonthSelect({
           type="button"
           onClick={handleNextMonth}
           disabled={disabled || (currentYear >= maxYear && currentMonthIndex === 11)}
-          className="h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer"
+          className={`h-10 sm:h-9 w-10 sm:w-9 shrink-0 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-hairline-soft-surface)] text-[var(--color-ink)] flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed shadow-xs motion-press-tight cursor-pointer ${navButtonClassName}`}
           title="Next Month"
           aria-label="Next Month"
         >

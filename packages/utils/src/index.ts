@@ -15,6 +15,7 @@ export * from './conflict.ts';
 export * from './operations-keys.ts';
 export * from './operations-dates.ts';
 export * from './operations-daily-logs.ts';
+export * from './logsheet-editor.ts';
 export * from './morph-origin.ts';
 export * from './action-drawer.ts';
 export * from './operations-roster.ts';
@@ -42,5 +43,6 @@ export * from './notifications.ts';
 export * from './haptics-limiter.ts';
 export * from './dashboard-timeframe.ts';
 export * from './dashboard-charts.ts';
+export * from './audit-format.ts';
 
 export const UTILS_PACKAGE = "@reachinternational/utils";

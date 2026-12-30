@@ -9,7 +9,7 @@ import React, {
   useMemo,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import {
   Calendar,
   ChevronLeft,
@@ -20,6 +20,11 @@ import {
 import { formatDate } from "@reachinternational/utils";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
 import { cn } from "@/lib/utils";
+import {
+  captureMorphOrigin,
+  MorphPopoverSurface,
+  type MorphOriginSource,
+} from "./MorphSurface";
 
 export interface CustomDatePickerProps {
   value: string; // Format: "YYYY-MM-DD"
@@ -223,7 +228,7 @@ export function CustomDatePicker({
   triggerClassName = "",
 }: CustomDatePickerProps) {
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const shouldReduceMotion = useReducedMotion();
+  const [morphOrigin, setMorphOrigin] = useState<MorphOriginSource | null>(null);
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -470,11 +475,12 @@ export function CustomDatePicker({
     setHoveredDate(null);
   };
 
-  const handleOpenToggle = () => {
+  const handleOpenToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
     haptics.tap();
     const nextState = !isCalendarOpen;
     if (nextState) {
+      setMorphOrigin(captureMorphOrigin(e, { fallbackElement: triggerRef.current }));
       updatePosition();
     } else {
       setHoveredDate(null);
@@ -621,47 +627,35 @@ export function CustomDatePicker({
       )}
 
       {/* ========================================================================= */}
-      {/* FULL MONTH CALENDAR POPOVER DIALOG (PORTALED WITH DYNAMIC VIEWPORT POS)   */}
+      {/* FULL MONTH CALENDAR POPOVER DIALOG (GPU CONTAINER TRANSFORM)              */}
       {/* ========================================================================= */}
       {mounted && portalTarget && createPortal(
-        <AnimatePresence>
-          {isCalendarOpen && isPositioned && (
-            <motion.div
+        <AnimatePresence onExitComplete={() => setMorphOrigin(null)}>
+          {isCalendarOpen && (
+            <MorphPopoverSurface
               ref={popoverRef}
               key="custom-datepicker-popover"
+              anchorRef={triggerRef}
+              origin={morphOrigin}
+              targetBorderRadius={16}
+              desiredWidth={Math.max(280, position.width || 280)}
+              maxHeight={position.maxHeight || 400}
+              preferredPlacement={
+                align === "right"
+                  ? "bottom-right"
+                  : align === "center"
+                    ? "bottom-center"
+                    : "bottom-left"
+              }
+              autoFlip
+              offsetPx={6}
               data-portal-dropdown="true"
-              initial={{
-                opacity: 0,
-                scale: shouldReduceMotion ? 1 : 0.96,
-                y: shouldReduceMotion ? 0 : position.placement === "top" ? 8 : -8,
-              }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                y: 0,
-              }}
-              exit={{
-                opacity: 0,
-                scale: shouldReduceMotion ? 1 : 0.96,
-                y: shouldReduceMotion ? 0 : position.placement === "top" ? 6 : -6,
-                transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
-              }}
-              transition={{
-                duration: 0.24,
-                ease: [0.32, 0.72, 0, 1],
-              }}
               style={{
                 position: "fixed",
-                top: position.top !== undefined ? `${position.top}px` : "auto",
-                bottom: position.bottom !== undefined ? `${position.bottom}px` : "auto",
-                left: `${position.left}px`,
-                width: `${position.width}px`,
-                maxHeight: `${position.maxHeight}px`,
                 zIndex: 99999,
                 pointerEvents: "auto",
-                transformOrigin: position.placement === "top" ? "bottom center" : "top center",
               }}
-              className="rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl overflow-hidden flex flex-col backdrop-blur-md"
+              className="rounded-2xl border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] shadow-2xl overflow-hidden flex flex-col"
               role="dialog"
               aria-label="Date Picker Calendar"
             >
@@ -806,7 +800,7 @@ export function CustomDatePicker({
                   })}
                 </div>
               </div>
-            </motion.div>
+            </MorphPopoverSurface>
           )}
         </AnimatePresence>,
         portalTarget

@@ -6,7 +6,9 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Calendar, ChevronDown, Check } from "lucide-react";
 import type { DashboardTimeframe } from "@reachinternational/types";
 import { DASHBOARD_TIMEFRAMES, DASHBOARD_TIMEFRAME_META } from "@reachinternational/utils";
+import { haptics } from "@/lib/haptics";
 import { useDynamicDropdownPosition } from "@/lib/hooks/useDynamicDropdownPosition";
+import { CHART_MULTI_LINE_ROW_BASE_CLASS } from "./ChartInteractivePrimitives";
 
 export const DASHBOARD_TIMEFRAME_OPTIONS = DASHBOARD_TIMEFRAMES.map(
   (tf) => DASHBOARD_TIMEFRAME_META[tf]
@@ -55,6 +57,7 @@ export function TimeframeDropdown({
   };
 
   const handleToggle = () => {
+    haptics.tap();
     const next = !isOpen;
     if (next) {
       syncHighlightedToValue();
@@ -64,6 +67,7 @@ export function TimeframeDropdown({
   };
 
   const handleSelect = (tf: DashboardTimeframe) => {
+    haptics.select();
     onChange(tf);
     setIsOpen(false);
     triggerRef.current?.focus();
@@ -108,10 +112,10 @@ export function TimeframeDropdown({
         aria-expanded={isOpen}
         aria-label={`${ariaLabel}: ${selected.label}`}
         data-testid="timeframe-dropdown-trigger"
-        className={`inline-flex items-center justify-between gap-1.5 min-h-[44px] sm:min-h-[32px] h-11 sm:h-8 px-2.5 rounded-[var(--radius-sm)] border text-xs sm:text-[11px] font-mono font-semibold select-none touch-manipulation transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-link)] ${
+        className={`surface-interactive-pill inline-flex items-center justify-between gap-1.5 min-h-[44px] sm:min-h-[32px] h-11 sm:h-8 px-3 rounded-full border text-xs sm:text-[11px] font-mono font-semibold select-none cursor-pointer ${
           isOpen
             ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)] ring-2 ring-[var(--color-primary)]/15"
-            : "border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:border-[var(--color-ink)]/30 hover:bg-[var(--color-hairline-soft)]"
+            : "border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)]"
         }`}
       >
         <span className="inline-flex items-center gap-1.5">
@@ -164,7 +168,7 @@ export function TimeframeDropdown({
                 }}
                 role="listbox"
                 aria-label={ariaLabel}
-                className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-[var(--shadow-floating)] p-1 overflow-hidden"
+                className="rounded-[var(--radius-lg)] border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-[var(--color-ink)] shadow-[var(--shadow-floating)] p-1 overflow-hidden"
               >
                 <div className="px-2 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--color-mute)] border-b border-[var(--color-hairline)] mb-1">
                   Timeframe
@@ -182,12 +186,12 @@ export function TimeframeDropdown({
                         data-testid={`timeframe-option-${opt.value}`}
                         onClick={() => handleSelect(opt.value)}
                         onMouseEnter={() => setHighlightedIndex(idx)}
-                        className={`w-full min-h-[38px] sm:min-h-[32px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-sm)] text-xs text-left transition-colors cursor-pointer touch-manipulation ${
+                        className={`${CHART_MULTI_LINE_ROW_BASE_CLASS} !flex-row items-center justify-between min-h-[38px] sm:min-h-[32px] gap-2 px-2.5 py-1.5 text-xs border-transparent ${
                           isSelected
                             ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-semibold"
                             : isHighlighted
                             ? "bg-[var(--color-hairline-soft)] text-[var(--color-ink)]"
-                            : "text-[var(--color-ink)] hover:bg-[var(--color-hairline-soft)]"
+                            : "text-[var(--color-ink)]"
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">

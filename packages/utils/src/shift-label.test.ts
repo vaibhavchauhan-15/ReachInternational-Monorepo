@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getShiftDisplayTitle } from './shift.ts';
+import {
+  formatShiftOverrideWarning,
+  formatShiftSlotName,
+  getShiftDisplayTitle,
+} from './shift.ts';
 
 test('getShiftDisplayTitle prefixes bare shift codes', () => {
   assert.equal(getShiftDisplayTitle({ code: 'A' }), 'Shift A');
@@ -23,4 +27,27 @@ test('getShiftDisplayTitle never returns a bare prefix for variable-shift client
   assert.equal(getShiftDisplayTitle({ code: null, name: null }), 'Variable Shift');
   assert.equal(getShiftDisplayTitle({ code: '', name: '' }), 'Variable Shift');
   assert.equal(getShiftDisplayTitle({ code: '   ' }), 'Variable Shift');
+});
+
+test('formatShiftSlotName strips parenthesized descriptors cleanly', () => {
+  assert.equal(formatShiftSlotName({ code: 'A', name: 'Shift A (Morning)' }), 'Shift A');
+  assert.equal(formatShiftSlotName({ code: 'B', name: 'Shift B (Evening)' }), 'Shift B');
+  assert.equal(formatShiftSlotName({ code: 'C', name: 'Shift C (Night)' }), 'Shift C');
+  assert.equal(formatShiftSlotName({ code: 'D', name: 'Day Shift' }), 'Day Shift');
+  assert.equal(formatShiftSlotName({ code: 'S1', name: '' }), 'Shift S1');
+});
+
+test('formatShiftOverrideWarning formats concise unassigned notices', () => {
+  assert.equal(
+    formatShiftOverrideWarning({ selectedShiftCode: 'C', assignedShiftCodes: ['A'] }),
+    'Shift C not assigned (assigned: A).'
+  );
+  assert.equal(
+    formatShiftOverrideWarning({ selectedShiftCode: 'B', assignedShiftCodes: ['A', 'C'] }),
+    'Shift B not assigned (assigned: A, C).'
+  );
+  assert.equal(
+    formatShiftOverrideWarning({ selectedShiftCode: 'C', assignedShiftCodes: [], logDate: '2026-11-30' }),
+    'Unassigned slot (2026-11-30) · logging Shift C.'
+  );
 });

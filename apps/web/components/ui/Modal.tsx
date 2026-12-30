@@ -24,6 +24,7 @@ export interface ModalProps {
   size?: "sm" | "md" | "lg" | "xl";
   from?: DialogFrom;
   origin?: MorphOriginSource | null;
+  suppressExitMorph?: boolean;
   className?: string;
   headerClassName?: string;
   bodyClassName?: string;
@@ -54,6 +55,7 @@ export function Modal({
   size = "md",
   from = "center",
   origin,
+  suppressExitMorph = false,
   className,
   headerClassName,
   bodyClassName,
@@ -76,10 +78,12 @@ export function Modal({
       <DialogContent
         from={from}
         origin={origin}
+        suppressExitMorph={suppressExitMorph}
         zClassName={zClassName}
         scrimClassName={scrimClassName}
         showCloseButton={showCloseButton && !preventClose}
         className={cn(sizeClasses[size], className)}
+        {...(description ? {} : { "aria-describedby": undefined })}
         onPointerDownOutside={(e) => {
           if (preventClose) {
             e.preventDefault();

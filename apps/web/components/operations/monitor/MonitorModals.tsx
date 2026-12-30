@@ -49,16 +49,20 @@ export interface MonitorModalsProps {
   operators: User[];
   rows: TodayShiftMonitorRow[];
   entryRow: TodayShiftMonitorRow | null;
+  entryOpen: boolean;
+  entryOrigin?: MorphOriginSource | null;
   entryModalMounted: boolean;
   onCloseEntry: () => void;
   onEntrySuccess: (data?: MonitorEntryPatch) => void;
   assignModalMounted: boolean;
   isAssignOpen: boolean;
   assignMachineId?: string;
+  assignOrigin?: MorphOriginSource | null;
   onCloseAssign: () => void;
   onAssignSuccess: (result?: AssignPersonnelSuccessResult) => void;
   warningMachine: MonitorWarningMachine | null;
   isWarningOpen: boolean;
+  warningOrigin?: MorphOriginSource | null;
   onCloseWarning: () => void;
   onConfirmActiveAndAssign: (machineId: string) => void;
   exportModalMounted: boolean;
@@ -80,16 +84,20 @@ export const MonitorModals = React.memo(function MonitorModals({
   operators,
   rows,
   entryRow,
+  entryOpen,
+  entryOrigin,
   entryModalMounted,
   onCloseEntry,
   onEntrySuccess,
   assignModalMounted,
   isAssignOpen,
   assignMachineId,
+  assignOrigin,
   onCloseAssign,
   onAssignSuccess,
   warningMachine,
   isWarningOpen,
+  warningOrigin,
   onCloseWarning,
   onConfirmActiveAndAssign,
   exportModalMounted,
@@ -109,8 +117,9 @@ export const MonitorModals = React.memo(function MonitorModals({
     <>
       {entryModalMounted && (
         <AssistedShiftEntryModal
-          open={Boolean(entryRow && canEnterLog)}
+          open={entryOpen && Boolean(entryRow && canEnterLog)}
           onClose={onCloseEntry}
+          origin={entryOrigin}
           row={entryRow}
           userRole={userRole}
           selectedDate={selectedDate}
@@ -122,6 +131,7 @@ export const MonitorModals = React.memo(function MonitorModals({
         <AssignOperatorDrawer
           isOpen={isAssignOpen}
           onClose={onCloseAssign}
+          origin={assignOrigin}
           machines={seedMachines}
           initialMachineId={assignMachineId}
           userRole={userRole}
@@ -131,10 +141,11 @@ export const MonitorModals = React.memo(function MonitorModals({
         />
       )}
 
-      {isWarningOpen && (
+      {(isWarningOpen || Boolean(warningMachine)) && (
         <MachineStatusWarningDialog
           isOpen={isWarningOpen}
           onClose={onCloseWarning}
+          origin={warningOrigin}
           machine={warningMachine}
           onConfirmActiveAndAssign={onConfirmActiveAndAssign}
         />

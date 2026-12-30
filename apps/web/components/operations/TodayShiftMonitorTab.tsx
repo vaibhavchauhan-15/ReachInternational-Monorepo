@@ -11,7 +11,7 @@ import {
   getISTDateString,
   getMonitorRowIdentityKey,
 } from "@reachinternational/utils";
-import { isAdminRole } from "@reachinternational/permissions";
+import { isAdminRole, isManagerOrAbove } from "@reachinternational/permissions";
 import { activateMachineAction } from "@/app/actions/operators";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import { useMonitorRevalidation } from "@/lib/operations/use-monitor-revalidation";
@@ -102,6 +102,7 @@ export function TodayShiftMonitorTab({
   const effectiveRole = userRole || user?.role || "";
   const canEnterLog = ["super_admin", "admin", "manager", "supervisor"].includes(effectiveRole);
   const isAdmin = isAdminRole(effectiveRole);
+  const canEditEntry = isManagerOrAbove(effectiveRole);
   const isDateFiltered = Boolean(state.date);
   const selectedDate = state.date || getISTDateString();
   const [rows, setRows] = useState<TodayShiftMonitorRow[]>(() =>
@@ -136,15 +137,19 @@ export function TodayShiftMonitorTab({
   } | null>(null);
   const restoreAbortRef = useRef<AbortController | null>(null);
   const [entryRow, setEntryRow] = useState<TodayShiftMonitorRow | null>(null);
+  const [isEntryOpen, setIsEntryOpen] = useState(false);
+  const [entryOrigin, setEntryOrigin] = useState<MorphOriginSource | null>(null);
   const [entryModalMounted, setEntryModalMounted] = useState(false);
   const [assignModalMounted, setAssignModalMounted] = useState(false);
   const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [assignMachineId, setAssignMachineId] = useState<string | undefined>();
+  const [assignOrigin, setAssignOrigin] = useState<MorphOriginSource | null>(null);
   const [exportModalMounted, setExportModalMounted] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportOrigin, setExportOrigin] = useState<MorphOriginSource | null>(null);
   const [warningMachine, setWarningMachine] = useState<MonitorWarningMachine | null>(null);
   const [isWarningOpen, setIsWarningOpen] = useState(false);
+  const [warningOrigin, setWarningOrigin] = useState<MorphOriginSource | null>(null);
 
   // Adopt the RSC payload: same page replaces, the next page appends (Load more), any
   // other jump (deep link / Back) resets to that server window.
@@ -436,14 +441,18 @@ export function TodayShiftMonitorTab({
     (state.client ? 1 : 0) +
     (state.shift ? 1 : 0);
 
-  const handleAssignOperator = useCallback((machineId?: string) => {
-    setAssignMachineId(machineId);
-    setAssignModalMounted(true);
-    setIsAssignOpen(true);
-  }, []);
+  const handleAssignOperator = useCallback(
+    (machineId?: string, origin?: MorphOriginSource | null) => {
+      setAssignOrigin(origin ?? null);
+      setAssignMachineId(machineId);
+      setAssignModalMounted(true);
+      setIsAssignOpen(true);
+    },
+    []
+  );
 
   const handleInitiateAssign = useCallback(
-    (rowOrMachineId: TodayShiftMonitorRow | string) => {
+    (rowOrMachineId: TodayShiftMonitorRow | string, origin?: MorphOriginSource | null) => {
       const targetRow =
         typeof rowOrMachineId === "string"
           ? rows.find((row) => row.machine_id === rowOrMachineId)
@@ -451,6 +460,7 @@ export function TodayShiftMonitorTab({
       if (targetRow) {
         const flags = getMonitorRowFlags(targetRow);
         if (flags.isBreakdown || flags.isMaintenance) {
+          setWarningOrigin(origin ?? null);
           setWarningMachine({
             id: targetRow.machine_id,
             code: targetRow.machine_code,
@@ -465,16 +475,22 @@ export function TodayShiftMonitorTab({
         }
       }
       handleAssignOperator(
-        typeof rowOrMachineId === "string" ? rowOrMachineId : rowOrMachineId.machine_id
+        typeof rowOrMachineId === "string" ? rowOrMachineId : rowOrMachineId.machine_id,
+        origin
       );
     },
     [rows, handleAssignOperator]
   );
 
-  const handleEnterLog = useCallback((row: TodayShiftMonitorRow) => {
-    setEntryModalMounted(true);
-    setEntryRow(row);
-  }, []);
+  const handleEnterLog = useCallback(
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
+      setEntryOrigin(origin ?? null);
+      setEntryModalMounted(true);
+      setEntryRow(row);
+      setIsEntryOpen(true);
+    },
+    []
+  );
 
   const handleEntrySuccess = useCallback(
     (entryData?: MonitorEntryPatch) => {
@@ -518,8 +534,7 @@ export function TodayShiftMonitorTab({
         lastOptimisticEditRef.current = Date.now();
         setRows((prev) => applyMonitorActivationPatch(prev, machineId));
         setIsWarningOpen(false);
-        setWarningMachine(null);
-        handleAssignOperator(machineId);
+        handleAssignOperator(machineId, warningOrigin);
         router.refresh();
       } catch (error) {
         const info = classifyError(error);
@@ -552,22 +567,60 @@ export function TodayShiftMonitorTab({
     };
     const events = ["reach:export-print", "reach:quick-print", "reach:quick-export-excel", "reach:quick-export"];
     events.forEach((name) => window.addEventListener(name, openExport));
+
+    const pendingIntent = (
+      window as Window & {
+        __reachPendingExportIntent?: {
+          origin: MorphOriginSource | null;
+          ts: number;
+        } | null;
+      }
+    ).__reachPendingExportIntent;
+    if (pendingIntent && Date.now() - pendingIntent.ts < 2500) {
+      (
+        window as Window & {
+          __reachPendingExportIntent?: {
+            origin: MorphOriginSource | null;
+            ts: number;
+          } | null;
+        }
+      ).__reachPendingExportIntent = null;
+      openExportModal(pendingIntent.origin ?? null);
+    }
+
     return () => events.forEach((name) => window.removeEventListener(name, openExport));
   }, [openExportModal]);
 
   useEffect(() => {
+    const consumePending = (detail?: { machineId?: string; origin?: MorphOriginSource | null }) => {
+      if (typeof window !== "undefined") {
+        delete (window as unknown as { __reachPendingQuickAssign?: unknown })
+          .__reachPendingQuickAssign;
+      }
+      handleInitiateAssign(detail?.machineId || "", detail?.origin);
+    };
     const handleQuickAssign = (event: Event) => {
-      const machineId = (event as CustomEvent<{ machineId?: string }>).detail?.machineId;
-      handleInitiateAssign(machineId || "");
+      const detail = (
+        event as CustomEvent<{ machineId?: string; origin?: MorphOriginSource | null }>
+      ).detail;
+      consumePending(detail);
     };
     window.addEventListener("reach:quick-assign", handleQuickAssign);
+    const pending = (
+      window as unknown as {
+        __reachPendingQuickAssign?: { machineId?: string; origin?: MorphOriginSource | null };
+      }
+    ).__reachPendingQuickAssign;
+    if (pending) {
+      consumePending(pending);
+    }
     return () => window.removeEventListener("reach:quick-assign", handleQuickAssign);
   }, [handleInitiateAssign]);
 
   useRegisterPageActions(
     useMemo(
       () => ({
-        onQuickAssign: () => handleAssignOperator(undefined),
+        onQuickAssign: (origin) => handleAssignOperator(undefined, origin),
         onPrint: (origin) => openExportModal(origin),
         onExportExcel: (origin) => openExportModal(origin),
         onExportCSV: (origin) => openExportModal(origin),
@@ -671,7 +724,7 @@ export function TodayShiftMonitorTab({
           onClearSearch={hybrid.resetSearch}
           onResetFilters={handleResetFilters}
           onReturnToToday={() => write({ date: undefined, page: 1 })}
-          onAssign={() => handleAssignOperator(undefined)}
+          onAssign={(origin) => handleAssignOperator(undefined, origin)}
         />
       ) : (
         <>
@@ -681,6 +734,7 @@ export function TodayShiftMonitorTab({
               searchQuery={hybrid.searchQuery}
               canEnterLog={canEnterLog}
               isAdmin={isAdmin}
+              canEditEntry={canEditEntry}
               operators={operators}
               selectedDate={state.date}
               sort={state.sort}
@@ -696,6 +750,7 @@ export function TodayShiftMonitorTab({
               searchQuery={hybrid.searchQuery}
               canEnterLog={canEnterLog}
               isAdmin={isAdmin}
+              canEditEntry={canEditEntry}
               operators={operators}
               selectedDate={state.date}
               isPending={isPending}
@@ -722,12 +777,15 @@ export function TodayShiftMonitorTab({
         operators={operators}
         rows={rows}
         entryRow={entryRow}
+        entryOpen={isEntryOpen}
+        entryOrigin={entryOrigin}
         entryModalMounted={entryModalMounted}
-        onCloseEntry={() => setEntryRow(null)}
+        onCloseEntry={() => setIsEntryOpen(false)}
         onEntrySuccess={handleEntrySuccess}
         assignModalMounted={assignModalMounted}
         isAssignOpen={isAssignOpen}
         assignMachineId={assignMachineId}
+        assignOrigin={assignOrigin}
         onCloseAssign={() => {
           setIsAssignOpen(false);
           setAssignMachineId(undefined);
@@ -735,9 +793,9 @@ export function TodayShiftMonitorTab({
         onAssignSuccess={handleAssignSuccess}
         warningMachine={warningMachine}
         isWarningOpen={isWarningOpen}
+        warningOrigin={warningOrigin}
         onCloseWarning={() => {
           setIsWarningOpen(false);
-          setWarningMachine(null);
         }}
         onConfirmActiveAndAssign={handleConfirmActiveAndAssign}
         exportModalMounted={exportModalMounted}

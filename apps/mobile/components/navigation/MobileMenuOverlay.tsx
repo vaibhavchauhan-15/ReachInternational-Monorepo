@@ -514,6 +514,9 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
           <Pressable
             variant="listRow"
             haptic="tap"
+            pressScale={0.98}
+            pressInMs={85}
+            pressOutMs={130}
             onPress={handleOpenProfile}
             accessibilityRole="button"
             accessibilityLabel={`Open profile for ${userName}`}
@@ -560,6 +563,9 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
             <Pressable
               variant="iconButton"
               haptic={false}
+              pressScale={0.96}
+              pressInMs={85}
+              pressOutMs={130}
               hitSlopToMin48
               onPress={handleToggleTheme}
               accessibilityRole="button"
@@ -582,6 +588,9 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
             <Pressable
               variant="iconButton"
               haptic="tap"
+              pressScale={0.96}
+              pressInMs={85}
+              pressOutMs={130}
               hitSlopToMin48
               onPress={closeMenu}
               accessibilityRole="button"
@@ -710,6 +719,9 @@ const MobileMenuOverlaySurface: React.FC<{ isOpen: boolean }> = memo(
                 <Pressable
                   variant="listRow"
                   haptic="warning"
+                  pressScale={0.98}
+                  pressInMs={85}
+                  pressOutMs={130}
                   onPress={handleOpenLogoutConfirm}
                   accessibilityRole="button"
                   accessibilityLabel="Sign out of account"
@@ -837,6 +849,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacingNumeric.xxs,
     paddingVertical: spacingNumeric.xxs,
     borderRadius: radiusNumeric.md,
+    overflow: 'hidden',
     gap: spacingNumeric.sm,
   },
   avatarCircle: {
@@ -875,6 +888,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: radiusNumeric.full,
     borderWidth: 1,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -925,6 +939,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: radiusNumeric.md,
     borderWidth: 1,
+    overflow: 'hidden',
     gap: spacingNumeric.xs,
   },
 });

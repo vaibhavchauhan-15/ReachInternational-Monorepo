@@ -4,6 +4,13 @@ import React from "react";
 import { Lock, Moon } from "lucide-react";
 import type { ClientShiftCode } from "@reachinternational/types";
 import { cn } from "@/lib/utils";
+import {
+  formatShiftSlotName,
+  formatTo12Hour,
+  getShiftDisplayTitle,
+  getShiftSubtitle,
+  isShiftCodeEqual,
+} from "@reachinternational/utils";
 
 export interface ShiftCardSelectorProps {
   shiftCodes: ClientShiftCode[];
@@ -18,6 +25,7 @@ export interface ShiftCardSelectorProps {
     end_meter: number;
     running_hours: number;
   }>;
+  isConflicting?: (code: string) => boolean;
   allowedCodes?: string[];
   isLocked?: boolean;
 }
@@ -28,8 +36,9 @@ export interface ShiftCardSelectorProps {
  */
 export function formatCompactTime(timeStr?: string | null): string {
   if (!timeStr) return "";
+  const formatted = formatTo12Hour(timeStr) || timeStr;
   // Remove leading zero on hour, then remove space before AM/PM
-  return timeStr.trim().replace(/^0(\d:)/, "$1").replace(/\s+(AM|PM)$/i, "$1");
+  return formatted.trim().replace(/^0(\d:)/, "$1").replace(/\s+(AM|PM)$/i, "$1");
 }
 
 /**
@@ -44,9 +53,7 @@ export function formatCompactShiftRange(start?: string | null, end?: string | nu
   return s || e || "";
 }
 
-import { getShiftDisplayTitle, getShiftSubtitle, isShiftCodeEqual } from "@reachinternational/utils";
-export { getShiftDisplayTitle, getShiftSubtitle, isShiftCodeEqual };
-
+export { formatShiftSlotName, getShiftDisplayTitle, getShiftSubtitle, isShiftCodeEqual };
 
 export function ShiftCardSelector({
   shiftCodes,
@@ -55,6 +62,7 @@ export function ShiftCardSelector({
   className,
   todayLoggedShiftCodes = [],
   todayLogs = [],
+  isConflicting,
   allowedCodes,
   isLocked = false,
 }: ShiftCardSelectorProps) {
@@ -62,17 +70,21 @@ export function ShiftCardSelector({
     return null;
   }
 
+  const singleRowFlex = shiftCodes.length <= 3;
+
   return (
     <div
       role="radiogroup"
       aria-label="Select Shift Schedule"
       className={cn(
-        "flex items-stretch gap-1.5 sm:gap-2 w-full",
+        "flex w-full gap-1.5 sm:gap-2 items-stretch",
+        singleRowFlex ? "flex-row flex-nowrap" : "flex-row flex-wrap",
         className
       )}
     >
       {shiftCodes.map((sc) => {
         const isSelected = isShiftCodeEqual(selectedCode, sc.code);
+        const shiftDisplayName = formatShiftSlotName(sc);
         const compactRange = formatCompactShiftRange(
           sc.start_time || sc.raw_start_time,
           sc.end_time || sc.raw_end_time
@@ -80,12 +92,25 @@ export function ShiftCardSelector({
         const hasLogData = todayLogs.some((l) => isShiftCodeEqual(l.shift_code, sc.code));
         const isLoggedToday =
           hasLogData || todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, sc.code));
+        const hasConflict = Boolean(isConflicting?.(sc.code));
         const isDisallowed = Boolean(
           isLocked &&
             allowedCodes &&
             allowedCodes.length > 0 &&
             !allowedCodes.some((c) => isShiftCodeEqual(c, sc.code))
         );
+
+        const flexStyle: React.CSSProperties = singleRowFlex
+          ? {
+              flexGrow: isSelected ? 1.55 : 0.72,
+              flexShrink: 1,
+              flexBasis: 0,
+            }
+          : {
+              flexGrow: isSelected ? 1.35 : 0.9,
+              flexShrink: 1,
+              flexBasis: "calc(50% - 4px)",
+            };
 
         return (
           <button
@@ -97,21 +122,21 @@ export function ShiftCardSelector({
             onClick={() => {
               if (!isDisallowed) onSelect(sc);
             }}
+            style={flexStyle}
+            data-shift-selected={isSelected ? "true" : "false"}
             className={cn(
-              "relative flex flex-col justify-center rounded-xl border text-left select-none",
-              "transition-all duration-200 ease-out outline-none min-h-[44px] h-[44px] px-2 sm:px-3 py-1.5 min-w-0",
+              "relative flex flex-col justify-center rounded-xl border text-left select-none overflow-hidden",
+              "transition-[flex-grow,flex-basis,background-color,border-color,color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+              "outline-none min-h-[54px] px-2 sm:px-3 py-1.5 min-w-0",
               isDisallowed ? "cursor-not-allowed opacity-45" : "cursor-pointer",
-              // Grow & shrink behavior: selected card grows (flex-[1.5] on mobile, flex-[1.3] on desktop), unselected shrink (flex-1), fitting 360px seamlessly
               isSelected
-                ? "flex-[1.5] sm:flex-[1.3] shadow-xs"
+                ? "shadow-xs"
                 : isDisallowed
-                ? "flex-1 bg-[var(--color-canvas)]"
-                : "flex-1 hover:bg-[var(--color-hairline-soft-surface)]",
-              // Color styling:
-              // - Submitted shift -> Green (emerald)
-              // - Other selected shift -> Blue (sky)
-              // - Other unselected shift -> Canvas elevated
-              isLoggedToday
+                ? "bg-[var(--color-canvas)]"
+                : "hover:bg-[var(--color-hairline-soft-surface)]",
+              hasConflict && isSelected
+                ? "bg-rose-600 dark:bg-rose-600 text-white border-rose-600 dark:border-rose-500 ring-1 ring-rose-500/35"
+                : isLoggedToday
                 ? isSelected
                   ? "bg-emerald-600 dark:bg-emerald-600 text-white border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-500/40"
                   : "bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40 dark:border-emerald-500/50 hover:bg-emerald-500/20"
@@ -122,51 +147,66 @@ export function ShiftCardSelector({
             title={
               isDisallowed
                 ? `Locked: assigned to Shift ${allowedCodes?.join(", ")}`
-                : `${getShiftDisplayTitle(sc)}${compactRange ? `: ${compactRange}` : ""}${isLoggedToday ? " (Logged Today)" : ""}`
+                : `${shiftDisplayName}${compactRange ? `: ${compactRange}` : ""}${isLoggedToday ? " (Logged Today)" : ""}`
             }
           >
-            {isSelected ? (
-              /* EXPANDED (SELECTED) STATE: Exactly TWO lines (Name and Shift Time) */
-              <div className="flex flex-col justify-center items-start leading-tight min-w-0 w-full select-none">
-                <div className="flex items-center gap-1 min-w-0 w-full">
-                  <span className="font-extrabold text-[11px] sm:text-xs text-white leading-tight truncate">
-                    {isLoggedToday ? `✓ ${getShiftDisplayTitle(sc)}` : getShiftDisplayTitle(sc)}
-                  </span>
+            <div className="flex flex-col justify-center items-start leading-tight min-w-0 w-full select-none">
+              <div className="flex items-center justify-between gap-1 min-w-0 w-full">
+                <span
+                  className={cn(
+                    "text-[11px] sm:text-xs leading-snug truncate inline-flex items-center gap-1 min-w-0",
+                    isSelected
+                      ? "font-extrabold text-white"
+                      : isDisallowed
+                      ? "font-semibold text-[var(--color-mute)]"
+                      : isLoggedToday
+                      ? "font-bold text-emerald-800 dark:text-emerald-300"
+                      : "font-bold text-[var(--color-ink)]"
+                  )}
+                >
+                  {isDisallowed && !isSelected && (
+                    <Lock size={10} className="h-2.5 w-2.5 shrink-0 text-[var(--color-mute)]" />
+                  )}
+                  <span className="truncate">{isLoggedToday ? `✓ ${shiftDisplayName}` : shiftDisplayName}</span>
+                </span>
+                <span className="flex items-center gap-0.5 shrink-0" aria-hidden="true">
                   {sc.crosses_midnight && (
                     <Moon
                       size={10}
-                      className="h-2.5 w-2.5 shrink-0 text-white/80"
-                      aria-label="Night Shift"
+                      className={cn(
+                        "h-2.5 w-2.5 shrink-0",
+                        isSelected ? "text-white/85" : "text-[var(--color-mute)]"
+                      )}
                     />
                   )}
-                  {isLocked && (
+                  {isLocked && isSelected && (
                     <Lock
                       size={10}
-                      className="h-2.5 w-2.5 shrink-0 text-white/80 ml-auto"
-                      aria-label="Assigned shift locked"
+                      className="h-2.5 w-2.5 shrink-0 text-white/80"
                     />
                   )}
-                </div>
-                {compactRange ? (
-                  <span className="text-[8.5px] sm:text-[10px] font-mono font-medium text-white/70 leading-tight mt-0.5 whitespace-nowrap truncate tracking-tighter sm:tracking-tight">
-                    {compactRange}
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              /* CLOSED (UNSELECTED) STATE: One line (Name ONLY, no shift time) */
-              <div className="flex flex-col justify-center items-center sm:items-start leading-tight min-w-0 w-full select-none">
-                <span
-                  className={cn(
-                    "font-bold text-[11px] sm:text-xs leading-tight truncate inline-flex items-center gap-1",
-                    isLoggedToday ? "text-emerald-800 dark:text-emerald-300" : "text-[var(--color-ink)]"
-                  )}
-                >
-                  {isDisallowed && <Lock size={10} className="h-2.5 w-2.5 shrink-0 text-[var(--color-mute)]" />}
-                  {isLoggedToday ? `✓ ${getShiftDisplayTitle(sc)}` : getShiftDisplayTitle(sc)}
                 </span>
               </div>
-            )}
+              {compactRange ? (
+                <div
+                  className={cn(
+                    "grid w-full transition-[grid-template-rows,opacity,margin-top] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+                    isSelected ? "grid-rows-[1fr] opacity-100 mt-0.5" : "grid-rows-[0fr] opacity-0 mt-0"
+                  )}
+                >
+                  <div className="overflow-hidden min-w-0">
+                    {isSelected && (
+                      <span
+                        data-testid="selected-shift-time"
+                        className="block text-[9px] sm:text-[10px] font-mono tabular-nums tracking-tighter sm:tracking-tight whitespace-nowrap truncate max-w-full font-semibold text-white/90"
+                      >
+                        {compactRange}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </button>
         );
       })}
