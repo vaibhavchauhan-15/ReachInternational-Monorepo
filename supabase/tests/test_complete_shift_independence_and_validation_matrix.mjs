@@ -12,45 +12,11 @@
  * 6. Web & Mobile Integration Contracts.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
 import assert from 'node:assert';
-import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function loadEnv(envPath) {
-  if (fs.existsSync(envPath)) {
-    const content = fs.readFileSync(envPath, 'utf8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) {
-          process.env[key] = val;
-        }
-      }
-    }
-  }
-}
-
-loadEnv(path.resolve(__dirname, '../../apps/web/.env.local'));
-loadEnv(path.resolve(__dirname, '../../apps/web/.env'));
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://vlmxciuogczumumrwyot.supabase.co';
-const supabaseKey = process.env.SUPABASE_SECRET_KEY;
-if (!supabaseKey) {
-  console.error('ERROR: SUPABASE_SECRET_KEY is not defined in apps/web/.env[.local]');
-  process.exit(1);
-}
+const { supabaseUrl, serviceKey: supabaseKey } = loadDevSupabaseEnv();
 
 const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: false },

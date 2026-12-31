@@ -101,6 +101,29 @@ test("resolveOperationsDateRange supports relative presets identically across pl
   assert.equal(currentAlias.startDate, explicitCurrent.startDate);
   assert.equal(currentAlias.endDate, explicitCurrent.endDate);
   assert.equal(currentAlias.endOperator, explicitCurrent.endOperator);
+
+  const explicitYm = resolveOperationsDateRange({
+    month: "2025-11",
+  });
+  assert.deepEqual(explicitYm, {
+    startDate: "2025-11-01",
+    endDate: "2025-12-01",
+    endDateInclusive: "2025-11-30",
+    endOperator: "lt",
+    month: "2025-11",
+    isCustom: false,
+    isAll: false,
+  });
+
+  const parsedYm = parseOperationsExportQuery({
+    viewMode: "client",
+    month: "2025-11",
+  });
+  assert.equal(parsedYm.month, "2025-11");
+  assert.equal(
+    OperationsExportQuerySchema.safeParse({ viewMode: "client", month: "2025-11" }).success,
+    true
+  );
 });
 
 test("Web and Native query serialization emit identical parameters for identical filters", () => {

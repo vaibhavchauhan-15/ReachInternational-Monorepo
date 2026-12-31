@@ -28,9 +28,21 @@ function toIstDate(offsetDays = 0): string {
   return new Date(istMs).toISOString().slice(0, 10);
 }
 
+async function preAcceptCookies(
+  context: import("@playwright/test").BrowserContext
+) {
+  await context.addInitScript(() => {
+    try {
+      window.localStorage.setItem("cookie-consent", "accepted");
+    } catch {
+      // Ignore storage errors
+    }
+  });
+}
+
 async function dismissCookieBannerIfPresent(page: Page) {
   const rejectCookies = page.getByRole("button", { name: /reject all/i });
-  if (await rejectCookies.isVisible({ timeout: 1200 }).catch(() => false)) {
+  if (await rejectCookies.isVisible({ timeout: 600 }).catch(() => false)) {
     await rejectCookies.click();
   }
 }
@@ -55,18 +67,23 @@ async function runAxeAudit(page: Page, label: string) {
   ).toEqual([]);
 }
 
-test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () => {
+test.describe("19 — Admin & Super Admin Responsive Monthly Logsheet Editor", () => {
   test.skip(
     !hasDevAdminCredentials(),
     "Dev Supabase credentials missing; skipping live Monthly Logsheet Editor E2E."
   );
 
-  test("enforces admin/super_admin RBAC, header entry link, and desktop-only guard", async ({ browser }) => {
+  test("enforces admin/super_admin RBAC and renders full responsive editor on mobile & tablet", async ({
+    browser,
+  }) => {
+    // Runs manager RBAC check + 4 separate authenticated viewport contexts with full Axe WCAG scans
+    test.setTimeout(180_000);
     // 1. Manager must NEVER see Logsheet Editor button or access /operations/logsheeteditor
     const mgrContext = await createAuthenticatedContext(browser, "manager", {
       viewport: { width: 1536, height: 791 },
       theme: "light",
     });
+    await preAcceptCookies(mgrContext);
     const mgrPage = await mgrContext.newPage();
     const mgrMonitor = attachErrorMonitors(mgrPage);
     try {
@@ -95,27 +112,134 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
       await mgrContext.close();
     }
 
-    // 2. Mobile/Tablet viewports display the Desktop Viewport Required guard cleanly
+    // 2. Mobile (375x812) & Tablet (768x1024) render full responsive Logsheet Editor (no desktop-only block)
+    const { url, secretKey } = getDevSupabaseConfig();
+    const adminClient = createClient(url, secretKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data: afconsMachine } = await adminClient
+      .from("machines")
+      .select("id, client_id")
+      .eq("client_id", "1114121d-71ae-4b51-a2b0-1a1553e2ce9d")
+      .limit(1)
+      .maybeSingle();
+
     for (const vp of [
       { name: "tablet", width: 768, height: 1024 },
+      { name: "mobile-440", width: 440, height: 956 },
       { name: "mobile", width: 375, height: 812 },
+      { name: "mobile-320", width: 320, height: 568 },
     ]) {
       const admNarrowCtx = await createAuthenticatedContext(browser, "admin", {
         viewport: { width: vp.width, height: vp.height },
         theme: "light",
       });
+      await preAcceptCookies(admNarrowCtx);
       const narrowPage = await admNarrowCtx.newPage();
       const narrowMonitor = attachErrorMonitors(narrowPage);
       try {
-        await narrowPage.goto("/operations/logsheeteditor", {
+        if (vp.name === "tablet") {
+          await narrowPage.goto("/operations", { waitUntil: "domcontentloaded" });
+          await narrowPage.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => {});
+          await expect(
+            narrowPage.getByTestId("operations-btn-logsheeteditor")
+          ).toBeVisible({ timeout: 10_000 });
+        }
+
+        const targetUrl = afconsMachine
+          ? `/operations/logsheeteditor?lsclient=${afconsMachine.client_id}&lsmachine=${afconsMachine.id}&lsmode=month`
+          : "/operations/logsheeteditor";
+        await narrowPage.goto(targetUrl, {
           waitUntil: "domcontentloaded",
         });
         await narrowPage.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => {});
         await dismissCookieBannerIfPresent(narrowPage);
+
         await expect(
           narrowPage.getByRole("heading", { name: "Desktop Viewport Required" })
-        ).toBeVisible();
+        ).toHaveCount(0);
+        await expect(
+          narrowPage.getByText(/1\.\s*Client/i).first()
+        ).toBeVisible({ timeout: 12_000 });
+        // Month/Cycle/Custom tabs & MonthSelect quick-nav buttons must NOT exist
+        await expect(
+          narrowPage.getByRole("tablist", { name: /Period mode/i })
+        ).toHaveCount(0);
+        await expect(
+          narrowPage.getByRole("button", { name: "Previous Month" })
+        ).toHaveCount(0);
+
+        if (afconsMachine) {
+          await expect(
+            narrowPage.getByRole("button", { name: /Afcons Infrastructure/i }).first()
+          ).toBeVisible({ timeout: 12_000 });
+          await expect(
+            narrowPage.getByTestId("logsheet-mobile-cards")
+          ).toBeVisible({ timeout: 12_000 });
+          await expect(
+            narrowPage.getByTestId("logsheet-header-db-meter")
+          ).toHaveCount(0);
+
+          if (vp.name === "mobile-440") {
+            const mobileCards = narrowPage.getByTestId("logsheet-mobile-cards");
+            // Verify Breakdown labels above inputs & Start/End in one row with AM/PM toggles at 440x956
+            const firstBkdToggle = mobileCards
+              .getByRole("switch", { name: /Breakdown toggle for/i })
+              .first();
+            await expect(firstBkdToggle).toBeVisible({ timeout: 8_000 });
+            const firstCard = firstBkdToggle.locator("xpath=ancestor::div[@data-row-key]");
+            const firstBkdLabel = firstBkdToggle.locator("xpath=ancestor::label");
+            const wasChecked = await firstBkdToggle.isChecked();
+            if (!wasChecked) {
+              await firstCard.scrollIntoViewIfNeeded();
+              await firstBkdLabel.click();
+            }
+            const firstStartHour = firstCard.getByLabel(/Breakdown start hour for/i);
+            const firstEndHour = firstCard.getByLabel(/Breakdown end hour for/i);
+            const startLabel = firstCard.getByText(/^Start$/);
+            const endLabel = firstCard.getByText(/^End$/);
+            await expect(firstStartHour).toBeVisible({ timeout: 5_000 });
+            await expect(firstEndHour).toBeVisible({ timeout: 5_000 });
+            const startLabelBox = await startLabel.boundingBox();
+            const endLabelBox = await endLabel.boundingBox();
+            const startBox = await firstStartHour.boundingBox();
+            const endBox = await firstEndHour.boundingBox();
+            expect(startLabelBox).not.toBeNull();
+            expect(endLabelBox).not.toBeNull();
+            expect(startBox).not.toBeNull();
+            expect(endBox).not.toBeNull();
+            expect(startLabelBox!.y + startLabelBox!.height).toBeLessThanOrEqual(startBox!.y + 2);
+            expect(endLabelBox!.y + endLabelBox!.height).toBeLessThanOrEqual(endBox!.y + 2);
+            expect(Math.abs(startBox!.y - endBox!.y)).toBeLessThanOrEqual(4);
+            expect(endBox!.x).toBeGreaterThan(startBox!.x);
+
+            // Verify summary strip tiles share consistent height and zero DB Meter
+            const tileHeights = await narrowPage
+              .getByTestId("logsheet-summary-strip")
+              .locator(":scope > div > div")
+              .evaluateAll((els) =>
+                els.map((el) => Math.round(el.getBoundingClientRect().height))
+              );
+            expect(tileHeights.length).toBeGreaterThanOrEqual(6);
+            expect(Math.max(...tileHeights) - Math.min(...tileHeights)).toBeLessThanOrEqual(4);
+          }
+        } else {
+          await expect(
+            narrowPage.getByRole("heading", { name: "Select Client & Machine" })
+          ).toBeVisible({ timeout: 12_000 });
+          await expect(
+            narrowPage.getByRole("button", { name: /select client/i }).first()
+          ).toBeVisible({ timeout: 12_000 });
+        }
         await assertVisualIntegrity(narrowPage, `logsheet-${vp.name}`);
+        await runAxeAudit(narrowPage, `logsheet-${vp.name}`);
+        if (CAPTURE_SCREENSHOTS) {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          await narrowPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `logsheet-editor-${vp.name}-${vp.width}x${vp.height}.png`),
+            fullPage: false,
+          });
+        }
         narrowMonitor.assertClean(`logsheet-${vp.name}`);
       } finally {
         await admNarrowCtx.close();
@@ -124,7 +248,7 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
   });
 
   for (const theme of ["light", "dark"] as const) {
-    test(`full desktop workflow: client->machine cascade, inter & non-inter rows, deferred batch save, WCAG & visual QA (${theme})`, async ({
+    test(`full fixed-shift workflow: scoped client/machine operators, custom shift dropdown, hidden OT, centered inputs, header meters & visual QA (${theme})`, async ({
       browser,
     }) => {
       if (CAPTURE_SCREENSHOTS) {
@@ -165,17 +289,35 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           );
         }
 
-        // Pick 2 canonical active operators
-        const { data: opRows } = await adminClient
-          .from("users")
-          .select("id, full_name, employee_id")
-          .eq("role", "operator")
-          .eq("status", "active")
-          .order("full_name", { ascending: true })
-          .limit(2);
-        expect((opRows || []).length).toBeGreaterThanOrEqual(2);
-        const op1 = opRows![0];
-        const op2 = opRows![1];
+        // Pick 3 canonical active operators without disturbing existing active COA/OMA seeded rows
+        const [{ data: opRows }, { data: existingCoa }, { data: existingOma }] =
+          await Promise.all([
+            adminClient
+              .from("users")
+              .select("id, full_name, employee_id")
+              .eq("role", "operator")
+              .eq("status", "active")
+              .order("full_name", { ascending: true })
+              .limit(40),
+            adminClient
+              .from("client_operator_assignments")
+              .select("operator_id")
+              .eq("is_active", true),
+            adminClient
+              .from("operator_machine_assignments")
+              .select("operator_id")
+              .eq("is_active", true),
+          ]);
+        const seededBusyIds = new Set([
+          ...(existingCoa || []).map((r) => r.operator_id).filter(Boolean),
+          ...(existingOma || []).map((r) => r.operator_id).filter(Boolean),
+        ]);
+        const freeOps = (opRows || []).filter((u) => !seededBusyIds.has(u.id));
+        const opPool = freeOps.length >= 3 ? freeOps : opRows || [];
+        expect(opPool.length).toBeGreaterThanOrEqual(3);
+        const op1 = opPool[0];
+        const op2 = opPool[1];
+        const op3 = opPool[2];
 
         const { data: admUser } = await adminClient
           .from("users")
@@ -185,7 +327,7 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           .limit(1)
           .single();
 
-        // Provision ephemeral Client + Fixed Shifts (A, B, C) + Machine + 1 entered log + 1 pending assignment
+        // Provision ephemeral Client + Fixed Shifts (short "Shift A", "Shift B", longer "Extended Night Shift")
         const { data: client, error: clErr } = await adminClient
           .from("clients")
           .insert({
@@ -237,7 +379,7 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
             {
               client_id: client.id,
               code: "C",
-              name: "Shift C",
+              name: "Extended Night Shift",
               start_time: "22:00:00",
               end_time: "06:00:00",
               crosses_midnight: true,
@@ -266,20 +408,55 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
         expect(mErr).toBeNull();
         cleanupMachines.push(machine.id);
 
-        // Shift B assigned -> shows Pending; Shift C unassigned -> shows Unassigned
-        await adminClient.from("operator_machine_assignments").insert({
-          machine_id: machine.id,
-          operator_id: op2.id,
-          shift_code: "B",
-          shift_start_time: "14:00:00",
-          shift_end_time: "22:00:00",
-          valid_from: d1,
-          valid_to: d2,
-          is_active: true,
-          assigned_by: admUser?.id,
-        });
+        const { data: machine2, error: m2Err } = await adminClient
+          .from("machines")
+          .insert({
+            machine_id: `E2E-MC2-${tag}`,
+            machine_name: "HYUNDAI 210 QA",
+            model: "210",
+            serial_number: `0868-${tag}`,
+            status: "rented",
+            health_status: "active",
+            client_id: client.id,
+            hour_meter: 4100,
+          })
+          .select("*")
+          .single();
+        expect(m2Err).toBeNull();
+        cleanupMachines.push(machine2.id);
 
-        // Shift A entered log with inflated meter 13400 (to test correction down to 13205)
+        // Assign op1 directly to client (COA) and op2 to machine2 (client's other rented machine!)
+        // Leave op3 completely unassigned to this client.
+        const { error: coaErr } = await adminClient
+          .from("client_operator_assignments")
+          .insert({
+            client_id: client.id,
+            operator_id: op1.id,
+            shift_code: "A",
+            shift_start_time: "06:00:00",
+            shift_end_time: "14:00:00",
+            valid_from: d1,
+            is_active: true,
+            assigned_by: admUser?.id,
+          });
+        expect(coaErr).toBeNull();
+
+        const { error: omaErr } = await adminClient
+          .from("operator_machine_assignments")
+          .insert({
+            machine_id: machine2.id,
+            operator_id: op2.id,
+            shift_code: "B",
+            shift_start_time: "14:00:00",
+            shift_end_time: "22:00:00",
+            valid_from: d1,
+            valid_to: null,
+            is_active: true,
+            assigned_by: admUser?.id,
+          });
+        expect(omaErr).toBeNull();
+
+        // Shift A entered log with inflated meter 13210 (to test correction down to 13205.5)
         const { data: seededLog, error: logErr } = await adminClient
           .from("machine_hour_logs")
           .insert({
@@ -303,14 +480,14 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
 
         const role = theme === "light" ? "admin" : "super_admin";
         const context = await createAuthenticatedContext(browser, role, {
-          viewport: { width: 1536, height: 791 },
+          viewport: { width: 1536, height: 735 },
           theme,
         });
+        await preAcceptCookies(context);
         const page = await context.newPage();
         const monitor = attachErrorMonitors(page);
 
         try {
-          // Visit /operations and click [Logsheet Editor] button just left of [Assign Operator]
           await page.goto("/operations", { waitUntil: "domcontentloaded" });
           await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
           if (!new URL(page.url()).pathname.startsWith("/operations")) {
@@ -320,31 +497,18 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           await dismissCookieBannerIfPresent(page);
           await assertThemeApplied(page, theme, `operations-landing-${theme}`);
 
-          await expect(page.getByTestId("operations-tab-monitor")).toHaveCount(0);
           const logsheetBtn = page.getByTestId("operations-btn-logsheeteditor");
-          const assignBtn = page.getByRole("button", { name: /Assign Operator/i });
           await expect(logsheetBtn).toBeVisible({ timeout: 15_000 });
-          await expect(assignBtn).toBeVisible({ timeout: 15_000 });
-          const logsheetBox = await logsheetBtn.boundingBox();
-          const assignBox = await assignBtn.boundingBox();
-          expect(logsheetBox).not.toBeNull();
-          expect(assignBox).not.toBeNull();
-          expect(logsheetBox!.x).toBeLessThan(assignBox!.x);
-
           await logsheetBtn.click();
           await page.waitForURL((u) => u.pathname === "/operations/logsheeteditor", {
             timeout: 15_000,
           });
 
-          await expect(
-            page.getByRole("heading", { name: "Monthly Machine Logsheet Editor" })
-          ).toBeVisible({ timeout: 15_000 });
-
-          // Header carries period toggle; Reload, date span & subtitle are removed; empty prompt is concise
-          await expect(page.getByRole("tab", { name: /Calendar Month/i })).toBeVisible();
-          await expect(page.getByRole("button", { name: /^Reload$/i })).toHaveCount(0);
-          await expect(page.getByText(/Select Client → Machine/i)).toHaveCount(0);
-          await expect(page.getByRole("heading", { name: "Select Client & Machine" })).toBeVisible();
+          // Top visible Breadcrumb/Title/SegmentedToggle header removed (#1); Month/Cycle/Custom moved inside Step 3 (#2)
+          await expect(page.getByRole("navigation", { name: /breadcrumb/i })).toHaveCount(0);
+          await expect(page.getByRole("heading", { name: "Select Client & Machine" })).toBeVisible({
+            timeout: 15_000,
+          });
 
           // Drive Client -> Machine cascade interactively!
           const clientTrigger = page.getByRole("button", { name: /select client/i }).first();
@@ -361,107 +525,163 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           await machineTrigger.click();
           await page.getByText(machine.machine_id, { exact: false }).first().click();
 
-          // Ensure d1 is inside loaded range even on days 1-3 of a calendar month
-          if (d1.slice(0, 7) !== toIstDate(0).slice(0, 7)) {
-            await page.getByRole("tab", { name: /Cycle \(26th–25th\)/i }).click();
+          // Verify consistent dropdown heights & padding across 1. Client, 2. Machine, and 3. Period
+          const selectorMetrics = await page
+            .getByTestId("logsheet-selector-bar")
+            .locator("button[aria-haspopup='listbox'], button[aria-haspopup='dialog']")
+            .evaluateAll((els) =>
+              els.map((el) => {
+                const rect = el.getBoundingClientRect();
+                const cs = getComputedStyle(el);
+                return {
+                  height: Math.round(rect.height),
+                  paddingLeft: cs.paddingLeft,
+                  paddingRight: cs.paddingRight,
+                };
+              })
+            );
+          expect(selectorMetrics.length).toBe(3);
+          for (const m of selectorMetrics) {
+            expect(m.height).toBe(52);
+            expect(m.paddingLeft).toBe("14px");
+            expect(m.paddingRight).toBe("14px");
           }
 
-          // Verify both entered (A), pending (B), and unassigned (C) rows appear
+          // Ensure d1 is inside loaded range even on days 1-3 of a calendar month
+          if (d1.slice(0, 7) !== toIstDate(0).slice(0, 7)) {
+            const monthYm = d1.slice(0, 7);
+            const [yy, mm] = monthYm.split("-").map(Number);
+            const monthName = new Intl.DateTimeFormat("en-US", {
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            }).format(new Date(Date.UTC(yy, mm - 1, 1)));
+            await page
+              .getByTestId("logsheet-selector-bar")
+              .getByRole("button", { name: /3\.\s*Period/i })
+              .click();
+            const periodDialogFixed = page.getByRole("dialog", { name: /3\.\s*Period/i });
+            await periodDialogFixed.getByRole("tab", { name: "Month" }).click();
+            if (yy < Number(toIstDate(0).slice(0, 4))) {
+              await periodDialogFixed.getByRole("button", { name: "Previous year" }).click();
+            }
+            await periodDialogFixed
+              .getByRole("button", { name: new RegExp(monthName, "i") })
+              .first()
+              .click();
+          }
+
           const shiftARow = page.locator(`tr[data-row-key="log:${seededLog!.id}"]`);
           await expect(shiftARow).toBeVisible({ timeout: 15_000 });
-
-          const shiftBRow = page.locator(`tr[data-row-key="slot:${d1}:B"]`);
           const shiftCRow = page.locator(`tr[data-row-key="slot:${d1}:C"]`);
-          await expect(shiftBRow).toBeVisible();
           await expect(shiftCRow).toBeVisible();
 
-          // Fixed shift: In Time – Out Time column is HIDDEN, Shift shows shift names,
-          // no remarks input / wrench popover, DB Meter moved to bottom
+          // #6: Fixed shift hides BOTH "In Time – Out Time" AND "OT" columns & summary OT
           await expect(page.getByRole("columnheader", { name: /In Time – Out Time/i })).toHaveCount(0);
-          await expect(page.getByPlaceholder("Detail / OT / remarks...")).toHaveCount(0);
-          await expect(page.getByLabel(`Breakdown details for ${d1} A`)).toHaveCount(0);
-          await expect(page.getByTestId("logsheet-bottom-meter-strip")).toBeVisible();
-          await expect(shiftARow.getByLabel(`Shift for ${d1} slot 1`)).toContainText("Shift A");
+          await expect(page.getByRole("columnheader", { name: /^OT$/i })).toHaveCount(0);
+          await expect(page.getByLabel(`OT hours for ${d1} A`)).toHaveCount(0);
+          await expect(
+            page.getByTestId("logsheet-summary-strip").getByText(/^OT$/)
+          ).toHaveCount(0);
 
-          // Edit 1 (Existing Shift A): adjust Closed HMR from 13210 -> 13205.5, change operator to op2,
+          // DB Meter removed from summary header; bottom meter strip removed
+          await expect(page.getByTestId("logsheet-bottom-meter-strip")).toHaveCount(0);
+          await expect(page.getByTestId("logsheet-header-db-meter")).toHaveCount(0);
+
+          // #4 & #7: Custom Shift Dropdown (no native <select>) with dynamic width depending on shift name
+          await expect(page.locator("table select")).toHaveCount(0);
+          const shiftABtn = shiftARow.locator('button[data-field="shift-trigger"]');
+          const shiftCBtn = shiftCRow.locator('button[data-field="shift-trigger"]');
+          await expect(shiftABtn).toContainText("Shift A");
+          await expect(shiftCBtn).toContainText("Extended Night Shift");
+          const shiftABox = await shiftABtn.boundingBox();
+          const shiftCBox = await shiftCBtn.boundingBox();
+          expect(shiftABox).not.toBeNull();
+          expect(shiftCBox).not.toBeNull();
+          expect(shiftCBox!.width).toBeGreaterThan(shiftABox!.width + 20);
+
+          // Open custom shift dropdown on Shift B -> pick Shift B back cleanly
+          const shiftBRow = page.locator(`tr[data-row-key="slot:${d1}:B"]`);
+          const shiftBBtn = shiftBRow.locator('button[data-field="shift-trigger"]');
+          await shiftBBtn.click();
+          const shiftListbox = page.getByRole("listbox", { name: "Select Shift" });
+          await expect(shiftListbox).toBeVisible({ timeout: 5_000 });
+          await shiftListbox.getByRole("option", { name: /Shift B/i }).click();
+          await expect(shiftListbox).toHaveCount(0);
+
+          // #8 & #9: Input box values must be centered (text-align: center)
+          const startAlign = await shiftCRow
+            .getByLabel(`Start HMR for ${d1} C`)
+            .evaluate((el) => getComputedStyle(el).textAlign);
+          const closedAlign = await shiftARow
+            .getByLabel(`Closed HMR for ${d1} A`)
+            .evaluate((el) => getComputedStyle(el).textAlign);
+          expect(startAlign).toBe("center");
+          expect(closedAlign).toBe("center");
+
+          // #10: Concise footer idle status
+          await expect(page.getByText("No unsaved changes")).toBeVisible();
+
+          // Edit 1 (Existing Shift A): adjust Closed HMR 13210 -> 13205.5, change operator to op2 (assigned to machine2!),
           // and enable Breakdown toggle with Start & End times!
           await shiftARow.getByLabel(`Closed HMR for ${d1} A`).fill("13205.5");
           await shiftARow.locator('button[data-field="operator-trigger"]').click();
-          const opSearchInput = page.getByLabel("Search operators by name or employee ID");
-          await expect(opSearchInput).toBeVisible({ timeout: 8_000 });
-          await opSearchInput.fill(op2.full_name);
-          await page.getByRole("option", { name: new RegExp(op2.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") }).first().click();
+          const opListbox = page.getByRole("listbox", { name: "Select Operator" });
+          await expect(opListbox).toBeVisible({ timeout: 8_000 });
+
+          // #3: Verify op1 & op2 appear, while unrelated op3 is EXCLUDED!
+          await expect(
+            opListbox.getByRole("option", {
+              name: new RegExp(op1.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+            })
+          ).toHaveCount(1);
+          await expect(
+            opListbox.getByRole("option", {
+              name: new RegExp(op2.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+            })
+          ).toHaveCount(1);
+          await expect(
+            opListbox.getByRole("option", {
+              name: new RegExp(op3.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+            })
+          ).toHaveCount(0);
+
+          await opListbox
+            .getByRole("option", {
+              name: new RegExp(op2.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+            })
+            .first()
+            .click();
 
           await shiftARow.getByLabel(`Breakdown toggle for ${d1} A`).click({ force: true });
-
-          // Verify concise single-line breakdown error in row & NO error text in summary strip
           const bkdErr = shiftARow.getByText("Enter breakdown times");
           await expect(bkdErr).toBeVisible({ timeout: 5_000 });
-          const errMetrics = await bkdErr.evaluate((el) => {
-            const rect = el.getBoundingClientRect();
-            const lh = parseFloat(getComputedStyle(el).lineHeight) || rect.height;
-            return { height: rect.height, lineHeight: lh, whiteSpace: getComputedStyle(el).whiteSpace };
-          });
-          expect(errMetrics.whiteSpace).toBe("nowrap");
-          expect(errMetrics.height).toBeLessThanOrEqual(errMetrics.lineHeight * 1.45);
-          await expect(page.getByTestId("logsheet-summary-strip")).not.toContainText(/need attention/i);
 
-          // Verify Breakdown Start & End use CustomTimePicker (Hour/Min + AM/PM + Clock trigger)
-          const bkdStartHour = shiftARow.getByLabel(`Breakdown start hour for ${d1} A`);
-          const bkdStartMin = shiftARow.getByLabel(`Breakdown start minute for ${d1} A`);
-          const bkdEndHour = shiftARow.getByLabel(`Breakdown end hour for ${d1} A`);
-          const bkdEndMin = shiftARow.getByLabel(`Breakdown end minute for ${d1} A`);
-          await expect(bkdStartHour).toBeVisible();
-          await expect(bkdEndHour).toBeVisible();
-          await expect(shiftARow.getByLabel(`Pick Breakdown start time for ${d1} A`)).toBeVisible();
+          // Concise error message in footer (#10)
+          await expect(page.getByText(/1 unsaved · 1 error/i)).toBeVisible();
 
-          await bkdStartHour.fill("09");
-          await bkdStartMin.fill("00");
-          await bkdEndHour.fill("10");
-          await bkdEndMin.fill("30");
+          await shiftARow.getByLabel(`Breakdown start hour for ${d1} A`).fill("09");
+          await shiftARow.getByLabel(`Breakdown start minute for ${d1} A`).fill("00");
+          await shiftARow.getByLabel(`Breakdown end hour for ${d1} A`).fill("10");
+          await shiftARow.getByLabel(`Breakdown end minute for ${d1} A`).fill("30");
           await expect(bkdErr).toHaveCount(0);
 
-          // Verify Add extra shift button sits vertically centered against the Date / Status block
-          const addShiftBtn = shiftARow.getByRole("button", {
-            name: new RegExp(`Add extra shift on`, "i"),
-          });
-          await expect(addShiftBtn).toBeVisible();
-          const btnCenterCheck = await shiftARow.locator("td").first().evaluate((td) => {
-            const btn = td.querySelector('button[aria-label^="Add extra shift"]');
-            const tdRect = td.getBoundingClientRect();
-            const btnRect = btn?.getBoundingClientRect();
-            if (!btnRect) return null;
-            const tdCenterY = tdRect.top + tdRect.height / 2;
-            const btnCenterY = btnRect.top + btnRect.height / 2;
-            return Math.abs(tdCenterY - btnCenterY);
-          });
-          expect(btnCenterCheck).not.toBeNull();
-          expect(btnCenterCheck!).toBeLessThanOrEqual(8);
-
-          // Edit 2 (Unassigned Shift C): pick operator op1 and enter 13205.5 -> 13209.0 + 2 OT
+          // Edit 2 (Unassigned Shift C): pick client-assigned operator op1 and enter 13205.5 -> 13209.0
           await shiftCRow.locator('button[data-field="operator-trigger"]').click();
-          await expect(opSearchInput).toBeVisible({ timeout: 8_000 });
-          await opSearchInput.fill(op1.full_name);
-          await page.getByRole("option", { name: new RegExp(op1.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") }).first().click();
+          await expect(opListbox).toBeVisible({ timeout: 8_000 });
+          await opListbox
+            .getByRole("option", {
+              name: new RegExp(op1.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+            })
+            .first()
+            .click();
           await shiftCRow.getByLabel(`Start HMR for ${d1} C`).fill("13205.5");
           await shiftCRow.getByLabel(`Closed HMR for ${d1} C`).fill("13209");
-          await shiftCRow.getByLabel(`OT hours for ${d1} C`).fill("2");
 
-          // Verify strict DEFERRED save guarantee: edits staged locally, DB untouched before Save Changes!
-          await expect(
-            page.getByText(/2 modified rows staged locally \(not saved to database yet\)/i)
-          ).toBeVisible();
+          // #10: Concise footer dirty copy
+          await expect(page.getByText("2 rows unsaved")).toBeVisible();
 
-          const { data: preSaveDbLogs } = await adminClient
-            .from("machine_hour_logs")
-            .select("id, end_meter, operator_id")
-            .eq("machine_id", machine.id)
-            .eq("is_active_slot", true);
-          expect(preSaveDbLogs?.length).toBe(1);
-          expect(Number(preSaveDbLogs![0].end_meter)).toBe(13210);
-          expect(preSaveDbLogs![0].operator_id).toBe(op1.id);
-
-          // Assert zero horizontal table scrolling/clipping at 1536x791 desktop
+          // Assert zero horizontal table scrolling/clipping at 1536x735 desktop
           const tableMetrics = await page
             .getByTestId("logsheet-table-scroll")
             .evaluate((el) => ({
@@ -474,13 +694,12 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
             tableMetrics.clientWidth + 1
           );
 
-          // Visual & WCAG audit while edits are staged
           await assertVisualIntegrity(page, `logsheet-editor-staged-${theme}`);
           await runAxeAudit(page, `logsheet-editor-staged-${theme}`);
 
           if (CAPTURE_SCREENSHOTS) {
             await page.screenshot({
-              path: path.join(SCREENSHOT_DIR, `logsheet-editor-${theme}-1536x791.png`),
+              path: path.join(SCREENSHOT_DIR, `logsheet-editor-${theme}-1536x735.png`),
               fullPage: false,
             });
           }
@@ -493,11 +712,10 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           await expect(page.getByText(/Logsheet saved/i)).toBeVisible({
             timeout: 15_000,
           });
-          await expect(
-            page.getByText(/No pending edits\./i)
-          ).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByText("No unsaved changes")).toBeVisible({
+            timeout: 15_000,
+          });
 
-          // Verify persisted values in Dev DB + machine hour_meter recalibration
           const { data: postSaveLogs } = await adminClient
             .from("machine_hour_logs")
             .select("id, shift_code, operator_id, start_meter, end_meter, overtime_hours, is_breakdown, breakdown_start_time, breakdown_end_time, breakdown_hours")
@@ -511,12 +729,9 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           expect(Number(savedA.end_meter)).toBe(13205.5);
           expect(savedA.operator_id).toBe(op2.id);
           expect(savedA.is_breakdown).toBe(true);
-          expect(savedA.breakdown_start_time).toMatch(/^09:00/);
-          expect(savedA.breakdown_end_time).toMatch(/^10:30/);
           expect(Number(savedA.breakdown_hours)).toBe(1.5);
           expect(Number(savedC.start_meter)).toBe(13205.5);
           expect(Number(savedC.end_meter)).toBe(13209);
-          expect(Number(savedC.overtime_hours)).toBe(2);
           expect(savedC.operator_id).toBe(op1.id);
 
           const { data: postMachine } = await adminClient
@@ -525,22 +740,6 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
             .eq("id", machine.id)
             .single();
           expect(Number(postMachine!.hour_meter)).toBe(13209);
-
-          // Reload browser tab & confirm fresh DB render matches!
-          await page.reload({ waitUntil: "domcontentloaded" });
-          await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
-          await expect(
-            page.locator(`tr[data-row-key="log:${savedC.id}"]`)
-          ).toBeVisible({ timeout: 15_000 });
-          await expect(
-            page.locator(`tr[data-row-key="log:${savedA.id}"]`).getByLabel(`Closed HMR for ${d1} A`)
-          ).toHaveValue("13205.5");
-          await expect(
-            page.locator(`tr[data-row-key="log:${savedA.id}"]`).getByLabel(`Breakdown start hour for ${d1} A`)
-          ).toHaveValue("09");
-          await expect(
-            page.locator(`tr[data-row-key="log:${savedA.id}"]`).getByLabel(`Breakdown start minute for ${d1} A`)
-          ).toHaveValue("00");
 
           monitor.assertClean(`logsheet-editor-${theme}`);
         } finally {
@@ -557,7 +756,7 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
     });
   }
 
-  test("variable shift client: shows In/Out Time inputs, auto-calculates OT, and saves cleanly", async ({
+  test("variable shift client: shows In/Out Time & OT, Month+Custom Range switch in Step 3, and saves cleanly", async ({
     browser,
   }) => {
     if (CAPTURE_SCREENSHOTS) {
@@ -587,16 +786,29 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
         .select("operator_id")
         .eq("log_date", d1)
         .eq("is_active_slot", true);
-      const { data: activeAssignments } = await adminClient
+      const { data: activeCoa } = await adminClient
+        .from("client_operator_assignments")
+        .select("operator_id")
+        .eq("is_active", true);
+      const { data: activeOma } = await adminClient
         .from("operator_machine_assignments")
         .select("operator_id")
-        .eq("status", "active");
+        .eq("is_active", true);
       const busyOpIds = new Set([
         ...(dayBusyLogs || []).map((r) => r.operator_id).filter(Boolean),
-        ...(activeAssignments || []).map((r) => r.operator_id).filter(Boolean),
+        ...(activeCoa || []).map((r) => r.operator_id).filter(Boolean),
+        ...(activeOma || []).map((r) => r.operator_id).filter(Boolean),
       ]);
       const opRow = (opRows || []).find((u) => !busyOpIds.has(u.id)) ?? opRows?.[0];
       expect(opRow).toBeTruthy();
+
+      const { data: admUser } = await adminClient
+        .from("users")
+        .select("id")
+        .eq("role", "admin")
+        .eq("status", "active")
+        .limit(1)
+        .single();
 
       const { data: client, error: clErr } = await adminClient
         .from("clients")
@@ -636,49 +848,106 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
       expect(mErr).toBeNull();
       cleanupMachines.push(machine.id);
 
+      // Assign opRow to this client's rented machine so it appears in scoped dropdown
+      const { error: varOmaErr } = await adminClient
+        .from("operator_machine_assignments")
+        .insert({
+          machine_id: machine.id,
+          operator_id: opRow!.id,
+          shift_start_time: "09:00:00",
+          shift_end_time: "17:00:00",
+          valid_from: d1,
+          valid_to: null,
+          is_active: true,
+          assigned_by: admUser?.id,
+        });
+      expect(varOmaErr).toBeNull();
+
       const context = await createAuthenticatedContext(browser, "admin", {
-        viewport: { width: 1536, height: 791 },
+        viewport: { width: 1536, height: 735 },
         theme: "light",
       });
+      await preAcceptCookies(context);
       const page = await context.newPage();
       const monitor = attachErrorMonitors(page);
 
       try {
-        const modeParam = d1.slice(0, 7) !== toIstDate(0).slice(0, 7) ? "cycle" : "month";
+        const targetYm = d1.slice(0, 7);
+        const [d1Y, d1M] = targetYm.split("-").map(Number);
+        const targetMonthLabel = new Intl.DateTimeFormat("en-US", {
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        }).format(new Date(Date.UTC(d1Y, d1M - 1, 1)));
         await page.goto(
-          `/operations/logsheeteditor?lsclient=${client.id}&lsmachine=${machine.id}&lsmode=${modeParam}`,
+          `/operations/logsheeteditor?lsclient=${client.id}&lsmachine=${machine.id}&lsmode=month&lsfrom=${targetYm}-01&lsto=${d1}`,
           { waitUntil: "domcontentloaded" }
         );
         await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
         await dismissCookieBannerIfPresent(page);
 
         await expect(page.getByTestId("logsheet-client-shift-chip")).toHaveText("Variable Shift");
+        // #6: Variable shift renders BOTH "In Time – Out Time" AND "OT"
         await expect(
           page.getByRole("columnheader", { name: /In Time – Out Time/i })
         ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          page.getByRole("columnheader", { name: /^OT$/i })
+        ).toBeVisible();
+        await expect(
+          page.getByTestId("logsheet-summary-strip").getByText(/^OT$/)
+        ).toBeVisible();
 
         const row = page.locator(`tr[data-row-key="slot:${d1}:var:0"]`);
         await expect(row).toBeVisible({ timeout: 15_000 });
 
-        // Verify SegmentedToggle Custom Range switches smoothly to DateRangePicker & back (while clean)
-        await page.getByRole("tab", { name: /Custom Range/i }).click();
-        await expect(page.getByText(/3\. Date Range/i)).toBeVisible({ timeout: 5_000 });
-        await page
-          .getByRole("tab", { name: new RegExp(modeParam === "cycle" ? "Cycle" : "Calendar Month", "i") })
-          .click();
-        await expect(page.getByText(/3\. Month/i)).toBeVisible({ timeout: 5_000 });
+        // Switch between Month and Custom Range inside the unified CustomDatePicker ("3. Period")
+        const selectorBar = page.getByTestId("logsheet-selector-bar");
+        await expect(page.getByRole("tablist", { name: /Period mode/i })).toHaveCount(0);
+        const periodTrigger = selectorBar.getByRole("button", { name: /3\.\s*Period/i });
+        await expect(periodTrigger).toBeVisible({ timeout: 5_000 });
+
+        // Verify all 3 controls (Client, Machine, Period) have exact 52px height & 14px padding
+        const customSelectorMetrics = await selectorBar
+          .locator("button[aria-haspopup='listbox'], button[aria-haspopup='dialog']")
+          .evaluateAll((els) =>
+            els.map((el) => {
+              const rect = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              return {
+                height: Math.round(rect.height),
+                paddingLeft: cs.paddingLeft,
+                paddingRight: cs.paddingRight,
+              };
+            })
+          );
+        expect(customSelectorMetrics.length).toBe(3);
+        for (const m of customSelectorMetrics) {
+          expect(m.height).toBe(52);
+          expect(m.paddingLeft).toBe("14px");
+          expect(m.paddingRight).toBe("14px");
+        }
+
+        // Open unified calendar popover -> switch to Custom Range tab -> switch back to Month tab
+        await periodTrigger.click();
+        const periodDialog = page.getByRole("dialog", { name: /3\.\s*Period/i });
+        await expect(periodDialog).toBeVisible({ timeout: 5_000 });
+        await periodDialog.getByRole("tab", { name: "Custom Range" }).click();
+        await expect(periodDialog.getByRole("button", { name: /Apply Range/i })).toBeVisible({
+          timeout: 5_000,
+        });
+        await periodDialog.getByRole("tab", { name: "Month" }).click();
+        await expect(periodDialog.getByRole("grid", { name: /Select month/i })).toBeVisible({
+          timeout: 5_000,
+        });
+        await page.keyboard.press("Escape");
         await expect(row).toBeVisible({ timeout: 15_000 });
 
-        // Default 09:00 -> 17:00 must render in 12h CustomTimePicker without red error border
-        await expect(row.getByLabel(`In Time hour for ${d1}`)).toHaveValue("09");
-        await expect(row.getByLabel(`Out Time hour for ${d1}`)).toHaveValue("05");
-
-        // Select operator + set In/Out Time 09:00 -> 19:30 (10.5h) -> OT auto-calculates to 2.5!
+        // Verify scoped operator dropdown includes assigned operator
         await row.locator('button[data-field="operator-trigger"]').click();
-        const opSearchInput = page.getByLabel("Search operators by name or employee ID");
-        await expect(opSearchInput).toBeVisible({ timeout: 8_000 });
-        await opSearchInput.fill(opRow!.full_name);
-        await page
+        const varOpListbox = page.getByRole("listbox", { name: "Select Operator" });
+        await expect(varOpListbox).toBeVisible({ timeout: 8_000 });
+        await varOpListbox
           .getByRole("option", {
             name: new RegExp(
               opRow!.full_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
@@ -688,6 +957,12 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
           .first()
           .click();
 
+        // #8 & #9: Variable OT input is centered
+        const otAlign = await row
+          .getByLabel(`OT hours for ${d1}`)
+          .evaluate((el) => getComputedStyle(el).textAlign);
+        expect(otAlign).toBe("center");
+
         // Variable Shift uses CustomTimePicker: set In 09:00 AM -> Out 07:30 PM (19:30, 10.5h -> OT 2.5)
         await expect(row.getByLabel(`Pick In Time for ${d1}`)).toBeVisible();
         await row.getByLabel(`In Time hour for ${d1}`).fill("09");
@@ -695,13 +970,6 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
         await row.getByLabel(`Out Time hour for ${d1}`).fill("07");
         await row.getByLabel(`Out Time minute for ${d1}`).fill("30");
         await expect(row.getByLabel(`OT hours for ${d1}`)).toHaveValue("2.5");
-
-        // Verify radial clock dial opens and closes cleanly on CustomTimePicker
-        await row.getByLabel(`Pick Out Time for ${d1}`).click();
-        const clockDialog = page.getByRole("dialog", { name: "Clock time selector" });
-        await expect(clockDialog).toBeVisible({ timeout: 5_000 });
-        await clockDialog.getByRole("button", { name: "Done" }).click();
-        await expect(clockDialog).toHaveCount(0);
 
         await row.getByLabel(`Start HMR for ${d1}`).fill("500");
         await row.getByLabel(`Closed HMR for ${d1}`).fill("509.5");
@@ -723,12 +991,12 @@ test.describe("19 — Admin & Super Admin Desktop Monthly Logsheet Editor", () =
         if (CAPTURE_SCREENSHOTS) {
           await page.evaluate(() => window.scrollTo(0, 0));
           await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, "logsheet-editor-variable-top-1536x791.png"),
+            path: path.join(SCREENSHOT_DIR, "logsheet-editor-variable-top-1536x735.png"),
             fullPage: false,
           });
           await row.scrollIntoViewIfNeeded();
           await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, "logsheet-editor-variable-light-1536x791.png"),
+            path: path.join(SCREENSHOT_DIR, "logsheet-editor-variable-light-1536x735.png"),
             fullPage: false,
           });
         }

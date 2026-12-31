@@ -8,9 +8,8 @@ import {
   useState,
   useTransition,
 } from "react";
-import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { AlertCircle, ClipboardList, Monitor, ArrowLeft } from "lucide-react";
+import { AlertCircle, ClipboardList } from "lucide-react";
 import {
   buildLogsheetDraftRows,
   calculateLogsheetVariableOvertime,
@@ -24,11 +23,8 @@ import {
 } from "@reachinternational/utils";
 import {
   AnimatePresence,
-  Breadcrumb,
-  Button,
   ConfirmationDialog,
   MotionDirectionalContent,
-  SegmentedToggle,
   Skeleton,
   useToast,
   type DateRange,
@@ -43,12 +39,10 @@ import {
   LogsheetSelectorBar,
   type LogsheetPeriodMode,
 } from "./LogsheetSelectorBar";
-import {
-  LogsheetMeterSummaryBar,
-  LogsheetSummaryStrip,
-} from "./LogsheetSummaryStrip";
+import { LogsheetSummaryStrip } from "./LogsheetSummaryStrip";
 import { LogsheetEditableGrid } from "./LogsheetEditableGrid";
 import { LogsheetBatchFooter } from "./LogsheetBatchFooter";
+import type { LogsheetOperatorOption } from "./LogsheetOperatorCombobox";
 
 export function LogsheetEditorSkeleton() {
   return (
@@ -70,7 +64,6 @@ export interface LogsheetEditorClientProps {
   initialPayload?: LogsheetEditorPayload | null;
   initialError?: string | null;
   onDirtyChange?: (isDirty: boolean) => void;
-  onSwitchToMonitor?: () => void;
 }
 
 function getDefaultMonthString(todayIst: string): string {
@@ -141,9 +134,7 @@ export function LogsheetEditorClient({
   initialPayload = null,
   initialError = null,
   onDirtyChange,
-  onSwitchToMonitor,
 }: LogsheetEditorClientProps) {
-  const router = useRouter();
   const { toast } = useToast();
 
   const defaultMonth = getDefaultMonthString(bootstrap.todayIst);
@@ -208,6 +199,21 @@ export function LogsheetEditorClient({
 
   const shiftType = loadedPayload?.client?.shift_type ?? "fixed";
 
+  const scopedOperators = useMemo<LogsheetOperatorOption[]>(() => {
+    if (!loadedPayload) return [];
+    const byId = new Map<string, LogsheetOperatorOption>();
+    for (const op of loadedPayload.client_operators ?? []) {
+      byId.set(op.id, {
+        id: op.id,
+        full_name: op.full_name,
+        employee_id: op.employee_id ?? null,
+        role: op.role || "operator",
+        status: op.status || "active",
+      });
+    }
+    return Array.from(byId.values());
+  }, [loadedPayload]);
+
   const validation = useMemo(() => {
     return validateLogsheetDraftRows(draftRows, {
       shiftType,
@@ -228,22 +234,7 @@ export function LogsheetEditorClient({
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
-    const periodModeOrder: Record<LogsheetPeriodMode, number> = {
-    month: 0,
-    cycle: 1,
-    custom: 2,
-  };
-  const gridContentKey = loadedPayload
-    ? `${loadedPayload.machine.id}:${loadedRange?.startDate ?? ""}:${loadedRange?.endDate ?? ""}:${shiftType}`
-    : "empty";
-  const gridTransitionIndex =
-    periodModeOrder[periodMode] * 100 +
-    (selectedMonth
-      ? (Number(selectedMonth.slice(0, 4)) - 2020) * 12 +
-        Number(selectedMonth.slice(5, 7))
-      : 0);
-
-  return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isDirty]);
 
   const fetchMachineRange = useCallback(
@@ -417,16 +408,16 @@ export function LogsheetEditorClient({
 
   const handleSelectMonth = useCallback(
     (nextMonth: string) => {
-      if (nextMonth === selectedMonth) return;
-      const modeForCalc = periodMode === "cycle" ? "cycle" : "month";
+      if (nextMonth === selectedMonth && periodMode === "month") return;
       const nextRange = computeRangeForMode(
-        modeForCalc,
+        "month",
         nextMonth,
         bootstrap.todayIst
       );
       guardUnsaved(
         "Changing the selected month will discard your unsaved logsheet edits.",
         () => {
+          setPeriodMode("month");
           setSelectedMonth(nextMonth);
           setDateRange(nextRange);
           if (selectedMachineId) {
@@ -434,13 +425,13 @@ export function LogsheetEditorClient({
               selectedMachineId,
               nextRange,
               selectedClientId,
-              periodMode
+              "month"
             );
           } else {
             syncUrlQueryParams({
               clientId: selectedClientId,
               machineId: "",
-              mode: periodMode,
+              mode: "month",
               startDate: nextRange.startDate,
               endDate: nextRange.endDate,
             });
@@ -465,6 +456,7 @@ export function LogsheetEditorClient({
       guardUnsaved(
         "Changing the date range will discard your unsaved logsheet edits.",
         () => {
+          setPeriodMode("custom");
           setDateRange(nextRange);
           if (selectedMachineId) {
             void fetchMachineRange(
@@ -630,10 +622,14 @@ export function LogsheetEditorClient({
   const handleJumpToFirstError = useCallback(() => {
     const firstErrKey = Object.keys(validation.rowErrors)[0];
     if (!firstErrKey || typeof document === "undefined") return;
-    const tr = document.querySelector<HTMLElement>(
-      `tr[data-row-key="${CSS.escape(firstErrKey)}"]`
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `[data-row-key="${CSS.escape(firstErrKey)}"]`
+      )
     );
-    tr?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const visibleTarget =
+      candidates.find((el) => el.offsetParent !== null) ?? candidates[0];
+    visibleTarget?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [validation.rowErrors]);
 
   // Explicit single batch SAVE
@@ -725,17 +721,6 @@ export function LogsheetEditorClient({
     periodMode,
   ]);
 
-  const handleBackToMonitor = useCallback(() => {
-    if (onSwitchToMonitor) {
-      onSwitchToMonitor();
-      return;
-    }
-    guardUnsaved(
-      "Leaving the Monthly Logsheet Editor will discard your unsaved edits.",
-      () => router.push("/operations")
-    );
-  }, [onSwitchToMonitor, guardUnsaved, router]);
-
   const periodModeOrder: Record<LogsheetPeriodMode, number> = {
     month: 0,
     cycle: 1,
@@ -753,64 +738,11 @@ export function LogsheetEditorClient({
 
   return (
     <>
-      {/* Desktop-only guard for viewports narrower than 1024px */}
-      <div className="lg:hidden rounded-xl border border-border bg-card p-6 text-center shadow-xs">
-        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400">
-          <Monitor size={20} />
-        </div>
-        <h2 className="text-base font-semibold text-foreground">
-          Desktop Viewport Required
-        </h2>
-        <p className="mt-1.5 text-xs text-muted-foreground max-w-sm mx-auto">
-          The Monthly Logsheet Editor is designed for desktop reconciliation
-          (1024px+) across full multi-shift tables. Switch to a desktop screen
-          or return to Today&apos;s Shift Logs.
-        </p>
-        <div className="mt-4">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            icon={<ArrowLeft size={14} />}
-            onClick={handleBackToMonitor}
-          >
-            Back to Today&apos;s Shift Logs
-          </Button>
-        </div>
-      </div>
-
-      {/* Desktop View */}
-      <div className="hidden lg:flex flex-col gap-4 w-full">
-        {/* Header with Breadcrumb, Title, and Period Mode Toggle */}
-        <div className="flex flex-col gap-2">
-          <Breadcrumb
-            items={[
-              { label: "Operations", href: "/operations" },
-              { label: "Logsheet Editor" },
-            ]}
-            homeHref="/dashboard"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-xl font-extrabold tracking-tight text-[var(--color-ink)]">
-              Monthly Machine Logsheet Editor
-            </h1>
-            <SegmentedToggle<LogsheetPeriodMode>
-              layoutIdPrefix="logsheet-period-mode"
-              size="sm"
-              tone="surface"
-              responsive={false}
-              value={periodMode}
-              onChange={handleChangePeriodMode}
-              items={[
-                { id: "month", label: "Calendar Month" },
-                { id: "cycle", label: "Cycle (26th–25th)" },
-                { id: "custom", label: "Custom Range" },
-              ]}
-            />
-          </div>
-        </div>
+      <div className="flex flex-col gap-3 sm:gap-4 w-full">
+        <h1 className="sr-only">Monthly Machine Logsheet Editor</h1>
 
         <LogsheetSelectorBar
+          todayIst={bootstrap.todayIst}
           clients={bootstrap.clients}
           selectedClientId={selectedClientId}
           onSelectClient={handleSelectClient}
@@ -818,6 +750,7 @@ export function LogsheetEditorClient({
           selectedMachineId={selectedMachineId}
           onSelectMachine={handleSelectMachine}
           periodMode={periodMode}
+          onChangePeriodMode={handleChangePeriodMode}
           selectedMonth={selectedMonth}
           onSelectMonth={handleSelectMonth}
           dateRange={dateRange}
@@ -885,7 +818,7 @@ export function LogsheetEditorClient({
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className={cn(
-                "flex flex-col gap-4 transition-opacity duration-200",
+                "flex flex-col gap-3 sm:gap-4 transition-opacity duration-200",
                 isLoadingData && "opacity-60 pointer-events-none"
               )}
               aria-busy={isLoadingData || undefined}
@@ -893,23 +826,25 @@ export function LogsheetEditorClient({
               <MotionDirectionalContent
                 activeKey={gridContentKey}
                 index={gridTransitionIndex}
-                className="flex flex-col gap-4"
+                className="flex flex-col gap-3 sm:gap-4"
               >
-                <LogsheetSummaryStrip stats={validation.stats} />
+                <LogsheetSummaryStrip
+                  stats={validation.stats}
+                  shiftType={shiftType}
+                  previousClosing={loadedPayload.previous_closing}
+                />
 
                 <LogsheetEditableGrid
                   rows={draftRows}
                   shiftType={shiftType}
                   shiftCodes={loadedPayload.shift_codes}
-                  operators={bootstrap.operators}
+                  operators={scopedOperators}
                   validation={validation}
                   onUpdateRow={handleUpdateRow}
                   onRevertRow={handleRevertRow}
                   onAddExtraRow={handleAddExtraRow}
                   onRemoveAddedRow={handleRemoveAddedRow}
                 />
-
-                <LogsheetMeterSummaryBar payload={loadedPayload} />
               </MotionDirectionalContent>
 
               <LogsheetBatchFooter

@@ -9,30 +9,15 @@
 
 import { createClient } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 import {
   deleteEphemeralClients,
   deleteEphemeralMachines,
 } from "../../scripts/lib/dev-test-cleanup.mjs";
 
-const envContent = fs.readFileSync(".env.local", "utf8");
-const urlMatch = envContent.match(/NEXT_PUBLIC_SUPABASE_URL=([^\r\n]+)/);
-const secretMatch = envContent.match(/SUPABASE_SECRET_KEY=([^\r\n]+)/);
-
-const supabaseUrl = urlMatch ? urlMatch[1].trim() : process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = secretMatch ? secretMatch[1].trim() : process.env.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !supabaseKey) {
-  console.error("Missing Supabase credentials in .env.local");
-  process.exit(1);
-}
-
-if (!supabaseUrl.includes("vlmxciuogczumumrwyot")) {
-  console.error(
-    `SAFETY ABORT: Target URL (${supabaseUrl}) is NOT Development DB (vlmxciuogczumumrwyot).`
-  );
-  process.exit(1);
-}
+const { supabaseUrl, serviceKey: supabaseKey } = loadDevSupabaseEnv({
+  requireServiceKey: true,
+});
 
 const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -119,9 +104,10 @@ async function run() {
     const supervisor = seedUsers.find((u) => u.role === "supervisor");
     const operators = seedUsers.filter((u) => u.role === "operator");
 
-    assert(superAdmin && admin && manager && supervisor && operators.length >= 2, "Need seeded super_admin, admin, manager, supervisor, and >=2 operators on Dev DB");
+    assert(superAdmin && admin && manager && supervisor && operators.length >= 3, "Need seeded super_admin, admin, manager, supervisor, and >=3 operators on Dev DB");
     const op1 = operators[0];
     const op2 = operators[1];
+    const op3 = operators[2];
 
     // Provision minimal disposable client + 2 machines + fixed shift codes
     const { data: client, error: clErr } = await supabase
@@ -219,20 +205,33 @@ async function run() {
     if (m2Err) throw new Error(`Create machine 2 failed: ${m2Err.message}`);
     cleanupMachines.push(m2.id);
 
-    // Seed an assignment for Shift B on d1 (Pending slot test) + historical closing log on dPrev
+    // Seed an assignment for Shift B on m1 (Pending slot test) + assign op1 to m2 (second rented machine of client)
     const { error: assErr } = await supabase
       .from("operator_machine_assignments")
-      .insert({
-        machine_id: m1.id,
-        operator_id: op2.id,
-        shift_code: "B",
-        shift_start_time: "14:00:00",
-        shift_end_time: "22:00:00",
-        valid_from: d1,
-        valid_to: d2,
-        is_active: true,
-        assigned_by: admin.id,
-      });
+      .insert([
+        {
+          machine_id: m1.id,
+          operator_id: op2.id,
+          shift_code: "B",
+          shift_start_time: "14:00:00",
+          shift_end_time: "22:00:00",
+          valid_from: d1,
+          valid_to: null,
+          is_active: true,
+          assigned_by: admin.id,
+        },
+        {
+          machine_id: m2.id,
+          operator_id: op1.id,
+          shift_code: "A",
+          shift_start_time: "06:00:00",
+          shift_end_time: "14:00:00",
+          valid_from: d1,
+          valid_to: null,
+          is_active: true,
+          assigned_by: admin.id,
+        },
+      ]);
     if (assErr) throw new Error(`Create assignment failed: ${assErr.message}`);
 
     const { data: seedLogs, error: seedLogErr } = await supabase
@@ -351,6 +350,11 @@ async function run() {
         assert.equal(data.client.id, client.id);
         assert.equal(data.shift_codes.length, 3);
         assert.equal(data.assignments.length, 1);
+        assert(Array.isArray(data.client_operators), "client_operators must be an array");
+        const scopedIds = new Set(data.client_operators.map((op) => op.id));
+        assert(scopedIds.has(op1.id), "client_operators must include operator assigned to client's second rented machine");
+        assert(scopedIds.has(op2.id), "client_operators must include operator assigned to current rented machine");
+        assert(!scopedIds.has(op3.id), "client_operators must exclude unrelated operators not assigned to client or its rented machines");
         assert.equal(Number(data.previous_closing.end_meter), 13204.5);
         assert.equal(data.logs.length, 1);
         assert.equal(data.logs[0].id, d1ShiftALog.id);

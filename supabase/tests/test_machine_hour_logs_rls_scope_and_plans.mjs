@@ -12,10 +12,8 @@
  *
  * Run: node supabase/tests/test_machine_hour_logs_rls_scope_and_plans.mjs
  */
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 import {
   deleteEphemeralClients,
   deleteEphemeralMachines,
@@ -23,41 +21,12 @@ import {
   sweepStaleTestUsersByEmailPrefixes,
 } from '../../scripts/lib/dev-test-cleanup.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, 'utf-8');
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const idx = trimmed.indexOf('=');
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnv(path.resolve(__dirname, '../../.env'));
-loadEnv(path.resolve(__dirname, '../../.env.local'));
-loadEnv(path.resolve(__dirname, '../../apps/web/.env.local'));
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const ANON_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
-  SECRET_KEY;
-
-if (!SUPABASE_URL || !SECRET_KEY) {
-  console.error('Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY in environment.');
-  process.exit(1);
-}
+const {
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SECRET_KEY,
+  anonKey: loadedAnonKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: false });
+const ANON_KEY = loadedAnonKey || SECRET_KEY;
 
 const admin = createClient(SUPABASE_URL, SECRET_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },

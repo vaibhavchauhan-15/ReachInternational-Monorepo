@@ -7,7 +7,6 @@ import type {
 } from "@reachinternational/utils";
 import { AdminLogsheetQuerySchema } from "@reachinternational/validation";
 import { getCurrentUser } from "@/lib/dal";
-import { getActiveOperatorCandidatesForUser } from "@/lib/data/machines/machine-filters";
 import type { ClientOptionItem } from "@/lib/queries/clients";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -27,7 +26,6 @@ export interface AdminLogsheetBootstrapData {
   todayIst: string;
   clients: ClientOptionItem[];
   machines: LogsheetMachineOption[];
-  operators: LogsheetOperatorCandidate[];
 }
 
 function getTodayIstString(): string {
@@ -40,8 +38,9 @@ function getTodayIstString(): string {
 }
 
 /**
- * Loads initial dropdown datasets (active clients, non-scrapped machines, active operators)
- * for the Admin-only Desktop Monthly Logsheet Editor.
+ * Loads initial dropdown datasets (active clients and non-scrapped machines)
+ * for the Admin-only Monthly Logsheet Editor.
+ * Operator candidates are returned per-machine/client by `get_admin_machine_logsheet_data`.
  */
 export async function getAdminLogsheetBootstrap(): Promise<AdminLogsheetBootstrapData> {
   const user = await getCurrentUser();
@@ -51,7 +50,7 @@ export async function getAdminLogsheetBootstrap(): Promise<AdminLogsheetBootstra
 
   const supabase = await createSupabaseServerClient();
 
-  const [clientsResult, operators, machinesResult] = await Promise.all([
+  const [clientsResult, machinesResult] = await Promise.all([
     supabase
       .from("clients")
       .select(
@@ -59,7 +58,6 @@ export async function getAdminLogsheetBootstrap(): Promise<AdminLogsheetBootstra
       )
       .is("deleted_at", null)
       .order("company_name", { ascending: true }),
-    getActiveOperatorCandidatesForUser(user.id, user.role),
     supabase
       .from("machines")
       .select(
@@ -125,13 +123,6 @@ export async function getAdminLogsheetBootstrap(): Promise<AdminLogsheetBootstra
     todayIst: getTodayIstString(),
     clients,
     machines,
-    operators: operators.map((op) => ({
-      id: op.id,
-      full_name: op.full_name,
-      employee_id: op.employee_id ?? null,
-      role: op.role,
-      status: op.status ?? "active",
-    })),
   };
 }
 

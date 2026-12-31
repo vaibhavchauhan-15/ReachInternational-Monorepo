@@ -6,6 +6,10 @@ import { requireRole, getCurrentUser } from "@/lib/dal";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type { User } from "@/lib/types/database";
 import { hydrateUsersPersonnel } from "./user-list";
+import { isOperatorUnderSupervisor } from "@/lib/data/operations/supervisor-operators";
+
+const PRIVILEGED_SALARY_ROLES = new Set(["super_admin", "admin", "hr"]);
+const USER_MANAGEMENT_ROLES = new Set(["super_admin", "admin", "manager", "hr"]);
 
 /**
  * Complete column projection for single user view, edit modal, and user details page.
@@ -473,13 +477,12 @@ export async function getUserSummaryKPIs(userId: string, role?: string): Promise
   }
 }
 
-/**
- * Fetches a single user by ID with full column projection and in-memory relation hydration.
- * Used for detailed inspect and page views.
- */
-export const getUserById = cache(async (userId: string): Promise<User | null> => {
+async function fetchHydratedUserDetailRecord(
+  userId: string,
+  viewer: { id: string; role: string } | null,
+  salaryRoles: Set<string> = PRIVILEGED_SALARY_ROLES
+): Promise<User | null> {
   if (!userId) return null;
-  await requireRole("admin", "super_admin", "manager", "hr", "supervisor");
 
   const adminClient = createSupabaseAdminClient();
   const { data, error } = await adminClient
@@ -504,10 +507,9 @@ export const getUserById = cache(async (userId: string): Promise<User | null> =>
   if (user) {
     user.assigned_machines = machines;
 
-    // Phase 8: Financial & banking columns restricted to HR & Admin (and self-view)
-    const currentUser = await getCurrentUser();
-    const isPrivileged = currentUser?.role && ["super_admin", "admin", "hr"].includes(currentUser.role);
-    const isSelf = currentUser?.id === userId;
+    const normalizedRole = (viewer?.role || "").toLowerCase().trim();
+    const isPrivileged = Boolean(normalizedRole && salaryRoles.has(normalizedRole));
+    const isSelf = viewer?.id === userId;
 
     if (!isPrivileged && !isSelf) {
       user.monthly_salary = null;
@@ -518,6 +520,68 @@ export const getUserById = cache(async (userId: string): Promise<User | null> =>
     }
   }
   return user;
+}
+
+/**
+ * Checks whether an authenticated caller may inspect a target user profile:
+ * - Self: always allowed for active users
+ * - super_admin, admin, manager, hr: allowed org-wide
+ * - supervisor: strictly limited to operators under their supervision
+ */
+export async function canInspectUserProfile(
+  caller: { id: string; role?: string | null },
+  targetUserId: string,
+  knownTargetRole?: string | null
+): Promise<boolean> {
+  if (!caller?.id || !targetUserId) return false;
+  if (caller.id === targetUserId) return true;
+
+  const callerRole = (caller.role || "").toLowerCase().trim();
+  if (USER_MANAGEMENT_ROLES.has(callerRole)) return true;
+  if (callerRole !== "supervisor") return false;
+
+  let targetRole = (knownTargetRole || "").toLowerCase().trim();
+  if (!targetRole) {
+    const adminClient = createSupabaseAdminClient();
+    const { data: targetRow } = await adminClient
+      .from("users")
+      .select("role")
+      .eq("id", targetUserId)
+      .maybeSingle();
+    targetRole = (targetRow?.role || "").toLowerCase().trim();
+  }
+
+  if (targetRole !== "operator") return false;
+  return isOperatorUnderSupervisor(caller.id, targetUserId);
+}
+
+/**
+ * Fetches hydrated user details for an already-authenticated API/service caller
+ * without touching SSR cookies (`getCurrentUser` / `requireRole`).
+ */
+export async function getAuthorizedUserDetail(
+  userId: string,
+  viewer: { id: string; role: string },
+  options?: { salaryRoles?: readonly string[] }
+): Promise<User | null> {
+  const allowedSalaryRoles = options?.salaryRoles
+    ? new Set(options.salaryRoles.map((r) => r.toLowerCase().trim()))
+    : PRIVILEGED_SALARY_ROLES;
+  return fetchHydratedUserDetailRecord(userId, viewer, allowedSalaryRoles);
+}
+
+/**
+ * Fetches a single user by ID with full column projection and in-memory relation hydration.
+ * Used for detailed inspect and page views.
+ */
+export const getUserById = cache(async (userId: string): Promise<User | null> => {
+  if (!userId) return null;
+  await requireRole("admin", "super_admin", "manager", "hr", "supervisor");
+  const currentUser = await getCurrentUser();
+  if (currentUser && !(await canInspectUserProfile(currentUser, userId))) {
+    return null;
+  }
+  return fetchHydratedUserDetailRecord(userId, currentUser, PRIVILEGED_SALARY_ROLES);
 });
 
 /**
@@ -526,44 +590,8 @@ export const getUserById = cache(async (userId: string): Promise<User | null> =>
  */
 export const getUserDetail = cache(async (userId: string): Promise<User | null> => {
   if (!userId) return null;
-
-  const adminClient = createSupabaseAdminClient();
-  const { data, error } = await adminClient
-    .from("users")
-    .select(USER_DETAIL_COLUMNS)
-    .eq("id", userId)
-    .single();
-
-  if (error) {
-    if (error.code === "PGRST116") return null;
-    console.error("[getUserById] Database error:", error.message || error);
-    throw new Error(`Failed to fetch user: ${error.message || "Database error"}`);
-  }
-  if (!data) {
-    return null;
-  }
-
-  const machines = await getUserAssignedMachines(userId, data.role);
-
-  const hydrated = await hydrateUsersPersonnel([data]);
-  const user = hydrated[0] || null;
-  if (user) {
-    user.assigned_machines = machines;
-
-    // Phase 8: Financial & banking columns restricted to HR & Admin (and self-view)
-    const currentUser = await getCurrentUser();
-    const isPrivileged = currentUser?.role && ["super_admin", "admin", "hr"].includes(currentUser.role);
-    const isSelf = currentUser?.id === userId;
-
-    if (!isPrivileged && !isSelf) {
-      user.monthly_salary = null;
-      user.daily_rate = null;
-      user.ot_hourly_rate = null;
-      user.bank_account_number = null;
-      user.bank_ifsc_code = null;
-    }
-  }
-  return user;
+  const currentUser = await getCurrentUser();
+  return fetchHydratedUserDetailRecord(userId, currentUser, PRIVILEGED_SALARY_ROLES);
 });
 
 /**

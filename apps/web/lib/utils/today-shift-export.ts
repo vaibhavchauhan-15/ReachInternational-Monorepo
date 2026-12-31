@@ -32,44 +32,57 @@ const formatTime12H = (t?: string | null): string => {
 
 export function exportTodayShiftLogsToExcel(
   rows: TodayShiftMonitorRow[],
-  dateStr: string = getISTDateString()
+  dateStr: string = getISTDateString(),
+  endDate?: string
 ): void {
+  const isRange = Boolean(endDate && endDate > dateStr);
   const { total, entered, pending, unassigned, breakdown, maintenance } = summarizeRoster(rows);
   const totalRunningHours = rows.reduce(
     (acc, r) => acc + (typeof r.running_hours === "number" ? r.running_hours : 0),
     0
   );
 
+  const periodLine =
+    isRange && endDate
+      ? `Period: ${formatDate(dateStr)} to ${formatDate(endDate)} (${dateStr} .. ${endDate})`
+      : `Date: ${formatDate(dateStr)} (${dateStr})`;
+
+  const headers = [
+    "#",
+    ...(isRange ? ["Date"] : []),
+    "Operator Name",
+    "User ID",
+    "Phone",
+    "Machine Code",
+    "Model",
+    "Serial Number",
+    "Client",
+    "Client ID",
+    "Site",
+    "Shift",
+    "Shift Name",
+    "Shift Timings",
+    "Status",
+    "Entered By",
+    "Source",
+    "Start HMR (hrs)",
+    "End HMR (hrs)",
+    "Running Hours (hrs)",
+  ];
+
   const worksheetData: (string | number)[][] = [
     // Header Title
-    ["REACH INTERNATIONAL — DAILY SHIFT LOGS MONITOR"],
-    [`Date: ${formatDate(dateStr)} (${dateStr})`, "", `Generated: ${new Date().toLocaleString("en-IN")}`],
+    [
+      isRange
+        ? "REACH INTERNATIONAL — SHIFT LOGS MONITOR (DATE RANGE)"
+        : "REACH INTERNATIONAL — DAILY SHIFT LOGS MONITOR",
+    ],
+    [periodLine, "", `Generated: ${new Date().toLocaleString("en-IN")}`],
     [
       `Summary: Total Shifts: ${total} | Entered: ${entered} | Pending: ${pending} | Unassigned: ${unassigned} | Breakdown: ${breakdown} | Maintenance: ${maintenance} | Total Running Hours: ${totalRunningHours.toFixed(1)}h`,
     ],
     [], // Blank separator
-    // Table Header Row
-    [
-      "#",
-      "Operator Name",
-      "User ID",
-      "Phone",
-      "Machine Code",
-      "Model",
-      "Serial Number",
-      "Client",
-      "Client ID",
-      "Site",
-      "Shift",
-      "Shift Name",
-      "Shift Timings",
-      "Status",
-      "Entered By",
-      "Source",
-      "Start HMR (hrs)",
-      "End HMR (hrs)",
-      "Running Hours (hrs)",
-    ],
+    headers,
   ];
 
   // Data Rows
@@ -93,6 +106,7 @@ export function exportTodayShiftLogsToExcel(
 
     worksheetData.push([
       idx + 1,
+      ...(isRange ? [r.log_date ? formatDate(r.log_date) : "—"] : []),
       r.operator_name || (r.status === "unassigned" || !r.operator_id ? "Unassigned Machine" : "—"),
       r.operator_employee_id || "—",
       r.operator_phone || "—",
@@ -141,13 +155,16 @@ export function exportTodayShiftLogsToExcel(
   // Column Widths
   worksheet["!cols"] = [
     { wch: 6 },  // #
+    ...(isRange ? [{ wch: 13 }] : []),
     { wch: 22 }, // Operator Name
+    { wch: 14 }, // User ID
     { wch: 15 }, // Phone
     { wch: 16 }, // Machine Code
     { wch: 20 }, // Model
     { wch: 20 }, // Serial Number
     { wch: 24 }, // Client
     { wch: 14 }, // Client Code
+    { wch: 18 }, // Site
     { wch: 12 }, // Shift
     { wch: 18 }, // Shift Name
     { wch: 22 }, // Shift Timings
@@ -162,6 +179,9 @@ export function exportTodayShiftLogsToExcel(
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Today Shift Logs");
 
-  const fileName = `Today_Shift_Monitor_${dateStr}.xlsx`;
+  const fileName =
+    isRange && endDate
+      ? `Today_Shift_Monitor_${dateStr}_to_${endDate}.xlsx`
+      : `Today_Shift_Monitor_${dateStr}.xlsx`;
   XLSX.writeFile(workbook, fileName);
 }

@@ -55,6 +55,7 @@ This index maps features directly to exact file paths. AI agents must use this t
 - Styles: `app/globals.css`, `postcss.config.mjs`, `postcss-font-scale.cjs`
 
 ## 8. Architecture & AI Agent Rules
+- Mandatory Task Workflow & Coding Rules: `.agents/rules/agent_workflow_rules.md`
 - Authoritative System Architecture: Root `ARCHITECTURE.md`
 - Authoritative Architecture Rules: `AI/RULES/ARCHITECTURE.md`
 - Core AI Memory & Protocol: `AGENTS.md`, `AI/PROJECT_MEMORY.md`, `AI/STATE.md`, `AI/CURRENT_TASK.md`

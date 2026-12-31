@@ -98,7 +98,8 @@ export const OperationsExportQuerySchema = z
         .default("all")
         .refine(
           (value) =>
-            (OPERATIONS_EXPORT_MONTH_VALUES as readonly string[]).includes(value),
+            (OPERATIONS_EXPORT_MONTH_VALUES as readonly string[]).includes(value) ||
+            /^\d{4}-(0[1-9]|1[0-2])$/.test(value),
           "Invalid month filter"
         )
     ),

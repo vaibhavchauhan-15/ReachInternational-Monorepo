@@ -15,37 +15,9 @@
  * Run: node supabase/tests/test_notifications_rbac_negatives.mjs
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '../..');
-
-function loadEnv() {
-  const envPath = path.resolve(rootDir, '.env.local');
-  if (!fs.existsSync(envPath)) return {};
-  return Object.fromEntries(
-    fs
-      .readFileSync(envPath, 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l && !l.startsWith('#') && l.includes('='))
-      .map((l) => {
-        const i = l.indexOf('=');
-        return [l.slice(0, i), l.slice(i + 1)];
-      })
-  );
-}
-
-const env = loadEnv();
-const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN;
-const devProjectRef = 'vlmxciuogczumumrwyot';
-
-if (!token) {
-  console.error('SUPABASE_ACCESS_TOKEN not set.');
-  process.exit(1);
-}
+const { accessToken: token, projectRef: devProjectRef } = loadDevManagementEnv();
 
 async function querySql(query) {
   const resp = await fetch(

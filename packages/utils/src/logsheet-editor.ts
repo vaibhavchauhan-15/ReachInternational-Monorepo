@@ -110,12 +110,21 @@ export interface LogsheetPreviousClosing {
   shift_code: string | null;
 }
 
+export interface LogsheetClientOperatorRecord {
+  id: string;
+  full_name: string;
+  employee_id: string | null;
+  role: string;
+  status: string;
+}
+
 export interface LogsheetEditorPayload {
   today_ist: string;
   machine: LogsheetMachineInfo;
   client: LogsheetClientInfo | null;
   previous_closing: LogsheetPreviousClosing | null;
   shift_codes: LogsheetShiftCodeOption[];
+  client_operators?: LogsheetClientOperatorRecord[];
   assignments: LogsheetAssignmentRecord[];
   logs: LogsheetExistingLogRecord[];
 }

@@ -5,7 +5,7 @@
  * duplicate implementations of UUID detection, timing formatters, client name
  * resolution, period label builders, and browser print handlers.
  */
-import { formatDate, formatTo12Hour } from "@reachinternational/utils";
+import { formatDate, formatOperationsMonthLabel, formatTo12Hour } from "@reachinternational/utils";
 import { MONTH_NAMES } from "./pdf-config";
 
 // ─── UUID Detection ──────────────────────────────────────────────────────────
@@ -126,6 +126,7 @@ export function resolvePeriodLabel(
   if (selectedMonth !== "all") {
     const mObj = MONTH_NAMES.find((m) => m.value === selectedMonth);
     if (mObj) return mObj.label;
+    return formatOperationsMonthLabel(selectedMonth);
   }
   return "All Months";
 }

@@ -12,6 +12,8 @@
 
 import { addDaysToDateStr, getISTDateString } from "./date.ts";
 
+export const MAX_MONITOR_RANGE_DAYS = 31;
+
 export interface OperationsDateRangeInput {
   month?: string | null;
   customStart?: string | null;
@@ -70,6 +72,83 @@ export function getISTYearMonthDay(dateInput?: Date | string | number | null): {
     month: m || new Date().getMonth() + 1,
     day: d || new Date().getDate(),
   };
+}
+
+/**
+ * Validates strict YYYY-MM-DD calendar date strings (rejects Feb 31, non-leap Feb 29, etc.).
+ */
+export function isValidIsoCalendarDate(value?: string | null): value is string {
+  if (!value || typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [yStr, mStr, dStr] = trimmed.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (y < 1900 || y > 2999) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Counts inclusive calendar days between two YYYY-MM-DD strings.
+ */
+export function countDateRangeDays(startDate: string, endDate: string): number {
+  if (!isValidIsoCalendarDate(startDate) || !isValidIsoCalendarDate(endDate)) return 0;
+  const [sy, sm, sd] = startDate.split("-").map(Number);
+  const [ey, em, ed] = endDate.split("-").map(Number);
+  const startUtc = Date.UTC(sy, sm - 1, sd);
+  const endUtc = Date.UTC(ey, em - 1, ed);
+  if (endUtc < startUtc) return 0;
+  return Math.round((endUtc - startUtc) / 86_400_000) + 1;
+}
+
+/**
+ * Ensures [startDate, endDate] is ordered and does not exceed `maxDays` inclusive.
+ */
+export function clampDateRangeDays(
+  startDate: string,
+  endDate: string,
+  maxDays: number = MAX_MONITOR_RANGE_DAYS
+): { startDate: string; endDate: string; clamped: boolean } {
+  const safeStart = startDate.trim();
+  const safeEnd = endDate.trim() < safeStart ? safeStart : endDate.trim();
+  if (!isValidIsoCalendarDate(safeStart) || !isValidIsoCalendarDate(safeEnd)) {
+    return { startDate: safeStart, endDate: safeEnd, clamped: false };
+  }
+  const days = countDateRangeDays(safeStart, safeEnd);
+  if (days > maxDays && maxDays >= 1) {
+    return {
+      startDate: safeStart,
+      endDate: addDaysToDateStr(safeStart, maxDays - 1),
+      clamped: true,
+    };
+  }
+  return { startDate: safeStart, endDate: safeEnd, clamped: false };
+}
+
+/**
+ * Formats `"all"`, `"custom"`, `"01".."12"`, or `"YYYY-MM"` into a human-readable label.
+ */
+export function formatOperationsMonthLabel(monthValue?: string | null): string {
+  const val = (monthValue || "").trim();
+  if (!val || val === "all") return "All Months";
+  if (val === "custom") return "Custom Range";
+  const ymMatch = val.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (ymMatch) {
+    const year = Number(ymMatch[1]);
+    const idx = Number(ymMatch[2]) - 1;
+    return `${MONTH_NAMES[idx] || "Month"} ${year}`;
+  }
+  const mNum = parseInt(val, 10);
+  if (!isNaN(mNum) && mNum >= 1 && mNum <= 12) {
+    return MONTH_NAMES[mNum - 1] || val;
+  }
+  return val;
 }
 
 /**
@@ -196,7 +275,33 @@ export function resolveOperationsDateRange(
     };
   }
 
-  // 4. Month selection (e.g. September 2026 -> query only 2026-09-01 -> 2026-10-01)
+  // 4. Explicit YYYY-MM month selection (e.g. "2026-11")
+  const explicitYmMatch = params.month?.trim().match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (explicitYmMatch) {
+    const explicitYear = Number(explicitYmMatch[1]);
+    const explicitMonthNum = Number(explicitYmMatch[2]);
+    const explicitMonthStr = explicitYmMatch[2];
+    const nextMonthNum = explicitMonthNum === 12 ? 1 : explicitMonthNum + 1;
+    const nextMonthYear = explicitMonthNum === 12 ? explicitYear + 1 : explicitYear;
+    const nextMonthStr = String(nextMonthNum).padStart(2, "0");
+
+    const startDate = `${explicitYear}-${explicitMonthStr}-01`;
+    const endDate = `${nextMonthYear}-${nextMonthStr}-01`;
+    const daysInMonth = getDaysInMonth(explicitYear, explicitMonthNum);
+    const endDateInclusive = `${explicitYear}-${explicitMonthStr}-${String(daysInMonth).padStart(2, "0")}`;
+
+    return {
+      startDate,
+      endDate,
+      endDateInclusive,
+      endOperator: "lt",
+      month: `${explicitYear}-${explicitMonthStr}`,
+      isCustom: false,
+      isAll: false,
+    };
+  }
+
+  // 5. Month selection (e.g. September 2026 -> query only 2026-09-01 -> 2026-10-01)
   let targetMonthNum = currentISTMonth;
   let targetMonthStr = String(currentISTMonth).padStart(2, "0");
 

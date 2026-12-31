@@ -22,6 +22,7 @@ Before undertaking ANY action, planning, analysis, code creation, bug fixing, re
 
 2. **Cross-Platform UI & Agent System Rules**:
    `.agents/rules/`
+   - `agent_workflow_rules.md`
    - `mandatory_rules_reading_and_enforcement.md`
    - `multi_agent_engineering_team.md`
    - `responsive_cross_platform_design.md`
@@ -84,16 +85,21 @@ Before undertaking ANY action, planning, analysis, code creation, bug fixing, re
 
 Every AI session, task, user prompt, and code edit MUST strictly adhere to the following 4-phase execution flow:
 
-### Phase 1: Rule Ingestion & Alignment (Mandatory Step 0)
+### Phase 1: Rule Ingestion, Codebase Analysis & Spec Refinement (Mandatory Step 0)
+- Follow [`.agents/rules/agent_workflow_rules.md`](./agent_workflow_rules.md) Phases 1–4 in strict order (for trivial changes such as a typo, rename, or one-line fix: inspect the affected code, verify Web/Mobile parity & security hygiene, make the change, verify it, and report).
 - Read all active rule documents in `AI/RULES/`, `.agents/rules/`, and `rules/testing/`.
+- Map the codebase, read related callers/dependencies/models/APIs/config/tests (never guess what a file or function does—open it), refine the request into a grounded technical spec (objective/scope/out-of-scope, affected files, functional/non-functional requirements, edge cases, acceptance criteria), and compare 2–3 approaches when real trade-offs exist.
 - Cross-reference the user's prompt against domain rules to identify all applicable constraints (e.g., Security, UI/UX tokens, Database schemas, API structure, Accessibility, Testing).
 
-### Phase 2: Strict Rule Compliance Planning
+### Phase 2: Strict Rule Compliance Planning & Approval Gate
+- Split work into small, independently testable phases listing files, changes, risks, and verification per phase.
+- Present the spec and plan, then **WAIT for explicit user approval** if the task touches architecture, database schema, public APIs, auth, dependencies, or involves deleting code or data (as well as RBAC/security boundaries, major refactoring, or Production DB writes).
 - Any proposed modification or plan MUST explicitly conform to all design system tokens (`DESIGN.md` / Geist tokens), architectural conventions, security protocols, and 3-tier viewport responsiveness (Mobile ≤640px, Tablet 641px–1023px, Desktop ≥1024px).
 - Bypassing, overriding, or omitting any rule is strictly forbidden.
 
-### Phase 3: Implementation with Zero-Tolerance Enforcement
-- Implement changes making the minimum required edits while maintaining full backward compatibility and strict rule compliance.
+### Phase 3: Phase-by-Phase Implementation with Zero-Tolerance Enforcement
+- Complete one phase at a time; run tests, lint, type checks, and build (where available) after each phase, fixing failures before moving on without disabling or weakening tests. If the plan proves wrong, stop, update it, and explain the change.
+- Implement changes making the minimum required edits while maintaining full backward compatibility and strict rule compliance (handle errors, loading states, and empty states; validate inputs; never hardcode secrets; never present placeholder/incomplete code as finished).
 - **Mandatory Web-to-Mobile Synchronization**: Whenever ANY feature, component, style, theme, color, modal, drawer, page, module, form field, status badge, or workflow is added or modified in the Web App (`apps/web`), the AI agent MUST MANDATORILY apply and synchronize the exact same change in the Mobile App (`apps/mobile`) with mobile-compatible adaptations in the same session/task.
 - Never hardcode dynamic layout dimensions, never swallow errors silently, never introduce unverified state mutations, and never ignore responsive design specifications.
 

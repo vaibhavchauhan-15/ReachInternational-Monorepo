@@ -3,8 +3,12 @@ import zlib from "node:zlib";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { validateDevAppBaseUrl } from "../../../scripts/lib/load-dev-env.mjs";
 
-const BASE = process.env.MONITOR_BASE_URL || "http://localhost:3000";
+const BASE = validateDevAppBaseUrl(
+  process.env.MONITOR_BASE_URL || "http://localhost:3000",
+  "MONITOR_BASE_URL"
+);
 const EMAIL = process.env.MONITOR_EMAIL || "supervisor@reachinternational.co.in";
 const PASSWORD = process.env.MONITOR_PASSWORD || "Password@123456";
 const OUT = path.join(os.tmpdir(), "reach-monitor-shots");

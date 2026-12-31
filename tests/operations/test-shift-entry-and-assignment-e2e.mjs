@@ -34,6 +34,7 @@
 import { createClient } from '@supabase/supabase-js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 import {
   createEphemeralTestUser,
   deleteEphemeralClients,
@@ -42,23 +43,11 @@ import {
   sweepStaleTestUsersByEmailPrefixes,
 } from '../../scripts/lib/dev-test-cleanup.mjs';
 
-const envContent = fs.readFileSync('.env.local', 'utf8');
-const urlMatch = envContent.match(/NEXT_PUBLIC_SUPABASE_URL=([^\r\n]+)/);
-const keyMatch = envContent.match(/SUPABASE_SECRET_KEY=([^\r\n]+)/);
-
-const supabaseUrl = urlMatch ? urlMatch[1].trim() : process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = keyMatch ? keyMatch[1].trim() : process.env.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !supabaseKey) {
-  console.error('Missing Supabase credentials in .env.local');
-  process.exit(1);
-}
-
-// Safety guard: ensure we ONLY ever hit Dev DB
-if (!supabaseUrl.includes('vlmxciuogczumumrwyot')) {
-  console.error(`SAFETY ABORT: Target URL (${supabaseUrl}) is NOT Development DB (vlmxciuogczumumrwyot).`);
-  process.exit(1);
-}
+const {
+  supabaseUrl,
+  serviceKey: supabaseKey,
+  env: loadedDevEnv,
+} = loadDevSupabaseEnv({ requireServiceKey: true });
 
 const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -734,9 +723,8 @@ async function run() {
       trackLog(reLog.id);
 
       // Verify strict immutability: neither authenticated non-service-role SQL nor trigger allows mutating/deleting recorded logs
-      const tokenMatch = envContent.match(/SUPABASE_ACCESS_TOKEN=([^\r\n]+)/);
-      if (tokenMatch) {
-        const mgmtToken = tokenMatch[1].trim();
+      const mgmtToken = loadedDevEnv.SUPABASE_ACCESS_TOKEN || '';
+      if (mgmtToken) {
         const sqlImm = async (stmt) => {
           const res = await fetch('https://api.supabase.com/v1/projects/vlmxciuogczumumrwyot/database/query', {
             method: 'POST',

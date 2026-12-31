@@ -4,7 +4,7 @@ import React from "react";
 import { UserCheck, AlertCircle, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
-import { truncateOperatorName } from "@reachinternational/utils";
+import { formatDate, truncateOperatorName } from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import type { User } from "@/lib/types/database";
 import type { MorphOriginSource } from "@/components/ui/MorphSurface";
@@ -25,6 +25,7 @@ export interface TodayShiftMonitorCardProps {
   setActiveMenuCardKey?: React.Dispatch<React.SetStateAction<string | null>>;
   menuRef?: React.RefObject<HTMLDivElement | null>;
   selectedDate?: string;
+  showDate?: boolean;
   operators?: User[];
 }
 
@@ -38,6 +39,7 @@ export function TodayShiftMonitorCard({
   onInitiateAssign,
   onEnterLog,
   selectedDate,
+  showDate = false,
   operators = [],
 }: TodayShiftMonitorCardProps) {
   const { isUnassigned, isEntered, isBreakdown, isMaintenance } = getMonitorRowFlags(row);
@@ -91,6 +93,11 @@ export function TodayShiftMonitorCard({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {showDate && row.log_date && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--color-canvas)] text-muted-foreground border border-[var(--color-hairline)] tabular-nums whitespace-nowrap">
+              {formatDate(row.log_date)}
+            </span>
+          )}
           {row.is_flagged_for_review && (
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300">
               Review
@@ -134,7 +141,7 @@ export function TodayShiftMonitorCard({
             canEnterLog={canEnterLog}
             isAdmin={isAdmin}
             canEditEntry={canEditEntry}
-            selectedDate={selectedDate}
+            selectedDate={row.log_date || selectedDate}
             operators={operators}
             layout="card-menu"
             onInitiateAssign={onInitiateAssign}

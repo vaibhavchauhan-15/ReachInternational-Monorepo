@@ -1,51 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function parseEnv(filePath) {
-  if (!fs.existsSync(filePath)) return {};
-  const content = fs.readFileSync(filePath, "utf8");
-  const env = {};
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eqIdx = trimmed.indexOf("=");
-    if (eqIdx > 0) {
-      const key = trimmed.slice(0, eqIdx).trim();
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      env[key] = val;
-    }
-  }
-  return env;
-}
-
-const rootEnv = parseEnv(path.resolve(__dirname, "../../.env"));
-const webEnv = parseEnv(path.resolve(__dirname, "../../apps/web/.env.local"));
-
-const supabaseUrl = webEnv.NEXT_PUBLIC_SUPABASE_URL || rootEnv.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseServiceKey =
-  webEnv.SUPABASE_SERVICE_ROLE_KEY ||
-  rootEnv.SUPABASE_SERVICE_ROLE_KEY ||
-  webEnv.SUPABASE_SECRET_KEY ||
-  rootEnv.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !supabaseServiceKey) {
-  console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
-  process.exit(1);
-}
-
-// Ensure targeting Dev DB
-if (!supabaseUrl.includes("vlmxciuogczumumrwyot")) {
-  console.error("Safety guard: Refusing to test on non-dev database:", supabaseUrl);
-  process.exit(1);
-}
+const { supabaseUrl, serviceKey: supabaseServiceKey } = loadDevSupabaseEnv();
 
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 

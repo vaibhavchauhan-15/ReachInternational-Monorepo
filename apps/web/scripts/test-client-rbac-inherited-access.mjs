@@ -1,26 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
-import { readFileSync } from "fs";
-import { resolve } from "path";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
-// Load environment variables from apps/web/.env.local
-const envPath = resolve(process.cwd(), "apps/web/.env.local");
-const envContent = readFileSync(envPath, "utf-8");
-const env = {};
-envContent.split("\n").forEach((line) => {
-  const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-  if (match) {
-    env[match[1]] = match[2]?.replace(/^['"]|['"]$/g, "").trim();
-  }
-});
-
-const SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL || "https://vlmxciuogczumumrwyot.supabase.co";
-const SERVICE_KEY = env.SUPABASE_SECRET_KEY;
-const ANON_KEY = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-if (!SERVICE_KEY) {
-  console.error("Missing SUPABASE_SECRET_KEY in apps/web/.env.local");
-  process.exit(1);
-}
+const {
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SERVICE_KEY,
+  anonKey: ANON_KEY,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: false });
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },

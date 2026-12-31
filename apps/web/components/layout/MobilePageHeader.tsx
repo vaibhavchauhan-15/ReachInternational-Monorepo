@@ -20,6 +20,7 @@ import {
   Power,
   Printer,
   Search,
+  Table2,
   Trash2,
   UserCheck,
   UserPlus,
@@ -46,7 +47,11 @@ import {
   unlockMobileScrollChrome,
 } from "@/lib/navigation/mobileScrollChromeStore";
 import { usePageActions } from "@/components/layout/PageActionContext";
-import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
+import {
+  isAdminRole,
+  MACHINE_CAPABILITIES,
+  hasMachineCapability,
+} from "@reachinternational/permissions";
 
 const LazyCommandPalette = dynamic(
   () => import("@/components/ui/CommandPalette").then((m) => m.CommandPalette),
@@ -58,6 +63,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard/logs": "Home Logs",
   "/machines": "Machines",
   "/operations": "Operations",
+  "/operations/logsheeteditor": "Logsheet Editor",
   "/users": "Users",
   "/payroll": "Payroll",
   "/hr": "Payroll",
@@ -585,6 +591,24 @@ export const MobilePageHeader = memo(function MobilePageHeader({
                   >
                     <UserPlus size={16} className="text-sky-500 shrink-0" aria-hidden />
                     <span>Assign Operator</span>
+                  </button>
+                )}
+
+              {(pathname === "/operations" || normalizedPath === "/operations") &&
+                isAdminRole(userRole) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      haptics.tap();
+                      setMoreOpen(false);
+                      markMobileNavIntent("/operations/logsheeteditor", "forward");
+                      router.push("/operations/logsheeteditor");
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <Table2 size={16} className="text-sky-500 shrink-0" aria-hidden />
+                    <span>Logsheet Editor</span>
                   </button>
                 )}
 

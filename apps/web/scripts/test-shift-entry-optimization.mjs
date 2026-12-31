@@ -2,28 +2,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
-function loadEnv() {
-  const envFiles = [
-    path.resolve(process.cwd(), ".env"),
-    path.resolve(process.cwd(), "apps/web/.env.local"),
-  ];
-  for (const envPath of envFiles) {
-    if (!fs.existsSync(envPath)) continue;
-    const content = fs.readFileSync(envPath, "utf8");
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#")) continue;
-      const eq = line.indexOf("=");
-      if (eq === -1) continue;
-      const key = line.slice(0, eq).trim();
-      const val = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-      if (!process.env[key]) process.env[key] = val;
-    }
-  }
-}
-
-loadEnv();
+const {
+  skipped: skipLiveDb,
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SUPABASE_SECRET,
+  anonKey: SUPABASE_PUBLISHABLE,
+} = loadDevSupabaseEnv({
+  requireServiceKey: true,
+  requireAnonKey: true,
+  allowMissingCredentials: true,
+});
 
 let failures = 0;
 function check(name, fn) {
@@ -127,11 +117,7 @@ check("Mobile TanStack Query hook & MeterLogModal consume unified single-RPC con
   assert.match(mobileShiftCardSrc, /cardSlotWrapped/);
 });
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_SECRET = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const SUPABASE_PUBLISHABLE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-if (SUPABASE_URL && SUPABASE_SECRET && SUPABASE_PUBLISHABLE) {
+if (!skipLiveDb && SUPABASE_URL && SUPABASE_SECRET && SUPABASE_PUBLISHABLE) {
   const admin = createClient(SUPABASE_URL, SUPABASE_SECRET, {
     auth: { autoRefreshToken: false, persistSession: false },
   });

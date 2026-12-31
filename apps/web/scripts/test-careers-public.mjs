@@ -1,14 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-const serviceKey = process.env.SUPABASE_SECRET_KEY;
-
-if (!url || !anonKey || !serviceKey) {
-  console.error("Missing environment variables");
-  process.exit(1);
-}
+const {
+  supabaseUrl: url,
+  anonKey,
+  serviceKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: true });
 
 const anonClient = createClient(url, anonKey, {
   auth: { persistSession: false },

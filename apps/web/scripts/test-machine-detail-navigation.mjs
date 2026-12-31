@@ -1,25 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
-import { dirname, join } from "path";
 import http from "http";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const envPath = join(__dirname, "../.env.local");
-const envContent = readFileSync(envPath, "utf-8");
-const env = {};
-envContent.split("\n").forEach((line) => {
-  const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-  if (match) {
-    env[match[1]] = match[2]?.replace(/^['"]|['"]$/g, "").trim();
-  }
-});
-
-const SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
-const ANON_KEY = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const SERVICE_KEY = env.SUPABASE_SECRET_KEY;
+const {
+  supabaseUrl: SUPABASE_URL,
+  anonKey: ANON_KEY,
+  serviceKey: SERVICE_KEY,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: true });
 
 function httpRequest(urlStr, options = {}) {
   return new Promise((resolve, reject) => {

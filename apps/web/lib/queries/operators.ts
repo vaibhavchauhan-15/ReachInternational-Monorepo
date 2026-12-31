@@ -13,6 +13,7 @@ import {
   parseBreakdownString,
   parseProfileShiftTime,
   parseTimeToMinutes,
+  resolveOperationsDateRange,
   resolveSiteMatchCandidates,
   OPERATIONS_SEARCH_CANDIDATE_LIMIT,
 } from "@reachinternational/utils";
@@ -583,20 +584,18 @@ export const getOperationsLogsPage = cache(
         query = query.eq("operator_id", params.operatorId);
       }
 
-      // 2. Month / Custom Date Range Filters
-      if (params.month === "custom") {
-        if (params.customStart) query = query.gte("log_date", params.customStart);
-        if (params.customEnd) query = query.lte("log_date", params.customEnd);
-      } else if (params.month && params.month !== "all") {
-        const year = new Date().getFullYear();
-        const monthNum = parseInt(params.month, 10);
-        if (!isNaN(monthNum) && monthNum >= 1 && monthNum <= 12) {
-          const mStr = String(monthNum).padStart(2, "0");
-          const startDate = `${year}-${mStr}-01`;
-          const lastDay = new Date(year, monthNum, 0).getDate();
-          const endDate = `${year}-${mStr}-${String(lastDay).padStart(2, "0")}`;
-          query = query.gte("log_date", startDate).lte("log_date", endDate);
-        }
+      // 2. Month / Custom Date Range Filters (supports "all", "custom", "01".."12", and "YYYY-MM")
+      const resolvedRange = resolveOperationsDateRange({
+        month: params.month,
+        customStart: params.customStart,
+        customEnd: params.customEnd,
+      });
+      if (resolvedRange.startDate) query = query.gte("log_date", resolvedRange.startDate);
+      if (resolvedRange.endDate) {
+        query =
+          resolvedRange.endOperator === "lt"
+            ? query.lt("log_date", resolvedRange.endDate)
+            : query.lte("log_date", resolvedRange.endDate);
       }
 
       // 3. Search Filter across entire dataset
@@ -610,21 +609,13 @@ export const getOperationsLogsPage = cache(
     // 1. Concurrent aggregate metrics query — fast-path via database RPC
     let rpcSummaryPromise: Promise<any> | null = null;
     if (!searchOrClause) {
-      let rpcStartDate: string | null = null;
-      let rpcEndDate: string | null = null;
-      if (params.month === "custom") {
-        rpcStartDate = params.customStart || null;
-        rpcEndDate = params.customEnd || null;
-      } else if (params.month && params.month !== "all") {
-        const year = new Date().getFullYear();
-        const monthNum = parseInt(params.month, 10);
-        if (!isNaN(monthNum) && monthNum >= 1 && monthNum <= 12) {
-          const mStr = String(monthNum).padStart(2, "0");
-          rpcStartDate = `${year}-${mStr}-01`;
-          const lastDay = new Date(year, monthNum, 0).getDate();
-          rpcEndDate = `${year}-${mStr}-${String(lastDay).padStart(2, "0")}`;
-        }
-      }
+      const rpcRange = resolveOperationsDateRange({
+        month: params.month,
+        customStart: params.customStart,
+        customEnd: params.customEnd,
+      });
+      const rpcStartDate: string | null = rpcRange.startDate;
+      const rpcEndDate: string | null = rpcRange.endDateInclusive || rpcRange.endDate;
 
       rpcSummaryPromise = Promise.resolve(
         supabase.rpc("get_operations_summary", {

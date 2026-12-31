@@ -22,46 +22,17 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
+import { MONOREPO_ROOT, loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const rootDir = MONOREPO_ROOT;
 
-// -----------------------------------------------------------------------------
-// Environment Configuration
-// -----------------------------------------------------------------------------
-function loadEnv(filePath) {
-  if (fs.existsSync(filePath)) {
-    const content = fs.readFileSync(filePath, 'utf-8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) process.env[key] = val;
-      }
-    }
-  }
-}
-
-const rootDir = path.resolve(__dirname, '../..');
-loadEnv(path.resolve(rootDir, '.env.local'));
-loadEnv(path.resolve(rootDir, 'apps/web/.env.local'));
-loadEnv(path.resolve(rootDir, '.env'));
-loadEnv(path.resolve(rootDir, 'apps/web/.env'));
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const adminKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !adminKey) {
-  console.error('❌ FATAL: Missing Supabase admin credentials (NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY).');
-  process.exit(1);
-}
+const {
+  supabaseUrl,
+  serviceKey: adminKey,
+  anonKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: false });
 
 const supabaseAdmin = createClient(supabaseUrl, adminKey);
 const supabaseAnon = anonKey ? createClient(supabaseUrl, anonKey) : null;

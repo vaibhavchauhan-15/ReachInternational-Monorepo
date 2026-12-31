@@ -1450,6 +1450,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         onSuccess();
       }
     } catch (err: any) {
+      let displayErr = err;
       const errMsg = (err?.message || '').toLowerCase();
       const isNetworkDrop =
         errMsg.includes('failed to fetch') ||
@@ -1483,12 +1484,15 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           setBreakdownReason('');
           if (onSuccess) onSuccess();
           return;
-        } catch (enqueueErr) {
+        } catch (enqueueErr: any) {
           console.warn('[OperatorEntry] Failed to fallback enqueue:', enqueueErr);
+          if (enqueueErr?.code === 'QUEUE_FULL') {
+            displayErr = enqueueErr;
+          }
         }
       }
 
-      console.error('[SubmitLog] Error:', err);
+      console.error('[SubmitLog] Error:', displayErr);
       if (effectiveOperatorId && prevHistory) {
         queryClient.setQueryData(['operator', 'history-logs', effectiveOperatorId], prevHistory);
       }
@@ -1496,7 +1500,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         queryClient.setQueryData(['operator', 'entry-context', effectiveOperatorId], prevContext);
       }
 
-      const parsedErr = parseOperationalErrorMessage(err, {
+      const parsedErr = parseOperationalErrorMessage(displayErr, {
         logDate: shiftTiming?.resolvedStartDate || logDate,
         startTime,
         endTime,

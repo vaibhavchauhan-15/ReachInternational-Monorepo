@@ -1,51 +1,14 @@
-import fs from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function loadEnv(filePath) {
-  if (fs.existsSync(filePath)) {
-    const content = fs.readFileSync(filePath, "utf-8");
-    for (const line of content.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const idx = trimmed.indexOf("=");
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) {
-          process.env[key] = val;
-        }
-      }
-    }
-  }
-}
-
-loadEnv(path.resolve(__dirname, "../../apps/web/.env.local"));
-loadEnv(path.resolve(__dirname, "../../apps/web/.env"));
-loadEnv(path.resolve(__dirname, "../../.env"));
+const { supabaseUrl, serviceKey: serviceRoleKey } = loadDevSupabaseEnv();
 
 const supabasePkgPath = path.resolve(__dirname, "../../node_modules/@supabase/supabase-js/dist/index.mjs");
 const { createClient } = await import(pathToFileURL(supabasePkgPath).href);
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://vlmxciuogczumumrwyot.supabase.co";
-const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !serviceRoleKey) {
-  console.error("❌ Error: Missing Supabase credentials in environment.");
-  process.exit(1);
-}
-
-// STRICT SUPABASE ENVIRONMENT ISOLATION ENFORCEMENT
-if (!supabaseUrl.includes("vlmxciuogczumumrwyot") || supabaseUrl.includes("dhbbgfzbyatzvqafnsqp")) {
-  console.error("❌ CRITICAL: Attempting to run test against non-dev/production database! Aborting immediately.");
-  process.exit(1);
-}
 
 // =======================================================================
 // CANONICAL UTILITY IMPLEMENTATIONS FOR DIRECT RUNNER COMPATIBILITY

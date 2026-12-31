@@ -11,13 +11,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { validateDevAppBaseUrl, loadDevSupabaseEnv } from "./lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 
 const STRICT = process.argv.includes("--strict");
-const BASE_URL = process.env.QA_BASE_URL || "http://localhost:3000";
+const BASE_URL = validateDevAppBaseUrl(
+  process.env.QA_BASE_URL || "http://localhost:3000",
+  "QA_BASE_URL"
+);
+loadDevSupabaseEnv({ requireServiceKey: false, requireAnonKey: false, appBaseUrl: BASE_URL });
 
 function findChromiumExecutable() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {

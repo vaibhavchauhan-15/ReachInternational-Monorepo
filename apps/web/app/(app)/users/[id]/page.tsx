@@ -4,7 +4,8 @@ import { forbidden, notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
 import {
   resolveUserId,
-  getUserById,
+  canInspectUserProfile,
+  getAuthorizedUserDetail,
   getUserSummaryKPIs,
   getUserAssignedMachines,
   getUserSupervisedOperators,
@@ -46,7 +47,13 @@ export async function generateMetadata(props: {
     };
   }
 
-  const user = await getUserById(userId);
+  if (!(await canInspectUserProfile(currentUser, userId))) {
+    return {
+      title: "Access Denied | ReachInternational Directory",
+    };
+  }
+
+  const user = await getAuthorizedUserDetail(userId, currentUser);
   if (!user) {
     return {
       title: "Employee Not Found | ReachInternational Directory",
@@ -83,7 +90,11 @@ export default async function UserDetailPage(props: {
     forbidden();
   }
 
-  const user = await getUserById(userId);
+  if (!(await canInspectUserProfile(currentUser, userId))) {
+    forbidden();
+  }
+
+  const user = await getAuthorizedUserDetail(userId, currentUser);
 
   if (!user) {
     notFound();

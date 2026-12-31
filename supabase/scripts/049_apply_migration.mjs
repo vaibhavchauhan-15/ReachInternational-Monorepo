@@ -1,12 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
 import path from 'path';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const {
+  skipped,
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SUPABASE_SECRET_KEY,
+} = loadDevSupabaseEnv({ allowMissingCredentials: true });
 
-if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
-  console.log("No SUPABASE_URL or SUPABASE_SECRET_KEY found in process.env. Skipping direct SQL RPC.");
+if (skipped) {
+  console.log("No SUPABASE_URL or SUPABASE_SECRET_KEY found in process or .env.local. Skipping direct SQL RPC.");
   process.exit(0);
 }
 

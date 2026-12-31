@@ -6,6 +6,7 @@ This directory contains workspace-level customization rules for AI agents operat
 
 | Rule File | Focus Area | Key Mandates |
 |---|---|---|
+| [`agent_workflow_rules.md`](./agent_workflow_rules.md) | Task Workflow | Mandatory 7-phase execution flow, approval gates, trivial-change path & coding standards for every task |
 | [`mandatory_rules_reading_and_enforcement.md`](./mandatory_rules_reading_and_enforcement.md) | Agent Entrypoint | Mandatory 8-step rule reading protocol required at the start of every session |
 | [`multi_agent_engineering_team.md`](./multi_agent_engineering_team.md) | Multi-Agent Team | 5 specialized agent personas (Lead Architect, Web, Mobile, Database, QA) and coordination protocols |
 | [`web_mobile_parity.md`](./web_mobile_parity.md) | Cross-Platform Parity | Zero-drift policy across all 8 parity dimensions (UI/UX, Behavior, Responsiveness, Design, Layout, Color, Theme, Typography) |

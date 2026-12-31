@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { verifyDocumentViewerAuthorization } from "@/lib/server/admin-documents";
 
 export interface UserDocumentPendingReplacement {
   id: string;
@@ -57,14 +58,6 @@ export interface DocumentType {
   max_size_bytes: number;
 }
 
-const DOCUMENT_PRIVILEGED_ROLES = new Set([
-  "super_admin",
-  "admin",
-  "manager",
-  "hr",
-  "supervisor",
-]);
-
 export const getDocumentTypesData = cache(async (): Promise<DocumentType[]> => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
@@ -91,31 +84,45 @@ export async function getAuthorizedUserDocumentsData(
 ): Promise<UserDocument[]> {
   if (!targetUserId || !viewer?.userId) return [];
 
+  const adminSupabase = createSupabaseAdminClient();
+  const normalizedRole = (viewer.role || "").toLowerCase().trim();
   const isOwner = viewer.userId === targetUserId;
-  const isPrivileged = DOCUMENT_PRIVILEGED_ROLES.has((viewer.role || "").toLowerCase());
-  if (!isOwner && !isPrivileged) {
+  const isFieldSupervisory = normalizedRole === "manager" || normalizedRole === "supervisor";
+
+  const authCheck = await verifyDocumentViewerAuthorization(
+    adminSupabase,
+    { id: viewer.userId, role: viewer.role },
+    targetUserId,
+    !isOwner && isFieldSupervisory ? "driving_license" : undefined
+  );
+
+  if (!authCheck.authorized) {
     return [];
   }
 
-  const adminSupabase = createSupabaseAdminClient();
+  let docsQuery = adminSupabase
+    .from("user_documents")
+    .select(
+      "id, user_id, document_type_code, storage_path, thumb_path, mime_type, file_size_bytes, verification_status, verified_by, verified_at, rejection_reason, created_at, updated_at"
+    )
+    .eq("user_id", targetUserId)
+    .order("document_type_code");
 
-  const [docsRes, changeReqsRes] = await Promise.all([
-    adminSupabase
-      .from("user_documents")
-      .select(
-        "id, user_id, document_type_code, storage_path, thumb_path, mime_type, file_size_bytes, verification_status, verified_by, verified_at, rejection_reason, created_at, updated_at"
-      )
-      .eq("user_id", targetUserId)
-      .order("document_type_code"),
-    adminSupabase
-      .from("document_change_requests")
-      .select(
-        "id, user_id, document_type_code, staging_path, staging_thumb_path, status, rejection_reason, reviewed_at, created_at"
-      )
-      .eq("user_id", targetUserId)
-      .in("status", ["pending", "rejected"])
-      .order("created_at", { ascending: false }),
-  ]);
+  let changeReqsQuery = adminSupabase
+    .from("document_change_requests")
+    .select(
+      "id, user_id, document_type_code, staging_path, staging_thumb_path, status, rejection_reason, reviewed_at, created_at"
+    )
+    .eq("user_id", targetUserId)
+    .in("status", ["pending", "rejected"])
+    .order("created_at", { ascending: false });
+
+  if (authCheck.restrictedToLicense) {
+    docsQuery = docsQuery.eq("document_type_code", "driving_license");
+    changeReqsQuery = changeReqsQuery.eq("document_type_code", "driving_license");
+  }
+
+  const [docsRes, changeReqsRes] = await Promise.all([docsQuery, changeReqsQuery]);
 
   const docs = docsRes.data || [];
   const changeReqs = changeReqsRes.data || [];

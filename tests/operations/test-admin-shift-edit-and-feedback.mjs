@@ -11,33 +11,21 @@
  * SAFETY: Strictly targets Development Supabase Project (vlmxciuogczumumrwyot) ONLY.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 import {
   deleteEphemeralClients,
   deleteEphemeralMachines,
 } from '../../scripts/lib/dev-test-cleanup.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 
-const envContent = fs.readFileSync('.env.local', 'utf8');
-const urlMatch = envContent.match(/NEXT_PUBLIC_SUPABASE_URL=([^\r\n]+)/);
-const secretMatch = envContent.match(/SUPABASE_SECRET_KEY=([^\r\n]+)/);
-const pubMatch = envContent.match(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=([^\r\n]+)/);
-
-const supabaseUrl = urlMatch ? urlMatch[1].trim() : process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = secretMatch ? secretMatch[1].trim() : process.env.SUPABASE_SECRET_KEY;
-const supabaseAnonKey = pubMatch ? pubMatch[1].trim() : process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-if (!supabaseUrl || !supabaseKey) {
-  console.error('Missing Supabase credentials in .env.local');
-  process.exit(1);
-}
-
-if (!supabaseUrl.includes('vlmxciuogczumumrwyot')) {
-  console.error(`SAFETY ABORT: Target URL (${supabaseUrl}) is NOT Development DB (vlmxciuogczumumrwyot).`);
-  process.exit(1);
-}
+const {
+  supabaseUrl,
+  serviceKey: supabaseKey,
+  anonKey: supabaseAnonKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true });
 
 const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },

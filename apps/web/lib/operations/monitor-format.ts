@@ -9,7 +9,7 @@ import {
   buildCallUrl,
   buildWhatsAppUrl,
   getEffectiveOperationsStatus,
-  getMonitorRowIdentityKey,
+  getMonitorRangeRowIdentityKey,
   isRosterRowBreakdown,
   isRosterRowMaintenance,
   type OperationsRosterRow,
@@ -115,7 +115,7 @@ export function getOperatorPhone(
 }
 
 export function getRowKey(row: TodayShiftMonitorRow, _idx?: number): string {
-  return getMonitorRowIdentityKey(row);
+  return getMonitorRangeRowIdentityKey(row);
 }
 
 /** Shared reminder context so call / WhatsApp links stay byte-identical everywhere. */
@@ -136,7 +136,7 @@ export function buildMonitorReminderContext(
     shiftName: row.shift_name,
     shiftStart: row.shift_start,
     shiftEnd: row.shift_end,
-    logDate: selectedDate || row.log_date,
+    logDate: row.log_date || selectedDate,
     currentMeter: row.current_meter,
     startMeter: row.start_meter,
     endMeter: row.end_meter,
@@ -173,6 +173,7 @@ export function isSameMonitorRoster(
     const y = b[i];
     if (
       x.machine_id !== y.machine_id ||
+      x.log_date !== y.log_date ||
       x.shift_code !== y.shift_code ||
       x.operator_id !== y.operator_id ||
       x.status !== y.status ||

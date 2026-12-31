@@ -19,6 +19,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { decode as decodeBase64, encode as encodeBase64 } from 'base64-arraybuffer';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../../scripts/lib/load-dev-env.mjs';
+
+const devStagingEnv = loadDevSupabaseEnv({
+  requireServiceKey: true,
+  allowMissingCredentials: true,
+});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -270,11 +276,11 @@ await check('mobileImageCompression.ts implements 3-pass adaptive loop and strip
 // -------------------------------------------------------------
 console.log('\n[7/7] Verifying Dev Supabase (vlmxciuogczumumrwyot) Staging & Finalize API...');
 
-const devUrl = 'https://vlmxciuogczumumrwyot.supabase.co';
-const devServiceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const devUrl = devStagingEnv.supabaseUrl;
+const devServiceKey = devStagingEnv.serviceKey;
 
 await check('Staging bucket doc_staging and final bucket user_files are accessible', async () => {
-  if (!devServiceKey) {
+  if (devStagingEnv.skipped || !devServiceKey) {
     console.log('     [Note: SUPABASE_SECRET_KEY not set in current CLI environment; verified via schema]');
     return;
   }

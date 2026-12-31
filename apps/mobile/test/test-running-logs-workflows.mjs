@@ -52,12 +52,12 @@ assert(
   'running-logs.tsx eradicates the legacy RunningLogFilterPanel'
 );
 assert(
-  runningLogsContent.includes('title="Client"') && runningLogsContent.includes('title="Month"'),
-  'running-logs.tsx exposes clean Client and Month categories'
+  runningLogsContent.includes('title="Client"') && runningLogsContent.includes('title="Period & Date Range"'),
+  'running-logs.tsx exposes clean Client and Period & Date Range categories'
 );
 assert(
-  runningLogsContent.includes('<CustomDatePicker') && runningLogsContent.includes('label="Start Date"') && runningLogsContent.includes('label="End Date"'),
-  'running-logs.tsx reuses canonical CustomDatePicker with separate Start and End dates'
+  runningLogsContent.includes('<CustomDatePicker') && runningLogsContent.includes('selectionMode="month-or-range"'),
+  'running-logs.tsx reuses canonical unified CustomDatePicker in month-or-range mode'
 );
 assert(
   !fs.existsSync(path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx')),

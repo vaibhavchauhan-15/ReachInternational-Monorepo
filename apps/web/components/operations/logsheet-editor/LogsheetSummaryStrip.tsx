@@ -1,121 +1,216 @@
 "use client";
 
-import { Clock } from "lucide-react";
+import type { ReactNode } from "react";
+import { CalendarDays, Clock, History, Layers } from "lucide-react";
 import {
   formatDate,
-  type LogsheetEditorPayload,
   type LogsheetGridStats,
+  type LogsheetPreviousClosing,
 } from "@reachinternational/utils";
+import { cn } from "@/lib/utils";
 
 export interface LogsheetSummaryStripProps {
   stats: LogsheetGridStats;
+  shiftType: "fixed" | "variable";
+  previousClosing: LogsheetPreviousClosing | null;
 }
 
-export function LogsheetSummaryStrip({ stats }: LogsheetSummaryStripProps) {
+type MetricTone = "neutral" | "success" | "warning" | "info" | "spare" | "brand";
+
+interface SummaryMetricItem {
+  key: string;
+  label: string;
+  value: string;
+  tone: MetricTone;
+  icon?: ReactNode;
+  dotClassName?: string;
+  testId?: string;
+}
+
+const TONE_CARD_CLASSES: Record<MetricTone, string> = {
+  neutral:
+    "border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)]",
+  success:
+    "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-800 dark:text-emerald-300",
+  warning:
+    "border-amber-500/30 bg-amber-500/[0.07] text-amber-900 dark:text-amber-300",
+  info:
+    "border-sky-500/25 bg-sky-500/[0.06] text-sky-800 dark:text-sky-300",
+  spare:
+    "border-cyan-500/25 bg-cyan-500/[0.06] text-cyan-800 dark:text-cyan-300",
+  brand:
+    "border-sky-500/30 bg-sky-500/[0.07] text-[var(--color-ink)]",
+};
+
+const TONE_LABEL_CLASSES: Record<MetricTone, string> = {
+  neutral: "text-neutral-600 dark:text-neutral-400",
+  success: "text-emerald-800 dark:text-emerald-300",
+  warning: "text-amber-900 dark:text-amber-300",
+  info: "text-sky-800 dark:text-sky-300",
+  spare: "text-cyan-800 dark:text-cyan-300",
+  brand: "text-sky-800 dark:text-sky-300",
+};
+
+export function LogsheetSummaryStrip({
+  stats,
+  shiftType,
+  previousClosing,
+}: LogsheetSummaryStripProps) {
+  const items: SummaryMetricItem[] = [
+    {
+      key: "days",
+      label: "Days",
+      value: String(stats.totalDays),
+      tone: "neutral",
+      icon: (
+        <CalendarDays
+          size={12}
+          className="text-[var(--color-mute)] shrink-0"
+          aria-hidden="true"
+        />
+      ),
+    },
+    {
+      key: "total-rows",
+      label: "Total Rows",
+      value: String(stats.totalRows),
+      tone: "neutral",
+      icon: (
+        <Layers
+          size={12}
+          className="text-[var(--color-mute)] shrink-0"
+          aria-hidden="true"
+        />
+      ),
+    },
+    {
+      key: "entered",
+      label: "Entered",
+      value: String(stats.enteredCount),
+      tone: "success",
+      dotClassName: "bg-emerald-500",
+    },
+    {
+      key: "pending",
+      label: "Pending",
+      value: String(stats.pendingCount),
+      tone: "warning",
+      dotClassName: "bg-amber-500",
+    },
+    {
+      key: "unassigned",
+      label: "Unassigned",
+      value: String(stats.unassignedCount),
+      tone: "info",
+      dotClassName: "bg-sky-500",
+    },
+  ];
+
+  if (stats.standbyCount > 0) {
+    items.push({
+      key: "standby",
+      label: "Standby",
+      value: String(stats.standbyCount),
+      tone: "spare",
+      dotClassName: "bg-cyan-500",
+    });
+  }
+
+  items.push({
+    key: "total-run",
+    label: "Total Run",
+    value: `${stats.totalRunningHours.toFixed(2)} hrs`,
+    tone: "brand",
+    icon: (
+      <Clock
+        size={12}
+        className="text-sky-600 dark:text-sky-400 shrink-0"
+        aria-hidden="true"
+      />
+    ),
+  });
+
+  if (shiftType === "variable") {
+    items.push({
+      key: "ot",
+      label: "OT",
+      value: `${stats.totalOvertimeHours.toFixed(2)} hrs`,
+      tone: "neutral",
+      icon: (
+        <Clock
+          size={12}
+          className="text-[var(--color-mute)] shrink-0"
+          aria-hidden="true"
+        />
+      ),
+    });
+  }
+
+  if (previousClosing) {
+    items.push({
+      key: "prev-closing",
+      label: `Prev Closing (${formatDate(previousClosing.log_date)})`,
+      value: `${previousClosing.end_meter} hrs`,
+      tone: "neutral",
+      icon: (
+        <History
+          size={12}
+          className="text-[var(--color-mute)] shrink-0"
+          aria-hidden="true"
+        />
+      ),
+      testId: "logsheet-header-prev-closing",
+    });
+  }
+
+  const isOddCount = items.length % 2 === 1;
+
   return (
     <div
       data-testid="logsheet-summary-strip"
-      className="rounded-xl border border-border bg-card px-4 py-3 shadow-xs transition-colors"
+      className="rounded-xl border border-border bg-card p-3 sm:p-4 shadow-xs transition-colors"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-0.5 text-muted-foreground">
-            <span className="font-medium text-foreground tabular-nums">
-              {stats.totalDays}
-            </span>
-            days
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-0.5 text-muted-foreground">
-            <span className="font-medium text-foreground tabular-nums">
-              {stats.totalRows}
-            </span>
-            total rows
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
-            <span className="font-semibold tabular-nums">
-              {stats.enteredCount}
-            </span>
-            entered
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/12 px-2 py-0.5 text-amber-800 dark:text-amber-300">
-            <span className="font-semibold tabular-nums">
-              {stats.pendingCount}
-            </span>
-            pending
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
-            <span className="font-semibold tabular-nums">
-              {stats.unassignedCount}
-            </span>
-            unassigned
-          </span>
-          {stats.standbyCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500/10 px-2 py-0.5 text-cyan-700 dark:text-cyan-300">
-              <span className="font-semibold tabular-nums">
-                {stats.standbyCount}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-flow-col xl:auto-cols-fr gap-2 sm:gap-2.5">
+        {items.map((item, idx) => {
+          const spanFullOnOddMobileTail = isOddCount && idx === items.length - 1;
+          return (
+            <div
+              key={item.key}
+              data-testid={item.testId}
+              className={cn(
+                "flex flex-col justify-between gap-1.5 rounded-lg border px-3 py-2 min-w-0",
+                TONE_CARD_CLASSES[item.tone],
+                spanFullOnOddMobileTail && "col-span-2 sm:col-span-1"
+              )}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                {item.dotClassName ? (
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full shrink-0",
+                      item.dotClassName
+                    )}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  item.icon
+                )}
+                <span
+                  className={cn(
+                    "text-[10px] sm:text-[11px] font-medium leading-tight truncate",
+                    TONE_LABEL_CLASSES[item.tone]
+                  )}
+                  title={item.label}
+                >
+                  {item.label}
+                </span>
+              </div>
+              <span className="font-mono text-xs sm:text-[13px] font-semibold leading-tight tabular-nums truncate">
+                {item.value}
               </span>
-              standby
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <Clock size={12} className="text-sky-600 dark:text-sky-400" />
-            Total Run:{" "}
-            <strong className="font-mono tabular-nums text-foreground">
-              {stats.totalRunningHours.toFixed(2)} hrs
-            </strong>
-          </span>
-          <span>
-            OT:{" "}
-            <strong className="font-mono tabular-nums text-foreground">
-              {stats.totalOvertimeHours.toFixed(2)} hrs
-            </strong>
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export interface LogsheetMeterSummaryBarProps {
-  payload: LogsheetEditorPayload;
-}
-
-export function LogsheetMeterSummaryBar({
-  payload,
-}: LogsheetMeterSummaryBarProps) {
-  const { machine, previous_closing } = payload;
-
-  return (
-    <div
-      data-testid="logsheet-bottom-meter-strip"
-      className="ml-auto w-fit rounded-xl border border-border bg-card px-4 py-3 shadow-xs"
-    >
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <div className="rounded-lg border border-border bg-background px-2.5 py-1 text-right">
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            DB Meter
-          </div>
-          <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
-            {machine.hour_meter.toLocaleString("en-IN", {
-              maximumFractionDigits: 2,
-            })}{" "}
-            hrs
-          </div>
-        </div>
-
-        {previous_closing && (
-          <div className="rounded-lg border border-border bg-background px-2.5 py-1 text-right">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Prev Closing ({formatDate(previous_closing.log_date)})
             </div>
-            <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
-              {previous_closing.end_meter} hrs
-            </div>
-          </div>
-        )}
+          );
+        })}
       </div>
     </div>
   );

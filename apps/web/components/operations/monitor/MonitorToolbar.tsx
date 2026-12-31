@@ -2,10 +2,20 @@
 
 import React from "react";
 import { Calendar } from "lucide-react";
-import { CustomDatePicker, FilterDropdown, type FilterDropdownOption } from "@/components/ui";
+import {
+  CustomDatePicker,
+  FilterDropdown,
+  type DateRange,
+  type FilterDropdownOption,
+} from "@/components/ui";
 import { FilterToolbar } from "@/components/ui/FilterToolbar";
-import { formatDate, getISTDateString } from "@reachinternational/utils";
-import type { MonitorUrlState } from "@/lib/operations/monitor-state";
+import {
+  countDateRangeDays,
+  formatDate,
+  getISTDateString,
+  MAX_MONITOR_RANGE_DAYS,
+} from "@reachinternational/utils";
+import { isMonitorRange, type MonitorUrlState } from "@/lib/operations/monitor-state";
 
 export interface MonitorToolbarProps {
   state: MonitorUrlState;
@@ -18,6 +28,7 @@ export interface MonitorToolbarProps {
   isPending: boolean;
   searchStatusHint?: string;
   onDateChange: (date: string) => void;
+  onRangeChange: (range: DateRange) => void;
   onStatusChange: (status: string) => void;
   onClientChange: (client: string) => void;
   onShiftChange: (shift: string) => void;
@@ -41,6 +52,7 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
   isPending,
   searchStatusHint,
   onDateChange,
+  onRangeChange,
   onStatusChange,
   onClientChange,
   onShiftChange,
@@ -49,21 +61,38 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
   onResetFilters,
 }: MonitorToolbarProps) {
   const effectiveSearchQuery = searchQuery !== undefined ? searchQuery : state.q;
+  const todayStr = getISTDateString();
+  const selectedDate = state.date || todayStr;
+  const isRangeMode = isMonitorRange(state);
+  const rangeDaysCount =
+    isRangeMode && state.date && state.endDate
+      ? countDateRangeDays(state.date, state.endDate)
+      : 0;
 
   return (
     <div className="space-y-4">
-      {/* Active Historical Date Banner */}
-      {state.date && (
+      {/* Active Historical / Range Date Banner */}
+      {(state.date || isRangeMode) && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-sky-500/25 bg-sky-500/10 text-xs">
           <div className="flex items-center gap-2 text-sky-800 dark:text-sky-200 font-medium">
             <Calendar size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
             <span>
-              Viewing shift logs for <strong>{formatDate(state.date)}</strong>
+              {isRangeMode && state.date && state.endDate ? (
+                <>
+                  Viewing shift roster from <strong>{formatDate(state.date)}</strong> to{" "}
+                  <strong>{formatDate(state.endDate)}</strong>{" "}
+                  <span className="tabular-nums opacity-85">({rangeDaysCount} days)</span>
+                </>
+              ) : (
+                <>
+                  Viewing shift logs for <strong>{formatDate(state.date!)}</strong>
+                </>
+              )}
             </span>
           </div>
           <button
             type="button"
-            onClick={() => onDateChange(getISTDateString())}
+            onClick={() => onDateChange(todayStr)}
             className="inline-flex items-center min-h-[44px] lg:min-h-0 -my-2 lg:my-0 px-1 text-xs font-bold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer self-start sm:self-auto"
           >
             Return to Today
@@ -84,12 +113,20 @@ export const MonitorToolbar = React.memo(function MonitorToolbar({
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 w-full min-w-0">
           <div className="w-full min-w-0">
             <CustomDatePicker
-              value={state.date || getISTDateString()}
+              selectionMode="single-or-range"
+              activeMode={isRangeMode ? "range" : "single"}
+              value={selectedDate}
+              rangeValue={{
+                startDate: selectedDate,
+                endDate: state.endDate || selectedDate,
+              }}
               onChange={onDateChange}
+              onRangeChange={onRangeChange}
+              maxRangeDays={MAX_MONITOR_RANGE_DAYS}
               allowAnyPast={true}
               allowFutureDays={0}
               showRelativeBadge={true}
-              placeholder="Select date..."
+              placeholder="Select date or range..."
               variant="toolbar"
             />
           </div>

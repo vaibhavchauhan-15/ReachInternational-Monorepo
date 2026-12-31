@@ -455,7 +455,7 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
   const todayShiftCheck = fs.readFileSync(path.join(__dirname, 'components/operations/MobileTodayShiftMonitorTab.tsx'), 'utf8');
   assert(todayShiftCheck.includes('title="Filters & Sorting"'), 'Operations Shift Monitor uses standard Filters & Sorting');
   assert(!todayShiftCheck.includes('title="Filter Shifts"'), 'Operations Shift Monitor eradicates legacy Filter Shifts');
-  assert(todayShiftCheck.includes('title="Shift Date"'), 'Operations Shift Monitor uses clean Shift Date category');
+  assert(todayShiftCheck.includes('title="Shift Date & Range"') && todayShiftCheck.includes('selectionMode="single-or-range"'), 'Operations Shift Monitor uses unified Shift Date & Range category');
   assert(todayShiftCheck.includes('title="Entry Status"'), 'Operations Shift Monitor uses clean Entry Status category');
 
   const operatorHistCheck = fs.readFileSync(path.join(__dirname, 'components/operations/MobileOperatorHistoryTab.tsx'), 'utf8');
@@ -584,7 +584,7 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
   assert(runningLogsScreenCheck184.includes('RunningLogShiftCard'), 'running-logs.tsx renders RunningLogShiftCard');
   assert(runningLogsScreenCheck184.includes('useOperationsMasterData'), 'running-logs.tsx queries centralized master data hook');
   assert(runningLogsScreenCheck184.includes('useOperationsLogs'), 'running-logs.tsx queries operations logs with TanStack Query');
-  assert(runningLogsScreenCheck184.includes('title="Client"') && runningLogsScreenCheck184.includes('title="Month"'), 'running-logs.tsx sidebar exposes clean Client and Month categories');
+  assert(runningLogsScreenCheck184.includes('title="Client"') && runningLogsScreenCheck184.includes('title="Period & Date Range"') && runningLogsScreenCheck184.includes('selectionMode="month-or-range"'), 'running-logs.tsx sidebar exposes clean Client and unified Period & Date Range categories');
 
   assert(!fs.existsSync(path.join(__dirname, 'components/operations/RunningLogFilterPanel.tsx')), 'Legacy RunningLogFilterPanel component file is eradicated');
 
@@ -619,8 +619,8 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
   assert(uiIndexCheck185.includes("export * from './CustomDatePicker'"), 'components/ui/index.ts exports CustomDatePicker');
 
   assert(runningLogsScreenCheck184.includes('<CustomDatePicker'), 'running-logs.tsx reuses canonical CustomDatePicker');
-  assert(runningLogsScreenCheck184.includes('label="Start Date"'), 'running-logs.tsx includes separate Start Date picker');
-  assert(runningLogsScreenCheck184.includes('label="End Date"'), 'running-logs.tsx includes separate End Date picker');
+  assert(runningLogsScreenCheck184.includes('selectionMode="month-or-range"'), 'running-logs.tsx unifies Month and Custom Range via CustomDatePicker');
+  assert(runningLogsScreenCheck184.includes('presentation="inline"'), 'running-logs.tsx renders unified CustomDatePicker inline inside FilterSidebar');
 
   assert(runningLogsScreenCheck184.includes('quietEmptyCard'), 'running-logs.tsx renders clean quiet empty card on filtered results');
   assert(runningLogsScreenCheck184.includes('RunningLogSummaryCard'), 'running-logs.tsx preserves summary card visibility during filtering');

@@ -13,57 +13,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEV_PROJECT_REF,
+  PROD_PROJECT_REF,
+  loadDevManagementEnv,
+} from "../../scripts/lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "../..");
 
-const DEV_PROJECT_REF = "vlmxciuogczumumrwyot";
-const PROD_PROJECT_REF = "dhbbgfzbyatzvqafnsqp";
-
-function loadEnvFile(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) {
-      process.env[key] = val;
-    }
-  }
-}
-
-loadEnvFile(path.join(ROOT_DIR, ".env.local"));
-loadEnvFile(path.join(ROOT_DIR, ".env"));
-loadEnvFile(path.join(ROOT_DIR, "apps/web/.env.local"));
-loadEnvFile(path.join(ROOT_DIR, "apps/web/.env"));
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "";
-const accessToken = process.env.SUPABASE_ACCESS_TOKEN || "";
-
-if (supabaseUrl.includes(PROD_PROJECT_REF)) {
-  console.error(
-    `❌ FATAL: Refusing to run pgTAP suite against Production (${PROD_PROJECT_REF}).`
-  );
-  process.exit(1);
-}
-
-if (!accessToken) {
-  console.error(
-    "❌ FATAL: Missing SUPABASE_ACCESS_TOKEN in environment or .env.local / apps/web/.env.local."
-  );
-  process.exit(1);
-}
+const { supabaseUrl, accessToken } = loadDevManagementEnv();
 
 /**
  * Splits a SQL script into top-level semicolon-terminated statements while

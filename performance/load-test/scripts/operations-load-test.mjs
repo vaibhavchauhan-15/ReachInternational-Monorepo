@@ -19,6 +19,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { performance } from 'perf_hooks';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../../scripts/lib/load-dev-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,34 +27,15 @@ const __dirname = path.dirname(__filename);
 // -----------------------------------------------------------------------------
 // Environment Configuration
 // -----------------------------------------------------------------------------
-function loadEnv(filePath) {
-  if (fs.existsSync(filePath)) {
-    const content = fs.readFileSync(filePath, 'utf-8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) process.env[key] = val;
-      }
-    }
-  }
-}
-
 const rootDir = path.resolve(__dirname, '../../..');
-loadEnv(path.resolve(rootDir, '.env'));
-loadEnv(path.resolve(rootDir, 'apps/web/.env'));
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const { supabaseUrl, serviceKey, anonKey } = loadDevSupabaseEnv({
+  requireServiceKey: false,
+  requireAnonKey: false,
+});
+const supabaseKey = serviceKey || anonKey;
 
 if (!supabaseUrl || !supabaseKey) {
-  console.error('❌ FATAL: Missing Supabase credentials in environment.');
+  console.error('❌ FATAL: Missing Supabase credentials in environment or .env.local.');
   process.exit(1);
 }
 

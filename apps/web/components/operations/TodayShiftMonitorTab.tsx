@@ -3,13 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { useToast, MotionCollapse, useRetainedValue } from "@/components/ui";
+import { useToast, MotionCollapse, useRetainedValue, type DateRange } from "@/components/ui";
 import type { MorphOriginSource } from "@/components/ui/MorphSurface";
 import {
   classifyError,
   extractMonitorRowSearchFields,
   getISTDateString,
-  getMonitorRowIdentityKey,
+  getMonitorRangeRowIdentityKey,
 } from "@reachinternational/utils";
 import { isAdminRole, isManagerOrAbove } from "@reachinternational/permissions";
 import { activateMachineAction } from "@/app/actions/operators";
@@ -20,6 +20,7 @@ import { dedupeShiftMonitorRows } from "@/lib/utils/shift-monitor";
 import { useMonitorUrlWriter } from "@/lib/operations/use-monitor-url-writer";
 import {
   buildMonitorHref,
+  isMonitorRange,
   MONITOR_PAGE_SIZE,
   type MonitorStatus,
   type MonitorSort,
@@ -103,14 +104,16 @@ export function TodayShiftMonitorTab({
   const canEnterLog = ["super_admin", "admin", "manager", "supervisor"].includes(effectiveRole);
   const isAdmin = isAdminRole(effectiveRole);
   const canEditEntry = isManagerOrAbove(effectiveRole);
-  const isDateFiltered = Boolean(state.date);
+  const isRangeMode = isMonitorRange(state);
+  const isDateFiltered = Boolean(state.date || isRangeMode);
   const selectedDate = state.date || getISTDateString();
+  const selectedEndDate = isRangeMode ? state.endDate : undefined;
   const [rows, setRows] = useState<TodayShiftMonitorRow[]>(() =>
-    dedupeShiftMonitorRows(page.rows)
+    dedupeShiftMonitorRows(page.rows, { includeDate: isRangeMode })
   );
   const [clientRecoveredPage, setClientRecoveredPage] = useState<TodayShiftMonitorPage | null>(null);
-  const tuple = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.q}|${state.sort}`;
-  const filterScopeKey = `${state.date ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.sort}`;
+  const tuple = `${state.date ?? ""}|${state.endDate ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.q}|${state.sort}`;
+  const filterScopeKey = `${state.date ?? ""}|${state.endDate ?? ""}|${state.client ?? ""}|${state.shift ?? ""}|${state.status}|${state.sort}`;
   const adoptedRef = useRef({ tuple, scopeKey: filterScopeKey, page: page.page });
   const lastAdoptedPageRowsRef = useRef(page.rows);
   const hasUnfilteredServerDataRef = useRef(!state.q);
@@ -125,7 +128,7 @@ export function TodayShiftMonitorTab({
     !state.q
       ? {
           scopeKey: filterScopeKey,
-          rows: dedupeShiftMonitorRows(page.rows),
+          rows: dedupeShiftMonitorRows(page.rows, { includeDate: isRangeMode }),
           hasMore: page.hasMore,
         }
       : null
@@ -143,6 +146,7 @@ export function TodayShiftMonitorTab({
   const [assignModalMounted, setAssignModalMounted] = useState(false);
   const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [assignMachineId, setAssignMachineId] = useState<string | undefined>();
+  const [assignTargetDate, setAssignTargetDate] = useState<string | undefined>();
   const [assignOrigin, setAssignOrigin] = useState<MorphOriginSource | null>(null);
   const [exportModalMounted, setExportModalMounted] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -169,19 +173,19 @@ export function TodayShiftMonitorTab({
     }
     lastRefreshAtRef.current = Date.now();
     if (tuple !== previous.tuple || page.page !== previous.page + 1) {
-      setRows(dedupeShiftMonitorRows(page.rows));
+      setRows(dedupeShiftMonitorRows(page.rows, { includeDate: isRangeMode }));
       return;
     }
     if (page.page === previous.page) {
       if (Date.now() - lastOptimisticEditRef.current < 1_200) return;
       setRows((prev) => {
-        const next = dedupeShiftMonitorRows(page.rows);
+        const next = dedupeShiftMonitorRows(page.rows, { includeDate: isRangeMode });
         return isSameMonitorRoster(prev, next) ? prev : next;
       });
       return;
     }
-    setRows((prev) => dedupeShiftMonitorRows([...prev, ...page.rows]));
-  }, [tuple, filterScopeKey, state.q, page.page, page.rows]);
+    setRows((prev) => dedupeShiftMonitorRows([...prev, ...page.rows], { includeDate: isRangeMode }));
+  }, [tuple, filterScopeKey, isRangeMode, state.q, page.page, page.rows]);
 
   useMonitorRevalidation(lastOptimisticEditRef, lastRefreshAtRef);
 
@@ -241,7 +245,7 @@ export function TodayShiftMonitorTab({
       if (json?.page && !json.page.error) {
         const recovered = {
           ...json.page,
-          rows: dedupeShiftMonitorRows(json.page.rows ?? []),
+          rows: dedupeShiftMonitorRows(json.page.rows ?? [], { includeDate: isRangeMode }),
         };
         setClientRecoveredPage(recovered);
         setRows(recovered.rows);
@@ -258,7 +262,7 @@ export function TodayShiftMonitorTab({
       return;
     }
     router.refresh();
-  }, [state, router, toast]);
+  }, [state, router, toast, isRangeMode]);
 
   useEffect(() => {
     return () => {
@@ -283,14 +287,14 @@ export function TodayShiftMonitorTab({
         throw new Error(`Search failed (${response.status})`);
       }
       const json = (await response.json()) as { page?: TodayShiftMonitorPage };
-      const nextRows = dedupeShiftMonitorRows(json?.page?.rows ?? []);
+      const nextRows = dedupeShiftMonitorRows(json?.page?.rows ?? [], { includeDate: isRangeMode });
       return {
         items: nextRows,
         totalCount: json?.page?.totalCount ?? nextRows.length,
         hasMore: Boolean(json?.page?.hasMore),
       };
     },
-    [state]
+    [state, isRangeMode]
   );
 
   const handleSearchUrlSync = useCallback(
@@ -338,7 +342,7 @@ export function TodayShiftMonitorTab({
   );
 
   const getMonitorRowId = useCallback(
-    (row: TodayShiftMonitorRow) => getMonitorRowIdentityKey(row),
+    (row: TodayShiftMonitorRow) => getMonitorRangeRowIdentityKey(row),
     []
   );
 
@@ -388,7 +392,34 @@ export function TodayShiftMonitorTab({
 
   const handleDateChange = useCallback(
     (newDate: string) => {
-      write({ date: newDate === getISTDateString() ? undefined : newDate, page: 1 });
+      write({
+        date: newDate === getISTDateString() ? undefined : newDate,
+        endDate: undefined,
+        page: 1,
+      });
+    },
+    [write]
+  );
+  const handleRangeChange = useCallback(
+    (range: DateRange) => {
+      const todayStr = getISTDateString();
+      if (!range.startDate || !range.endDate) {
+        write({ date: undefined, endDate: undefined, page: 1 });
+        return;
+      }
+      if (range.startDate === range.endDate) {
+        write({
+          date: range.startDate === todayStr ? undefined : range.startDate,
+          endDate: undefined,
+          page: 1,
+        });
+        return;
+      }
+      write({
+        date: range.startDate,
+        endDate: range.endDate,
+        page: 1,
+      });
     },
     [write]
   );
@@ -412,6 +443,7 @@ export function TodayShiftMonitorTab({
     hybrid.resetSearch();
     write({
       date: undefined,
+      endDate: undefined,
       machine: undefined,
       client: undefined,
       shift: undefined,
@@ -442,9 +474,10 @@ export function TodayShiftMonitorTab({
     (state.shift ? 1 : 0);
 
   const handleAssignOperator = useCallback(
-    (machineId?: string, origin?: MorphOriginSource | null) => {
+    (machineId?: string, origin?: MorphOriginSource | null, rowDate?: string) => {
       setAssignOrigin(origin ?? null);
       setAssignMachineId(machineId);
+      setAssignTargetDate(rowDate);
       setAssignModalMounted(true);
       setIsAssignOpen(true);
     },
@@ -476,7 +509,8 @@ export function TodayShiftMonitorTab({
       }
       handleAssignOperator(
         typeof rowOrMachineId === "string" ? rowOrMachineId : rowOrMachineId.machine_id,
-        origin
+        origin,
+        targetRow?.log_date || undefined
       );
     },
     [rows, handleAssignOperator]
@@ -507,14 +541,25 @@ export function TodayShiftMonitorTab({
     (result?: AssignPersonnelSuccessResult) => {
       if (!result?.machineId) return;
       const savedDate = result.assignmentDate || getISTDateString();
-      if (savedDate !== selectedDate) return;
+      const inRange =
+        isRangeMode && selectedEndDate
+          ? savedDate >= selectedDate && savedDate <= selectedEndDate
+          : savedDate === selectedDate;
+      if (!inRange) return;
       lastOptimisticEditRef.current = Date.now();
-      setRows((prevRows) =>
-        applyMonitorAssignPatch(prevRows, result.machineId!, result.operators || [])
-      );
+      setRows((prevRows) => {
+        if (!isRangeMode) {
+          return applyMonitorAssignPatch(prevRows, result.machineId!, result.operators || []);
+        }
+        return prevRows.map((row) =>
+          row.log_date === savedDate
+            ? applyMonitorAssignPatch([row], result.machineId!, result.operators || [])[0] ?? row
+            : row
+        );
+      });
       router.refresh();
     },
-    [router, selectedDate]
+    [router, selectedDate, isRangeMode, selectedEndDate]
   );
 
   const handleConfirmActiveAndAssign = useCallback(
@@ -652,6 +697,7 @@ export function TodayShiftMonitorTab({
               : undefined
           }
           onDateChange={handleDateChange}
+          onRangeChange={handleRangeChange}
           onStatusChange={handleStatusChange}
           onClientChange={handleClientChange}
           onShiftChange={handleShiftChange}
@@ -719,11 +765,12 @@ export function TodayShiftMonitorTab({
         <MonitorEmptyState
           isDateFiltered={isDateFiltered}
           selectedDate={selectedDate}
+          endDate={selectedEndDate}
           searchQuery={hybrid.searchQuery}
           hasActiveFilters={activeFilterCount > 0}
           onClearSearch={hybrid.resetSearch}
           onResetFilters={handleResetFilters}
-          onReturnToToday={() => write({ date: undefined, page: 1 })}
+          onReturnToToday={() => write({ date: undefined, endDate: undefined, page: 1 })}
           onAssign={(origin) => handleAssignOperator(undefined, origin)}
         />
       ) : (
@@ -737,6 +784,7 @@ export function TodayShiftMonitorTab({
               canEditEntry={canEditEntry}
               operators={operators}
               selectedDate={state.date}
+              isRangeMode={isRangeMode}
               sort={state.sort}
               isPending={isPending}
               onSortChange={handleSortChange}
@@ -753,6 +801,7 @@ export function TodayShiftMonitorTab({
               canEditEntry={canEditEntry}
               operators={operators}
               selectedDate={state.date}
+              isRangeMode={isRangeMode}
               isPending={isPending}
               onInitiateAssign={handleInitiateAssign}
               onEnterLog={handleEnterLog}
@@ -773,6 +822,8 @@ export function TodayShiftMonitorTab({
         userRole={effectiveRole}
         canEnterLog={canEnterLog}
         selectedDate={selectedDate}
+        endDate={selectedEndDate}
+        assignTargetDate={assignTargetDate}
         machines={combinedMachines}
         operators={operators}
         rows={rows}
@@ -789,6 +840,7 @@ export function TodayShiftMonitorTab({
         onCloseAssign={() => {
           setIsAssignOpen(false);
           setAssignMachineId(undefined);
+          setAssignTargetDate(undefined);
         }}
         onAssignSuccess={handleAssignSuccess}
         warningMachine={warningMachine}

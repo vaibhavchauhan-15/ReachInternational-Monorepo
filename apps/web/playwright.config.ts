@@ -1,6 +1,15 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { assertWebServerDevTarget } from "../../scripts/lib/load-dev-env.mjs";
 
-const baseURL = process.env.QA_BASE_URL || "http://localhost:3000";
+const webServerTarget = assertWebServerDevTarget({
+  webRoot: __dirname,
+  rootDir: path.resolve(__dirname, "../.."),
+  baseURL: process.env.QA_BASE_URL || "http://localhost:3000",
+  checkBuiltArtifacts: Boolean(process.env.CI),
+});
+
+const baseURL = webServerTarget.baseURL;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -44,5 +53,9 @@ export default defineConfig({
         url: `${baseURL}/api/health`,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
+        env: {
+          ...process.env,
+          ...webServerTarget.envForWebServer,
+        },
       },
 });

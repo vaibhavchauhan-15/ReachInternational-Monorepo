@@ -1,47 +1,13 @@
-import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
 import path from 'path';
+import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-function loadEnv() {
-  const envFiles = [
-    path.resolve(process.cwd(), '.env'),
-    path.resolve(process.cwd(), 'apps/web/.env.local'),
-  ];
-  for (const envPath of envFiles) {
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf8');
-      content.split('\n').forEach((line) => {
-        const trimmed = line.trim();
-        if (trimmed && !trimmed.startsWith('#')) {
-          const [key, ...vals] = trimmed.split('=');
-          if (key && vals.length > 0) {
-            const k = key.trim();
-            const v = vals.join('=').trim().replace(/^["']|["']$/g, '');
-            if (!process.env[k]) {
-              process.env[k] = v;
-            }
-          }
-        }
-      });
-    }
-  }
-}
-
-loadEnv();
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
-  console.error('ERROR: Missing SUPABASE_URL or SUPABASE_SECRET_KEY.');
-  process.exit(1);
-}
-
-if (SUPABASE_URL.includes('dhbbgfzbyatzvqafnsqp') || SUPABASE_SECRET_KEY.includes('dhbbgfzbyatzvqafnsqp')) {
-  console.error('FATAL ERROR: Target database is PRODUCTION! Testing on production is STRICTLY FORBIDDEN.');
-  process.exit(1);
-}
+const {
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SUPABASE_SECRET_KEY,
+  anonKey: SUPABASE_ANON_KEY,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: false });
 
 console.log('================================================================');
 console.log('  RFQ SYSTEM — AUTOMATED VERIFICATION & TEST SUITE             ');

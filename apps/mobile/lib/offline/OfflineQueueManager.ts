@@ -5,10 +5,10 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
-import { AppState, AppStateStatus } from 'react-native';
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { AppState, type AppStateStatus } from 'react-native';
 import { supabase } from '../supabase';
-import {
+import type {
   QueuedMutation,
   MutationType,
   OfflineQueueState,
@@ -21,6 +21,19 @@ export const QUEUE_STORAGE_KEY = '@reach:offline_queue_v1';
 export const MAX_QUEUE_CAPACITY = 50; // T-14-03 DoS mitigation
 export const RETRY_BACKOFF_DELAYS_MS = [2000, 5000, 10000]; // 2s, 5s, 10s per D-04
 export const SYNC_LOCK_STALE_TIMEOUT_MS = 60000; // 60s stale lock recovery threshold (BUG-01)
+
+export class OfflineQueueFullError extends Error {
+  public readonly code = 'QUEUE_FULL' as const;
+  public readonly capacity: number;
+
+  constructor(capacity = MAX_QUEUE_CAPACITY) {
+    super(
+      `Offline queue is full (${capacity} pending items). Please connect to the internet and sync pending items before submitting more.`
+    );
+    this.name = 'OfflineQueueFullError';
+    this.capacity = capacity;
+  }
+}
 
 import { generateUUID } from '../optimistic/tempId';
 export { generateUUID };
@@ -425,21 +438,8 @@ export class OfflineQueueManager {
       await this.init();
     }
 
-    // Capacity limit enforcement (T-14-03)
-    if (this.queue.length >= MAX_QUEUE_CAPACITY) {
-      // Evict oldest synced or failed item if capacity reached
-      const evictIndex = this.queue.findIndex(
-        (i) => i.status === 'synced' || (i.status === 'failed' && i.retry_count >= 3)
-      );
-      if (evictIndex !== -1) {
-        this.queue.splice(evictIndex, 1);
-      } else {
-        // Drop oldest item to prevent storage exhaustion
-        this.queue.shift();
-      }
-    }
-
-    // Determine deterministic idempotency key for shift logs
+    // Determine deterministic idempotency key for shift logs first so
+    // in-place duplicate updates succeed even when queue is at capacity.
     let idempotency_key = (payload?.idempotency_key as string) || '';
     if (!idempotency_key && mutation_type === 'SUBMIT_HOUR_LOG') {
       const mId = (payload.machine_id as string) || '';
@@ -484,6 +484,15 @@ export class OfflineQueueManager {
         await this.persistQueue();
         this.notifyListeners();
         return existing;
+      }
+    }
+
+    // Capacity limit enforcement (T-14-03): prune only already-synced items,
+    // and never silently drop pending, syncing, conflict, or failed entries.
+    if (this.queue.length >= MAX_QUEUE_CAPACITY) {
+      this.queue = this.queue.filter((i) => i.status !== 'synced');
+      if (this.queue.length >= MAX_QUEUE_CAPACITY) {
+        throw new OfflineQueueFullError(MAX_QUEUE_CAPACITY);
       }
     }
 

@@ -35,6 +35,10 @@ export interface MonthSelectProps {
   triggerClassName?: string;
   /** Extra classes for the quick nav prev/next buttons */
   navButtonClassName?: string;
+  /** Optional callback to switch directly to Custom Range mode from the dropdown footer */
+  onSelectCustomRange?: () => void;
+  /** Optional label for the custom range action inside the popover */
+  customRangeLabel?: string;
 }
 
 const MONTH_NAMES = [
@@ -79,6 +83,8 @@ export function MonthSelect({
   fullWidth = false,
   triggerClassName = "",
   navButtonClassName = "",
+  onSelectCustomRange,
+  customRangeLabel = "Custom Range",
 }: MonthSelectProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const [isOpen, setIsOpen] = useState(false);
@@ -355,13 +361,27 @@ export function MonthSelect({
               })}
             </div>
 
-            {/* Footer: Jump to Current Month */}
-            <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between text-[11px]">
-              <span className="text-[var(--color-mute)]">Quick period:</span>
+            {/* Footer: Jump to Current Month / Optional Custom Range */}
+            <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between gap-2 text-[11px]">
+              {onSelectCustomRange ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.select();
+                    setIsOpen(false);
+                    onSelectCustomRange();
+                  }}
+                  className="font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer min-h-[28px] inline-flex items-center"
+                >
+                  {customRangeLabel}
+                </button>
+              ) : (
+                <span className="text-[var(--color-mute)]">Quick period:</span>
+              )}
               <button
                 type="button"
                 onClick={handleJumpToCurrentMonth}
-                className="font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                className="font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer min-h-[28px] inline-flex items-center"
               >
                 Current Month
               </button>

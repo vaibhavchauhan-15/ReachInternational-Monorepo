@@ -20,10 +20,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '../..');
+
+const devAssignmentEnv = loadDevSupabaseEnv({
+  requireServiceKey: true,
+  allowMissingCredentials: true,
+});
 
 console.log('\n================================================================');
 console.log('  TEST: DATE-BASED OPERATOR ASSIGNMENT (WEB + NATIVE)           ');
@@ -458,28 +464,10 @@ check('deprecated date-less native assignment modal is removed', () => {
 // -----------------------------------------------------------------------------
 console.log('\n--- 6. Live Dev Database Behaviour ---');
 
-function loadEnv() {
-  const envPath = path.resolve(rootDir, '.env.local');
-  if (!fs.existsSync(envPath)) return {};
-  return Object.fromEntries(
-    fs
-      .readFileSync(envPath, 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l && !l.startsWith('#') && l.includes('='))
-      .map((l) => {
-        const i = l.indexOf('=');
-        return [l.slice(0, i), l.slice(i + 1)];
-      })
-  );
-}
-
-const env = loadEnv();
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SECRET_KEY || env.SUPABASE_SECRET_KEY;
-const isDevProject = Boolean(supabaseUrl && supabaseUrl.includes('vlmxciuogczumumrwyot'));
+const { skipped: skipLiveDb, supabaseUrl, serviceKey } = devAssignmentEnv;
 
 let supabase = null;
-if (supabaseUrl && serviceKey && isDevProject) {
+if (!skipLiveDb && supabaseUrl && serviceKey) {
   supabase = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

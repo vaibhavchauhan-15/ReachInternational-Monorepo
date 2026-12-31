@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import fs from "node:fs";
 import assert from "node:assert/strict";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 import {
   canViewDocument,
   canVerifyDocument,
@@ -9,25 +9,11 @@ import {
 import { maskAadhaar, maskBankAccount } from "../../../packages/utils/src/string.ts";
 
 // ─── Setup & Env ─────────────────────────────────────────────────────────────
-const envContent = fs.readFileSync("apps/web/.env.local", "utf8");
-const env = {};
-envContent.split("\n").forEach((line) => {
-  const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-  if (match) {
-    let val = match[2] || "";
-    if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-    env[match[1]] = val;
-  }
-});
-
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const serviceKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!url || !serviceKey || !anonKey) {
-  console.error("Missing Supabase credentials in apps/web/.env.local");
-  process.exit(1);
-}
+const {
+  supabaseUrl: url,
+  anonKey,
+  serviceKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: true });
 
 // Service role admin client
 const adminSupabase = createClient(url, serviceKey, {

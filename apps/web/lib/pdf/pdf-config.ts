@@ -5,7 +5,7 @@
  * filename builder utilities, and date/time slug formatters used across all
  * PDF/print/export features in the application.
  */
-import { formatDate, getISTDateString } from "@reachinternational/utils";
+import { formatDate, formatOperationsMonthLabel, getISTDateString } from "@reachinternational/utils";
 
 // ─── Page Dimensions & Margins ───────────────────────────────────────────────
 export const PDF_PAGE = {
@@ -133,6 +133,8 @@ export function buildExportFileName(
     );
     if (monthObj && monthObj.value !== "all") {
       periodSlug = monthObj.label;
+    } else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonthValue)) {
+      periodSlug = formatOperationsMonthLabel(selectedMonthValue).replace(/\s+/g, "-");
     } else if (!monthObj) {
       const monthWords = selectedMonthValue.split(/[^a-zA-Z0-9]+/).filter(Boolean);
       periodSlug =

@@ -12,49 +12,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '../..');
-
-function loadEnvFile(filePath) {
-  if (fs.existsSync(filePath)) {
-    const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) process.env[key] = val;
-      }
-    }
-  }
-}
-
-loadEnvFile(path.resolve(rootDir, '.env'));
-loadEnvFile(path.resolve(rootDir, '.env.local'));
-loadEnvFile(path.resolve(rootDir, 'apps/web/.env.local'));
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://vlmxciuogczumumrwyot.supabase.co';
-const SERVICE_KEY = process.env.SUPABASE_SECRET_KEY;
-
-if (!SERVICE_KEY) {
-  console.error('❌ FATAL: Missing SUPABASE_SECRET_KEY in environment.');
-  process.exit(1);
-}
-
-// Strict safety check: never touch production
-if (SUPABASE_URL.includes('dhbbgfzbyatzvqafnsqp') || SERVICE_KEY.includes('dhbbgfzbyatzvqafnsqp')) {
-  console.error('❌ FATAL: Target is PRODUCTION (dhbbgfzbyatzvqafnsqp). Benchmark script blocked.');
-  process.exit(1);
-}
+const { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY } = loadDevSupabaseEnv();
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },

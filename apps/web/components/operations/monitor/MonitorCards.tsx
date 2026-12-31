@@ -15,6 +15,7 @@ export interface MonitorCardsProps {
   canEditEntry?: boolean;
   operators?: User[];
   selectedDate?: string;
+  isRangeMode?: boolean;
   isPending: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
@@ -29,6 +30,7 @@ export const MonitorCards = React.memo(function MonitorCards({
   canEditEntry,
   operators = [],
   selectedDate,
+  isRangeMode = false,
   isPending,
   onInitiateAssign,
   onEnterLog,
@@ -50,6 +52,7 @@ export const MonitorCards = React.memo(function MonitorCards({
             onInitiateAssign={onInitiateAssign}
             onEnterLog={onEnterLog}
             selectedDate={selectedDate}
+            showDate={isRangeMode}
             operators={operators}
           />
         ))

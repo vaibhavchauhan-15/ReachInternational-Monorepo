@@ -15,6 +15,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadDevManagementEnv } from '../../../scripts/lib/load-dev-env.mjs';
+
+const devMgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const mobileRoot = path.resolve(path.dirname(__filename), '..');
@@ -231,24 +234,10 @@ check('supervisor can update HMR/health through the editor (capability reachable
 // ─── 5. DATABASE LAYER (live Dev verification) ───────────────────────────────
 console.log('\n--- 5. Database layer (live Dev RLS + SECURITY DEFINER role checks) ---');
 
-function loadEnvLocal() {
-  const candidates = [path.join(repoRoot, '.env.local'), path.join(repoRoot, 'apps/web/.env.local')];
-  const env = {};
-  for (const file of candidates) {
-    if (!fs.existsSync(file)) continue;
-    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-      const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-      if (match && !env[match[1]]) env[match[1]] = match[2].replace(/^"|"$/g, '');
-    }
-  }
-  return env;
-}
-
 async function runSql(sql) {
-  const env = loadEnvLocal();
-  const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN;
-  const ref = process.env.DEV_REF || 'vlmxciuogczumumrwyot';
-  if (!token) return { skipped: true };
+  if (devMgmtEnv.skipped || !devMgmtEnv.accessToken) return { skipped: true };
+  const token = devMgmtEnv.accessToken;
+  const ref = devMgmtEnv.projectRef;
 
   const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
     method: 'POST',

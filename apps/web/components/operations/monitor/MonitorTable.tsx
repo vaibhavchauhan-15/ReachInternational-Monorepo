@@ -5,6 +5,7 @@ import { Highlight } from "@/components/ui/Highlight";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
 import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
+import { formatDate } from "@reachinternational/utils";
 import type { MonitorSort } from "@/lib/operations/monitor-state";
 import {
   formatTime,
@@ -23,6 +24,7 @@ export interface MonitorTableProps {
   canEditEntry?: boolean;
   operators?: User[];
   selectedDate?: string;
+  isRangeMode?: boolean;
   sort: MonitorSort;
   isPending: boolean;
   onSortChange: (sort: MonitorSort) => void;
@@ -39,6 +41,7 @@ export const MonitorTable = React.memo(function MonitorTable({
   canEditEntry,
   operators = [],
   selectedDate,
+  isRangeMode = false,
   sort,
   isPending,
   onSortChange,
@@ -54,6 +57,9 @@ export const MonitorTable = React.memo(function MonitorTable({
         <thead>
           <tr className="bg-[var(--color-canvas)] border-b border-[var(--color-hairline)]">
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground">#</th>
+            {isRangeMode && (
+              <th className="px-3 py-2 text-left font-semibold text-muted-foreground whitespace-nowrap">Date</th>
+            )}
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground">Operator</th>
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground">Machine</th>
             <th className="px-3 py-2 text-left font-semibold text-muted-foreground">Client</th>
@@ -82,7 +88,7 @@ export const MonitorTable = React.memo(function MonitorTable({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+              <td colSpan={isRangeMode ? 11 : 10} className="px-3 py-8 text-center text-muted-foreground">
                 No matching shifts found
               </td>
             </tr>
@@ -124,6 +130,12 @@ export const MonitorTable = React.memo(function MonitorTable({
                   }`}
                 >
                   <td className="px-3 py-2 text-muted-foreground">{idx + 1}</td>
+
+                  {isRangeMode && (
+                    <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground whitespace-nowrap tabular-nums">
+                      {row.log_date ? formatDate(row.log_date) : "—"}
+                    </td>
+                  )}
 
                   <td className="px-3 py-2">
                     {isUnassigned ? (
@@ -267,7 +279,7 @@ export const MonitorTable = React.memo(function MonitorTable({
                       canEnterLog={canEnterLog}
                       isAdmin={isAdmin}
                       canEditEntry={canEditEntry}
-                      selectedDate={selectedDate}
+                      selectedDate={row.log_date || selectedDate}
                       operators={operators}
                       layout="table"
                       onInitiateAssign={onInitiateAssign}
@@ -281,7 +293,7 @@ export const MonitorTable = React.memo(function MonitorTable({
 
           {isPending && rows.length > 0 && (
             <tr aria-hidden="true">
-              <td colSpan={10} className="px-3 py-2">
+              <td colSpan={isRangeMode ? 11 : 10} className="px-3 py-2">
                 <div className="h-[36px] rounded-md bg-[var(--color-canvas)] animate-pulse" />
               </td>
             </tr>

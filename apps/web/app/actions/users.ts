@@ -1535,12 +1535,12 @@ export async function getPaginatedUsersAction(params: UserListParams): Promise<{
   }
 }
 
-import { getUserById } from "@/lib/data/users";
+import { canInspectUserProfile, getAuthorizedUserDetail } from "@/lib/data/users";
 
 export async function getUserDetailAction(userId: string): Promise<{ user: User | null; error?: string }> {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser) throw new Error("Unauthorized");
+    if (!currentUser || currentUser.status !== "active") throw new Error("Unauthorized");
 
     const isSupervisor = currentUser.role === "supervisor";
     const isAuthorized =
@@ -1555,7 +1555,11 @@ export async function getUserDetailAction(userId: string): Promise<{ user: User 
       return { user: null, error: "Access Denied" };
     }
 
-    const user = await getUserById(userId);
+    if (!(await canInspectUserProfile(currentUser, userId))) {
+      return { user: null, error: "Access Denied" };
+    }
+
+    const user = await getAuthorizedUserDetail(userId, currentUser);
     return { user };
   } catch (err: any) {
     return { user: null, error: err?.message || "Failed to fetch user details" };

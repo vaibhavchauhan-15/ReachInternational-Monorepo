@@ -39,6 +39,7 @@ export function applyMonitorEntryPatch(
       const isVariable = row.client_shift_type === "variable";
       const matches =
         row.machine_id === entry.machineId &&
+        (!row.log_date || !entry.logDate || row.log_date === entry.logDate) &&
         (isVariable
           ? row.status !== "entered" &&
             (!entry.operatorId ||

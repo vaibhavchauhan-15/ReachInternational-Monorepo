@@ -1,6 +1,7 @@
 import "server-only";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { canViewDocument, type DocumentViewerSubject } from "@reachinternational/permissions";
+import { isOperatorUnderSupervisor } from "@/lib/data/operations/supervisor-operators";
 
 /**
  * Checks whether targetUserId is a supervised team member of viewerId.
@@ -8,16 +9,17 @@ import { canViewDocument, type DocumentViewerSubject } from "@reachinternational
 export async function checkIsTeamMember(
   supabase: SupabaseClient<any, any, any>,
   viewerId: string,
-  targetUserId: string
+  targetUserId: string,
+  viewerRole?: string | null
 ): Promise<boolean> {
   if (!viewerId || !targetUserId) return false;
   if (viewerId === targetUserId) return true;
 
   try {
-    // 1. Direct supervisor_id check on target user
+    // 1. Fetch target user's role & direct supervisor_id
     const { data: userRow } = await supabase
       .from("users")
-      .select("supervisor_id")
+      .select("supervisor_id, role")
       .eq("id", targetUserId)
       .maybeSingle();
 
@@ -36,6 +38,13 @@ export async function checkIsTeamMember(
     if (junctionRow) {
       return true;
     }
+
+    // 3. For supervisors, also evaluate canonical operator supervision pathways (machine / client)
+    const normalizedViewerRole = (viewerRole || "").toLowerCase().trim();
+    const normalizedTargetRole = (userRow?.role || "").toLowerCase().trim();
+    if (normalizedViewerRole === "supervisor" && normalizedTargetRole === "operator") {
+      return await isOperatorUnderSupervisor(viewerId, targetUserId);
+    }
   } catch (err) {
     console.error("[checkIsTeamMember] Error querying team relations:", err);
   }
@@ -52,7 +61,7 @@ export async function verifyDocumentViewerAuthorization(
   targetUserId: string,
   docType?: string
 ): Promise<{ authorized: boolean; isTeamMember: boolean; restrictedToLicense: boolean }> {
-  const isTeamMember = await checkIsTeamMember(supabase, viewer.id, targetUserId);
+  const isTeamMember = await checkIsTeamMember(supabase, viewer.id, targetUserId, viewer.role);
   const normalizedRole = (viewer.role || "").toLowerCase().trim().replace(/[\s-]/g, "_");
 
   const authorized = canViewDocument(

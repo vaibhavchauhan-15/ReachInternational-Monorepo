@@ -530,6 +530,16 @@ export function parseOperationalErrorMessage(
   const errorCode = typeof errorObject?.code === 'string' ? errorObject.code.trim() : '';
   const errorName = typeof errorObject?.name === 'string' ? errorObject.name.trim() : '';
 
+  if (errorCode === 'QUEUE_FULL' || lower.includes('offline queue is full')) {
+    return {
+      title: 'Offline Queue Full',
+      message:
+        rawMsg ||
+        'Offline queue is full (50 pending items). Please connect to the internet and sync pending items before submitting more.',
+      code: 'QUEUE_FULL',
+    };
+  }
+
   const startLabel = formatTo12Hour(context?.startTime) || '';
   const endLabel = formatTo12Hour(context?.endTime) || '';
   const dateLabel = context?.logDate ? formatDate(context.logDate) : '';
@@ -1450,6 +1460,7 @@ export interface MonitorRowIdentityInput {
   log_id?: string | null;
   operator_id?: string | null;
   is_standby?: boolean | null;
+  log_date?: string | null;
 }
 
 /**
@@ -1458,31 +1469,63 @@ export interface MonitorRowIdentityInput {
  * and React / FlatList keys across Web and Native Mobile so unlogged (`log_id: null`)
  * rows never duplicate when list ordering or pagination shifts.
  */
-export function getMonitorRowIdentityKey(r: MonitorRowIdentityInput): string {
+export function getMonitorRowIdentityKey(
+  r: MonitorRowIdentityInput,
+  options?: { includeDate?: boolean }
+): string {
   const isVariable = r.client_shift_type === 'variable' || !r.shift_code;
+  let baseKey: string;
   if (r.is_standby && r.log_id) {
-    return `${r.machine_id}-standby-${r.log_id}`;
+    baseKey = `${r.machine_id}-standby-${r.log_id}`;
+  } else if (isVariable) {
+    if (r.log_id) baseKey = `${r.machine_id}-var-log-${r.log_id}`;
+    else if (r.operator_id) baseKey = `${r.machine_id}-var-op-${r.operator_id}`;
+    else baseKey = `${r.machine_id}-var-unassigned`;
+  } else {
+    const rawCode = (r.shift_code || 'S1').trim();
+    const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
+    baseKey = `${r.machine_id}-${shiftNorm}`;
   }
-  if (isVariable) {
-    if (r.log_id) return `${r.machine_id}-var-log-${r.log_id}`;
-    if (r.operator_id) return `${r.machine_id}-var-op-${r.operator_id}`;
-    return `${r.machine_id}-var-unassigned`;
+
+  if (options?.includeDate && r.log_date) {
+    return `${r.log_date.slice(0, 10)}|${baseKey}`;
   }
-  const rawCode = (r.shift_code || 'S1').trim();
-  const shiftNorm = rawCode.toUpperCase().replace(/^SHIFT\s*/i, '') || 'S1';
-  return `${r.machine_id}-${shiftNorm}`;
+  return baseKey;
+}
+
+/** Date-scoped identity key for multi-day Operations Monitor ranges. */
+export function getMonitorRangeRowIdentityKey(r: MonitorRowIdentityInput): string {
+  return getMonitorRowIdentityKey(r, { includeDate: true });
 }
 
 /**
  * Deduplicate today's shift monitor rows across Web and Mobile.
  * Prioritizes entered logs over pending/unassigned rows for the same machine-shift slot.
+ * Automatically keys by `log_date` when rows span multiple calendar dates (range mode).
  */
-export function dedupeShiftMonitorRows<T extends MonitorRowIdentityInput>(rows: T[]): T[] {
+export function dedupeShiftMonitorRows<T extends MonitorRowIdentityInput>(
+  rows: T[],
+  options?: { includeDate?: boolean }
+): T[] {
   if (!Array.isArray(rows) || rows.length <= 1) return rows || [];
+  let includeDate = Boolean(options?.includeDate);
+  if (!includeDate) {
+    let firstDate: string | null = null;
+    for (const row of rows) {
+      const d = row.log_date ? row.log_date.slice(0, 10) : null;
+      if (!d) continue;
+      if (firstDate === null) {
+        firstDate = d;
+      } else if (d !== firstDate) {
+        includeDate = true;
+        break;
+      }
+    }
+  }
   const map = new Map<string, T>();
 
   for (const r of rows) {
-    const key = getMonitorRowIdentityKey(r);
+    const key = getMonitorRowIdentityKey(r, { includeDate });
     const existing = map.get(key);
 
     if (!existing) {

@@ -26,6 +26,7 @@ import {
 } from '../ui/icon';
 import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import {
+  formatDate,
   isRosterRowBreakdown,
   isRosterRowMaintenance,
   truncateOperatorName,
@@ -41,6 +42,7 @@ export interface MobileTodayShiftCardProps {
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   onOpenMenu?: (row: TodayShiftMonitorRow, origin?: MorphOriginHandle | null) => void;
   selectedDate?: string;
+  showDate?: boolean;
 }
 
 function formatTime(t: string | null | undefined): string {
@@ -87,6 +89,7 @@ function areShiftCardPropsEqual(
   if (prevProps.canEnterLog !== nextProps.canEnterLog) return false;
   if (prevProps.isAdmin !== nextProps.isAdmin) return false;
   if (prevProps.selectedDate !== nextProps.selectedDate) return false;
+  if (prevProps.showDate !== nextProps.showDate) return false;
   if (prevProps.onOpenMenu !== nextProps.onOpenMenu) return false;
 
   const pr = prevProps.row;
@@ -94,6 +97,7 @@ function areShiftCardPropsEqual(
 
   return (
     pr.machine_id === nr.machine_id &&
+    pr.log_date === nr.log_date &&
     pr.machine_model === nr.machine_model &&
     pr.machine_serial_number === nr.machine_serial_number &&
     pr.operator_id === nr.operator_id &&
@@ -122,6 +126,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   row,
   searchQuery,
   onOpenMenu,
+  showDate = false,
 }) => {
   const colors = useThemeColors();
   const isDark = colors === DARK_THEME.colors;
@@ -278,6 +283,21 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
 
       {/* 3. DETAILS LIST: Clean borderless key-value rows aligned left */}
       <View style={[styles.detailsGrid, { borderTopColor: colors.hairlineSoft }]}>
+        {showDate && row.log_date ? (
+          <View style={styles.detailRow}>
+            <View style={styles.labelCol}>
+              <Text variant="caption" weight="medium" style={{ color: colors.mute }}>
+                Date:
+              </Text>
+            </View>
+            <View style={styles.valueCol}>
+              <Text variant="mono" weight="semibold" style={{ color: colors.ink }}>
+                {formatDate(row.log_date)}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {/* Row 1: Machine (Model + Serial No) */}
         <View style={styles.detailRow}>
           <View style={styles.labelCol}>

@@ -59,8 +59,11 @@ import {
 import {
   DEFAULT_SEARCH_DEBOUNCE_MS,
   compareLogsByShiftOrder,
+  countDateRangeDays,
+  formatDate,
+  formatOperationsMonthLabel,
+  getOperationsCurrentYear,
   matchesClientSiteFilter,
-  getISTDateString,
   type ClientSiteMatchTarget,
 } from '@reachinternational/utils';
 import { useHybridSearch } from '../../lib/hooks/useHybridSearch';
@@ -83,24 +86,6 @@ function extractRunningLogSearchFields(log: HourLogRecord) {
 }
 
 export type { HourLogRecord } from '../../lib/hooks/useOperationsData';
-
-// Filter month dictionary (shared by every view mode)
-const MONTH_OPTIONS: FilterOption[] = [
-  { id: 'all', label: 'All Months' },
-  { id: '01', label: 'January' },
-  { id: '02', label: 'February' },
-  { id: '03', label: 'March' },
-  { id: '04', label: 'April' },
-  { id: '05', label: 'May' },
-  { id: '06', label: 'June' },
-  { id: '07', label: 'July' },
-  { id: '08', label: 'August' },
-  { id: '09', label: 'September' },
-  { id: '10', label: 'October' },
-  { id: '11', label: 'November' },
-  { id: '12', label: 'December' },
-  { id: 'custom', label: 'Custom Range' },
-];
 
 type RunningLogSortOption = 'date_desc' | 'date_asc' | 'hours_desc' | 'hours_asc' | 'meter_desc' | 'meter_asc';
 
@@ -363,10 +348,14 @@ export default function RunningLogsScreen() {
         }
       }
 
-      // Month matching
+      // Month matching (supports both "YYYY-MM" and legacy "MM")
       if (selectedMonth && selectedMonth !== 'all' && selectedMonth !== 'custom') {
-        const logMonth = log.log_date ? log.log_date.slice(5, 7) : '';
-        if (logMonth && logMonth !== selectedMonth) return false;
+        if (/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonth)) {
+          if (log.log_date && log.log_date.slice(0, 7) !== selectedMonth) return false;
+        } else {
+          const logMonth = log.log_date ? log.log_date.slice(5, 7) : '';
+          if (logMonth && logMonth !== selectedMonth) return false;
+        }
       }
 
       // Custom date range matching
@@ -657,6 +646,11 @@ export default function RunningLogsScreen() {
   );
 
   // Active filter count excludes auto-selected default entity so count reflects intentional refinements.
+  const defaultMonthNum = getCurrentMonthValue();
+  const isMonthFiltered =
+    selectedMonth !== defaultMonthNum &&
+    selectedMonth !== `${getOperationsCurrentYear()}-${defaultMonthNum}`;
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (logsViewMode === 'client') {
@@ -668,7 +662,7 @@ export default function RunningLogsScreen() {
     } else if (logsViewMode === 'operator') {
       if (selectedOperatorId && activeOperators[0]?.id && selectedOperatorId !== activeOperators[0].id) count += 1;
     }
-    if (selectedMonth !== getCurrentMonthValue()) count += 1;
+    if (isMonthFiltered) count += 1;
     if (sortBy !== 'date_desc') count += 1;
     if (search.trim() !== '') count += 1;
     return count;
@@ -682,7 +676,7 @@ export default function RunningLogsScreen() {
     machinesList,
     selectedOperatorId,
     activeOperators,
-    selectedMonth,
+    isMonthFiltered,
     sortBy,
     search,
   ]);
@@ -707,11 +701,18 @@ export default function RunningLogsScreen() {
         });
       }
     }
-    if (selectedMonth !== getCurrentMonthValue()) {
-      const mOpt = MONTH_OPTIONS.find((o) => o.id === selectedMonth);
+    if (isMonthFiltered) {
+      const periodLabel =
+        selectedMonth === 'all'
+          ? 'All Months'
+          : selectedMonth === 'custom'
+          ? customStartDate && customEndDate
+            ? `${formatDate(customStartDate)} – ${formatDate(customEndDate)}`
+            : 'Custom Range'
+          : formatOperationsMonthLabel(selectedMonth);
       chips.push({
         id: 'month',
-        label: `Month: ${mOpt?.label || selectedMonth}`,
+        label: `Period: ${periodLabel}`,
         onClear: () => {
           setSelectedMonth(getCurrentMonthValue());
           setCustomStartDate('');
@@ -734,7 +735,10 @@ export default function RunningLogsScreen() {
     siteOptions,
     selectedClientMachineId,
     clientMachineOptions,
+    isMonthFiltered,
     selectedMonth,
+    customStartDate,
+    customEndDate,
     sortBy,
   ]);
 
@@ -965,58 +969,34 @@ export default function RunningLogsScreen() {
           )}
 
           <FilterCategoryCard
-            title="Month"
-            isFiltered={selectedMonth !== getCurrentMonthValue()}
+            title="Period & Date Range"
+            isFiltered={isMonthFiltered}
             testID="category-month"
           >
-            <FilterOptionGroup
-              label="Month"
-              mode="accordion"
-              searchable
-              searchPlaceholder="Search month..."
-              value={selectedMonth}
-              options={MONTH_OPTIONS}
-              onChange={(val) => {
-                setSelectedMonth(val);
-                if (val === 'custom') {
-                  const todayIst = getISTDateString();
-                  if (!customStartDate) setCustomStartDate(`${todayIst.slice(0, 7)}-01`);
-                  if (!customEndDate) setCustomEndDate(todayIst);
-                }
+            <CustomDatePicker
+              selectionMode="month-or-range"
+              activeMode={selectedMonth === 'custom' ? 'range' : 'month'}
+              monthValue={selectedMonth === 'custom' ? undefined : selectedMonth}
+              rangeValue={{
+                startDate: customStartDate,
+                endDate: customEndDate,
               }}
+              allowAllMonths={true}
+              onMonthChange={(nextMonth) => {
+                setSelectedMonth(nextMonth);
+                setCustomStartDate('');
+                setCustomEndDate('');
+              }}
+              onRangeChange={(range) => {
+                setSelectedMonth('custom');
+                setCustomStartDate(range.startDate);
+                setCustomEndDate(range.endDate);
+              }}
+              presentation="inline"
+              allowAnyPast
+              allowAnyFuture
             />
           </FilterCategoryCard>
-
-          {selectedMonth === 'custom' && (
-            <FilterCategoryCard title="Custom Date Range" testID="category-custom-range">
-              <View style={styles.customDateStack}>
-                <CustomDatePicker
-                  label="Start Date"
-                  outerLabel="Start Date"
-                  showPrefix={false}
-                  presentation="inline"
-                  value={customStartDate}
-                  onChange={(date) => setCustomStartDate(date)}
-                  placeholder="DD-MM-YYYY"
-                  allowAnyPast
-                  allowAnyFuture
-                  clearable
-                />
-                <CustomDatePicker
-                  label="End Date"
-                  outerLabel="End Date"
-                  showPrefix={false}
-                  presentation="inline"
-                  value={customEndDate}
-                  onChange={(date) => setCustomEndDate(date)}
-                  placeholder="DD-MM-YYYY"
-                  allowAnyPast
-                  allowAnyFuture
-                  clearable
-                />
-              </View>
-            </FilterCategoryCard>
-          )}
 
           <FilterCategoryCard
             title="Sort By"
@@ -1330,8 +1310,8 @@ export default function RunningLogsScreen() {
           selectedMonth === 'all'
             ? 'All Months'
             : selectedMonth === 'custom'
-            ? `${customStartDate || 'Start'} to ${customEndDate || 'End'}`
-            : MONTH_OPTIONS.find((m) => m.id === selectedMonth)?.label || selectedMonth || 'Selected Month'
+            ? `${customStartDate ? formatDate(customStartDate) : 'Start'} – ${customEndDate ? formatDate(customEndDate) : 'End'}${customStartDate && customEndDate ? ` (${countDateRangeDays(customStartDate, customEndDate)}d)` : ''}`
+            : formatOperationsMonthLabel(selectedMonth)
         }
         selectedLocationLabel={
           selectedSiteLocation

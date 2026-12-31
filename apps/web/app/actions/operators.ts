@@ -1767,7 +1767,8 @@ export async function getTodayShiftMonitorAction(
   search?: string,
   clientId?: string,
   shiftCode?: string,
-  sort?: string
+  sort?: string,
+  endDate?: string
 ): Promise<{
   success: boolean;
   data?: import("@/lib/data/operations/today-shift-monitor").TodayShiftMonitorRow[];
@@ -1787,7 +1788,8 @@ export async function getTodayShiftMonitorAction(
       search || undefined,
       clientId || undefined,
       shiftCode || undefined,
-      sort || undefined
+      sort || undefined,
+      endDate || undefined
     );
     return { success: true, data };
   } catch (err) {

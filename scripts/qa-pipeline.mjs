@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { loadDevSupabaseEnv } from "./lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,36 +45,12 @@ const REPORT_PATH = path.resolve(
   getArgValue("--report", "reports/qa-report-latest.md")
 );
 
-function loadEnvFile(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnvFile(path.join(ROOT_DIR, ".env.local"));
-loadEnvFile(path.join(ROOT_DIR, ".env"));
-loadEnvFile(path.join(ROOT_DIR, "apps/web/.env.local"));
-loadEnvFile(path.join(ROOT_DIR, "apps/web/.env"));
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "";
-if (SUPABASE_URL.includes("dhbbgfzbyatzvqafnsqp")) {
-  console.error("❌ FATAL: Refusing to run QA pipeline against Production Supabase (dhbbgfzbyatzvqafnsqp).");
-  process.exit(1);
-}
+loadDevSupabaseEnv({
+  requireServiceKey: false,
+  requireAnonKey: false,
+  applyToProcessEnv: true,
+  appBaseUrl: BASE_URL,
+});
 
 function getChangedFiles() {
   try {

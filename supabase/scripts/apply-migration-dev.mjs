@@ -2,23 +2,16 @@
 // Usage: node scripts/apply-migration-dev.mjs <path-to-sql>
 import fs from "node:fs";
 import path from "node:path";
+import { MONOREPO_ROOT, loadDevManagementEnv } from "../../scripts/lib/load-dev-env.mjs";
 
-const rootDir = path.resolve(import.meta.dirname, "../..");
-const envFile = fs.readFileSync(path.join(rootDir, "apps/web/.env.local"), "utf8");
-const token = envFile.match(/SUPABASE_ACCESS_TOKEN=(.*)/)?.[1]?.trim();
-const PROJECT_ID = "vlmxciuogczumumrwyot"; // Development (default write target)
-
-if (!token) {
-  console.error("SUPABASE_ACCESS_TOKEN missing in apps/web/.env.local");
-  process.exit(1);
-}
+const { accessToken: token, projectRef: PROJECT_ID } = loadDevManagementEnv();
 
 const sqlPath = process.argv[2];
 if (!sqlPath) {
   console.error("Usage: node scripts/apply-migration-dev.mjs <sql-file>");
   process.exit(1);
 }
-const sql = fs.readFileSync(path.resolve(rootDir, sqlPath), "utf8");
+const sql = fs.readFileSync(path.resolve(MONOREPO_ROOT, sqlPath), "utf8");
 
 async function runQuery(query) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_ID}/database/query`, {

@@ -13,11 +13,13 @@
  *   group atomicity (registration + linked document_verify = one item)
  */
 
-const token = process.env.SUPABASE_ACCESS_TOKEN;
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+
+const { accessToken: token, projectRef } = loadDevManagementEnv();
 
 async function querySql(query) {
   const resp = await fetch(
-    "https://api.supabase.com/v1/projects/vlmxciuogczumumrwyot/database/query",
+    `https://api.supabase.com/v1/projects/${projectRef}/database/query`,
     {
       method: "POST",
       headers: {

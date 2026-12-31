@@ -22,6 +22,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
+
+const devEnv = loadDevSupabaseEnv({ requireServiceKey: true, allowMissingCredentials: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,31 +135,16 @@ check('getDocumentViewUrlAction includes self-healing fallback for out-of-sync p
 console.log('\n--- 2. Live Supabase Dev DB State Verification ---');
 
 async function runLiveChecks() {
-  const env = {};
-  fs.readFileSync(path.resolve(rootDir, 'apps/web/.env.local'), 'utf8')
-    .split('\n')
-    .forEach((line) => {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) return;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const k = trimmed.substring(0, idx).trim();
-        let v = trimmed.substring(idx + 1).trim();
-        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-          v = v.slice(1, -1);
-        }
-        env[k] = v;
-      }
-    });
+  if (devEnv.skipped) {
+    throw new Error('[loadDevSupabaseEnv] Missing SUPABASE_SECRET_KEY for live checks.');
+  }
+  const { supabaseUrl, serviceKey } = devEnv;
 
   const { createClient } = await import(
     pathToFileURL(path.resolve(rootDir, 'apps/web/node_modules/@supabase/supabase-js/dist/index.mjs')).href
   );
 
-  const supabase = createClient(
-    env.NEXT_PUBLIC_SUPABASE_URL,
-    env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY
-  );
+  const supabase = createClient(supabaseUrl, serviceKey);
 
   // Check operator Vaibhav's approved bank document
   const { data: user } = await supabase

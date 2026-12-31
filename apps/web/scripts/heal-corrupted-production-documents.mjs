@@ -1,30 +1,30 @@
 import { createClient } from "@supabase/supabase-js";
-import fs from "node:fs";
+import { loadProductionCapableEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
-// Parse production environment
-const prodEnvPath = ["apps/web/.env.production.local", ".env.production"].find((candidate) =>
-  fs.existsSync(candidate)
-);
-if (!prodEnvPath) {
-  throw new Error("Missing .env.production (or apps/web/.env.production.local) for production env loading.");
-}
-const envFile = fs.readFileSync(prodEnvPath, "utf-8");
-const env = {};
-for (const line of envFile.split("\n")) {
-  const trimmed = line.trim();
-  if (trimmed && !trimmed.startsWith("#") && trimmed.includes("=")) {
-    const idx = trimmed.indexOf("=");
-    env[trimmed.substring(0, idx).trim()] = trimmed.substring(idx + 1).trim();
-  }
-}
+const args = process.argv.slice(2);
+const executeRequested = args.includes("--execute") && !args.includes("--dry-run");
+const isDryRun = !executeRequested;
 
-const supabase = createClient(
-  env.NEXT_PUBLIC_SUPABASE_URL,
-  env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY
-);
+const { supabaseUrl, serviceKey, targetRef } = loadProductionCapableEnv({
+  argv: args,
+  rootDir: process.cwd(),
+  envFiles: ["apps/web/.env.production.local", ".env.production"],
+  requireServiceKey: true,
+  writeRequested: executeRequested,
+});
+
+const supabase = createClient(supabaseUrl, serviceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
 
 async function main() {
   console.log("=== Healing Corrupted Production Documents ===");
+  console.log(`Target: ${supabaseUrl} (${targetRef})`);
+  console.log(
+    isDryRun
+      ? "[DRY RUN] Read-only scan active. Pass --execute --confirm-production=dhbbgfzbyatzvqafnsqp to apply repairs."
+      : "[EXECUTE] Write mode active with confirmed production target."
+  );
 
   // 1. Find all user_documents with 7508 bytes
   const { data: corruptDocs, error: fetchErr } = await supabase
@@ -58,6 +58,13 @@ async function main() {
 
     const thumbBuffer = Buffer.from(await thumbBlob.arrayBuffer());
     console.log(`Downloaded valid thumbnail: ${thumbBuffer.length} bytes.`);
+
+    if (isDryRun) {
+      console.log(
+        `[DRY RUN] Would overwrite ${doc.storage_path} (${thumbBuffer.length} bytes) and update user_documents.${doc.id}.`
+      );
+      continue;
+    }
 
     // B. Upload thumbnail content directly over the corrupt storage_path (with upsert)
     const { error: uploadErr } = await supabase.storage

@@ -30,6 +30,7 @@ import {
   useTheme,
   Skeleton,
   CustomDatePicker,
+  type DateRange,
   FilterToolbar,
   FilterSidebar,
   FilterCategoryCard,
@@ -76,10 +77,13 @@ import {
   getISTDateString,
   formatDate,
   addDaysToDateStr,
+  clampDateRangeDays,
+  countDateRangeDays,
   dedupeShiftMonitorRows,
   filterRoster,
   getEffectiveOperationsStatus,
-  getMonitorRowIdentityKey,
+  getMonitorRangeRowIdentityKey,
+  MAX_MONITOR_RANGE_DAYS,
   isRosterRowBreakdown,
   isRosterRowMaintenance,
   summarizeRoster,
@@ -155,12 +159,54 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   const todayStr = useMemo(() => getISTDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || getISTDateString());
+  const [selectedEndDate, setSelectedEndDate] = useState<string | undefined>(undefined);
+  const isRangeMode = Boolean(selectedEndDate && selectedEndDate > selectedDate);
+  const isDateFiltered = selectedDate !== todayStr || isRangeMode;
 
   useEffect(() => {
     if (initialDate && initialDate !== selectedDate) {
       setSelectedDate(initialDate);
+      setSelectedEndDate(undefined);
     }
   }, [initialDate]);
+
+  const handleSingleDateChange = useCallback(
+    (newDate: string) => {
+      setSelectedDate(newDate);
+      setSelectedEndDate(undefined);
+    },
+    []
+  );
+
+  const handleRangeChange = useCallback(
+    (range: DateRange) => {
+      if (!range.startDate || !range.endDate) {
+        setSelectedDate(todayStr);
+        setSelectedEndDate(undefined);
+        return;
+      }
+      if (range.startDate === range.endDate) {
+        setSelectedDate(range.startDate);
+        setSelectedEndDate(undefined);
+        return;
+      }
+      const clamped = clampDateRangeDays(
+        range.startDate,
+        range.endDate,
+        MAX_MONITOR_RANGE_DAYS
+      );
+      setSelectedDate(clamped.startDate);
+      setSelectedEndDate(
+        clamped.endDate > clamped.startDate ? clamped.endDate : undefined
+      );
+    },
+    [todayStr]
+  );
+
+  const handleResetDate = useCallback(() => {
+    setSelectedDate(todayStr);
+    setSelectedEndDate(undefined);
+  }, [todayStr]);
 
   // Search & Filter State (0ms instant in-memory search over already-loaded roster)
   const [statusFilter, setStatusFilter] = useState<TodayShiftKPIStatus>('all');
@@ -185,13 +231,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   const emptyAssignMorph = useMorphOrigin({ borderRadius: radiusNumeric.md });
 
   const handleOpenAssignModal = useCallback(
-    (machineId?: string, origin?: MorphOriginSource | null) => {
-      onOpenAssignDrawer?.(machineId, selectedDate, origin ?? null);
+    (machineId?: string, origin?: MorphOriginSource | null, targetDate?: string) => {
+      onOpenAssignDrawer?.(machineId, targetDate || selectedDate, origin ?? null);
     },
     [onOpenAssignDrawer, selectedDate]
   );
 
-  // Fast authoritative day roster via get_today_shift_log_monitor RPC (~5.8ms)
+  // Fast authoritative roster via get_today_shift_log_monitor RPC (~5.8ms single-day / <=31d range)
   const {
     data: rawRows,
     isLoading,
@@ -199,14 +245,17 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     isError,
     error,
     refetch: refetchMonitor,
-  } = useTodayShiftMonitor(actorId, selectedDate, isActive);
+  } = useTodayShiftMonitor(actorId, selectedDate, isActive, undefined, selectedEndDate);
 
   const {
     data: dbClients = [],
     refetch: refetchClients,
   } = useOperationsClientsLazy(isActive);
 
-  const flatRows = useMemo(() => dedupeShiftMonitorRows(rawRows || []), [rawRows]);
+  const flatRows = useMemo(
+    () => dedupeShiftMonitorRows(rawRows || [], { includeDate: isRangeMode }),
+    [rawRows, isRangeMode]
+  );
   const rows = flatRows;
   const totalCount = flatRows.length;
 
@@ -364,8 +413,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       query: searchQuery,
     });
 
-    // Timing sort by default (time_asc) matching Web
+    // Timing sort by default (time_asc) matching Web; group latest dates first in range mode
     r = [...r].sort((a, b) => {
+      if (isRangeMode) {
+        const dComp = (b.log_date || '').localeCompare(a.log_date || '');
+        if (dComp !== 0) return dComp;
+      }
       if (sortBy === 'operator_asc') {
         return (a.operator_name || '').localeCompare(b.operator_name || '');
       }
@@ -398,14 +451,18 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     });
 
     return r;
-  }, [rows, statusFilter, clientFilter, shiftFilter, sortBy, searchQuery]);
+  }, [rows, statusFilter, clientFilter, shiftFilter, sortBy, searchQuery, isRangeMode]);
 
   const selectedDateLabel = useMemo(() => {
+    if (isRangeMode && selectedEndDate) {
+      const daysCount = countDateRangeDays(selectedDate, selectedEndDate);
+      return `${formatDate(selectedDate)} – ${formatDate(selectedEndDate)} (${daysCount}d)`;
+    }
     if (selectedDate === todayStr) return 'Today';
     const yesterday = addDaysToDateStr(todayStr, -1);
     if (selectedDate === yesterday) return `Yesterday (${formatDate(selectedDate)})`;
     return formatDate(selectedDate);
-  }, [selectedDate, todayStr]);
+  }, [selectedDate, selectedEndDate, isRangeMode, todayStr]);
 
   const currentStatusLabel =
     statusOptions.find((opt) => opt.id === statusFilter)?.label || 'Status';
@@ -418,16 +475,17 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (selectedDate !== todayStr) count++;
+    if (isDateFiltered) count++;
     if (statusFilter !== 'all') count++;
     if (clientFilter !== 'all') count++;
     if (shiftFilter !== 'all') count++;
     if (sortBy !== 'time_asc') count++;
     return count;
-  }, [selectedDate, todayStr, statusFilter, clientFilter, shiftFilter, sortBy]);
+  }, [isDateFiltered, statusFilter, clientFilter, shiftFilter, sortBy]);
 
   const handleResetAllFilters = useCallback(() => {
     setSelectedDate(todayStr);
+    setSelectedEndDate(undefined);
     setStatusFilter('all');
     setClientFilter('all');
     setShiftFilter('all');
@@ -478,9 +536,9 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         return;
       }
 
-      handleOpenAssignModal(row.machine_id, origin);
+      handleOpenAssignModal(row.machine_id, origin, row.log_date || selectedDate);
     },
-    [handleOpenAssignModal]
+    [handleOpenAssignModal, selectedDate]
   );
 
   const handleConfirmReactivation = useCallback(async () => {
@@ -499,13 +557,13 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       haptics.confirm();
       void refetchMonitor();
       setRowToReactivate(null);
-      handleOpenAssignModal(row.machine_id, reactivateOrigin);
+      handleOpenAssignModal(row.machine_id, reactivateOrigin, row.log_date || selectedDate);
     } catch (err: any) {
       showToast('error', 'Activation Error', err?.message || 'Could not reactivate machine');
     } finally {
       setIsReactivating(false);
     }
-  }, [rowToReactivate, actorId, refetchMonitor, handleOpenAssignModal, reactivateOrigin]);
+  }, [rowToReactivate, actorId, refetchMonitor, handleOpenAssignModal, reactivateOrigin, selectedDate]);
 
   // Stable handler: identity changes would defeat React.memo on the roster cards
   const handleOpenRowMenu = useCallback(
@@ -560,7 +618,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           shiftName: targetRow.shift_name,
           shiftStart: targetRow.shift_start,
           shiftEnd: targetRow.shift_end,
-          logDate: selectedDate || targetRow.log_date,
+          logDate: targetRow.log_date || selectedDate,
           currentMeter: targetRow.current_meter,
           startMeter: targetRow.start_meter,
           endMeter: targetRow.end_meter,
@@ -598,11 +656,11 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
 
   const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
     const chips: ActiveFilterChip[] = [];
-    if (selectedDate !== todayStr) {
+    if (isDateFiltered) {
       chips.push({
         id: 'date',
         label: `Date: ${selectedDateLabel}`,
-        onClear: () => setSelectedDate(todayStr),
+        onClear: handleResetDate,
       });
     }
     if (statusFilter !== 'all') {
@@ -705,8 +763,8 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           </View>
         )}
 
-        {/* Historical Date Notice Banner */}
-        {selectedDate !== todayStr && (
+        {/* Historical Date / Custom Range Notice Banner */}
+        {isDateFiltered && (
           <View
             style={[
               styles.historicalBanner,
@@ -719,10 +777,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
               <Calendar size={15} color="#0284c7" />
               <View style={styles.historicalBannerTextCol}>
                 <Text variant="label" style={{ color: isDark ? '#e0f2fe' : '#0369a1' }}>
-                  Historical Date: {formatDate(selectedDate)}
+                  {isRangeMode && selectedEndDate
+                    ? `Date Range: ${formatDate(selectedDate)} – ${formatDate(selectedEndDate)}`
+                    : `Historical Date: ${formatDate(selectedDate)}`}
                 </Text>
                 <Text variant="caption" style={{ color: isDark ? '#7dd3fc' : '#0284c7' }}>
-                  Viewing entered shifts and roster for {formatDate(selectedDate)}.
+                  {isRangeMode && selectedEndDate
+                    ? `Viewing shift roster across ${countDateRangeDays(selectedDate, selectedEndDate)} days.`
+                    : `Viewing entered shifts and roster for ${formatDate(selectedDate)}.`}
                 </Text>
               </View>
             </View>
@@ -730,7 +792,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
               variant="ghost"
               haptic="tap"
               hitSlopToMin48
-              onPress={() => setSelectedDate(todayStr)}
+              onPress={handleResetDate}
               style={[
                 styles.historicalReturnBtn,
                 {
@@ -871,17 +933,25 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     return (
       <EmptyState
         variant="empty"
-        title={selectedDate !== todayStr ? `No Shifts on ${formatDate(selectedDate)}` : 'No Shifts Assigned Today'}
+        title={
+          isRangeMode && selectedEndDate
+            ? `No Shifts Across ${formatDate(selectedDate)} – ${formatDate(selectedEndDate)}`
+            : selectedDate !== todayStr
+            ? `No Shifts on ${formatDate(selectedDate)}`
+            : 'No Shifts Assigned Today'
+        }
         description={
-          selectedDate !== todayStr
+          isRangeMode && selectedEndDate
+            ? `No shift records found between ${formatDate(selectedDate)} and ${formatDate(selectedEndDate)}.`
+            : selectedDate !== todayStr
             ? `No shift records found for ${formatDate(selectedDate)}.`
             : 'No equipment shifts have been assigned for today.'
         }
-        actionLabel={selectedDate !== todayStr ? 'Return to Today' : (canEnterLog ? 'Assign Operator' : undefined)}
-        actionMorph={selectedDate === todayStr && canEnterLog ? emptyAssignMorph : undefined}
+        actionLabel={isDateFiltered ? 'Return to Today' : (canEnterLog ? 'Assign Operator' : undefined)}
+        actionMorph={!isDateFiltered && canEnterLog ? emptyAssignMorph : undefined}
         onAction={
-          selectedDate !== todayStr
-            ? () => setSelectedDate(todayStr)
+          isDateFiltered
+            ? handleResetDate
             : canEnterLog
               ? () => handleOpenAssignModal(undefined, emptyAssignMorph.captureOrigin())
               : undefined
@@ -897,10 +967,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     searchQuery,
     activeFilterCount,
     handleResetAllFilters,
+    isDateFiltered,
+    isRangeMode,
     selectedDate,
+    selectedEndDate,
     todayStr,
     canEnterLog,
     handleOpenAssignModal,
+    handleResetDate,
   ]);
 
   // ListFooterComponent keeps a stable bottom spacer for the floating bottom navigation
@@ -921,14 +995,15 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         onInitiateAssign={handleInitiateAssign}
         onEnterLog={handleCardEnterLog}
         onOpenMenu={handleOpenRowMenu}
-        selectedDate={selectedDate}
+        selectedDate={item.log_date || selectedDate}
+        showDate={isRangeMode}
       />
     ),
-    [searchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate]
+    [searchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate, isRangeMode]
   );
 
   const keyExtractor = useCallback(
-    (item: TodayShiftMonitorRow) => `mon-${getMonitorRowIdentityKey(item)}`,
+    (item: TodayShiftMonitorRow) => `mon-${getMonitorRangeRowIdentityKey(item)}`,
     []
   );
 
@@ -1017,19 +1092,26 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         testID="operations-shift-filter-sidebar"
       >
         <FilterCategoryCard
-          title="Shift Date"
-          isFiltered={selectedDate !== todayStr}
+          title="Shift Date & Range"
+          isFiltered={isDateFiltered}
           testID="category-shift-date"
         >
           <CustomDatePicker
+            selectionMode="single-or-range"
+            activeMode={isRangeMode ? 'range' : 'single'}
             label="Date"
             showPrefix={false}
             presentation="inline"
             value={selectedDate}
-            onChange={(newDate) => {
-              setSelectedDate(newDate);
+            rangeValue={{
+              startDate: selectedDate,
+              endDate: selectedEndDate || selectedDate,
             }}
+            onChange={handleSingleDateChange}
+            onRangeChange={handleRangeChange}
+            maxRangeDays={MAX_MONITOR_RANGE_DAYS}
             allowAnyPast
+            allowFutureDays={0}
           />
         </FilterCategoryCard>
 

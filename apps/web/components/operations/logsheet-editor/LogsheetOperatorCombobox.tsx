@@ -127,7 +127,7 @@ export function LogsheetOperatorCombobox({
               onSelect(null);
               onClose();
             }}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground mb-0.5"
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 lg:py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground mb-0.5 min-h-[40px] lg:min-h-[34px] cursor-pointer"
           >
             <span>Clear selection (Unassign)</span>
             <X size={12} />
@@ -136,7 +136,9 @@ export function LogsheetOperatorCombobox({
 
         {filteredOperators.length === 0 ? (
           <div className="px-3 py-5 text-center text-xs text-muted-foreground">
-            No matching operators
+            {operators.length === 0
+              ? "No operators assigned to this client or its rented machines."
+              : "No matching operators"}
           </div>
         ) : (
           filteredOperators.map((op) => {
@@ -152,7 +154,7 @@ export function LogsheetOperatorCombobox({
                   onClose();
                 }}
                 className={cn(
-                  "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                  "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 lg:py-1.5 text-left text-xs transition-colors min-h-[40px] lg:min-h-[34px] cursor-pointer",
                   isSelected
                     ? "bg-sky-500/12 text-sky-800 dark:text-sky-300 font-medium"
                     : "text-foreground hover:bg-muted/60"

@@ -1,25 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
-import fs from 'fs';
-import path from 'path';
+import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
 import {
   createEphemeralTestUser,
   deleteEphemeralUsersByIds,
   sweepStaleTestUsersByEmailPrefixes,
 } from '../../scripts/lib/dev-test-cleanup.mjs';
 
-// 1. Load environment configuration
-const envPath = path.resolve(process.cwd(), 'apps/web/.env.local');
-const envContent = fs.readFileSync(envPath, 'utf8');
-let url = '', key = '';
-envContent.split('\n').forEach(line => {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('NEXT_PUBLIC_SUPABASE_URL=')) {
-    url = trimmed.split('=')[1].trim().replace(/^["']|["']$/g, '');
-  }
-  if (trimmed.startsWith('SUPABASE_SECRET_KEY=')) {
-    key = trimmed.split('=')[1].trim().replace(/^["']|["']$/g, '');
-  }
-});
+const { supabaseUrl: url, serviceKey: key } = loadDevSupabaseEnv();
 
 const client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 

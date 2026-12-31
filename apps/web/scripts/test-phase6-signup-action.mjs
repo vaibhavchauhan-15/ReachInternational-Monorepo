@@ -1,28 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
-import fs from "node:fs";
 import crypto from "node:crypto";
 import assert from "node:assert/strict";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 
 // ─── Setup & Env ─────────────────────────────────────────────────────────────
-const envContent = fs.readFileSync("apps/web/.env.local", "utf8");
-const env = {};
-envContent.split("\n").forEach((line) => {
-  const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-  if (match) {
-    let val = match[2] || "";
-    if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-    env[match[1]] = val;
-  }
-});
-
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+const {
+  supabaseUrl: url,
+  serviceKey: key,
+  env,
+} = loadDevSupabaseEnv({ requireServiceKey: true });
 const secret = env.UPLOAD_SESSION_SECRET || key;
-
-if (!url || !key) {
-  console.error("Missing Supabase credentials in apps/web/.env.local");
-  process.exit(1);
-}
 
 const client = createClient(url, key, {
   auth: { autoRefreshToken: false, persistSession: false },

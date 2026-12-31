@@ -362,4 +362,68 @@ test.describe("17 — /operations Container Transform (Origin Morph) Across Web 
       }
     });
   }
+
+  test("desktop 1536x735: CustomDatePicker switches Single Date <-> Date Range, filters Monitor via ?from=&to=, and shows Date column", async ({
+    browser,
+  }) => {
+    const context = await createAuthenticatedContext(browser, "super_admin", {
+      viewport: { width: 1536, height: 735 },
+      theme: "light",
+    });
+    await suppressCookieBanner(context);
+    const page = await context.newPage();
+    const monitor = attachErrorMonitors(page);
+
+    try {
+      await page.goto("/operations", { waitUntil: "domcontentloaded" });
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+      await dismissCookieBannerIfPresent(page);
+      await expandMonitorFilters(page);
+
+      const dateBtn = page
+        .locator('#filter-panel-content button[aria-haspopup="dialog"]')
+        .first();
+      await expect(dateBtn).toBeVisible({ timeout: 15_000 });
+      await dateBtn.click();
+
+      const dialog = page.getByRole("dialog", { name: /Select date/i }).last();
+      await expect(dialog).toBeVisible({ timeout: 5_000 });
+
+      // Built-in mode switcher: Single Date | Date Range
+      await dialog.getByRole("tab", { name: "Date Range" }).click();
+      const applyBtn = dialog.getByRole("button", { name: /Apply Range/i });
+      await expect(applyBtn).toBeVisible({ timeout: 5_000 });
+
+      // Pick start and end dates in the visible month (e.g. 25 -> 31)
+      const day25 = dialog.getByRole("button", { name: /\b25-\d{2}-\d{4}\b/ }).first();
+      const day31 = dialog.getByRole("button", { name: /31-\d{2}-\d{4}/ }).first();
+      await day25.click();
+      await day31.click();
+      await expect(applyBtn).toBeEnabled();
+      await maybeCapture(page, "ops-desktop-range-popover-1536x735.png");
+      await applyBtn.click();
+
+      // URL & range banner & Date column update cleanly
+      await page.waitForURL(/from=\d{4}-\d{2}-25&to=\d{4}-\d{2}-31/, { timeout: 15_000 });
+      await expect(page.getByText(/Viewing shift roster from/i)).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.getByRole("columnheader", { name: /^Date$/i })).toBeVisible({
+        timeout: 10_000,
+      });
+      await assertVisualIntegrity(page, "ops-desktop-range-1536x735");
+      await maybeCapture(page, "ops-desktop-range-active-1536x735.png");
+
+      // Return to Today resets cleanly
+      await page.getByRole("button", { name: /Return to Today/i }).click();
+      await page.waitForURL((url) => !url.searchParams.has("from") && !url.searchParams.has("to"), {
+        timeout: 15_000,
+      });
+      await expect(page.getByRole("columnheader", { name: /^Date$/i })).toHaveCount(0);
+
+      monitor.assertClean("ops-range-desktop");
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -15,6 +15,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+
+const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -243,24 +246,8 @@ check('Shared Types include site_machines and assigned_machine in OperatorEntryC
 // -----------------------------------------------------------------------------
 console.log('\n--- 2. Live Database Verification (Dev DB: vlmxciuogczumumrwyot) ---');
 
-function loadEnv() {
-  const envPath = path.resolve(rootDir, '.env.local');
-  if (!fs.existsSync(envPath)) return {};
-  return Object.fromEntries(
-    fs
-      .readFileSync(envPath, 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l && !l.startsWith('#') && l.includes('='))
-      .map((l) => {
-        const i = l.indexOf('=');
-        return [l.slice(0, i), l.slice(i + 1)];
-      })
-  );
-}
-
-const env = loadEnv();
-const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN || '';
-const devProjectRef = 'vlmxciuogczumumrwyot';
+const token = mgmtEnv.accessToken || '';
+const devProjectRef = mgmtEnv.projectRef;
 
 async function queryDev(sql) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${devProjectRef}/database/query`, {

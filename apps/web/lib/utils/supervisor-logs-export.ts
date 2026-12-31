@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import type { MachineHourLog } from "@/lib/types/database";
 import {
   formatDate,
+  formatOperationsMonthLabel,
   matchesClientSiteFilter,
   type ClientSiteMatchTarget,
 } from "@reachinternational/utils";
@@ -62,6 +63,9 @@ export function exportSupervisorRunningLogsToExcel({
       return true;
     }
     if (selectedMonthValue === "all") return true;
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonthValue)) {
+      return (log.log_date?.split("T")[0] || "").slice(0, 7) === selectedMonthValue;
+    }
     return getLogMonthNumber(log.log_date) === selectedMonthValue;
   });
 
@@ -366,7 +370,7 @@ export function exportSupervisorRunningLogsToExcel({
     const monthSlug = selectedMonthValue === "custom" && customStartDate && customEndDate
       ? `${formatDate(customStartDate).replace(/\s+/g, "")}-to-${formatDate(customEndDate).replace(/\s+/g, "")}`
       : selectedMonthValue !== "all"
-      ? (MONTH_NAMES.find((m) => m.value === selectedMonthValue)?.short || selectedMonthValue)
+      ? (MONTH_NAMES.find((m) => m.value === selectedMonthValue)?.short || formatOperationsMonthLabel(selectedMonthValue).replace(/\s+/g, "-"))
       : "AllMonths";
     fileName = `${clientSlug}-${monthSlug}-${slugDateTime}.xlsx`;
   } else {

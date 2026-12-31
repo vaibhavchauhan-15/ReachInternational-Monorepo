@@ -45,6 +45,8 @@ export interface MonitorModalsProps {
   userRole: string;
   canEnterLog: boolean;
   selectedDate: string;
+  endDate?: string;
+  assignTargetDate?: string;
   machines: Machine[];
   operators: User[];
   rows: TodayShiftMonitorRow[];
@@ -80,6 +82,8 @@ export const MonitorModals = React.memo(function MonitorModals({
   userRole,
   canEnterLog,
   selectedDate,
+  endDate,
+  assignTargetDate,
   machines,
   operators,
   rows,
@@ -122,7 +126,7 @@ export const MonitorModals = React.memo(function MonitorModals({
           origin={entryOrigin}
           row={entryRow}
           userRole={userRole}
-          selectedDate={selectedDate}
+          selectedDate={entryRow?.log_date || selectedDate}
           onSuccess={onEntrySuccess}
         />
       )}
@@ -136,7 +140,7 @@ export const MonitorModals = React.memo(function MonitorModals({
           initialMachineId={assignMachineId}
           userRole={userRole}
           userId={user.id}
-          initialAssignmentDate={selectedDate}
+          initialAssignmentDate={assignTargetDate || selectedDate}
           onSuccess={onAssignSuccess}
         />
       )}
@@ -159,6 +163,7 @@ export const MonitorModals = React.memo(function MonitorModals({
           rows={rows}
           user={user}
           dateStr={selectedDate}
+          endDate={endDate}
         />
       )}
     </>

@@ -19,31 +19,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { loadDevManagementEnv } from "../../scripts/lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "../..");
 
-function loadEnvFile(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-loadEnvFile(path.resolve(rootDir, ".env.local"));
-loadEnvFile(path.resolve(rootDir, "apps/web/.env.local"));
-
-const token = process.env.SUPABASE_ACCESS_TOKEN;
-const PROJECT_REF = "vlmxciuogczumumrwyot"; // Development only
+const {
+  accessToken: token,
+  projectRef: PROJECT_REF,
+} = loadDevManagementEnv({ allowMissingCredentials: true });
 
 // Disposable fixture machine (users come from real accounts, read-only)
 const MACHINE_ID = "11111111-2222-4333-8444-555555555003";

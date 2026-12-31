@@ -8,6 +8,7 @@ import { formatDate } from "@reachinternational/utils";
 export interface MonitorEmptyStateProps {
   isDateFiltered: boolean;
   selectedDate: string;
+  endDate?: string;
   searchQuery?: string;
   hasActiveFilters?: boolean;
   onClearSearch?: () => void;
@@ -19,6 +20,7 @@ export interface MonitorEmptyStateProps {
 export const MonitorEmptyState = React.memo(function MonitorEmptyState({
   isDateFiltered,
   selectedDate,
+  endDate,
   searchQuery = "",
   hasActiveFilters = false,
   onClearSearch,
@@ -27,6 +29,10 @@ export const MonitorEmptyState = React.memo(function MonitorEmptyState({
   onAssign,
 }: MonitorEmptyStateProps) {
   const hasSearch = searchQuery.trim() !== "";
+  const isRange = Boolean(endDate && endDate > selectedDate);
+  const datePeriodLabel = isRange && endDate
+    ? `${formatDate(selectedDate)} – ${formatDate(endDate)}`
+    : formatDate(selectedDate);
 
   if (hasSearch && onClearSearch) {
     return (
@@ -78,10 +84,10 @@ export const MonitorEmptyState = React.memo(function MonitorEmptyState({
     <div className="py-6">
       <EmptyState
         icon={<ClipboardCheck className="w-10 h-10 text-sky-500" />}
-        title={isDateFiltered ? `No Shift Logs for ${formatDate(selectedDate)}` : "No Shift Roster Found"}
+        title={isDateFiltered ? `No Shift Logs for ${datePeriodLabel}` : "No Shift Roster Found"}
         description={
           isDateFiltered
-            ? `No shift logs were recorded or rostered for ${formatDate(selectedDate)}.`
+            ? `No shift logs were recorded or rostered for ${datePeriodLabel}.`
             : "No active machines with assigned operators and shift codes found for today."
         }
         action={

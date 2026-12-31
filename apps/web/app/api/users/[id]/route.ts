@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   resolveUserId,
-  getUserById,
+  canInspectUserProfile,
+  getAuthorizedUserDetail,
   getUserSummaryKPIs,
   getUserAssignedMachines,
   getUserSupervisedOperators,
@@ -16,6 +15,7 @@ import {
   getAuthorizedUserDocumentsData,
   getDocumentTypesData,
 } from "@/lib/data/documents";
+import { authenticateUsersApiCaller } from "@/lib/api/users-auth";
 import { generateUserFormattedPassword } from "@/app/actions/users";
 import { logAudit } from "@/lib/audit";
 import { maskAadhaar } from "@reachinternational/utils";
@@ -78,78 +78,38 @@ export async function GET(
       );
     }
 
-    // 1. Authenticate caller (supports Supabase SSR cookies or Bearer Authorization header)
-    const adminClient = createSupabaseAdminClient();
-    let callerUser: { id: string; role: string } | null = null;
-
-    const authHeader = request.headers.get("authorization");
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.substring(7).trim();
-      const { data: tokenData, error: tokenErr } = await adminClient.auth.getUser(token);
-      if (!tokenErr && tokenData?.user) {
-        const { data: dbUser } = await adminClient
-          .from("users")
-          .select("id, role")
-          .eq("id", tokenData.user.id)
-          .maybeSingle();
-
-        if (dbUser) {
-          callerUser = { id: dbUser.id, role: dbUser.role };
-        }
-      }
+    // 1. Authenticate caller and enforce active status (Bearer JWT or SSR cookie)
+    const auth = await authenticateUsersApiCaller(request);
+    if (!auth.ok) {
+      return jsonResponse({ success: false, error: auth.error }, { status: auth.status });
     }
-
-    if (!callerUser) {
-      // Fall back to server cookie session
-      try {
-        const supabase = await createSupabaseServerClient();
-        const { data: sessionData } = await supabase.auth.getUser();
-        if (sessionData?.user) {
-          const { data: dbUser } = await adminClient
-            .from("users")
-            .select("id, role")
-            .eq("id", sessionData.user.id)
-            .maybeSingle();
-
-          if (dbUser) {
-            callerUser = { id: dbUser.id, role: dbUser.role };
-          }
-        }
-      } catch {
-        // Cookie extraction fallback
-      }
-    }
-
-    if (!callerUser) {
-      return jsonResponse(
-        { success: false, error: "Unauthorized. Authentication is required." },
-        { status: 401 }
-      );
-    }
+    const callerUser = auth.caller;
+    const adminClient = auth.adminSupabase;
 
     // 2. Resolve canonical User UUID from ID or Employee Code (e.g. EMP-0036)
     const userId = await resolveUserId(decodeURIComponent(rawId));
+
+    // 3. Enforce Role + Supervisor Team Scope before revealing existence or details
+    const isManagement = ["super_admin", "admin", "manager", "hr"].includes(callerUser.role);
+    const isSelf = Boolean(userId && callerUser.id === userId);
+
+    if (!isManagement && !isSelf) {
+      if (
+        callerUser.role !== "supervisor" ||
+        !userId ||
+        !(await canInspectUserProfile(callerUser, userId))
+      ) {
+        return jsonResponse(
+          { success: false, error: "Forbidden. Insufficient permissions to inspect this user profile." },
+          { status: 403 }
+        );
+      }
+    }
+
     if (!userId) {
       return jsonResponse(
         { success: false, error: "Employee account not found" },
         { status: 404 }
-      );
-    }
-
-    // 3. Strict RBAC Enforcement
-    const isAuthorizedStaff = [
-      "super_admin",
-      "admin",
-      "manager",
-      "hr",
-      "supervisor",
-    ].includes(callerUser.role);
-    const isSelf = callerUser.id === userId;
-
-    if (!isAuthorizedStaff && !isSelf) {
-      return jsonResponse(
-        { success: false, error: "Forbidden. Insufficient permissions to inspect this user profile." },
-        { status: 403 }
       );
     }
 
@@ -159,13 +119,14 @@ export async function GET(
     const limitParam = parseInt(searchParams.get("limit") || "50", 10);
     const limit = Math.min(Math.max(isNaN(limitParam) ? 50 : limitParam, 1), 100);
 
-    const isManagement = ["super_admin", "admin", "manager", "hr"].includes(callerUser.role);
     const canViewSalary = isManagement || isSelf;
     const canViewUnmaskedAadhaar = ["super_admin", "admin", "hr"].includes(callerUser.role) || isSelf;
 
     switch (tab) {
       case "machines": {
-        const targetUser = await getUserById(userId);
+        const targetUser = await getAuthorizedUserDetail(userId, callerUser, {
+          salaryRoles: ["super_admin", "admin", "manager", "hr"],
+        });
         const machines = await getUserAssignedMachines(userId, targetUser?.role);
         return jsonResponse(
           { success: true, tab: "machines", machines, count: machines.length },
@@ -261,7 +222,9 @@ export async function GET(
 
       case "overview":
       default: {
-        const user = await getUserById(userId);
+        const user = await getAuthorizedUserDetail(userId, callerUser, {
+          salaryRoles: ["super_admin", "admin", "manager", "hr"],
+        });
 
         if (!user) {
           return jsonResponse(
@@ -272,7 +235,7 @@ export async function GET(
 
         const [kpis, supervisors, operators] = await Promise.all([
           getUserSummaryKPIs(userId, user.role),
-          getSupervisorSelectOptions().catch(() => []),
+          isManagement ? getSupervisorSelectOptions().catch(() => []) : Promise.resolve([]),
           user.role === "supervisor" ? getUserSupervisedOperators(userId).catch(() => []) : Promise.resolve([]),
         ]);
 
@@ -331,53 +294,13 @@ export async function POST(
       );
     }
 
-    // 1. Authenticate caller (supports Supabase SSR cookies or Bearer Authorization header)
-    const adminClient = createSupabaseAdminClient();
-    let callerUser: { id: string; role: string; full_name?: string; email?: string } | null = null;
-
-    const authHeader = request.headers.get("authorization");
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.substring(7).trim();
-      const { data: tokenData, error: tokenErr } = await adminClient.auth.getUser(token);
-      if (!tokenErr && tokenData?.user) {
-        const { data: dbUser } = await adminClient
-          .from("users")
-          .select("id, role, full_name, email")
-          .eq("id", tokenData.user.id)
-          .maybeSingle();
-
-        if (dbUser) {
-          callerUser = dbUser;
-        }
-      }
+    // 1. Authenticate caller and enforce active status (Bearer JWT or SSR cookie)
+    const auth = await authenticateUsersApiCaller(request);
+    if (!auth.ok) {
+      return jsonResponse({ success: false, error: auth.error }, { status: auth.status });
     }
-
-    if (!callerUser) {
-      try {
-        const supabase = await createSupabaseServerClient();
-        const { data: sessionData } = await supabase.auth.getUser();
-        if (sessionData?.user) {
-          const { data: dbUser } = await adminClient
-            .from("users")
-            .select("id, role, full_name, email")
-            .eq("id", sessionData.user.id)
-            .maybeSingle();
-
-          if (dbUser) {
-            callerUser = dbUser;
-          }
-        }
-      } catch {
-        // Fallback
-      }
-    }
-
-    if (!callerUser) {
-      return jsonResponse(
-        { success: false, error: "Unauthorized. Authentication is required." },
-        { status: 401 }
-      );
-    }
+    const callerUser = auth.caller;
+    const adminClient = auth.adminSupabase;
 
     const userId = await resolveUserId(decodeURIComponent(rawId));
     if (!userId) {

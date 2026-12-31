@@ -22,52 +22,10 @@
  *
  * Run: node supabase/tests/test_shift_monitor_kpi_exclusivity.mjs
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  for (const line of fs.readFileSync(filePath, 'utf-8').split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const idx = trimmed.indexOf('=');
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnv(path.resolve(__dirname, '../../.env'));
-loadEnv(path.resolve(__dirname, '../../.env.local'));
-loadEnv(path.resolve(__dirname, '../../apps/web/.env.local'));
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
-const PROJECT_REF =
-  process.env.SUPABASE_PROJECT_REF ||
-  (SUPABASE_URL || '').match(/https:\/\/([a-z0-9]+)\.supabase\.co/)?.[1];
-const DEV_PROJECT_REF = 'vlmxciuogczumumrwyot';
-
-if (!TOKEN || !PROJECT_REF) {
-  console.error('Missing SUPABASE_ACCESS_TOKEN or project ref (NEXT_PUBLIC_SUPABASE_URL).');
-  process.exit(1);
-}
-if (PROJECT_REF !== DEV_PROJECT_REF) {
-  console.error(`Refusing to run: expected Dev project ${DEV_PROJECT_REF}, got ${PROJECT_REF}.`);
-  process.exit(1);
-}
+const { accessToken: TOKEN, projectRef: PROJECT_REF } = loadDevManagementEnv();
 
 async function sql(query) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {

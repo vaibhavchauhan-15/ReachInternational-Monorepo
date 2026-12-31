@@ -14,6 +14,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+
+const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(__filename), '../..');
@@ -229,13 +232,13 @@ async function run() {
     // 6. Live Supabase Dev DB Triggers & Approvals Sync
     // -------------------------------------------------------------
     console.log('\n--- 6. Live Supabase Dev Database State ---');
-    const devProjectId = 'vlmxciuogczumumrwyot';
-    const envLocalPath = path.join(rootDir, '.env.local');
-    if (fs.existsSync(envLocalPath)) {
-      const envLocal = fs.readFileSync(envLocalPath, 'utf8');
-      const tokenMatch = envLocal.match(/SUPABASE_ACCESS_TOKEN=(.+)/);
-      if (tokenMatch) {
-        const token = tokenMatch[1].trim();
+    const {
+      skipped: skipMgmtDb,
+      projectRef: devProjectId,
+      accessToken: token,
+    } = mgmtEnv;
+    if (!skipMgmtDb && token) {
+      {
         const res = await fetch(`https://api.supabase.com/v1/projects/${devProjectId}/database/query`, {
           method: 'POST',
           headers: {

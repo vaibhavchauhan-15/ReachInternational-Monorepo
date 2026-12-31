@@ -54,6 +54,7 @@ const UUID_A = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const UUID_B = "9c858901-8a57-4791-81fe-4c455b099bc9";
 const FULL_STATE = {
   date: "2026-02-14",
+  endDate: undefined,
   machine: UUID_A,
   client: UUID_B,
   shift: "S2",
@@ -73,7 +74,7 @@ check("page size is 50 rows and the URL carries exactly one canonical state obje
   assert.strictEqual(DEFAULT_MONITOR_STATUS, "all");
   const parsed = parseMonitorUrlState({});
   assert.deepStrictEqual(Object.keys(parsed).sort(), [
-    "client", "date", "machine", "page", "q", "shift", "sort", "status",
+    "client", "date", "endDate", "machine", "page", "q", "shift", "sort", "status",
   ]);
   assert.ok(isDefaultMonitorState(parsed));
 });
@@ -92,6 +93,7 @@ check("Back/Forward: any restored URL reproduces the identical canonical state (
     `date=2026-02-14`,
     `machine=${UUID_A}&client=${UUID_B}`,
     `shift=S1&status=entered&sort=machine_asc&page=7`,
+    `from=2026-12-25&to=2026-12-31`,
     `q=acme+corp&page=2`,
     `date=2026-02-14&machine=${UUID_A}&client=${UUID_B}&shift=S2&status=pending&q=john+doe&sort=time_desc&page=3`,
   ];
@@ -159,7 +161,10 @@ check("RSC page: URL is parsed once server-side and the roster is streamed insid
   assert.match(pageContent, /const searchParams = await props\.searchParams/);
   assert.match(pageContent, /const state = parseMonitorUrlState\(searchParams\)/);
   assert.match(pageContent, /<Suspense key=\{suspenseKey\} fallback=\{<MonitorSkeleton \/>\}>/);
-  assert.match(pageContent, /const suspenseKey = state\.date \?\? "today"/);
+  const clampedRange = parseMonitorUrlState({ from: "2026-11-01", to: "2026-12-31" });
+  assert.strictEqual(clampedRange.date, "2026-11-01");
+  assert.strictEqual(clampedRange.endDate, "2026-12-01");
+  assert.match(pageContent, /const suspenseKey = `\$\{state\.date \?\? "today"\}\|\$\{state\.endDate \?\? ""\}`/);
   // No eager operator fan-out on the roster-critical path.
   assert.doesNotMatch(pageContent, /getActiveOperatorsForUser/);
 });

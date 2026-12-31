@@ -27,31 +27,17 @@
  */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
 import { DOC_UPLOAD, stagingPath, finalDocumentPath } from "../../../packages/utils/src/documents.ts";
 import { canViewDocument } from "../../../packages/permissions/src/documents.ts";
 
-// Load .env.local
-const envContent = fs.readFileSync("apps/web/.env.local", "utf8");
-const env = {};
-envContent.split("\n").forEach((line) => {
-  const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-  if (match) {
-    let val = match[2] || "";
-    if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-    env[match[1]] = val;
-  }
-});
-
-const SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL || "https://vlmxciuogczumumrwyot.supabase.co";
-const SERVICE_KEY = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+const {
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SERVICE_KEY,
+  env,
+} = loadDevSupabaseEnv({ requireServiceKey: true });
 const UPLOAD_SECRET = env.UPLOAD_SESSION_SECRET || SERVICE_KEY || "reach_test_secret_32_bytes_long_123";
-
-if (!SERVICE_KEY) {
-  console.error("Missing SUPABASE_SECRET_KEY in apps/web/.env.local");
-  process.exit(1);
-}
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },

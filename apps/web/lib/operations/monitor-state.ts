@@ -12,6 +12,7 @@ export const MONITOR_PAGE_SIZE = 50;
 export const MONITOR_MAX_PAGE = 10_000;
 export const MONITOR_MAX_QUERY_LENGTH = 120;
 export const MONITOR_MAX_SHIFT_LENGTH = 32;
+export const MONITOR_MAX_RANGE_DAYS = 31;
 
 export const MONITOR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const MONITOR_UUID_PATTERN =
@@ -42,8 +43,10 @@ export const DEFAULT_MONITOR_SORT: MonitorSort = "time_asc";
 export const DEFAULT_MONITOR_STATUS: MonitorStatus = "all";
 
 export interface MonitorUrlState {
-  /** `YYYY-MM-DD`; omitted means today (IST). */
+  /** `YYYY-MM-DD`; omitted means today (IST). Also acts as range start when `endDate` is set. */
   date?: string;
+  /** Inclusive range end (`YYYY-MM-DD`) when viewing a multi-day roster (max 31 days). */
+  endDate?: string;
   /** Machine UUID deep-link / preselect. */
   machine?: string;
   /** Client UUID filter. */
@@ -136,13 +139,63 @@ function parseSearchQuery(raw: string | undefined): string {
     .slice(0, MONITOR_MAX_QUERY_LENGTH);
 }
 
+function clampMonitorRange(
+  rawStart: string,
+  rawEnd: string,
+  maxDays: number = MONITOR_MAX_RANGE_DAYS
+): { startDate: string; endDate: string } {
+  const startDate = rawStart <= rawEnd ? rawStart : rawEnd;
+  const endCandidate = rawStart <= rawEnd ? rawEnd : rawStart;
+  const [sy, sm, sd] = startDate.split("-").map(Number);
+  const [ey, em, ed] = endCandidate.split("-").map(Number);
+  const startMs = Date.UTC(sy, sm - 1, sd);
+  const endMs = Date.UTC(ey, em - 1, ed);
+  const inclusiveDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
+  if (inclusiveDays <= maxDays) {
+    return { startDate, endDate: endCandidate };
+  }
+  const capped = new Date(startMs + (maxDays - 1) * 86_400_000);
+  return {
+    startDate,
+    endDate: capped.toISOString().slice(0, 10),
+  };
+}
+
 export function parseMonitorUrlState(input: MonitorSearchParams): MonitorUrlState {
+  const rawFrom = readParam(input, "from")?.trim();
+  const rawTo = readParam(input, "to")?.trim();
   const rawDate = readParam(input, "date")?.trim();
+  const rawEndDate = readParam(input, "endDate")?.trim();
   const rawMachine = readParam(input, "machine")?.trim();
   const rawClient = readParam(input, "client")?.trim();
 
+  const startCandidate = isValidMonitorDate(rawFrom)
+    ? rawFrom
+    : isValidMonitorDate(rawDate)
+    ? rawDate
+    : undefined;
+  const endCandidate = isValidMonitorDate(rawTo)
+    ? rawTo
+    : isValidMonitorDate(rawEndDate)
+    ? rawEndDate
+    : undefined;
+
+  let date = startCandidate;
+  let endDate: string | undefined;
+
+  if (startCandidate && endCandidate) {
+    const clamped = clampMonitorRange(
+      startCandidate,
+      endCandidate,
+      MONITOR_MAX_RANGE_DAYS
+    );
+    date = clamped.startDate;
+    endDate = clamped.endDate > clamped.startDate ? clamped.endDate : undefined;
+  }
+
   return {
-    date: isValidMonitorDate(rawDate) ? rawDate : undefined,
+    date,
+    endDate,
     machine: isValidMonitorUuid(rawMachine) ? rawMachine : undefined,
     client: isValidMonitorUuid(rawClient) ? rawClient : undefined,
     shift: normalizeMonitorShiftCode(readParam(input, "shift")),
@@ -213,9 +266,16 @@ export function parseLogsheetUrlState(
   };
 }
 
+export function isMonitorRange(
+  state: Pick<MonitorUrlState, "date" | "endDate">
+): boolean {
+  return Boolean(state.date && state.endDate && state.endDate > state.date);
+}
+
 export function monitorStateKey(state: MonitorUrlState): string {
   return [
     state.date ?? "",
+    state.endDate ?? "",
     state.machine ?? "",
     state.client ?? "",
     state.shift ?? "",
@@ -229,6 +289,7 @@ export function monitorStateKey(state: MonitorUrlState): string {
 export function isDefaultMonitorState(state: MonitorUrlState): boolean {
   return (
     !state.date &&
+    !state.endDate &&
     !state.machine &&
     !state.client &&
     !state.shift &&
@@ -242,7 +303,19 @@ export function isDefaultMonitorState(state: MonitorUrlState): boolean {
 /** Serialize canonical state in the documented parameter order. */
 export function buildMonitorSearchParams(state: MonitorUrlState): URLSearchParams {
   const params = new URLSearchParams();
-  if (state.date) params.set("date", state.date);
+  if (state.date && state.endDate && state.endDate > state.date) {
+    const clamped = clampMonitorRange(
+      state.date,
+      state.endDate,
+      MONITOR_MAX_RANGE_DAYS
+    );
+    params.set("from", clamped.startDate);
+    if (clamped.endDate > clamped.startDate) {
+      params.set("to", clamped.endDate);
+    }
+  } else if (state.date) {
+    params.set("date", state.date);
+  }
   if (state.machine) params.set("machine", state.machine);
   if (state.client) params.set("client", state.client);
   if (state.shift) params.set("shift", state.shift);
@@ -264,6 +337,24 @@ export function buildMonitorHref(
   patch: Partial<MonitorUrlState>
 ): string {
   const next: MonitorUrlState = { ...current, ...patch };
+  if (
+    next.date &&
+    next.endDate &&
+    next.endDate > next.date
+  ) {
+    const clamped = clampMonitorRange(
+      next.date,
+      next.endDate,
+      MONITOR_MAX_RANGE_DAYS
+    );
+    next.date = clamped.startDate;
+    next.endDate = clamped.endDate > clamped.startDate ? clamped.endDate : undefined;
+  } else if (next.endDate && !next.date) {
+    next.date = next.endDate;
+    next.endDate = undefined;
+  } else {
+    next.endDate = undefined;
+  }
   const search = buildMonitorSearchParams(next).toString();
   return search ? `${pathname}?${search}` : pathname;
 }

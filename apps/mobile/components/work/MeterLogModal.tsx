@@ -1796,6 +1796,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         onClose();
       }, 500);
     } catch (err: any) {
+      let displayErr = err;
       const errMsg = err?.message || 'Failed to submit meter log.';
 
       const isNetworkErr =
@@ -1828,12 +1829,15 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             onClose();
           }, 500);
           return;
-        } catch (queueErr) {
+        } catch (queueErr: any) {
           console.warn('[MeterLogModal] Fallback enqueue failed:', queueErr);
+          if (queueErr?.code === 'QUEUE_FULL') {
+            displayErr = queueErr;
+          }
         }
       }
 
-      const parsedErr = parseOperationalErrorMessage(err, {
+      const parsedErr = parseOperationalErrorMessage(displayErr, {
         logDate: isStandby ? logDate : (shiftStats.resolvedStartDate || logDate),
         startTime,
         endTime,

@@ -73,7 +73,7 @@ export default async function OperationsPage(props: {
   // Supervisors+ stream the roster inside a Suspense boundary keyed ONLY by DATE
   // so typing in Search or switching status/client/shift/sort/page NEVER unmounts
   // the mounted toolbar/input or flashes back to MonitorSkeleton.
-  const suspenseKey = state.date ?? "today";
+  const suspenseKey = `${state.date ?? "today"}|${state.endDate ?? ""}`;
   return (
     <OperationsClient userRole={user.role}>
       <Suspense key={suspenseKey} fallback={<MonitorSkeleton />}>

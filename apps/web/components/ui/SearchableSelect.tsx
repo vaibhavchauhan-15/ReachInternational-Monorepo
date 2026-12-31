@@ -183,7 +183,7 @@ export function SearchableSelect({
         aria-expanded={isOpen}
       >
         {ariaLabel && <span className="sr-only">{ariaLabel}: </span>}
-        <span className="truncate flex items-center gap-2 pr-1">
+        <span className="truncate flex items-center gap-2 pr-1 min-w-0 flex-1">
           {isAllSelected ? (
             <span className="font-bold text-[var(--color-ink)] flex items-center gap-2">
               <span>{allLabel}</span>
@@ -233,7 +233,7 @@ export function SearchableSelect({
             </span>
           )}
           <ChevronDown
-            size={15}
+            size={16}
             className={`text-[var(--color-mute)] shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
               isOpen ? "rotate-180 text-sky-500" : ""
             }`}

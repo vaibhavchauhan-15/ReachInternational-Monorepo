@@ -1,38 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
-import fs from 'fs';
-import path from 'path';
+import { loadDevSupabaseEnv } from '../scripts/lib/load-dev-env.mjs';
 
-function loadEnv() {
-  if (!process.env.SUPABASE_SECRET_KEY) {
-    try {
-      const envPath = path.resolve(process.cwd(), '.env');
-      if (fs.existsSync(envPath)) {
-        const content = fs.readFileSync(envPath, 'utf8');
-        content.split('\n').forEach((line) => {
-          const trimmed = line.trim();
-          if (trimmed && !trimmed.startsWith('#')) {
-            const [key, ...vals] = trimmed.split('=');
-            if (key && vals.length > 0) {
-              process.env[key.trim()] = vals.join('=').trim();
-            }
-          }
-        });
-      }
-    } catch (err) {
-      console.warn('Could not read .env file automatically:', err.message);
-    }
-  }
-}
-
-loadEnv();
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
-  console.error('ERROR: Missing SUPABASE_URL or SUPABASE_SECRET_KEY env variable.');
-  process.exit(1);
-}
+const { supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SECRET_KEY } = loadDevSupabaseEnv();
 
 const admin = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },

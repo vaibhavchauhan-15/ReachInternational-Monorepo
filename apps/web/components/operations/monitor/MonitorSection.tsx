@@ -24,6 +24,7 @@ export async function MonitorSection({ user, userRole, state }: MonitorSectionPr
     getTodayShiftMonitorPage({
       actorId: user.id,
       logDate: state.date || getISTDateString(),
+      endDate: state.endDate,
       search: state.q || undefined,
       clientId: state.client,
       shiftCode: state.shift,

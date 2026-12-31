@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
       const pageData = await getTodayShiftMonitorPage({
         actorId: user.id,
         logDate: state.date ?? getISTDateString(),
+        endDate: state.endDate,
         search: state.q || undefined,
         clientId: state.client,
         shiftCode: state.shift,

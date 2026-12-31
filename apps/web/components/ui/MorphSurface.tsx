@@ -1348,10 +1348,14 @@ export const MorphPopoverSurface = forwardRef<HTMLDivElement, MorphPopoverSurfac
           offsetPx,
           edgePadding,
         });
+        const fittedMaxH = Math.max(
+          120,
+          Math.min(boundedMaxH, vh - safeFrame.y - edgePadding)
+        );
         outer.style.left = `${safeFrame.x - cbOffsetX}px`;
         outer.style.top = `${safeFrame.y - cbOffsetY}px`;
         outer.style.width = `${safeFrame.width}px`;
-        outer.style.maxHeight = `${boundedMaxH}px`;
+        outer.style.maxHeight = `${fittedMaxH}px`;
         outer.style.right = "auto";
         if (content) {
           content.style.transformOrigin = `${Math.round(safeFrame.anchorX * 100)}% ${Math.round(safeFrame.anchorY * 100)}%`;

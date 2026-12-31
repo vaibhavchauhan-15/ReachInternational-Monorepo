@@ -168,6 +168,7 @@ export function useMobileSignupDocumentUploads() {
       const isOnline = Boolean(netState.isConnected && netState.isInternetReachable !== false);
 
       if (!isOnline) {
+        let queueFailureMessage: string | null = null;
         try {
           await offlineQueueManager.enqueue('UPLOAD_STAGING_DOCUMENT', {
             session:  getValidSession(),
@@ -175,16 +176,22 @@ export function useMobileSignupDocumentUploads() {
             mainUri:  compressed.mainUri,
             thumbUri: compressed.thumbUri,
           });
-        } catch (queueErr) {
+        } catch (queueErr: any) {
           console.warn('[MobileUploads] Offline queue enqueue error:', queueErr);
+          queueFailureMessage =
+            queueErr instanceof Error && queueErr.message
+              ? queueErr.message
+              : `Could not queue your ${label} photo offline. Please sync pending items or retry.`;
         }
 
         setSlots((prev) => ({
           ...prev,
           [docType]: {
             ...prev[docType],
-            status:    'uploading',
-            error:     `No internet connection. Your ${label} photo will upload automatically when you're back online.`,
+            status:    queueFailureMessage ? 'failed' : 'uploading',
+            error:
+              queueFailureMessage ||
+              `No internet connection. Your ${label} photo will upload automatically when you're back online.`,
             retryable: true,
           },
         }));
@@ -249,6 +256,7 @@ export function useMobileSignupDocumentUploads() {
         console.warn(`[MobileUploads] Upload failed for ${docType}:`, uploadErr);
 
         // Best-effort offline queue
+        let effectiveUploadErr: unknown = uploadErr;
         try {
           await offlineQueueManager.enqueue('UPLOAD_STAGING_DOCUMENT', {
             session:  getValidSession(),
@@ -256,13 +264,23 @@ export function useMobileSignupDocumentUploads() {
             mainUri:  compressed.mainUri,
             thumbUri: compressed.thumbUri,
           });
-        } catch { /* silent */ }
+        } catch (queueErr: any) {
+          if (queueErr?.code === 'QUEUE_FULL') {
+            effectiveUploadErr = queueErr;
+          }
+        }
 
         setSlots((prev) => ({
           ...prev,
           [docType]: {
             ...prev[docType],
-            ...failedSlotState(prev[docType], uploadErr, `${label} upload failed. Please tap Retry.`),
+            ...failedSlotState(
+              prev[docType],
+              effectiveUploadErr,
+              effectiveUploadErr instanceof Error && effectiveUploadErr.message
+                ? effectiveUploadErr.message
+                : `${label} upload failed. Please tap Retry.`
+            ),
           },
         }));
       }

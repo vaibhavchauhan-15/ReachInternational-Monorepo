@@ -70,16 +70,28 @@ AGENTS.md                          ← YOU ARE HERE (global engineering rules)
 
 ---
 
-## 0. PRIMARY PRINCIPLE
+## 0. PRIMARY PRINCIPLE & WORKFLOW PHASES
 
 **DO NOT MODIFY CODE BEFORE UNDERSTANDING THE EXISTING SYSTEM.**
 
-Every task MUST follow this lifecycle — no step may be skipped unless explicitly marked **NOT APPLICABLE** with a reason:
+Follow [`.agents/rules/agent_workflow_rules.md`](.agents/rules/agent_workflow_rules.md) in strict phase order for **every task** (for trivial changes such as a typo, rename, or one-line fix: inspect the affected code, verify security/parity invariants, make the change, verify it, and report):
+
+1. **Understand the request** — Identify goal, constraints, and acceptance criteria; ask if an ambiguity would change design, else state assumptions and continue.
+2. **Analyze the codebase** — Map structure/stack/conventions, open and read all related callers, dependencies, data models, APIs, config, and tests (never guess), and find reusable patterns.
+3. **Refine the task** — Rewrite as a grounded technical spec (objective, in/out of scope, affected files, functional & non-functional requirements, edge cases, acceptance criteria) without adding features or changing intent.
+4. **Choose the approach** — Compare 2–3 options when a real trade-off exists across correctness, simplicity, maintainability, performance, scalability, security, responsiveness, and accessibility; pick the simplest option that fits and explain why.
+5. **Plan** — Split into small testable phases (files, changes, risks, verification per phase); present the spec and plan, then **WAIT for approval** if touching architecture, database schema, public APIs, auth, dependencies, or deleting code/data.
+6. **Implement phase by phase** — Complete one phase at a time; run tests, lint, type checks, and build (where available) after each phase; fix failures without disabling/weakening tests; if the plan proves wrong, stop, update it, and explain.
+7. **Final report** — Report what changed & why, what was verified & how, and what was not verified / known limitations / follow-ups.
+
+**Coding standards**: Follow existing style/architecture; keep changes focused (no unrelated refactoring); handle errors, loading states, and empty states; validate inputs; never hardcode secrets; never present placeholder or incomplete code as finished.
+
+Every task MUST satisfy the full repository lifecycle — no step may be skipped unless explicitly marked **NOT APPLICABLE** with a reason:
 
 ```
 REQUEST → CONTEXT → CODEBASE ANALYSIS → EXISTING-RULE ANALYSIS → IMPACT ANALYSIS
-→ PLAN → IMPLEMENTATION → SELF-REVIEW → MODULE DEBUG → TEST → BUILD
-→ FINAL VERIFICATION → MEMORY UPDATE → REPORT
+→ SPEC & APPROACH → PLAN → IMPLEMENTATION (PHASE BY PHASE) → SELF-REVIEW
+→ MODULE DEBUG → TEST → BUILD → FINAL VERIFICATION → MEMORY UPDATE → REPORT
 ```
 
 ---
@@ -115,6 +127,7 @@ Before planning, editing, analyzing, or executing anything, every AI agent MUST 
    - `AI/RULES/MULTI-AGENT-ENGINEERING-TEAM.md`
    - `AI/RULES/WEB-MOBILE-PARITY.md`
 6. **Cross-Platform UI & Agent Rules (`.agents/rules/`)**:
+   - `.agents/rules/agent_workflow_rules.md` (Mandatory 7-phase Agent Workflow Rules, approval triggers & coding standards for every task)
    - `.agents/rules/mandatory_rules_reading_and_enforcement.md`
    - `.agents/rules/multi_agent_engineering_team.md`
    - `.agents/rules/responsive_cross_platform_design.md`
@@ -286,18 +299,17 @@ Check whether the change can affect:
 
 ## 5. IMPLEMENTATION PLAN GATE
 
-Before modifying code, produce a concise implementation plan containing:
+Before modifying code, refine the request into a grounded technical spec, compare 2–3 options when a real trade-off exists (judging correctness, simplicity, maintainability, performance, scalability, security, responsiveness, and accessibility; preferring the simplest sufficient option), and produce a phased implementation plan split into small testable phases containing:
 
-1. Objective
-2. Existing implementation discovered
-3. Files/modules to change
-4. Database changes, if any
-5. Business-rule changes, if any
-6. Web changes
-7. Mobile changes
-8. Validation/security changes
-9. Tests required
-10. Build/verification commands
+1. Objective & scope (including what is out of scope)
+2. Existing implementation discovered & affected files/modules/components
+3. Functional & non-functional requirements, edge cases & acceptance criteria
+4. Chosen approach & rationale (when trade-offs exist)
+5. Phased breakdown (for each phase: files, changes, risks, and how to verify it)
+6. Database, business-rule, Web, Mobile, and validation/security changes (if any)
+7. Tests & build/verification commands required
+
+Complete one phase at a time; run tests, lint, type checks, and build where available after each phase; fix failures before moving on without disabling or weakening tests. If the plan proves wrong, stop, update it, and explain the change.
 
 ### Priority order: **REUSE → EXTEND → REFACTOR → CREATE**
 
@@ -308,8 +320,9 @@ Do not rewrite an entire module to solve a localized problem.
 
 ## 6. USER APPROVAL RULE
 
-- If the task is clear and low-risk, proceed after analysis and plan.
-- If the task involves **destructive database changes, architecture replacement, security/RBAC changes, production data, migrations with destructive operations, or major refactoring**: **STOP after the plan and request explicit approval.**
+- If the task is clear, low-risk, and outside the approval triggers below, proceed after analysis, spec refinement, and plan.
+- **Present the spec and plan, then WAIT for explicit user approval** if the task touches **architecture, database schema, public APIs, auth, or dependencies**, involves **deleting code or data**, or involves **security/RBAC changes, production data, migrations with destructive operations, or major refactoring**.
+- *(Note on Development DB sync: Once a database schema change is approved and its migration is created/updated in `supabase/migrations/`, pushing it to the Development DB `vlmxciuogczumumrwyot` remains automatic per Section 7 and `supabase/AGENTS.md`.)*
 
 Never perform destructive production operations automatically.
 
@@ -645,17 +658,17 @@ Record: Date, task completed, files changed, new/deleted components, API/DB chan
 
 ## 19. FINAL RESPONSE FORMAT
 
-Every completed task must report:
+Every completed task must cover Phase 7 of [`.agents/rules/agent_workflow_rules.md`](.agents/rules/agent_workflow_rules.md) (**what changed and why**, **what was verified and how**, and **what was not verified, known limitations, and follow-ups**) using the structured report format below:
 
 | Section | Content |
 |---------|---------|
-| **Changed** | What was changed |
+| **Changed** | What was changed and why |
 | **Files** | Files created/modified |
 | **Rules** | Existing rules reused/affected |
 | **Database** | Schema/RPC/RLS/migration changes |
-| **Validation** | Tests/typecheck/lint/build results |
+| **Validation** | What was verified and how (tests/typecheck/lint/build results) |
 | **Debugging** | Issues found and fixed |
-| **Remaining** | Anything not verified or requiring manual testing |
+| **Remaining** | What was not verified, known limitations, and follow-ups |
 | **Status** | `PASS` — Fully verified, `PARTIAL` — Implementation complete / verification incomplete, or `BLOCKED` — Cannot safely continue |
 
 Never report `PASS` when verification is incomplete.

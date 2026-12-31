@@ -11,6 +11,7 @@
  */
 
 import { formatDate } from "./date.ts";
+import { formatOperationsMonthLabel } from "./operations-dates.ts";
 
 // ─── Authoritative Export Constants ──────────────────────────────────────────
 
@@ -296,7 +297,7 @@ export function buildOperationsExportFilterBadges(
       ? `${start ? formatDate(start) : "..."} to ${end ? formatDate(end) : "..."}`
       : input.monthLabel ||
         MONTH_LABEL_MAP[input.month || "all"] ||
-        String(input.month || "All Months");
+        formatOperationsMonthLabel(input.month);
 
   badges.push({
     key: "period",

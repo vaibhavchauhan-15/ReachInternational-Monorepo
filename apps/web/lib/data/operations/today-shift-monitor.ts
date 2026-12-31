@@ -13,6 +13,7 @@ import {
   MONITOR_PAGE_SIZE,
 } from "@/lib/operations/monitor-state";
 import {
+  countDateRangeDays,
   EMPTY_TODAY_SHIFT_SUMMARY,
   getISTDateString,
   toTodayShiftSummary,
@@ -44,16 +45,20 @@ async function queryTodayShiftLogMonitor(
   search?: string,
   clientId?: string,
   shiftCode?: string,
-  sort?: string
+  sort?: string,
+  endDate?: string
 ): Promise<TodayShiftMonitorRow[]> {
   const trimmedSearch = search?.trim() || undefined;
   const trimmedClientId = clientId?.trim() || undefined;
   const trimmedShiftCode = shiftCode?.trim() || undefined;
   const trimmedSort = sort?.trim() || "time_asc";
+  const effectiveEndDate =
+    endDate && logDate && endDate > logDate ? endDate : undefined;
 
   const { data, error } = await supabase.rpc("get_today_shift_log_monitor", {
     p_actor_id: actorId,
     ...(logDate ? { p_log_date: logDate } : {}),
+    ...(effectiveEndDate ? { p_end_date: effectiveEndDate } : {}),
     ...(trimmedSearch ? { p_search: trimmedSearch } : {}),
     ...(trimmedClientId ? { p_client_id: trimmedClientId } : {}),
     ...(trimmedShiftCode && trimmedShiftCode !== "all" ? { p_shift_code: trimmedShiftCode } : {}),
@@ -66,7 +71,9 @@ async function queryTodayShiftLogMonitor(
   }
 
   const rows = (data as TodayShiftMonitorRow[]) || [];
-  return rows.length > 1 ? dedupeShiftMonitorRows(rows) : rows;
+  return rows.length > 1
+    ? dedupeShiftMonitorRows(rows, { includeDate: Boolean(effectiveEndDate) })
+    : rows;
 }
 
 async function fetchTodayShiftLogMonitorFromDb(
@@ -75,13 +82,23 @@ async function fetchTodayShiftLogMonitorFromDb(
   search?: string,
   clientId?: string,
   shiftCode?: string,
-  sort?: string
+  sort?: string,
+  endDate?: string
 ): Promise<TodayShiftMonitorRow[]> {
   const supabase = tryCreateSupabaseAdminClient();
   if (!supabase) {
     throw new Error("[getTodayShiftLogMonitor] Admin client unavailable inside cached loader.");
   }
-  return queryTodayShiftLogMonitor(supabase, actorId, logDate, search, clientId, shiftCode, sort);
+  return queryTodayShiftLogMonitor(
+    supabase,
+    actorId,
+    logDate,
+    search,
+    clientId,
+    shiftCode,
+    sort,
+    endDate
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -105,6 +122,7 @@ export interface TodayShiftMonitorPage {
 export interface TodayShiftMonitorPageParams {
   actorId: string;
   logDate: string;
+  endDate?: string;
   search?: string;
   clientId?: string;
   shiftCode?: string;
@@ -126,6 +144,7 @@ async function queryTodayShiftMonitorPage(
   {
     actorId,
     logDate,
+    endDate,
     search,
     clientId,
     shiftCode,
@@ -137,10 +156,15 @@ async function queryTodayShiftMonitorPage(
 ): Promise<TodayShiftMonitorPage> {
   const safePage = Math.max(1, Math.floor(page));
   const safePageSize = Math.min(Math.max(1, Math.floor(pageSize)), 100);
+  const isRange = Boolean(endDate && endDate > logDate);
+  if (isRange && endDate && countDateRangeDays(logDate, endDate) > 31) {
+    throw new Error("DATE_RANGE_LIMIT_EXCEEDED: Date range cannot exceed 31 days in Shift Monitor.");
+  }
 
   const { data, error } = await supabase.rpc("get_today_shift_log_monitor_paginated", {
     p_actor_id: actorId,
     p_log_date: logDate,
+    p_end_date: isRange ? endDate : null,
     p_search: search?.trim() || null,
     p_status: status && status !== "all" ? status : "all",
     p_client_id: clientId || null,
@@ -160,7 +184,10 @@ async function queryTodayShiftMonitorPage(
   const rawRows = Array.isArray(payload.rows)
     ? (payload.rows as TodayShiftMonitorRow[])
     : [];
-  const rows = rawRows.length > 1 ? dedupeShiftMonitorRows(rawRows) : rawRows;
+  const rows =
+    rawRows.length > 1
+      ? dedupeShiftMonitorRows(rawRows, { includeDate: isRange })
+      : rawRows;
   const totalCount = readCount(payload.total_count ?? rawSummary.total);
 
   return {
@@ -193,7 +220,7 @@ async function fetchTodayShiftMonitorPageFromDb(
  */
 const getCachedShiftMonitorPage = unstable_cache(
   fetchTodayShiftMonitorPageFromDb,
-  ["operations-today-shift-monitor-page-v4"],
+  ["operations-today-shift-monitor-page-v5"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 
@@ -240,7 +267,7 @@ export const getTodayShiftMonitorPage = cache(
  */
 const getCachedShiftMonitor = unstable_cache(
   fetchTodayShiftLogMonitorFromDb,
-  ["operations-today-shift-monitor-v3"],
+  ["operations-today-shift-monitor-v4"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 
@@ -251,13 +278,33 @@ export const getTodayShiftLogMonitor = cache(
     search?: string,
     clientId?: string,
     shiftCode?: string,
-    sort?: string
+    sort?: string,
+    endDate?: string
   ): Promise<TodayShiftMonitorRow[]> => {
     const targetDate = logDate || getISTDateString();
+    const targetEndDate =
+      endDate && endDate > targetDate ? endDate : undefined;
     if (hasSupabaseSecretKey()) {
-      return getCachedShiftMonitor(actorId, targetDate, search, clientId, shiftCode, sort);
+      return getCachedShiftMonitor(
+        actorId,
+        targetDate,
+        search,
+        clientId,
+        shiftCode,
+        sort,
+        targetEndDate
+      );
     }
     const serverClient = await createSupabaseServerClient();
-    return queryTodayShiftLogMonitor(serverClient, actorId, targetDate, search, clientId, shiftCode, sort);
+    return queryTodayShiftLogMonitor(
+      serverClient,
+      actorId,
+      targetDate,
+      search,
+      clientId,
+      shiftCode,
+      sort,
+      targetEndDate
+    );
   }
 );

@@ -56,7 +56,7 @@ export const OperationsHeader = React.memo(function OperationsHeader({
             variant="secondary"
             href={logsheetEditorHref}
             icon={<Table2 size={14} className="w-3.5 h-3.5 shrink-0 text-sky-600 dark:text-sky-400" />}
-            className="hidden lg:inline-flex min-h-[44px] lg:min-h-0 lg:h-9 [@media(pointer:coarse)]:min-h-[44px] px-3.5 font-semibold flex-row items-center justify-center gap-1.5 text-xs sm:text-sm whitespace-nowrap cursor-pointer shadow-xs border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
+            className="inline-flex min-h-[44px] lg:min-h-0 lg:h-9 [@media(pointer:coarse)]:min-h-[44px] px-3.5 font-semibold flex-row items-center justify-center gap-1.5 text-xs sm:text-sm whitespace-nowrap cursor-pointer shadow-xs border border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] hover:bg-[var(--color-canvas)] text-[var(--color-ink)]"
             title="Open Monthly Logsheet Editor"
             aria-label="Logsheet Editor"
             data-testid="operations-btn-logsheeteditor"

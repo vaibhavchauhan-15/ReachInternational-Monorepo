@@ -11,16 +11,10 @@
  * returns an unexpected error instead of leaking auth rows silently.
  */
 
-function assertSafeDevTarget(adminClient) {
-  const url = String(adminClient?.supabaseUrl || '');
-  const isSafe =
-    !url ||
-    url.includes('vlmxciuogczumumrwyot') ||
-    url.includes('127.0.0.1') ||
-    url.includes('localhost');
-  if (!isSafe) {
-    throw new Error(`Refusing ephemeral test cleanup against non-dev Supabase URL: ${url}`);
-  }
+import { assertSafeClientTarget } from './load-dev-env.mjs';
+
+export function assertSafeDevTarget(adminClient) {
+  assertSafeClientTarget(adminClient, 'dev-test-cleanup');
 }
 
 async function must(promise, label) {

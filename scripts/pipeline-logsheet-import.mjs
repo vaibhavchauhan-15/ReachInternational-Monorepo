@@ -36,45 +36,78 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import {
+  DEV_PROJECT_REF,
+  DEV_ENV_FILES,
+  parseDotEnvFile,
+  loadProductionCapableEnv,
+} from "./lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 const require = createRequire(import.meta.url);
 
-// 1. Environment Loading -----------------------------------------------------
-function loadEnvFile(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
+// 1. Environment & Target Safety Loading -------------------------------------
+function resolvePipelineRuntimeEnv(argv = process.argv.slice(2)) {
+  const hasPush = argv.includes("--push");
+  const hasDryRun = argv.includes("--dry-run");
+  const writeRequested = hasPush && !hasDryRun;
+
+  let projectRefArg = "";
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--project-ref=")) {
+      projectRefArg = a.slice("--project-ref=".length).trim();
+    } else if (a === "--project-ref" && argv[i + 1]) {
+      projectRefArg = String(argv[++i]).trim();
     }
-    if (!process.env[key]) process.env[key] = val;
   }
+
+  // Load ONLY token/project-ref from .env.local / apps/web/.env.local so a Dev
+  // NEXT_PUBLIC_SUPABASE_URL in apps/web/.env.local doesn't collide when
+  // intentionally pushing with SUPABASE_PROJECT_REF=dhbbgfzbyatzvqafnsqp + confirm flag,
+  // while still strictly validating every target in process.env and CLI args.
+  const localFileEnv = {};
+  for (const rel of DEV_ENV_FILES) {
+    parseDotEnvFile(path.resolve(rootDir, rel), localFileEnv);
+  }
+  const mergedProcessEnv = { ...process.env };
+  if (!mergedProcessEnv.SUPABASE_ACCESS_TOKEN && localFileEnv.SUPABASE_ACCESS_TOKEN) {
+    mergedProcessEnv.SUPABASE_ACCESS_TOKEN = localFileEnv.SUPABASE_ACCESS_TOKEN;
+  }
+  if (!mergedProcessEnv.SUPABASE_PROJECT_REF && localFileEnv.SUPABASE_PROJECT_REF) {
+    mergedProcessEnv.SUPABASE_PROJECT_REF = localFileEnv.SUPABASE_PROJECT_REF;
+  }
+
+  return loadProductionCapableEnv({
+    argv,
+    rootDir,
+    envFiles: [],
+    processEnv: mergedProcessEnv,
+    requireManagementToken: true,
+    writeRequested,
+    defaultTargetRef: DEV_PROJECT_REF,
+    extraTargets: projectRefArg ? [{ label: "--project-ref", type: "ref", value: projectRefArg }] : [],
+  });
 }
-loadEnvFile(path.resolve(rootDir, ".env.local"));
-loadEnvFile(path.resolve(rootDir, "apps/web/.env.local"));
 
-const SUPABASE_ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
-const PROJECT_REF = process.env.SUPABASE_PROJECT_REF || "vlmxciuogczumumrwyot"; // Default Dev DB
+let runtimeEnv = null;
 
-if (!SUPABASE_ACCESS_TOKEN) {
-  console.error("❌ SUPABASE_ACCESS_TOKEN is required in .env.local or apps/web/.env.local");
-  process.exit(1);
+function getRuntimeEnv(argv = process.argv.slice(2)) {
+  if (!runtimeEnv) {
+    runtimeEnv = resolvePipelineRuntimeEnv(argv);
+  }
+  return runtimeEnv;
 }
 
 // 2. Database Query Transport ------------------------------------------------
 async function executeSql(query) {
-  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+  const { targetRef, accessToken } = getRuntimeEnv();
+  const res = await fetch(`https://api.supabase.com/v1/projects/${targetRef}/database/query`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${SUPABASE_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ query }),
@@ -770,8 +803,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       options.push = true;
     } else if (a === "--generate-xlsx" && args[i + 1]) {
       options.generateXlsx = args[++i];
+    } else if (a === "--project-ref" && args[i + 1]) {
+      i++;
     }
   }
+
+  // Enforce strict target + confirmation checks BEFORE running any pipeline queries
+  getRuntimeEnv(args);
 
   const pipeline = new LogsheetImportPipeline(options);
   pipeline

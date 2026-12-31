@@ -15,6 +15,19 @@ async function runAxeAudit(
   page: import("@playwright/test").Page,
   label: string
 ) {
+  // Let entrance transitions (e.g., CookieConsentBanner fade-in) complete before contrast checks
+  await page.waitForTimeout(450);
+  await page
+    .evaluate(async () => {
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.playState === "running")
+          .map((a) => a.finished.catch(() => {}))
+      );
+    })
+    .catch(() => {});
+
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const severe = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious"

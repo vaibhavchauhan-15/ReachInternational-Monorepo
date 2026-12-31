@@ -1,58 +1,32 @@
-import fs from "node:fs";
 import path from "node:path";
+import {
+  DEV_PROJECT_REF,
+  MONOREPO_ROOT,
+  PROD_PROJECT_REF,
+  loadDevSupabaseEnv,
+} from "../../../../scripts/lib/load-dev-env.mjs";
 
-const WEB_ROOT = path.resolve(__dirname, "../..");
-const MONOREPO_ROOT = path.resolve(WEB_ROOT, "../..");
+const WEB_ROOT = path.join(MONOREPO_ROOT, "apps/web");
 
-export const DEV_PROJECT_REF = "vlmxciuogczumumrwyot";
-export const PROD_PROJECT_REF = "dhbbgfzbyatzvqafnsqp";
-
-function loadEnvFile(filePath: string) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) {
-      process.env[key] = val;
-    }
-  }
-}
+export { DEV_PROJECT_REF, PROD_PROJECT_REF };
 
 export function loadQaEnv() {
-  loadEnvFile(path.join(WEB_ROOT, ".env.local"));
-  loadEnvFile(path.join(WEB_ROOT, ".env"));
-  loadEnvFile(path.join(MONOREPO_ROOT, ".env.local"));
-  loadEnvFile(path.join(MONOREPO_ROOT, ".env"));
-
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  if (url.includes(PROD_PROJECT_REF)) {
-    throw new Error(
-      `FATAL: Refusing to run Playwright QA against Production Supabase (${PROD_PROJECT_REF}).`
-    );
-  }
+  const baseURL = process.env.QA_BASE_URL || "http://localhost:3000";
+  return loadDevSupabaseEnv({
+    requireServiceKey: false,
+    requireAnonKey: false,
+    applyToProcessEnv: true,
+    appBaseUrl: baseURL,
+  });
 }
 
 export function getDevSupabaseConfig() {
-  loadQaEnv();
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  const publishableKey =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "";
-  const secretKey =
-    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  return { url, publishableKey, secretKey };
+  const loaded = loadQaEnv();
+  return {
+    url: loaded.supabaseUrl,
+    publishableKey: loaded.anonKey,
+    secretKey: loaded.serviceKey,
+  };
 }
 
 export type CanonicalQaRole =

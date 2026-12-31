@@ -50,6 +50,7 @@ const REQUIRED_AI_RULES = [
 ];
 
 const REQUIRED_AGENT_RULES = [
+  'agent_workflow_rules.md',
   'global_responsive_design.md',
   'mandatory_rules_reading_and_enforcement.md',
   'multi_agent_engineering_team.md',
@@ -289,6 +290,10 @@ console.log('\n\x1b[36m[5/5] Testing Mandatory Rule Ingestion References...\x1b[
 const agentsRootPath = path.join(ROOT_DIR, 'AGENTS.md');
 const agentsRootContent = fs.existsSync(agentsRootPath) ? fs.readFileSync(agentsRootPath, 'utf8') : '';
 assert(
+  agentsRootContent.includes('.agents/rules/agent_workflow_rules.md'),
+  `AGENTS.md mandates reading .agents/rules/agent_workflow_rules.md`
+);
+assert(
   agentsRootContent.includes('AI/RULES/WEB-MOBILE-PARITY.md'),
   `AGENTS.md mandates reading AI/RULES/WEB-MOBILE-PARITY.md`
 );
@@ -348,6 +353,10 @@ assert(
 const mandatoryRulesPath = path.join(ROOT_DIR, '.agents', 'rules', 'mandatory_rules_reading_and_enforcement.md');
 const mandatoryRulesContent = fs.existsSync(mandatoryRulesPath) ? fs.readFileSync(mandatoryRulesPath, 'utf8') : '';
 assert(
+  mandatoryRulesContent.includes('agent_workflow_rules.md'),
+  `mandatory_rules_reading_and_enforcement.md lists agent_workflow_rules.md`
+);
+assert(
   mandatoryRulesContent.includes('WEB-MOBILE-PARITY.md'),
   `mandatory_rules_reading_and_enforcement.md lists WEB-MOBILE-PARITY.md`
 );
@@ -390,6 +399,10 @@ assert(
   `AI/FILE_INDEX.md indexes both the native architecture rule and agent skill`
 );
 assert(
+  fileIndexContent.includes('.agents/rules/agent_workflow_rules.md'),
+  `AI/FILE_INDEX.md indexes .agents/rules/agent_workflow_rules.md`
+);
+assert(
   fileIndexContent.includes('.agents/rules/post_change_5_stage_ui_qa.md') && fileIndexContent.includes('scripts/qa-ui-5stage.mjs'),
   `AI/FILE_INDEX.md indexes the 5-stage UI QA rule and runner`
 );
@@ -403,6 +416,23 @@ assert(
 assert(
   fs.existsSync(path.join(ROOT_DIR, 'scripts', 'qa-ui-5stage.mjs')),
   `scripts/qa-ui-5stage.mjs 5-stage UI QA orchestrator exists`
+);
+
+const workflowRulePath = path.join(ROOT_DIR, '.agents', 'rules', 'agent_workflow_rules.md');
+const workflowRuleContent = fs.existsSync(workflowRulePath) ? fs.readFileSync(workflowRulePath, 'utf8') : '';
+const hasAllWorkflowSections = [
+  '## 1. Understand the request',
+  '## 2. Analyze the codebase',
+  '## 3. Refine the task',
+  '## 4. Choose the approach',
+  '## 5. Plan',
+  '## 6. Implement phase by phase',
+  '## 7. Final report',
+  '## Coding standards',
+].every((heading) => workflowRuleContent.includes(heading));
+assert(
+  hasAllWorkflowSections,
+  `.agents/rules/agent_workflow_rules.md enforces all 7 workflow phases and coding standards`
 );
 
 const designTokensAgentsPath = path.join(ROOT_DIR, 'packages', 'design-tokens', 'AGENTS.md');

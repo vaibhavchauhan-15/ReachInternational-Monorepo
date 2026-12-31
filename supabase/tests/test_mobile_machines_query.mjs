@@ -1,46 +1,11 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { createClient } from "@supabase/supabase-js";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function loadEnv(filePath) {
-  if (fs.existsSync(filePath)) {
-    const content = fs.readFileSync(filePath, "utf-8");
-    for (const line of content.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const idx = trimmed.indexOf("=");
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) {
-          process.env[key] = val;
-        }
-      }
-    }
-  }
-}
-
-loadEnv(path.resolve(__dirname, "../../.env"));
-loadEnv(path.resolve(__dirname, "../../apps/web/.env.local"));
-loadEnv(path.resolve(__dirname, "../../apps/web/.env"));
-loadEnv(path.resolve(__dirname, "../../apps/mobile/.env.local"));
-loadEnv(path.resolve(__dirname, "../../apps/mobile/.env"));
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || "https://vlmxciuogczumumrwyot.supabase.co";
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-const supabaseAdminKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl || !supabaseAdminKey || !supabaseAnonKey) {
-  console.error("❌ Missing required Supabase keys in environment");
-  process.exit(1);
-}
+const {
+  supabaseUrl,
+  anonKey: supabaseAnonKey,
+  serviceKey: supabaseAdminKey,
+} = loadDevSupabaseEnv({ requireServiceKey: true, requireAnonKey: true });
 
 const adminClient = createClient(supabaseUrl, supabaseAdminKey);
 

@@ -64,6 +64,8 @@ export interface CustomTimePickerProps {
   surface?: "canvas" | "elevated";
   /** Compact inline table-cell sizing preserving full AM/PM + radial clock picker functionality. */
   compact?: boolean;
+  /** Stretch compact input + period toggle to fill grid column width cleanly. */
+  fullWidth?: boolean;
   /** Output format passed to onChange ("12h" default e.g. "09:00 AM", or "24h" e.g. "09:00" / "19:30"). */
   valueFormat?: "12h" | "24h";
 }
@@ -206,6 +208,7 @@ export function CustomTimePicker({
   clockAriaLabel,
   surface = "canvas",
   compact = false,
+  fullWidth = false,
   valueFormat = "12h",
 }: CustomTimePickerProps) {
   const shouldReduceMotion = useReducedMotion();
@@ -716,13 +719,15 @@ export function CustomTimePicker({
       {/* Time Picker Controls Container */}
       <div
         className={cn(
-          compact ? "w-auto" : "w-full",
+          compact && !fullWidth ? "w-auto" : "w-full",
           !showPeriod
             ? "flex items-center"
             : toggleLayout === "stacked"
             ? "flex flex-col gap-1.5"
             : compact
-            ? "inline-flex items-center gap-0.5"
+            ? fullWidth
+              ? "flex items-center gap-0.5 sm:gap-1 w-full min-w-0"
+              : "inline-flex items-center gap-0.5"
             : "flex items-center gap-1.5"
         )}
       >
@@ -733,10 +738,10 @@ export function CustomTimePicker({
           className={cn(
             "group relative flex items-center justify-between border text-[var(--color-ink)] transition-all shadow-2xs cursor-text",
             compact
-              ? "h-8 min-h-[32px] px-1 rounded-lg"
+              ? "h-9 lg:h-8 min-h-[36px] lg:min-h-[32px] px-1 rounded-lg"
               : "min-h-[42px] sm:min-h-[44px] h-[42px] sm:h-[44px] px-2.5 sm:px-3 rounded-lg",
             surface === "elevated" ? "bg-[var(--color-canvas-elevated)]" : "bg-[var(--color-canvas)]",
-            compact
+            compact && !fullWidth
               ? "w-auto shrink-0"
               : !showPeriod
               ? "w-full"
@@ -753,7 +758,7 @@ export function CustomTimePicker({
           <div
             className={cn(
               "time-cluster-area flex items-center justify-center min-w-0",
-              compact ? "gap-0" : "flex-1 gap-1 sm:gap-1.5"
+              compact ? (fullWidth ? "flex-1 gap-0.5" : "gap-0") : "flex-1 gap-1 sm:gap-1.5"
             )}
           >
             {/* Hours Input */}
@@ -773,8 +778,8 @@ export function CustomTimePicker({
               className={cn(
                 compact
                   ? effectiveMaxH > 99
-                    ? "w-7 min-h-[24px] h-6 text-[11px] font-semibold"
-                    : "w-6 min-w-[24px] min-h-[24px] h-6 text-[11px] font-semibold"
+                    ? "w-7 min-h-[28px] lg:min-h-[24px] h-7 lg:h-6 text-[11px] font-semibold"
+                    : "w-6 min-w-[24px] min-h-[28px] lg:min-h-[24px] h-7 lg:h-6 text-[11px] font-semibold"
                   : cn(
                       effectiveMaxH > 99 ? "w-11 sm:w-12" : "w-8 sm:w-9",
                       "h-8 sm:h-9 text-sm sm:text-base font-bold"
@@ -809,7 +814,7 @@ export function CustomTimePicker({
               aria-label={minuteAriaLabel || "Minutes (0-59)"}
               className={cn(
                 compact
-                  ? "w-6 min-w-[24px] min-h-[24px] h-6 text-[11px] font-semibold"
+                  ? "w-6 min-w-[24px] min-h-[28px] lg:min-h-[24px] h-7 lg:h-6 text-[11px] font-semibold"
                   : "w-8 sm:w-9 h-8 sm:h-9 text-sm sm:text-base font-bold",
                 "p-0 text-center font-mono rounded-md bg-transparent hover:bg-neutral-200/50 dark:hover:bg-neutral-800/70 focus:bg-neutral-200/60 dark:focus:bg-neutral-800 text-[var(--color-ink)] focus:outline-none transition-colors select-all tabular-nums"
               )}
@@ -833,7 +838,7 @@ export function CustomTimePicker({
               title="Pick time from clock"
               className={cn(
                 "flex items-center justify-center transition-colors shrink-0 cursor-pointer",
-                compact ? "ml-0.5 min-h-[24px] min-w-[24px] h-6 w-6 rounded-md" : "ml-1 min-h-[32px] min-w-[32px] h-8 w-8 rounded-lg",
+                compact ? "ml-0.5 min-h-[28px] min-w-[24px] lg:min-h-[24px] h-7 lg:h-6 w-6 rounded-md" : "ml-1 min-h-[32px] min-w-[32px] h-8 w-8 rounded-lg",
                 isClockOpen
                   ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
                   : "text-[var(--color-mute)] hover:text-sky-600 dark:hover:text-sky-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800/80"
@@ -854,7 +859,7 @@ export function CustomTimePicker({
               toggleLayout === "stacked"
                 ? "grid grid-cols-2 gap-1 w-full h-8.5 sm:h-9.5 rounded-lg"
                 : compact
-                ? "inline-flex items-center gap-0 h-8 rounded-lg"
+                ? "inline-flex items-center gap-0 h-9 lg:h-8 rounded-lg"
                 : "inline-flex items-center gap-0.5 h-[42px] sm:h-[44px] rounded-lg",
               disabled && "opacity-50 pointer-events-none cursor-not-allowed"
             )}
@@ -874,7 +879,7 @@ export function CustomTimePicker({
                     toggleLayout === "stacked"
                       ? "h-full w-full rounded-lg text-xs font-bold min-h-[30px] sm:min-h-[32px]"
                       : compact
-                      ? "h-full min-w-[24px] min-h-[24px] px-1 rounded-md text-[9.5px]"
+                      ? "h-full min-w-[24px] min-h-[28px] lg:min-h-[24px] px-1 sm:px-1.5 lg:px-1 rounded-md text-[10px] lg:text-[9.5px]"
                       : "h-full min-w-[34px] xs:min-w-[38px] sm:min-w-[42px] px-2 sm:px-2.5 rounded-lg text-xs",
                     active
                       ? "text-white font-extrabold"

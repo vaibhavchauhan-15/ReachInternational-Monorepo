@@ -295,7 +295,7 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
         // Re-ensure December selected for Export verification
         const decBtnCheck = page.getByRole("button", { name: /December/i }).first();
         if (!(await decBtnCheck.isVisible().catch(() => false))) {
-          await page.getByRole("button", { name: /Select Month/i }).first().click().catch(() => {});
+          await page.getByRole("button", { name: /Select Period|Select Month/i }).first().click().catch(() => {});
         }
 
         // Open Export / Print modal & verify full export (Print table + CSV download)
@@ -372,18 +372,22 @@ test.describe("16 — Running Logs: Month Completeness, Repeated Operators, Filt
           });
         }
 
-        // Check Custom Range DateRangePicker fits at narrow 320×568 without overflow
+        // Check unified CustomDatePicker (Month + Custom Range) fits at narrow 320×568 without overflow
         await darkPage.setViewportSize({ width: 320, height: 568 });
         await darkPage.waitForTimeout(150);
         await assertVisualIntegrity(darkPage, "running-logs mobile 320x568 dark");
-        await darkPage.getByRole("button", { name: /December/i }).first().click();
-        await darkPage.getByRole("button", { name: /Custom Range/i }).first().click();
-        const datePickerTrigger = darkPage.getByRole("button", { name: /Select date range|2026/i }).first();
-        if (await datePickerTrigger.isVisible().catch(() => false)) {
-          await datePickerTrigger.click();
-          await darkPage.waitForTimeout(150);
-          await assertVisualIntegrity(darkPage, "running-logs custom range popover 320x568 dark");
-        }
+        const periodBtn = darkPage.getByRole("button", { name: "Select Period" }).first();
+        await expect(periodBtn).toBeVisible({ timeout: 5_000 });
+        await periodBtn.click();
+        const periodDialog = darkPage.getByRole("dialog", { name: "Select Period" }).first();
+        await expect(periodDialog).toBeVisible({ timeout: 5_000 });
+        await periodDialog.getByRole("tab", { name: "Custom Range" }).click();
+        await darkPage.waitForTimeout(150);
+        await assertVisualIntegrity(darkPage, "running-logs custom range popover 320x568 dark");
+        const dpBox = await periodDialog.boundingBox();
+        expect(dpBox).toBeTruthy();
+        expect(dpBox!.x).toBeGreaterThanOrEqual(0);
+        expect(dpBox!.x + dpBox!.width).toBeLessThanOrEqual(321);
 
         // Tablet 768×1024 dark check
         await darkPage.keyboard.press("Escape").catch(() => {});

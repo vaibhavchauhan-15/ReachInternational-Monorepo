@@ -19,6 +19,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+
+const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(__filename), '../..');
@@ -165,31 +168,13 @@ check('Mobile useApprovalsData.ts exports useApproveAllMutation with optimistic 
 // -----------------------------------------------------------------------------
 console.log('\n--- 4. Live Supabase Dev DB State Verification ---');
 
-function loadEnvFile(filePath) {
-  if (fs.existsSync(filePath)) {
-    const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const idx = trimmed.indexOf('=');
-      if (idx !== -1) {
-        const key = trimmed.slice(0, idx).trim();
-        let val = trimmed.slice(idx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[key]) process.env[key] = val;
-      }
-    }
-  }
-}
+const {
+  skipped: skipMgmtDb,
+  projectRef,
+  accessToken: token,
+} = mgmtEnv;
 
-loadEnvFile(path.resolve(rootDir, '.env.local'));
-
-const token = process.env.SUPABASE_ACCESS_TOKEN;
-const projectRef = 'vlmxciuogczumumrwyot';
-
-if (token) {
+if (!skipMgmtDb && token) {
   try {
     const res = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
       method: 'POST',

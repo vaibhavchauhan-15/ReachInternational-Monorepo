@@ -25,6 +25,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 import {
   deleteEphemeralClients,
   deleteEphemeralMachines,
@@ -36,25 +37,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, "../..");
 
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf-8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnv(path.resolve(repoRoot, ".env.local"));
-loadEnv(path.resolve(repoRoot, "apps/web/.env.local"));
+const devClientEnv = loadDevSupabaseEnv({ requireServiceKey: true });
 
 function readRepoFile(relPath) {
   return fs.readFileSync(path.join(repoRoot, relPath), "utf8");
@@ -224,13 +207,7 @@ async function run() {
   });
 
   console.log("\n--- PART 2: Live Dev DB End-to-End Integration Checks ---");
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
-  assert(supabaseUrl && serviceRoleKey, "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY");
-  assert(
-    supabaseUrl.includes("vlmxciuogczumumrwyot") && !supabaseUrl.includes("dhbbgfzbyatzvqafnsqp"),
-    "Refusing to run against non-Dev Supabase project"
-  );
+  const { supabaseUrl, serviceKey: serviceRoleKey } = devClientEnv;
 
   const supabasePkgPath = path.resolve(repoRoot, "node_modules/@supabase/supabase-js/dist/index.mjs");
   const { createClient } = await import(pathToFileURL(supabasePkgPath).href);

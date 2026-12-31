@@ -21,10 +21,10 @@
  *      - get_client_detail_overview(p_client_id), get_clients_directory_summary(), and set_client_operating_model()
  */
 
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
+import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 import {
   deleteEphemeralClients,
   deleteEphemeralMachines,
@@ -35,42 +35,10 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf-8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnv(path.resolve(__dirname, "../../.env.local"));
-loadEnv(path.resolve(__dirname, "../../apps/web/.env.local"));
+const { supabaseUrl, serviceKey: serviceRoleKey } = loadDevSupabaseEnv();
 
 const supabasePkgPath = path.resolve(__dirname, "../../node_modules/@supabase/supabase-js/dist/index.mjs");
 const { createClient } = await import(pathToFileURL(supabasePkgPath).href);
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !serviceRoleKey) {
-  console.error("❌ Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY");
-  process.exit(1);
-}
-
-// Strict Dev Isolation Guard
-if (!supabaseUrl.includes("vlmxciuogczumumrwyot") || supabaseUrl.includes("dhbbgfzbyatzvqafnsqp")) {
-  console.error("❌ ABORT: Test must only execute against Development DB (vlmxciuogczumumrwyot).");
-  process.exit(1);
-}
 
 const adminClient = createClient(supabaseUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },

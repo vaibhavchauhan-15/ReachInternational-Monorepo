@@ -790,11 +790,21 @@ export function useTodayShiftMonitor(
   actorId?: string,
   logDate?: string,
   enabled: boolean = true,
-  clientId?: string
+  clientId?: string,
+  endDate?: string
 ) {
   const effectiveDate = logDate || getISTDateString();
+  const effectiveEndDate =
+    endDate && endDate > effectiveDate ? endDate : undefined;
   const queryClient = useQueryClient();
-  const queryKey = ['operations', 'today-shift-monitor', actorId, effectiveDate, clientId || 'all'] as const;
+  const queryKey = [
+    'operations',
+    'today-shift-monitor',
+    actorId,
+    effectiveDate,
+    effectiveEndDate || null,
+    clientId || 'all',
+  ] as const;
 
   return useQuery<TodayShiftMonitorRow[]>({
     queryKey,
@@ -806,6 +816,7 @@ export function useTodayShiftMonitor(
         .rpc('get_today_shift_log_monitor', {
           p_actor_id: actorId,
           p_log_date: effectiveDate,
+          p_end_date: effectiveEndDate || null,
           ...(clientId ? { p_client_id: clientId } : {}),
         })
         // Cancelling the abandoned request keeps at most one roster read on the wire when the
@@ -879,6 +890,7 @@ export interface TodayShiftMonitorPaginatedPage {
 export interface TodayShiftMonitorInfiniteFilters {
   actorId?: string;
   logDate?: string;
+  endDate?: string;
   clientId?: string;
   searchQuery?: string;
   statusFilter?: 'all' | 'pending' | 'entered' | 'unassigned' | 'breakdown' | 'maintenance';
@@ -896,19 +908,30 @@ export function useTodayShiftSummary(
   actorId?: string,
   logDate?: string,
   clientId?: string,
-  enabled: boolean = true
+  enabled: boolean = true,
+  endDate?: string
 ) {
   const effectiveDate = logDate || getISTDateString();
+  const effectiveEndDate =
+    endDate && endDate > effectiveDate ? endDate : undefined;
   const effectiveClientId = clientId === 'all' || !clientId ? undefined : (clientId.startsWith('name:') ? undefined : clientId);
 
   return useQuery<TodayShiftSummaryData>({
-    queryKey: ['operations', 'today-shift-summary', actorId, effectiveDate, clientId || 'all'],
+    queryKey: [
+      'operations',
+      'today-shift-summary',
+      actorId,
+      effectiveDate,
+      effectiveEndDate || null,
+      clientId || 'all',
+    ],
     enabled: Boolean(actorId) && enabled,
     queryFn: async () => {
       if (!actorId) return EMPTY_TODAY_SHIFT_SUMMARY_DATA;
       const { data, error } = await supabase.rpc('get_today_shift_monitor_summary', {
         p_actor_id: actorId,
         p_log_date: effectiveDate,
+        p_end_date: effectiveEndDate || null,
         ...(effectiveClientId ? { p_client_id: effectiveClientId } : {}),
       });
 
@@ -934,6 +957,7 @@ export function useTodayShiftSummary(
 export function useTodayShiftMonitorInfiniteQuery({
   actorId,
   logDate,
+  endDate,
   clientId,
   searchQuery = '',
   statusFilter = 'all',
@@ -942,6 +966,9 @@ export function useTodayShiftMonitorInfiniteQuery({
   pageSize = 12,
   enabled = true,
 }: TodayShiftMonitorInfiniteFilters) {
+  const effectiveDate = logDate || getISTDateString();
+  const effectiveEndDate =
+    endDate && endDate > effectiveDate ? endDate : undefined;
   const trimmedSearch = (searchQuery || '').trim();
   const effectiveClientId = clientId === 'all' || !clientId ? undefined : (clientId.startsWith('name:') ? undefined : clientId);
   const queryClient = useQueryClient();
@@ -951,6 +978,7 @@ export function useTodayShiftMonitorInfiniteQuery({
     actorId,
     {
       logDate: logDate || 'today',
+      endDate: effectiveEndDate || null,
       clientId: clientId || 'all',
       search: trimmedSearch,
       statusFilter,
@@ -978,7 +1006,8 @@ export function useTodayShiftMonitorInfiniteQuery({
         const { data, error } = await supabase
           .rpc('get_today_shift_log_monitor_paginated', {
             p_actor_id: actorId,
-            p_log_date: logDate || getISTDateString(),
+            p_log_date: effectiveDate,
+            p_end_date: effectiveEndDate || null,
             p_search: trimmedSearch || null,
             p_status: statusFilter,
             p_client_id: effectiveClientId || null,
@@ -1049,6 +1078,7 @@ export function useTodayShiftMonitorInfiniteQuery({
         const { data: legacyRows, error: legacyErr } = await supabase.rpc('get_today_shift_log_monitor', {
           p_actor_id: actorId,
           ...(logDate ? { p_log_date: logDate } : {}),
+          ...(effectiveEndDate ? { p_end_date: effectiveEndDate } : {}),
           ...(effectiveClientId ? { p_client_id: effectiveClientId } : {}),
         });
         if (legacyErr) throw legacyErr;

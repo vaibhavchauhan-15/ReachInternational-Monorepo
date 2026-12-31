@@ -17,7 +17,7 @@ import {
   ClientSelect,
   UserSelect,
   SearchableSelect,
-  DateRangePicker,
+  CustomDatePicker,
   SegmentedToggle,
   MotionDirectionalContent,
   useToast,
@@ -35,7 +35,9 @@ import type {
 import { MONTH_NAMES } from "@/lib/pdf/pdf-config";
 import {
   classifyError,
+  formatOperationsMonthLabel,
   getISTDateString,
+  getOperationsCurrentYear,
   formatDate,
   type NormalizedOperationsFilter,
   normalizeOperationsFilter,
@@ -1906,11 +1908,15 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
   } = aggregateMetrics;
 
   const currentMonthValue = getCurrentMonthValue();
+  const isSelectedMonthDefault =
+    !logsSelectedMonth ||
+    logsSelectedMonth === currentMonthValue ||
+    logsSelectedMonth === `${getOperationsCurrentYear()}-${currentMonthValue}`;
   const logsActiveFilterCount =
     (hybridSearch.searchQuery.trim() ? 1 : 0) +
     (logsViewMode === "client" && effectiveSelectedSite !== "all" ? 1 : 0) +
     (logsViewMode === "client" && effectiveSelectedClientMachineId !== "all" ? 1 : 0) +
-    (logsSelectedMonth !== currentMonthValue ? 1 : 0) +
+    (!isSelectedMonthDefault ? 1 : 0) +
     (activeSort !== "date-desc" ? 1 : 0);
 
   const handleResetLogsFilters = useCallback(() => {
@@ -1933,12 +1939,20 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
       page: 1,
     });
   }, [hybridSearch, currentMonthValue, logsViewMode, handleFilterChange]);
-  const selectedMonthLabel = useMemo(() =>
-    MONTH_NAMES.find((m) => m.value === logsSelectedMonth)?.label ||
-    MONTH_NAMES.find((m) => m.value === currentMonthValue)?.label ||
-    "September",
-    [logsSelectedMonth, currentMonthValue]
-  );
+  const selectedMonthLabel = useMemo(() => {
+    if (logsSelectedMonth === "all") return "All Months";
+    if (logsSelectedMonth === "custom") {
+      return logsCustomStartDate && logsCustomEndDate
+        ? `${formatDate(logsCustomStartDate)} – ${formatDate(logsCustomEndDate)}`
+        : "Custom Range";
+    }
+    return (
+      MONTH_NAMES.find((m) => m.value === logsSelectedMonth)?.label ||
+      formatOperationsMonthLabel(logsSelectedMonth) ||
+      MONTH_NAMES.find((m) => m.value === currentMonthValue)?.label ||
+      "Selected Month"
+    );
+  }, [logsSelectedMonth, logsCustomStartDate, logsCustomEndDate, currentMonthValue]);
   const displayWorkingDays = loggedDaysCount;
 
   // On-demand lazy loader for expanding client group
@@ -2326,31 +2340,55 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                     </div>
 
                     <div>
-                      <SearchableSelect
-                        label="Select Month"
-                        value={logsSelectedMonth}
-                        onChange={(val) => {
-                          setLogsSelectedMonth(val);
-                          if (val === "custom") {
+                      <CustomDatePicker
+                        selectionMode="month-or-range"
+                        activeMode={logsSelectedMonth === "custom" ? "range" : "month"}
+                        monthValue={logsSelectedMonth === "custom" ? undefined : logsSelectedMonth}
+                        rangeValue={{
+                          startDate: logsCustomStartDate,
+                          endDate: logsCustomEndDate,
+                        }}
+                        allowAllMonths={true}
+                        allowAnyPast={true}
+                        allowAnyFuture={true}
+                        onMonthChange={(nextMonth) => {
+                          setLogsSelectedMonth(nextMonth);
+                          setLogsCustomStartDate("");
+                          setLogsCustomEndDate("");
+                          handleFilterChange({
+                            month: nextMonth,
+                            start: "",
+                            end: "",
+                            page: 1,
+                          });
+                        }}
+                        onRangeChange={({ startDate, endDate }) => {
+                          if (startDate && endDate) {
+                            setLogsSelectedMonth("custom");
+                            setLogsCustomStartDate(startDate);
+                            setLogsCustomEndDate(endDate);
                             handleFilterChange({
-                              month: val,
-                              start: logsCustomStartDate,
-                              end: logsCustomEndDate,
+                              month: "custom",
+                              start: startDate,
+                              end: endDate,
                               page: 1,
                             });
                           } else {
+                            const curMonth = getCurrentMonthValue();
+                            setLogsSelectedMonth(curMonth);
+                            setLogsCustomStartDate("");
+                            setLogsCustomEndDate("");
                             handleFilterChange({
-                              month: val,
+                              month: curMonth,
                               start: "",
                               end: "",
                               page: 1,
                             });
                           }
                         }}
-                        options={MONTH_NAMES.map((m) => ({
-                          value: m.value,
-                          label: m.label,
-                        }))}
+                        label="Select Period"
+                        ariaLabel="Select Period"
+                        align="right"
                         triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
@@ -2389,31 +2427,55 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                     </div>
 
                     <div>
-                      <SearchableSelect
-                        label="Select Month"
-                        value={logsSelectedMonth}
-                        onChange={(val) => {
-                          setLogsSelectedMonth(val);
-                          if (val === "custom") {
+                      <CustomDatePicker
+                        selectionMode="month-or-range"
+                        activeMode={logsSelectedMonth === "custom" ? "range" : "month"}
+                        monthValue={logsSelectedMonth === "custom" ? undefined : logsSelectedMonth}
+                        rangeValue={{
+                          startDate: logsCustomStartDate,
+                          endDate: logsCustomEndDate,
+                        }}
+                        allowAllMonths={true}
+                        allowAnyPast={true}
+                        allowAnyFuture={true}
+                        onMonthChange={(nextMonth) => {
+                          setLogsSelectedMonth(nextMonth);
+                          setLogsCustomStartDate("");
+                          setLogsCustomEndDate("");
+                          handleFilterChange({
+                            month: nextMonth,
+                            start: "",
+                            end: "",
+                            page: 1,
+                          });
+                        }}
+                        onRangeChange={({ startDate, endDate }) => {
+                          if (startDate && endDate) {
+                            setLogsSelectedMonth("custom");
+                            setLogsCustomStartDate(startDate);
+                            setLogsCustomEndDate(endDate);
                             handleFilterChange({
-                              month: val,
-                              start: logsCustomStartDate,
-                              end: logsCustomEndDate,
+                              month: "custom",
+                              start: startDate,
+                              end: endDate,
                               page: 1,
                             });
                           } else {
+                            const curMonth = getCurrentMonthValue();
+                            setLogsSelectedMonth(curMonth);
+                            setLogsCustomStartDate("");
+                            setLogsCustomEndDate("");
                             handleFilterChange({
-                              month: val,
+                              month: curMonth,
                               start: "",
                               end: "",
                               page: 1,
                             });
                           }
                         }}
-                        options={MONTH_NAMES.map((m) => ({
-                          value: m.value,
-                          label: m.label,
-                        }))}
+                        label="Select Period"
+                        ariaLabel="Select Period"
+                        align="right"
                         triggerClassName={FILTER_DROPDOWN_TRIGGER_CLASS}
                       />
                     </div>
@@ -2445,45 +2507,6 @@ export const OperationsLogsTab = React.memo(function OperationsLogsTab({
                     );
                   })}
                 </div>
-
-                {/* Custom Date Range Picker */}
-                {logsSelectedMonth === "custom" && (
-                  <div className="pt-2 border-t border-[var(--color-hairline)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="col-span-1 sm:col-span-2">
-                      <DateRangePicker
-                        label="Select Date Range"
-                        value={{
-                          startDate: logsCustomStartDate,
-                          endDate: logsCustomEndDate,
-                        }}
-                        onChange={({ startDate, endDate }) => {
-                          setLogsCustomStartDate(startDate);
-                          setLogsCustomEndDate(endDate);
-                          if (startDate && endDate) {
-                            handleFilterChange({
-                              month: "custom",
-                              start: startDate,
-                              end: endDate,
-                              page: 1,
-                            });
-                          } else if (!startDate && !endDate) {
-                            const curMonth = getCurrentMonthValue();
-                            setLogsSelectedMonth(curMonth);
-                            handleFilterChange({
-                              month: curMonth,
-                              start: undefined,
-                              end: undefined,
-                              page: 1,
-                            });
-                          }
-                        }}
-                        allowAnyPast
-                        allowAnyFuture
-                        className="w-full"
-                      />
-                    </div>
-                  </div>
-                )}
         </div>
         </MotionDirectionalContent>
       </FilterToolbar>

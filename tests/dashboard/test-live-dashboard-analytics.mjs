@@ -17,30 +17,16 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadDevSupabaseEnv } from "../../scripts/lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, "../..");
 
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, "utf8");
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    let val = trimmed.slice(idx + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = val;
-  }
-}
-
-loadEnv(path.join(repoRoot, "apps/web/.env.local"));
-loadEnv(path.join(repoRoot, ".env"));
+const devAnalyticsEnv = loadDevSupabaseEnv({
+  requireServiceKey: true,
+  allowMissingCredentials: true,
+});
 
 let passed = 0;
 function check(name, fn) {
@@ -168,10 +154,9 @@ check("apps/mobile: all role cards (6 canonical + Sales + Marketing) render visu
 });
 
 // 4. Live Dev DB RPC Verification (Read-only, reuses seeded accounts, zero ephemeral fixtures)
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const { skipped: skipLiveAnalytics, supabaseUrl, serviceKey } = devAnalyticsEnv;
 
-if (supabaseUrl && serviceKey) {
+if (!skipLiveAnalytics && supabaseUrl && serviceKey) {
   const { createRequire } = await import("node:module");
   const req = createRequire(path.join(repoRoot, "apps/web/package.json"));
   const { createClient } = req("@supabase/supabase-js");

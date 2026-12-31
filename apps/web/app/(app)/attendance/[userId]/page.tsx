@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { getCurrentUser, requireRole } from "@/lib/dal";
-import { resolveUserId, getUserById } from "@/lib/data/users";
+import { resolveUserId, getAuthorizedUserDetail, canInspectUserProfile } from "@/lib/data/users";
 import { getAttendanceDetail, type AttendanceDetailResult } from "@/lib/data/attendance/attendance-detail";
 import { AttendanceDetailClient } from "./AttendanceDetailClient";
 import AttendanceDetailLoading from "./loading";
@@ -39,7 +39,13 @@ export async function generateMetadata(props: AttendanceDetailPageProps): Promis
     };
   }
 
-  const user = await getUserById(canonicalId);
+  if (!(await canInspectUserProfile(currentUser, canonicalId))) {
+    return {
+      title: "Attendance Detail | ReachInternational",
+    };
+  }
+
+  const user = await getAuthorizedUserDetail(canonicalId, currentUser);
   if (!user) {
     return {
       title: "Employee Not Found | ReachInternational Attendance",
@@ -84,6 +90,10 @@ export default async function AttendanceDetailPage({
 
   if (!canonicalUserId) {
     notFound();
+  }
+
+  if (!(await canInspectUserProfile(currentUser, canonicalUserId))) {
+    forbidden();
   }
 
   const now = new Date();

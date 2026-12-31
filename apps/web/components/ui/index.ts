@@ -38,8 +38,15 @@ export { UserSelect, type UserSelectProps, type UserSelectItem } from "./UserSel
 export { MultiUserSelect, type MultiUserSelectProps, type MultiUserSelectItem } from "./MultiUserSelect";
 
 // 4. Date & Time Components
-export { CustomDatePicker, type CustomDatePickerProps } from "./CustomDatePicker";
-export { DateRangePicker, type DateRangePickerProps, type DateRange } from "./DateRangePicker";
+export {
+  CustomDatePicker,
+  getDayTooltip,
+  type CustomDatePickerProps,
+  type CustomDatePickerSelectionMode,
+  type CustomDatePickerActiveMode,
+  type CustomDatePickerVariant,
+  type DateRange,
+} from "./CustomDatePicker";
 export { CustomTimePicker, TimeInput, type CustomTimePickerProps, type TimeInputProps } from "./CustomTimePicker";
 export { DateTimePicker, type DateTimePickerProps } from "./DateTimePicker";
 export { MonthSelect, type MonthSelectProps } from "./MonthSelect";
