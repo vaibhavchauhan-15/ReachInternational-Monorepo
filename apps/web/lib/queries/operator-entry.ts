@@ -63,6 +63,7 @@ async function fetchOperatorEntryContextFromDb(
       : [],
     last_hmr: typeof res?.last_hmr === "number" ? res.last_hmr : Number(res?.last_hmr) || 0,
     last_log: (res?.last_log as OperatorEntryContext["last_log"]) || null,
+    hmr_bounds: (res?.hmr_bounds as OperatorEntryContext["hmr_bounds"]) || null,
     shift_codes:
       shiftType === "variable"
         ? []

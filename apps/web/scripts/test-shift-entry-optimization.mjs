@@ -38,8 +38,13 @@ async function asyncCheck(name, fn) {
   }
 }
 
+import { resolveMigrationPath } from "../../../scripts/lib/migration-path.mjs";
+
 function readRepoFile(relPath) {
-  return fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+  return fs.readFileSync(
+    relPath.startsWith("supabase/") ? resolveMigrationPath(relPath) : path.resolve(process.cwd(), relPath),
+    "utf8"
+  );
 }
 
 console.log("\n=== Shift Entry Client Config, API & Web/Mobile Optimization Verification ===\n");

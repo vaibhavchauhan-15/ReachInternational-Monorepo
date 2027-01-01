@@ -56,10 +56,11 @@ console.log('\n--- 2. Trigger Points in MachineDetailView ---');
 
 assert(
   machineDetailContent.includes('setAssignPersonnelModalVisible(true)') &&
-  machineDetailContent.includes('accessibilityLabel="Manage Staff"'),
-  'MachineDetailView: Header "Edit" button triggers modal'
+    machineDetailContent.includes('accessibilityLabel="Edit Supervisor Assignments"') &&
+    machineDetailContent.includes('accessibilityLabel="Edit Operator Assignments"'),
+  'MachineDetailView: Supervisor and Operator header "Edit" buttons trigger AssignOperatorDrawer modal'
 );
-console.log('  ✓ "Assigned Shift Personnel" card header Edit button triggers modal');
+console.log('  ✓ Supervisor and Operator assignment card Edit buttons trigger AssignOperatorDrawer');
 
 assert(
   machineDetailContent.includes('actionLabel={canAssignOperator ? "Assign Operator" : undefined}') &&
@@ -89,19 +90,13 @@ assert(
 console.log('  ✓ Anti-collapse guard (minHeight: 220) configured in Sheet.tsx');
 
 assert(
-  sheetContent.includes('stiffness: 340') &&
-  sheetContent.includes('damping: 32') &&
-  sheetContent.includes('mass: 0.9'),
-  'Sheet.tsx: Ultra-smooth native spring entrance curve configured'
+  sheetContent.includes('SHEET_EASE') &&
+    sheetContent.includes('duration: 220') &&
+    sheetContent.includes('duration: 170') &&
+    sheetContent.includes('withTiming('),
+  'Sheet.tsx: UI-thread translateY open (220ms) and close (170ms) timing transitions configured'
 );
-console.log('  ✓ Ultra-smooth native spring entrance curve (stiffness: 340, damping: 32, mass: 0.9)');
-
-assert(
-  sheetContent.includes('duration: 220') &&
-  sheetContent.includes('sheetScale.value = withTiming(0.98'),
-  'Sheet.tsx: Silky timing exit transition with scale easing configured'
-);
-console.log('  ✓ Silky timing exit transition with subtle scale easing');
+console.log('  ✓ UI-thread SHEET_EASE open (220ms) and close (170ms) transitions configured');
 
 // 4. Check Scrim.tsx Synchronization
 console.log('\n--- 4. Scrim.tsx Fade Synchronization ---');

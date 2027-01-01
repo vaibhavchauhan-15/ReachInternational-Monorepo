@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/dal";
 import { MACHINE_CAPABILITIES, hasMachineCapability } from "@reachinternational/permissions";
+import { addDaysToDateStr, getISTDateString, getISTMonthString } from "@reachinternational/utils";
 import { TAGS, CACHE_TIERS } from "@/lib/cache";
 import type { Machine, OperatorMachineAssignment } from "@/lib/types/database";
 
@@ -616,20 +617,15 @@ export async function getPaginatedMachineHourMeterLogs(
     query = query.eq("operator_id", operatorId);
   }
 
-  // 4. Date Preset Filter
+  // 4. Date Preset Filter (strictly IST calendar dates)
   if (datePreset && datePreset !== "all") {
-    const now = new Date();
+    const todayIST = getISTDateString();
     if (datePreset === "7d") {
-      const past7 = new Date(now);
-      past7.setDate(past7.getDate() - 7);
-      query = query.gte("log_date", past7.toISOString().split("T")[0]);
+      query = query.gte("log_date", addDaysToDateStr(todayIST, -7));
     } else if (datePreset === "30d") {
-      const past30 = new Date(now);
-      past30.setDate(past30.getDate() - 30);
-      query = query.gte("log_date", past30.toISOString().split("T")[0]);
+      query = query.gte("log_date", addDaysToDateStr(todayIST, -30));
     } else if (datePreset === "month") {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-      query = query.gte("log_date", firstDay.toISOString().split("T")[0]);
+      query = query.gte("log_date", `${getISTMonthString()}-01`);
     }
   }
 

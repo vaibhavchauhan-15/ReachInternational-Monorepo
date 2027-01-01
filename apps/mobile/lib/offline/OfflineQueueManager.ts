@@ -783,6 +783,12 @@ export class OfflineQueueManager {
       msg.includes('standby') ||
       msg.includes('running + breakdown exceeds shift duration') ||
       msg.includes('shift duration must be at least 15 minutes') ||
+      msg.includes('below previous shift') ||
+      msg.includes('must match previous shift') ||
+      msg.includes('hmr_') ||
+      msg.includes('zero_hmr_') ||
+      details.includes('hmr_') ||
+      details.includes('zero_hmr_') ||
       details.includes('forbidden_fixed_') ||
       details.includes('forbidden_variable_') ||
       code === '42501' || // insufficient_privilege / 2x2 client matrix enforcement
@@ -975,13 +981,19 @@ export class OfflineQueueManager {
           throw insertErr;
         }
 
-        // Update machine meter reading & health status
+        // Update machine meter reading (non-regressive) & health status
         const machineId = payload.machine_id as string;
         if (machineId && endMeterNum > 0) {
+          const { data: curM } = await supabase
+            .from('machines')
+            .select('hour_meter')
+            .eq('id', machineId)
+            .maybeSingle();
+          const currentMtr = Number(curM?.hour_meter) || 0;
           await supabase
             .from('machines')
             .update({
-              hour_meter: endMeterNum,
+              hour_meter: Math.max(currentMtr, endMeterNum),
               health_status: isBreakdown ? 'breakdown' : 'active',
               updated_at: new Date().toISOString(),
               ...(effectiveOperatorId ? { current_operator_id: effectiveOperatorId } : {}),

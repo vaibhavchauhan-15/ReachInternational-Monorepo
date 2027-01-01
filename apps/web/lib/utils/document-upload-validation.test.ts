@@ -6,9 +6,10 @@ import {
   ALLOWED_DOCUMENT_MIMES,
 } from "./document-upload-validation.ts";
 
-test("validates file size limit strictly at 2MB", () => {
+test("validates file size limit strictly against MAX_DOCUMENT_FILE_SIZE_BYTES (5 MB)", () => {
+  const maxMb = Math.round(MAX_DOCUMENT_FILE_SIZE_BYTES / (1024 * 1024));
   const fakeFileUnder = {
-    size: 2 * 1024 * 1024,
+    size: MAX_DOCUMENT_FILE_SIZE_BYTES,
     type: "image/jpeg",
   } as unknown as File;
 
@@ -17,12 +18,12 @@ test("validates file size limit strictly at 2MB", () => {
   assert.equal(validRes.safeExt, ".jpg");
 
   const fakeFileOver = {
-    size: 2 * 1024 * 1024 + 1,
+    size: MAX_DOCUMENT_FILE_SIZE_BYTES + 1,
     type: "image/jpeg",
   } as unknown as File;
 
   const overRes = validateDocumentUpload(fakeFileOver, true, "Aadhaar document");
-  assert.ok(overRes.error?.includes("smaller than 2 MB"));
+  assert.ok(overRes.error?.includes(`smaller than ${maxMb} MB`));
 });
 
 test("enforces strict MIME type whitelist", () => {

@@ -33,6 +33,7 @@ import {
   useCollapsibleScrollChrome,
 } from '../../../components/navigation';
 import { supabase } from '../../../lib/supabase';
+import { cancelPendingAccountDeletionRequest } from '../../../lib/queries/accountDeletion';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
 import {
   Trash2,
@@ -209,15 +210,11 @@ export default function AccountDeletionScreen() {
     if (!pendingRequest?.id) return;
     setIsCancelling(true);
     try {
-      await supabase
-        .from('account_deletion_requests')
-        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('id', pendingRequest.id);
-
-      await supabase
-        .from('profile_change_requests')
-        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('id', pendingRequest.id);
+      const result = await cancelPendingAccountDeletionRequest(supabase, pendingRequest.id, user?.id);
+      if (!result.success) {
+        toast('error', 'Cannot Withdraw Request', result.error || 'Failed to withdraw deletion request.');
+        return;
+      }
 
       toast('success', 'Request Withdrawn', 'Your account deletion request has been cancelled.');
       setShowCancelConfirm(false);

@@ -4,20 +4,28 @@
  * Conforms to decisions D-05, D-08, STRIDE mitigation T-14-04, and Vercel Geist design tokens.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
-import { Button, Input, TimeInput, Text, AppModal, Touchable, showToast, ConfirmDialog, useThemeSelector, LIGHT_THEME, DARK_THEME } from '../ui';
+import { Button, Input, TimeInput, Text, AppModal, Touchable, showToast, ConfirmDialog, FormError, useThemeSelector, LIGHT_THEME, DARK_THEME } from '../ui';
 import { haptics } from '../../lib/haptics';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
-import { X, AlertTriangle, Clock, RefreshCw, Trash2, ShieldAlert } from '../ui/icon';
+import { X, AlertTriangle, Clock, Trash2, ShieldAlert } from '../ui/icon';
 import { QueuedMutation } from '../../lib/offline/types';
 import { offlineQueueManager } from '../../lib/offline/OfflineQueueManager';
-import { computeShiftTiming, formatCompactTiming } from '@reachinternational/utils';
+import {
+  ZERO_HMR_MIN_REMARKS_LENGTH,
+  computeShiftTiming,
+  formatCompactTiming,
+  getISTDateString,
+  isZeroRunningHoursWithoutReason,
+  parseOperationalErrorMessage,
+  parseStrictHmrInput,
+} from '@reachinternational/utils';
 
 export interface OfflineCollisionModalProps {
   visible: boolean;
@@ -34,14 +42,65 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
 }) => {
   const colors = useThemeSelector((t) => t.colors, visible) ?? LIGHT_THEME.colors;
   const isDark = useThemeSelector((t) => t.colors === DARK_THEME.colors, visible) ?? false;
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrowLayout = windowWidth < 360;
 
   const payload = (queuedMutation?.payload || {}) as Record<string, any>;
   const conflict = queuedMutation?.server_conflict;
+
+  const parsedConflict = useMemo(() => {
+    const rawMsg = conflict?.server_message || queuedMutation?.last_error;
+    if (!rawMsg) {
+      return {
+        title: 'Shift Overlap Detected',
+        message: 'A conflicting shift exists in this time range.',
+        code: 'SHIFT_OVERLAP',
+      };
+    }
+    return parseOperationalErrorMessage(
+      { message: rawMsg, code: '23514' },
+      {
+        logDate: payload.log_date,
+        startTime: payload.start_time,
+        endTime: payload.end_time,
+        shiftCode: payload.shift_code,
+        startMeter: typeof payload.start_meter === 'number' ? payload.start_meter : undefined,
+        endMeter: typeof payload.end_meter === 'number' ? payload.end_meter : undefined,
+      }
+    );
+  }, [
+    conflict?.server_message,
+    queuedMutation?.last_error,
+    payload.log_date,
+    payload.start_time,
+    payload.end_time,
+    payload.shift_code,
+    payload.start_meter,
+    payload.end_meter,
+  ]);
+
+  const isHmrConflict = Boolean(
+    parsedConflict.code &&
+      [
+        'HMR_CONTINUITY_REGRESSION',
+        'HMR_CONTINUITY_MISMATCH',
+        'HMR_GAP_REMARKS_REQUIRED',
+        'HMR_NEXT_SHIFT_OVERLAP',
+        'ZERO_HMR_REMARKS_REQUIRED',
+        'ZERO_HMR_REMARKS_TOO_SHORT',
+        'METER_REGRESSION',
+        'EXCESS_HOURS',
+        'INVALID_METER',
+        'METER_LIMIT_EXCEEDED',
+        'STANDBY_METER_MISMATCH',
+      ].includes(parsedConflict.code)
+  );
 
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [startMeter, setStartMeter] = useState('');
   const [endMeter, setEndMeter] = useState('');
+  const [remarks, setRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -53,30 +112,68 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
       setEndTime(payload.end_time || '02:00 PM');
       setStartMeter(String(payload.start_meter ?? '0'));
       setEndMeter(String(payload.end_meter ?? '0'));
+      setRemarks(String(payload.remarks ?? ''));
       setError('');
     }
   }, [queuedMutation]);
 
   if (!queuedMutation) return null;
 
+  const startState = parseStrictHmrInput(startMeter);
+  const endState = parseStrictHmrInput(endMeter);
+  const isStandbyPayload = Boolean(payload.is_standby);
+  const hasStartFieldErr = startState.isInvalid || startState.isNegative || startState.isOverMax;
+  const hasEndFieldErr =
+    endState.isInvalid ||
+    endState.isNegative ||
+    endState.isOverMax ||
+    (!startState.isInvalid && !endState.isInvalid && !startState.isEmpty && !endState.isEmpty && endState.value < startState.value);
+
   const handleResubmit = async () => {
     setError('');
 
-    const startVal = parseFloat(startMeter);
-    const endVal = parseFloat(endMeter);
+    if (startState.isEmpty || startState.isInvalid || startState.isNegative || startState.isOverMax) {
+      setError(startState.isOverMax ? 'Start HMR cannot exceed 1,000,000 hrs.' : 'Start HMR must be 0 or greater.');
+      return;
+    }
+    if (endState.isEmpty || endState.isInvalid || endState.isNegative || endState.isOverMax) {
+      setError(endState.isOverMax ? 'End HMR cannot exceed 1,000,000 hrs.' : 'End HMR must be 0 or greater.');
+      return;
+    }
 
-    if (isNaN(startVal) || isNaN(endVal)) {
-      setError('Please enter valid starting and ending meter readings.');
+    const startVal = startState.value;
+    const endVal = endState.value;
+
+    if (isStandbyPayload && Math.abs(endVal - startVal) >= 0.0001) {
+      setError('Standby keeps Start & End HMR equal.');
       return;
     }
 
     if (endVal < startVal) {
-      setError('Ending hour meter reading cannot be less than starting hour meter reading.');
+      setError(`End meter must be ≥ ${startVal.toFixed(1)}.`);
+      return;
+    }
+
+    if (!isStandbyPayload && endVal - startVal > 24) {
+      setError('Running hours cannot exceed 24h.');
+      return;
+    }
+
+    if (
+      isZeroRunningHoursWithoutReason({
+        startMeter: startVal,
+        endMeter: endVal,
+        isStandby: isStandbyPayload,
+        isBreakdown: Boolean(payload.is_breakdown),
+        remarks,
+      })
+    ) {
+      setError(`Start & End HMR match (0.0h). Add a ${ZERO_HMR_MIN_REMARKS_LENGTH}+ char remark.`);
       return;
     }
 
     const shiftCalc = computeShiftTiming({
-      logDate: payload.log_date || new Date().toISOString().split('T')[0],
+      logDate: payload.log_date || getISTDateString(),
       startTime,
       endTime,
       manualOvertime: payload.overtime_hours,
@@ -105,6 +202,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
         end_datetime: shiftCalc.endDateTime?.toISOString(),
         normal_working_hours: shiftCalc.normalWorkingHours,
         overtime_hours: shiftCalc.overtimeHours,
+        remarks: remarks.trim() || null,
       };
 
       // Reset status to pending and clear conflict details
@@ -174,16 +272,16 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
 
           {/* Sheet Header */}
           <View style={[styles.headerRow, { borderBottomColor: colors.hairline }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
               <View style={[styles.iconCircle, { backgroundColor: alertBg, borderColor: alertBorder }]}>
                 <AlertTriangle size={18} color={alertText} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text variant="heading" style={{ color: colors.ink }}>
-                  Shift Overlap Detected
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text variant="heading" style={{ color: colors.ink }} numberOfLines={2}>
+                  {parsedConflict.title}
                 </Text>
-                <Text variant="caption" style={{ color: colors.mute }}>
-                  Resolve schedule conflict and resubmit
+                <Text variant="caption" style={{ color: colors.mute }} numberOfLines={2}>
+                  {isHmrConflict ? 'Fix meter values or remarks and resubmit' : 'Resolve schedule conflict and resubmit'}
                 </Text>
               </View>
             </View>
@@ -195,13 +293,13 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
           <ScrollView style={styles.bodyScroll} contentContainerStyle={styles.bodyContent}>
             {/* Conflict Context Banner */}
             <View style={[styles.conflictBanner, { backgroundColor: alertBg, borderColor: alertBorder }]}>
-              <ShieldAlert size={16} color={alertText} style={{ marginTop: 2 }} />
-              <View style={{ flex: 1, gap: 3 }}>
+              <ShieldAlert size={16} color={alertText} style={{ marginTop: 2, flexShrink: 0 }} />
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <Text variant="label" style={{ color: alertText }}>
                   Server Rejected Submission
                 </Text>
                 <Text variant="caption" style={{ color: isDark ? '#fca5a5' : '#991b1b' }}>
-                  {conflict?.server_message || queuedMutation.last_error || 'A conflicting shift exists in this time range.'}
+                  {parsedConflict.message}
                 </Text>
                 {conflict?.conflicting_operator ? (
                   <Text variant="caption" style={[styles.conflictMeta, { color: isDark ? '#fca5a5' : '#991b1b' }]}>
@@ -217,11 +315,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
             </View>
 
             {/* Error Message if local validation fails */}
-            {error ? (
-              <View style={[styles.errorBox, { backgroundColor: alertBg, borderColor: alertBorder }]}>
-                <Text variant="caption" style={{ color: alertText }}>{error}</Text>
-              </View>
-            ) : null}
+            <FormError message={error || null} style={{ marginBottom: 8 }} />
 
             {/* Shift Timing Adjustment Section */}
             <View style={styles.sectionHeader}>
@@ -231,15 +325,15 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
               </Text>
             </View>
 
-            <View style={styles.twoColGrid}>
-              <View style={{ flex: 1 }}>
+            <View style={[styles.twoColGrid, isNarrowLayout && styles.twoColGridStacked]}>
+              <View style={isNarrowLayout ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
                 <TimeInput
                   label="Start Time"
                   value={startTime}
                   onChange={setStartTime}
                 />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={isNarrowLayout ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
                 <TimeInput
                   label="End Time"
                   value={endTime}
@@ -255,23 +349,44 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
               </Text>
             </View>
 
-            <View style={styles.twoColGrid}>
-              <View style={{ flex: 1 }}>
+            <View style={[styles.twoColGrid, isNarrowLayout && styles.twoColGridStacked]}>
+              <View style={isNarrowLayout ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
                 <Input
                   label="Start Meter"
                   value={startMeter}
-                  onChangeText={setStartMeter}
-                  keyboardType="numeric"
+                  onChangeText={(val) => {
+                    setStartMeter(val);
+                    if (error) setError('');
+                  }}
+                  keyboardType="decimal-pad"
+                  error={hasStartFieldErr}
                 />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={isNarrowLayout ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
                 <Input
                   label="End Meter"
                   value={endMeter}
-                  onChangeText={setEndMeter}
-                  keyboardType="numeric"
+                  onChangeText={(val) => {
+                    setEndMeter(val);
+                    if (error) setError('');
+                  }}
+                  keyboardType="decimal-pad"
+                  error={hasEndFieldErr}
                 />
               </View>
+            </View>
+
+            <View style={{ marginTop: spacingNumeric.sm }}>
+              <Input
+                label="Remarks (Required for 0.0h / HMR Gap)"
+                value={remarks}
+                onChangeText={(val) => {
+                  setRemarks(val);
+                  if (error) setError('');
+                }}
+                placeholder="Explain HMR gap or 0.0h run (min 5 chars)..."
+                multiline
+              />
             </View>
 
             {/* Actions Strip */}
@@ -280,7 +395,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
                 label={isSubmitting ? 'Resubmitting...' : 'Resubmit Log'}
                 onPress={handleResubmit}
                 disabled={isSubmitting}
-                style={{ flex: 1 }}
+                style={{ flex: 1, minHeight: 44 }}
               />
 
               <Touchable
@@ -348,6 +463,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   closeBtn: {
     width: 32,
@@ -355,6 +471,7 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.full,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   bodyScroll: {
     paddingHorizontal: spacingNumeric.md,
@@ -390,6 +507,9 @@ const styles = StyleSheet.create({
   twoColGrid: {
     flexDirection: 'row',
     gap: 10,
+  },
+  twoColGridStacked: {
+    flexDirection: 'column',
   },
   actionsStrip: {
     flexDirection: 'row',

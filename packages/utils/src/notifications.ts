@@ -3,6 +3,7 @@
  */
 
 import type { NotificationItem } from "@reachinternational/types";
+import { getISTDateString } from "./date.ts";
 
 /**
  * Caps notification count at max threshold (default 99 -> "99+").
@@ -95,14 +96,6 @@ export function groupNotificationsByDate(
   if (earlierItems.length > 0) groups.push({ label: "Earlier", items: earlierItems });
 
   return groups;
-}
-
-function getISTDateString(d: Date): string {
-  try {
-    return d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // Returns YYYY-MM-DD
-  } catch {
-    return d.toISOString().slice(0, 10);
-  }
 }
 
 export interface NotificationCategoryVisual {

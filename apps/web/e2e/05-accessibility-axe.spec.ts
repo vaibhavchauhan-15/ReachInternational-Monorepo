@@ -15,16 +15,18 @@ async function runAxeAudit(
   page: import("@playwright/test").Page,
   label: string
 ) {
-  // Let entrance transitions (e.g., CookieConsentBanner fade-in) complete before contrast checks
+  // Let finite entrance transitions (e.g., CookieConsentBanner fade-in) settle without hanging on infinite loops
   await page.waitForTimeout(450);
   await page
     .evaluate(async () => {
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter((a) => a.playState === "running")
-          .map((a) => a.finished.catch(() => {}))
-      );
+      const finiteAnimations = document
+        .getAnimations()
+        .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {}));
+      await Promise.race([
+        Promise.all(finiteAnimations),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
     })
     .catch(() => {});
 

@@ -1,5 +1,6 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { transferAndApplyDocumentReplacement } from "@/lib/server/document-replacement";
+import { purgeUserStorageAndAuth } from "@/lib/server/account-deletion-purge";
 
 /**
  * Process pending approval outbox items directly (fast-path side-effect processor).
@@ -81,7 +82,7 @@ export async function processPendingApprovalOutboxItems(limit = 25): Promise<{ s
           const typeKey = payload.type_key;
           const requestId = payload.request_id || item.request_id;
 
-          if (requestedBy) {
+          if (requestedBy && !(typeKey === "account_deletion" && status === "approved")) {
             const isApproved = status === "approved";
             const title = isApproved
               ? `Request Approved: ${typeKey}`
@@ -121,6 +122,22 @@ export async function processPendingApprovalOutboxItems(limit = 25): Promise<{ s
 
           if (!res.success) {
             throw new Error(res.error || "Failed to transfer staged document");
+          }
+        }
+
+        // ─── Topic: deletion.execute ────────────────────────────────────
+        else if (topic === "deletion.execute") {
+          if (payload.user_id) {
+            const purgeRes = await purgeUserStorageAndAuth({
+              adminClient: admin,
+              userId: payload.user_id,
+              requestId: item.request_id,
+              storagePaths: payload.storage_paths ?? null,
+              authAlreadyAnonymized: Boolean(payload.auth_anonymized),
+            });
+            if (!purgeRes.success) {
+              throw new Error(purgeRes.errors.join("; ") || "Failed to purge user storage files");
+            }
           }
         }
 

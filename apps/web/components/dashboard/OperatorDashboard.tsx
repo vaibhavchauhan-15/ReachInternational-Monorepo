@@ -86,6 +86,8 @@ import {
   checkIntervalOverlap,
   getISTDateString,
   parseOperationalErrorMessage,
+  parseStrictHmrInput,
+  isZeroRunningHoursWithoutReason,
 } from "@reachinternational/utils";
 const PrintableOperatorLogsModal = dynamic(
   () => import("./PrintableOperatorLogsModal").then((mod) => mod.PrintableOperatorLogsModal),
@@ -557,7 +559,7 @@ export function OperatorDashboard({
   const [machineNo, setMachineNo] = useState<string>(selectedMachine?.machine_code || "");
   const [model, setModel] = useState<string>(selectedMachine?.model || "");
   const [startMeter, setStartMeter] = useState<string>(String(initialMeter));
-  const [endMeter, setEndMeter] = useState<string>(String(initialMeter));
+  const [endMeter, setEndMeter] = useState<string>("");
 
   // Helper to resolve operator default shift timings from user profile in Supabase
   const defaultShiftTimes = useMemo(() => {
@@ -737,34 +739,59 @@ export function OperatorDashboard({
 
   // Real-time meter running hours & meter validation calculation
   const meterRunningHours = useMemo(() => {
-    if (!startMeter.trim() || !endMeter.trim()) return 0;
-    const s = parseFloat(startMeter);
-    const e = parseFloat(endMeter);
-    if (isNaN(s) || isNaN(e)) return 0;
-    const diff = e - s;
+    const s = parseStrictHmrInput(startMeter);
+    const e = parseStrictHmrInput(endMeter);
+    if (s.isEmpty || e.isEmpty || s.isInvalid || e.isInvalid) return 0;
+    const diff = e.value - s.value;
     return diff > 0 ? Math.round(diff * 10) / 10 : 0;
   }, [startMeter, endMeter]);
 
   const meterValidationWarning = useMemo(() => {
-    if (!startMeter.trim()) {
-      return "Start meter reading is required.";
+    const s = parseStrictHmrInput(startMeter);
+    const e = parseStrictHmrInput(endMeter);
+    if (s.isEmpty) {
+      return "Start HMR is required.";
     }
-    const s = parseFloat(startMeter);
-    if (isNaN(s) || s < 0) {
-      return "Please enter a valid non-negative starting meter reading.";
+    if (s.isInvalid) {
+      return "Enter a valid numeric Start HMR.";
     }
-    if (!endMeter.trim()) {
-      return "End meter reading is required.";
+    if (s.isNegative) {
+      return "Start HMR must be 0 or greater.";
     }
-    const e = parseFloat(endMeter);
-    if (isNaN(e) || e < 0) {
-      return "Please enter a valid non-negative ending meter reading.";
+    if (s.isOverMax) {
+      return "Start HMR cannot exceed 1,000,000 hrs.";
     }
-    if (e < s) {
-      return "End meter cannot be less than start meter.";
+    if (e.isEmpty) {
+      return "End HMR is required.";
+    }
+    if (e.isInvalid) {
+      return "Enter a valid numeric End HMR.";
+    }
+    if (e.isNegative) {
+      return "End HMR must be 0 or greater.";
+    }
+    if (e.isOverMax) {
+      return "End HMR cannot exceed 1,000,000 hrs.";
+    }
+    if (e.value < s.value) {
+      return `End meter must be ≥ ${s.value.toFixed(1)}.`;
+    }
+    if (e.value - s.value > 24) {
+      return "Running hours cannot exceed 24h.";
+    }
+    if (
+      isZeroRunningHoursWithoutReason({
+        startMeter: s.value,
+        endMeter: e.value,
+        isBreakdown,
+        isStandby: false,
+        remarks,
+      })
+    ) {
+      return "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.";
     }
     return null;
-  }, [startMeter, endMeter]);
+  }, [startMeter, endMeter, isBreakdown, remarks]);
 
   // Update machine details & auto-fetch latest starting meter reading & client when selection changes
   const handleSelectMachine = (mId: string, machineObj?: any) => {
@@ -776,7 +803,7 @@ export function OperatorDashboard({
       setModel(target.model || "");
       const latestMtr = getLatestMeterForMachine(mId);
       setStartMeter(String(latestMtr));
-      setEndMeter(String(latestMtr));
+      setEndMeter("");
 
       // Auto-detect and pre-fill client & location from database
       const autoClient = findClientForMachine(mId, target);
@@ -844,7 +871,7 @@ export function OperatorDashboard({
       // ignore
     }
     setStartMeter(String(latestMeter));
-    setEndMeter(String(latestMeter));
+    setEndMeter("");
   }, [selectedMachineId, getLatestMeterForMachine]);
 
   // Machine Timeline: Finds the latest log recorded on this machine and its end time
@@ -1157,29 +1184,45 @@ export function OperatorDashboard({
     setMessage(null);
 
     try {
-      if (!startMeter.trim() || isNaN(parseFloat(startMeter)) || parseFloat(startMeter) < 0) {
-        toast("error", "Start Meter Required", "Enter a valid start meter reading.");
+      const startState = parseStrictHmrInput(startMeter);
+      const endState = parseStrictHmrInput(endMeter);
+      if (startState.isEmpty || startState.isInvalid || startState.isNegative || startState.isOverMax) {
+        toast("error", "Meter Reading Error", startState.isOverMax ? "Start HMR cannot exceed 1,000,000 hrs." : "Enter a valid Start HMR (≥ 0).");
         setSubmitting(false);
         return;
       }
-      if (!endMeter.trim() || isNaN(parseFloat(endMeter)) || parseFloat(endMeter) < 0) {
-        toast("error", "End Meter Required", "Enter a valid end meter reading.");
+      if (endState.isEmpty || endState.isInvalid || endState.isNegative || endState.isOverMax) {
+        toast("error", "Meter Reading Error", endState.isOverMax ? "End HMR cannot exceed 1,000,000 hrs." : "Enter a valid End HMR (≥ 0).");
         setSubmitting(false);
         return;
       }
 
       const overtimeNum = parseFloat(overtimeHours) || 0;
-      const startMtrNum = parseFloat(startMeter);
-      const endMtrNum = parseFloat(endMeter);
+      const startMtrNum = startState.value;
+      const endMtrNum = endState.value;
 
       if (endMtrNum < startMtrNum) {
-        toast("error", "Meter Reading Error", "End meter cannot be lower than start meter.");
+        toast("error", "Meter Reading Error", `End meter must be ≥ ${startMtrNum.toFixed(1)}.`);
         setSubmitting(false);
         return;
       }
 
       if (endMtrNum - startMtrNum > 24) {
-        toast("error", "Too Many Hours", "A single shift cannot exceed 24 hours.");
+        toast("error", "Too Many Hours", "Running hours cannot exceed 24h.");
+        setSubmitting(false);
+        return;
+      }
+
+      if (
+        isZeroRunningHoursWithoutReason({
+          startMeter: startMtrNum,
+          endMeter: endMtrNum,
+          isBreakdown,
+          isStandby: false,
+          remarks,
+        })
+      ) {
+        toast("error", "Remark Required for 0.0h Run", "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.");
         setSubmitting(false);
         return;
       }
@@ -1233,7 +1276,7 @@ export function OperatorDashboard({
         setOvertimeHours("0");
         setIsManualOvertime(false);
         setStartMeter(String(endMtrNum));
-        setEndMeter(String(endMtrNum));
+        setEndMeter("");
         clearDraft();
         if (res.data) {
           setLogsList((prev) => [res.data as OperatorHourLog, ...prev.filter((l) => l.id !== (res.data as any).id)]);
@@ -1378,24 +1421,50 @@ export function OperatorDashboard({
       return;
     }
 
-    setUpdatingLog(true);
-
-    const startMtrNum = parseFloat(editStartMeter) || 0;
-    const endMtrNum = parseFloat(editEndMeter) || startMtrNum;
-
-    if (endMtrNum < startMtrNum) {
-      setUpdatingLog(false);
-      toast("error", "Meter Reading Error", "End meter cannot be lower than start meter.");
+    const editStartState = parseStrictHmrInput(editStartMeter);
+    const editEndState = parseStrictHmrInput(editEndMeter);
+    if (editStartState.isEmpty || editStartState.isInvalid || editStartState.isNegative || editStartState.isOverMax) {
+      toast("error", "Meter Reading Error", editStartState.isOverMax ? "Start HMR cannot exceed 1,000,000 hrs." : "Enter a valid Start HMR (≥ 0).");
       return;
     }
+    if (editEndState.isEmpty || editEndState.isInvalid || editEndState.isNegative || editEndState.isOverMax) {
+      toast("error", "Meter Reading Error", editEndState.isOverMax ? "End HMR cannot exceed 1,000,000 hrs." : "Enter a valid End HMR (≥ 0).");
+      return;
+    }
+
+    const startMtrNum = editStartState.value;
+    const endMtrNum = editEndState.value;
+
+    if (endMtrNum < startMtrNum) {
+      toast("error", "Meter Reading Error", `End meter must be ≥ ${startMtrNum.toFixed(1)}.`);
+      return;
+    }
+    if (endMtrNum - startMtrNum > 24) {
+      toast("error", "Too Many Hours", "Running hours cannot exceed 24h.");
+      return;
+    }
+
+    // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
+    const finalRemarks = editRemarks.replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, "").trim();
+    if (
+      isZeroRunningHoursWithoutReason({
+        startMeter: startMtrNum,
+        endMeter: endMtrNum,
+        isBreakdown: editBreakdown,
+        isStandby: Boolean((editingLog as any)?.is_standby),
+        remarks: finalRemarks,
+      })
+    ) {
+      toast("error", "Remark Required for 0.0h Run", "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.");
+      return;
+    }
+
+    setUpdatingLog(true);
 
     const bkdDurationStr = editBreakdown && editBreakdownStats?.isValid ? editBreakdownStats.fullBreakdownString : undefined;
     const bkdDecimalHours = editBreakdown && editBreakdownStats?.isValid ? editBreakdownStats.durationDecimalHours : 0;
     const bkdStart = editBreakdown && editBreakdownStats?.isValid ? editBreakdownStartTime : undefined;
     const bkdEnd = editBreakdown && editBreakdownStats?.isValid ? editBreakdownEndTime : undefined;
-
-    // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
-    const finalRemarks = editRemarks.replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, "").trim();
 
     const res = await updateOperatorHourLogAction({
       logId: editingLog.id,
@@ -1590,7 +1659,7 @@ export function OperatorDashboard({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-4">
                   {/* Starting Hour Meter Reading */}
                   <div>
                     <label className="block text-[11px] sm:text-xs font-semibold text-[var(--color-ink)] mb-1 truncate">
@@ -1786,9 +1855,12 @@ export function OperatorDashboard({
 
                 {/* Validation & Warning Strip */}
                 {meterValidationWarning ? (
-                  <div className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl bg-rose-500/[0.08] dark:bg-rose-950/25 border border-rose-500/25 dark:border-rose-500/30 text-[11px] sm:text-xs text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-2 animate-in fade-in duration-150">
-                    <AnimatedAlertTriangle size={14} className="shrink-0 text-rose-500" />
-                    <span>{meterValidationWarning}</span>
+                  <div
+                    role="alert"
+                    className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl bg-rose-500/[0.08] dark:bg-rose-950/25 border border-rose-500/25 dark:border-rose-500/30 text-[11px] sm:text-xs text-rose-600 dark:text-rose-400 font-semibold flex items-start gap-2 animate-in fade-in duration-150"
+                  >
+                    <AnimatedAlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-500" />
+                    <span className="min-w-0 flex-1 break-words">{meterValidationWarning}</span>
                   </div>
                 ) : sequencingValidation?.isInvalid ? (
                   <div className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl bg-rose-500/[0.08] dark:bg-rose-950/25 border border-rose-500/25 dark:border-rose-500/30 text-[11px] sm:text-xs text-rose-600 dark:text-rose-400 font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-in fade-in duration-150">
@@ -2486,7 +2558,7 @@ export function OperatorDashboard({
               onSubmit={handleResubmitLogCorrection}
               className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-4 text-xs min-h-0"
             >
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[var(--color-ink)] mb-1">
                     Start Meter (hrs) <span className="text-rose-500 font-bold ml-0.5">*</span>

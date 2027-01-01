@@ -20,7 +20,6 @@ import { isManagerOrAbove } from "@reachinternational/permissions";
 import { cn } from "@/lib/utils";
 import {
   getISTDateString,
-  addDaysToDateStr,
   formatDate,
   formatTo12Hour,
   formatShiftOverrideWarning,
@@ -32,10 +31,19 @@ import {
   estimateShiftHoursAndOvertime,
   isShiftCodeEqual,
   checkCandidateMachineShiftOverlap,
+  isZeroRunningHoursEntry,
+  parseStrictHmrInput,
+  validateHmrEntryBounds,
+  stripBreakdownPrefixForRemarks,
   type ShiftLogOverlapCandidate,
   parseOperationalErrorMessage,
 } from "@reachinternational/utils";
-import type { TodayShiftMonitorRow, ClientShiftCode } from "@reachinternational/types";
+import {
+  boundsToMachineOverlapCandidates,
+  getOrFetchMachineHmrBounds,
+  invalidateMachineHmrBoundsCache,
+} from "@/lib/cache/hmr-bounds-cache";
+import type { TodayShiftMonitorRow, ClientShiftCode, MachineHmrBounds } from "@reachinternational/types";
 import { Clock, Send, Building, Truck, AlertTriangle, Save } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -72,19 +80,6 @@ interface MachineDayLogSummary {
   is_standby?: boolean;
 }
 
-interface EditFleetMachine {
-  id: string;
-  machine_id: string;
-  model: string;
-  serial_number: string | null;
-  status: string;
-  health_status: string;
-  client_id: string | null;
-  site_id: string | null;
-  client_name: string | null;
-  client_shift_type?: "fixed" | "variable";
-}
-
 export function AssistedShiftEntryModal({
   open,
   onClose,
@@ -104,6 +99,10 @@ export function AssistedShiftEntryModal({
   const [startMeter, setStartMeter] = useState<string>("0");
   const [endMeter, setEndMeter] = useState<string>("");
   const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(true);
+  const [hmrBounds, setHmrBounds] = useState<MachineHmrBounds | null>(null);
+  const [isLoadingBounds, setIsLoadingBounds] = useState<boolean>(false);
+  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
 
   const [selectedMachineId, setSelectedMachineId] = useState<string>(() => row?.machine_id || "");
   const [fleetMachines, setFleetMachines] = useState<ShiftEntryFleetMachine[]>(() =>
@@ -299,8 +298,8 @@ export function AssistedShiftEntryModal({
         if (data.breakdown_end_time) {
           setBreakdownEndTime(formatTo12Hour(data.breakdown_end_time) || data.breakdown_end_time);
         }
-        if (bkd && data.remarks) {
-          setBreakdownReason(String(data.remarks).trim());
+        if (data.remarks) {
+          setBreakdownReason(stripBreakdownPrefixForRemarks(String(data.remarks)));
         }
       })
       .catch(() => {
@@ -377,165 +376,115 @@ export function AssistedShiftEntryModal({
     });
   }, [open, activeTargetMachineId, row?.shift_code, row?.log_date, selectedDate, logDate, effectiveOperatorId]);
 
-  // Fetch machine's valid logs (+/-1 day for overnight overlap checks) + operator's other logs + latest historical meter reading
+  // Single-roundtrip chronological HMR bounds + cross-machine operator overlap lookup
   useEffect(() => {
     if (!open || !activeTargetMachineId) {
       setTodayLogs([]);
       setOverlapMachineLogs([]);
       setOverlapOperatorLogs([]);
       setTodayLoggedShiftCodes([]);
+      setHmrBounds(null);
       return;
     }
 
     let cancelled = false;
     const targetDate = logDate || row?.log_date || selectedDate || getISTDateString();
-    const prevDate = addDaysToDateStr(targetDate, -1);
-    const nextDate = addDaysToDateStr(targetDate, 1);
-    const supabase = createSupabaseBrowserClient();
-    const machineChangedInEnter =
-      !isEditMode &&
-      prevEnterMachineIdRef.current !== null &&
-      prevEnterMachineIdRef.current !== activeTargetMachineId;
+    const editingId = isEditMode ? row?.log_id : null;
     prevEnterMachineIdRef.current = activeTargetMachineId;
 
-    Promise.all([
-      supabase
-        .from("machine_hour_logs")
-        .select("id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, created_at, replaces_log_id, is_active_slot")
-        .eq("machine_id", activeTargetMachineId)
-        .gte("log_date", prevDate)
-        .lte("log_date", nextDate)
-        .order("start_time", { ascending: true }),
-      effectiveOperatorId
-        ? supabase
-            .from("machine_hour_logs")
-            .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)")
-            .eq("operator_id", effectiveOperatorId)
-            .neq("machine_id", activeTargetMachineId)
-            .gte("log_date", prevDate)
-            .lte("log_date", nextDate)
-        : Promise.resolve({ data: [] }),
-      supabase
-        .from("machine_hour_logs")
-        .select("id, end_meter, log_date, created_at, is_active_slot")
-        .eq("machine_id", activeTargetMachineId)
-        .lte("log_date", targetDate)
-        .not("end_meter", "is", null)
-        .order("log_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(8),
-      supabase
-        .from("machines")
-        .select("hour_meter")
-        .eq("id", activeTargetMachineId)
-        .single(),
-    ])
-      .then(async ([windowRes, opRes, histRes, mRes]) => {
-        if (cancelled) return;
-        const windowRows = (windowRes.data || []) as any[];
-        const opRows = (opRes.data || []) as any[];
-        const histRows = (histRes.data || []) as any[];
-        const candidateIds = Array.from(
-          new Set([
-            ...windowRows.map((d) => d.id),
-            ...opRows.map((o) => o.id),
-            ...histRows.map((h) => h.id),
-          ])
-        );
+    const timer = setTimeout(() => {
+      setIsLoadingBounds(true);
+      getOrFetchMachineHmrBounds({
+        machineId: activeTargetMachineId,
+        logDate: targetDate,
+        startTime,
+        shiftCode: isVariableShift ? null : selectedShiftCode,
+        excludeLogId: editingId ?? null,
+        operatorId: effectiveOperatorId ?? null,
+      })
+        .then((bundle) => {
+          if (cancelled || !bundle) return;
+          const bounds = bundle.bounds;
+          setHmrBounds(bounds);
+          setOverlapMachineLogs(
+            boundsToMachineOverlapCandidates(bounds, activeTargetMachineId, editingId)
+          );
+          setOverlapOperatorLogs(bundle.operatorOverlapLogs);
 
-        let rejectedIds = new Set<string>();
-        let replacedIds = new Set<string>();
-        if (candidateIds.length > 0) {
-          const [revRes, repRes] = await Promise.all([
-            supabase
-              .from("machine_log_reviews")
-              .select("log_id")
-              .in("log_id", candidateIds)
-              .eq("status", "rejected"),
-            supabase
-              .from("machine_hour_logs")
-              .select("replaces_log_id")
-              .in("replaces_log_id", candidateIds),
-          ]);
-          rejectedIds = new Set((revRes.data || []).map((r: any) => r.log_id));
-          replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
-        }
-        if (cancelled) return;
+          const validDayRows = bounds?.day_logs || [];
+          const summaries: MachineDayLogSummary[] = validDayRows
+            .filter((d) => !editingId || d.id !== editingId)
+            .map((d) => ({
+              id: d.id,
+              shift_code: d.shift_code || "",
+              start_meter: Number(d.start_meter ?? 0),
+              end_meter: Number(d.end_meter ?? 0),
+              running_hours: Number(
+                d.running_hours ?? Math.max(0, Number(d.end_meter ?? 0) - Number(d.start_meter ?? 0))
+              ),
+              end_time: d.end_time,
+              is_standby: Boolean(d.is_standby),
+            }));
 
-        const editingId = isEditMode ? row?.log_id : null;
-        const validWindowRows = windowRows.filter(
-          (d) => d.id !== editingId && d.is_active_slot !== false && !rejectedIds.has(d.id) && !replacedIds.has(d.id)
-        );
-        const validDayRows = validWindowRows.filter(
-          (d) => String(d.log_date || "").split("T")[0] === targetDate
-        );
-        const validOpRows = opRows
-          .filter((o) => o.id !== editingId && o.is_active_slot !== false && !rejectedIds.has(o.id) && !replacedIds.has(o.id))
-          .map((o) => ({
-            ...o,
-            machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
-          }));
-        const validHistRows = histRows.filter(
-          (h) => h.id !== editingId && h.is_active_slot !== false && !rejectedIds.has(h.id) && !replacedIds.has(h.id)
-        );
+          setTodayLogs(summaries);
+          setTodayLoggedShiftCodes(
+            validDayRows
+              .filter((d) => (!editingId || d.id !== editingId) && !d.is_standby && d.shift_code)
+              .map((d) => String(d.shift_code))
+          );
 
-        setOverlapMachineLogs(validWindowRows);
-        setOverlapOperatorLogs(validOpRows);
+          if (!isEditMode && bounds) {
+            setIsStartMeterLocked(bounds.min_start_meter !== null);
+            if (!hasUserEditedMetersRef.current) {
+              if (bounds.min_start_meter !== null) {
+                setStartMeter(String(bounds.min_start_meter));
+              } else if (bounds.recommended_start_meter !== null) {
+                setStartMeter(String(bounds.recommended_start_meter));
+              } else {
+                setStartMeter("");
+              }
+            }
 
-        const summaries: MachineDayLogSummary[] = validDayRows.map((d) => ({
-          id: d.id,
-          shift_code: d.shift_code || "",
-          start_meter: Number(d.start_meter ?? 0),
-          end_meter: Number(d.end_meter ?? 0),
-          running_hours: Number(d.running_hours ?? Math.max(0, Number(d.end_meter ?? 0) - Number(d.start_meter ?? 0))),
-          end_time: d.end_time,
-          is_standby: Boolean(d.is_standby),
-        }));
-
-        setTodayLogs(summaries);
-        setTodayLoggedShiftCodes(
-          validDayRows
-            .filter((d) => !d.is_standby && d.shift_code)
-            .map((d) => String(d.shift_code))
-        );
-
-        if (!isEditMode) {
-          const latestHistMeter = validHistRows[0]?.end_meter ?? mRes.data?.hour_meter ?? null;
-          if (latestHistMeter != null && Number(latestHistMeter) >= 0) {
-            const resolvedStr = String(latestHistMeter);
-            setStartMeter(resolvedStr);
-            setEndMeter((prev) =>
-              machineChangedInEnter || prev === "" || prev === "0" || Number(prev) < Number(resolvedStr)
-                ? resolvedStr
-                : prev
-            );
-          } else if (machineChangedInEnter) {
-            setStartMeter("0");
-            setEndMeter("0");
-          }
-
-          if (isVariableShift && validDayRows.length > 0) {
-            const lastDay = validDayRows[validDayRows.length - 1];
-            if (lastDay?.end_time) {
-              const nextStart = formatTo12Hour(lastDay.end_time);
-              if (nextStart) setStartTime(nextStart);
+            if (isVariableShift && validDayRows.length > 0 && !hasUserEditedShiftRef.current) {
+              const lastDay = validDayRows[validDayRows.length - 1];
+              if (lastDay?.end_time) {
+                const nextStart = formatTo12Hour(lastDay.end_time);
+                if (nextStart) setStartTime(nextStart);
+              }
             }
           }
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTodayLogs([]);
-          setOverlapMachineLogs([]);
-          setOverlapOperatorLogs([]);
-          setTodayLoggedShiftCodes([]);
-        }
-      });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setTodayLogs([]);
+            setOverlapMachineLogs([]);
+            setOverlapOperatorLogs([]);
+            setTodayLoggedShiftCodes([]);
+            setHmrBounds(null);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingBounds(false);
+        });
+    }, isVariableShift ? 180 : 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [open, activeTargetMachineId, effectiveOperatorId, row?.log_id, row?.log_date, selectedDate, logDate, isVariableShift, isEditMode]);
+  }, [
+    open,
+    activeTargetMachineId,
+    effectiveOperatorId,
+    row?.log_id,
+    row?.log_date,
+    selectedDate,
+    logDate,
+    startTime,
+    selectedShiftCode,
+    isVariableShift,
+    isEditMode,
+  ]);
 
   // Determine if selected fixed shift is unassigned for operator (Assisted / Edit Override)
   const isShiftUnassigned = useMemo(() => {
@@ -609,21 +558,26 @@ export function AssistedShiftEntryModal({
       setSelectedMachineId(row.machine_id || "");
       setLogDate(row.log_date || selectedDate || getISTDateString());
       setSelectedOperatorId(row.operator_id || "");
+      const targetInitDate = row.log_date || selectedDate || getISTDateString();
+      const isRowEnteredEdit = Boolean(canFullOverride && row.status === "entered" && row.log_id);
+      const isTodayTarget = targetInitDate === getISTDateString();
       const hasCurrentMeter = row.current_meter != null && Number(row.current_meter) >= 0;
       const hasEndMeter = row.end_meter != null && Number(row.end_meter) >= 0;
-      const baseMeter =
-        row.status === "entered" && row.start_meter != null
+      const baseMeter = isRowEnteredEdit
+        ? row.start_meter != null
           ? String(row.start_meter)
           : hasCurrentMeter
             ? String(row.current_meter)
-            : hasEndMeter
-              ? String(row.end_meter)
-              : "0";
+            : "0"
+        : isTodayTarget && hasCurrentMeter
+          ? String(row.current_meter)
+          : "";
       const initEndMeter =
-        row.status === "entered" && hasEndMeter ? String(row.end_meter) : baseMeter;
+        isRowEnteredEdit && hasEndMeter ? String(row.end_meter) : "";
       setStartMeter(baseMeter);
       setEndMeter(initEndMeter);
-      setIsStartMeterLocked(false);
+      setZeroHmrConfirmed(false);
+      setIsStartMeterLocked(!isRowEnteredEdit);
 
       const rowCached = row.client_id ? getCachedClientShiftConfig(row.client_id) : null;
       const rowIsVar = rowCached
@@ -652,7 +606,11 @@ export function AssistedShiftEntryModal({
       setIsBreakdown(Boolean(row.machine_health_status === "breakdown" && row.status === "entered"));
       setBreakdownStartTime("02:00 PM");
       setBreakdownEndTime("03:00 PM");
-      setBreakdownReason(row.status === "entered" && row.machine_health_status === "breakdown" && row.remarks ? row.remarks : "");
+      setBreakdownReason(
+        row.status === "entered" && row.remarks
+          ? stripBreakdownPrefixForRemarks(row.remarks)
+          : ""
+      );
       setSubmitting(false);
     }
   }, [row, open, selectedDate]);
@@ -794,21 +752,50 @@ export function AssistedShiftEntryModal({
     };
   }, [open, effectiveClientId, loadShifts]);
 
-  const handleStartMeterChange = useCallback(
-    (val: string) => {
-      setEndMeter((prev) => (prev === startMeter || prev === "" ? val : prev));
-      setStartMeter(val);
-    },
-    [startMeter]
-  );
+  const handleStartMeterChange = useCallback((val: string) => {
+    setStartMeter(val);
+    setZeroHmrConfirmed(false);
+  }, []);
 
-  const startNum = parseFloat(startMeter) || 0;
-  const endNum = parseFloat(endMeter) || 0;
+  const startState = parseStrictHmrInput(startMeter);
+  const endState = parseStrictHmrInput(endMeter);
+  const startNum = !Number.isNaN(startState.value) ? startState.value : 0;
+  const endNum = isStandby ? startNum : (!Number.isNaN(endState.value) ? endState.value : 0);
+
+  const hmrValidation = useMemo(() => {
+    if (startState.isEmpty || (!isStandby && endState.isEmpty)) return null;
+    if (startState.isInvalid || (!isStandby && endState.isInvalid)) {
+      return {
+        isValid: false as const,
+        blockingCode: "INVALID_METER" as const,
+        blockingTitle: "Meter Reading Error",
+        blockingError: "Enter valid numeric Start and End HMR.",
+        gapHours: null,
+        nextGapHours: null,
+        isGapOverriddenByStaff: false,
+        isZeroRunningHours: false,
+      };
+    }
+    return validateHmrEntryBounds({
+      startMeter: startState.value,
+      endMeter: isStandby ? startState.value : endState.value,
+      isStandby,
+      isBreakdown,
+      remarks: breakdownReason,
+      isStaffRole: true,
+      bounds: hmrBounds,
+    });
+  }, [startState.isEmpty, startState.isInvalid, startState.value, endState.isEmpty, endState.isInvalid, endState.value, isStandby, isBreakdown, breakdownReason, hmrBounds]);
+
+  useEffect(() => {
+    setSubmitError((prev) => (prev ? null : prev));
+  }, [open, startMeter, endMeter, breakdownReason, isBreakdown, isStandby, logDate, selectedShiftCode, selectedMachineId]);
+
   const runningHours = useMemo(() => {
     if (isStandby) return 0;
-    if (endMeter === "" || endNum < startNum) return 0;
+    if (endState.isEmpty || endState.isInvalid || startState.isInvalid || endNum < startNum) return 0;
     return Math.max(0, Math.round((endNum - startNum) * 10) / 10);
-  }, [isStandby, startNum, endNum, endMeter]);
+  }, [isStandby, startNum, endNum, endState.isEmpty, endState.isInvalid, startState.isInvalid]);
 
   const breakdownStats = useMemo(() => {
     if (isStandby || !isBreakdown || !breakdownStartTime || !breakdownEndTime) return null;
@@ -1042,13 +1029,43 @@ export function AssistedShiftEntryModal({
       return;
     }
 
-    if (!endMeter.trim() || endNum < startNum) {
-      toast("error", "Meter Reading Error", `End meter cannot be lower than start meter (${startNum.toFixed(1)}).`);
+    const reportHmrIssue = (title: string, message: string) => {
+      setSubmitError({ title, message });
+      toast("error", title, message);
+    };
+
+    if (startState.isEmpty || startState.isInvalid) {
+      reportHmrIssue("Meter Reading Error", "Enter a valid numeric Start HMR.");
       return;
     }
 
-    if (runningHours > 24) {
-      toast("error", "Too Many Hours", "A single shift cannot exceed 24 hours.");
+    if (!isStandby && (endState.isEmpty || endState.isInvalid)) {
+      reportHmrIssue("Meter Reading Error", "Enter a valid numeric End HMR.");
+      return;
+    }
+
+    const boundsCheck = validateHmrEntryBounds({
+      startMeter: startState.value,
+      endMeter: isStandby ? startState.value : endState.value,
+      isStandby,
+      isBreakdown,
+      remarks: breakdownReason,
+      isStaffRole: true,
+      bounds: hmrBounds,
+    });
+    if (!boundsCheck.isValid) {
+      reportHmrIssue(
+        boundsCheck.blockingTitle || "Meter Validation Failed",
+        boundsCheck.blockingError || "Check your HMR readings."
+      );
+      return;
+    }
+
+    if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
+      reportHmrIssue(
+        "Confirm 0.0h Reading",
+        "Confirm the Start & End HMR checkbox above."
+      );
       return;
     }
 
@@ -1083,7 +1100,7 @@ export function AssistedShiftEntryModal({
       bkdHours = breakdownStats.durationDecimalHours;
     }
 
-    const finalRemarks = isBreakdown && breakdownReason.trim() ? breakdownReason.trim() : undefined;
+    const finalRemarks = breakdownReason.trim();
 
     const effectiveShift = isVariableShift
       ? undefined
@@ -1115,6 +1132,10 @@ export function AssistedShiftEntryModal({
         });
 
         if (res.success) {
+          invalidateMachineHmrBoundsCache(activeTargetMachineId);
+          if (row.machine_id && row.machine_id !== activeTargetMachineId) {
+            invalidateMachineHmrBoundsCache(row.machine_id);
+          }
           toast(
             "success",
             "Shift Log Updated",
@@ -1159,6 +1180,7 @@ export function AssistedShiftEntryModal({
           });
           onClose();
         } else {
+          setSubmitError({ title: res.errorTitle || "Update Failed", message: res.error || "Could not update shift entry." });
           toast("error", res.errorTitle || "Update Failed", res.error || "Could not update shift entry.");
         }
         return;
@@ -1196,6 +1218,7 @@ export function AssistedShiftEntryModal({
       });
 
       if (res.success) {
+        invalidateMachineHmrBoundsCache(activeTargetMachineId);
         toast(
           "success",
           "Shift Log Recorded",
@@ -1264,6 +1287,7 @@ export function AssistedShiftEntryModal({
         });
         onClose();
       } else {
+        setSubmitError({ title: res.errorTitle || "Couldn't Submit Shift", message: res.error || "Unable to save this shift right now." });
         toast("error", res.errorTitle || "Couldn't Submit Shift", res.error || "Unable to save this shift right now.");
       }
     } catch (err: unknown) {
@@ -1279,16 +1303,13 @@ export function AssistedShiftEntryModal({
           .map((r) => r.shift_code)
           .filter((c): c is string => Boolean(c)),
       });
+      setSubmitError({ title: parsed.title, message: parsed.message });
       toast("error", parsed.title, parsed.message);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
-
-  const activeOverlapError =
-    machineOverlapCheck.hasOverlap ? machineOverlapCheck.errorMessage || null : null;
-  const retainedOverlapError = useRetainedValue(activeOverlapError);
 
   const shiftBadgeLabel = useMemo(() => {
     if (!displayRow) return "";
@@ -1426,12 +1447,24 @@ export function AssistedShiftEntryModal({
             onEndMeterChange={(val) => {
               if (!isStandby) {
                 hasUserEditedMetersRef.current = true;
+                setZeroHmrConfirmed(false);
                 setEndMeter(val);
               }
             }}
             runningHours={runningHours}
             isStartMeterLocked={isStartMeterLocked}
+            canUnlockStartMeter={true}
             onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
+            bounds={hmrBounds}
+            isLoadingBounds={isLoadingBounds}
+            isStaffRole={true}
+            isStandby={isStandby}
+            isBreakdown={isBreakdown}
+            remarks={breakdownReason}
+            onRemarksChange={setBreakdownReason}
+            zeroHmrConfirmed={zeroHmrConfirmed}
+            onZeroHmrConfirmChange={setZeroHmrConfirmed}
+            serverError={submitError}
           />
 
           {/* Shift Timings, Client Shifts & Variable Calculation */}
@@ -1605,6 +1638,15 @@ export function AssistedShiftEntryModal({
                 !effectiveOperatorId ||
                 machineOverlapCheck.hasOverlap ||
                 isShiftTimingInvalid ||
+                hmrValidation?.isValid === false ||
+                (Boolean(
+                  isZeroRunningHoursEntry({
+                    startMeter: startNum,
+                    endMeter: isStandby ? startNum : endNum,
+                    isStandby,
+                    isBreakdown,
+                  })
+                ) && !zeroHmrConfirmed) ||
                 (!isStandby && (!endMeter.trim() || startNum < 0 || endNum < startNum || isSelectedFixedShiftAlreadyLogged))
               }
               icon={isEditMode ? <Save size={14} className="h-3.5 w-3.5" /> : <Send size={14} className="h-3.5 w-3.5" />}

@@ -699,11 +699,66 @@ export interface OperatorLastLogSummary {
   shift_code?: string | null;
   is_breakdown: boolean;
   breakdown_duration?: string | null;
+  is_standby?: boolean;
+  standby_reason?: string | null;
+  end_date?: string | null;
+  start_datetime?: string | null;
+  end_datetime?: string | null;
+  remarks?: string | null;
   operator_id?: string | null;
   operator_name?: string | null;
   entered_by?: string | null;
   entered_by_name?: string | null;
   entry_source?: string | null;
+}
+
+export interface MachineHmrNextLogSummary {
+  id: string;
+  log_date: string;
+  end_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  start_datetime?: string | null;
+  end_datetime?: string | null;
+  start_meter: number;
+  end_meter: number;
+  shift?: string | null;
+  shift_code?: string | null;
+  is_breakdown?: boolean;
+  is_standby?: boolean;
+  operator_id?: string | null;
+  operator_name?: string | null;
+}
+
+export interface MachineHmrLatestLogSummary {
+  id: string;
+  log_date: string;
+  end_time?: string | null;
+  start_meter: number;
+  end_meter: number;
+  shift_code?: string | null;
+  operator_name?: string | null;
+}
+
+export interface MachineHmrBounds {
+  success: boolean;
+  machine_id: string;
+  machine_code?: string | null;
+  machine_hour_meter: number;
+  client_id?: string | null;
+  client_shift_type?: "fixed" | "variable" | null;
+  target_date: string;
+  effective_start_datetime?: string | null;
+  has_future_logs_only: boolean;
+  has_legacy_chain_inversion: boolean;
+  has_standby_on_date: boolean;
+  recommended_start_meter: number | null;
+  min_start_meter: number | null;
+  max_end_meter: number | null;
+  prev_log: OperatorLastLogSummary | null;
+  next_log: MachineHmrNextLogSummary | null;
+  latest_log: MachineHmrLatestLogSummary | null;
+  day_logs: OperatorLastLogSummary[];
 }
 
 export interface ClientOperatorAssignmentSummary {
@@ -774,6 +829,7 @@ export interface OperatorEntryContext {
   }>;
   last_hmr: number;
   last_log?: OperatorLastLogSummary | null;
+  hmr_bounds?: MachineHmrBounds | null;
   shift_codes?: ClientShiftCode[];
   assigned_shift_code?: string | null;
   assigned_shift_codes?: string[];

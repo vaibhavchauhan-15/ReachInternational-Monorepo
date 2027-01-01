@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const devEnv = loadDevSupabaseEnv({ requireServiceKey: true, allowMissingCredentials: true });
 
@@ -71,11 +72,11 @@ const approvalRowCode = fs.readFileSync(
   'utf8'
 );
 const mig207Code = fs.readFileSync(
-  path.resolve(rootDir, 'supabase/migrations/207_document_replacement_approval_lifecycle_and_cleanup.sql'),
+  resolveMigrationPath('207_document_replacement_approval_lifecycle_and_cleanup.sql', rootDir),
   'utf8'
 );
 const mig208Code = fs.readFileSync(
-  path.resolve(rootDir, 'supabase/migrations/208_document_replacement_atomic_pointer_and_cleanup.sql'),
+  resolveMigrationPath('208_document_replacement_atomic_pointer_and_cleanup.sql', rootDir),
   'utf8'
 );
 const docActionsCode = fs.readFileSync(

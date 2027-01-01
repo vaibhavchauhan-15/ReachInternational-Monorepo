@@ -11,6 +11,7 @@ import {
   AnimatedCheck,
 } from "./animated-icons";
 import { ChevronDown } from "lucide-react";
+import { getISTYearMonthDay } from "@reachinternational/utils";
 
 export interface MonthSelectProps {
   /** Formatted month string in YYYY-MM format, e.g. "2026-09" */
@@ -91,16 +92,18 @@ export function MonthSelect({
   const [monthNavDir, setMonthNavDir] = useState<1 | -1>(1);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const istNow = getISTYearMonthDay();
+
   // Parse YYYY-MM
   const { year: currentYear, month: currentMonthIndex } = useMemo(() => {
     const parts = (value || "").split("-");
-    const y = parts[0] ? parseInt(parts[0], 10) : new Date().getFullYear();
-    const m = parts[1] ? parseInt(parts[1], 10) - 1 : new Date().getMonth();
+    const y = parts[0] ? parseInt(parts[0], 10) : istNow.year;
+    const m = parts[1] ? parseInt(parts[1], 10) - 1 : istNow.month - 1;
     return {
-      year: isNaN(y) ? new Date().getFullYear() : y,
-      month: isNaN(m) || m < 0 || m > 11 ? new Date().getMonth() : m,
+      year: isNaN(y) ? istNow.year : y,
+      month: isNaN(m) || m < 0 || m > 11 ? istNow.month - 1 : m,
     };
-  }, [value]);
+  }, [value, istNow.year, istNow.month]);
 
   // Browse year in dropdown (independent of current selected value until clicked)
   const [prevCurrentYear, setPrevCurrentYear] = useState<number>(currentYear);
@@ -339,7 +342,7 @@ export function MonthSelect({
               {MONTH_SHORT.map((name, idx) => {
                 const isSelected = browseYear === currentYear && idx === currentMonthIndex;
                 const isThisCurrentMonth =
-                  new Date().getFullYear() === browseYear && new Date().getMonth() === idx;
+                  istNow.year === browseYear && istNow.month - 1 === idx;
 
                 return (
                   <button

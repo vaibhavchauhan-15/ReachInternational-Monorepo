@@ -869,16 +869,123 @@ export function parseOperationalErrorMessage(
 
   // 7. Meter reading failures
   if (
+    lower.includes('exceeds maximum allowed limit') ||
+    lower.includes('cannot exceed 1,000,000') ||
+    lower.includes('1000000')
+  ) {
+    return {
+      title: 'HMR Above Limit',
+      message: 'Meter reading cannot exceed 1,000,000 hrs.',
+      code: 'METER_LIMIT_EXCEEDED',
+    };
+  }
+
+  if (
     lower.includes('cannot be negative') ||
     lower.includes('must be non-negative') ||
+    lower.includes('must be 0 or greater') ||
+    lower.includes('valid start meter') ||
+    lower.includes('valid end meter') ||
+    lower.includes('valid number') ||
     lower.includes('chk_machine_hour_logs_start_meter_positive') ||
     lower.includes('chk_machine_hour_logs_end_meter_positive') ||
     lower.includes('chk_machines_hour_meter_positive')
   ) {
     return {
       title: 'Meter Reading Error',
-      message: 'Meter readings cannot be negative.',
+      message: lower.includes('valid') && !lower.includes('negative')
+        ? 'Enter a valid numeric meter reading.'
+        : 'Meter readings cannot be negative.',
       code: 'INVALID_METER',
+    };
+  }
+
+  if (
+    lower.includes('hmr_continuity_regression') ||
+    lower.includes('opening hmr cannot be lower') ||
+    lower.includes('cannot be less than previous') ||
+    lower.includes('cannot be lower than previous') ||
+    lower.includes('cannot be below prior') ||
+    lower.includes('lower than the previous closing')
+  ) {
+    const startMatch = rawMsg.match(/Opening HMR\s*\(([\d.]+)\)/i);
+    const prevMatch = rawMsg.match(/closing HMR\s*\(([\d.]+)/i) || rawMsg.match(/prior.*?Close[^)]*\(([\d.]+)\)/i);
+    const compactMsg =
+      startMatch?.[1] && prevMatch?.[1]
+        ? `Start HMR (${startMatch[1]}) cannot be below prior Close (${prevMatch[1]}).`
+        : 'Start HMR cannot be below the previous shift’s Close.';
+    return {
+      title: 'Opening HMR Too Low',
+      message: compactMsg,
+      code: 'HMR_CONTINUITY_REGRESSION',
+    };
+  }
+
+  if (
+    lower.includes('hmr_continuity_mismatch') ||
+    lower.includes('must match previous') ||
+    lower.includes('must match the previous') ||
+    lower.includes('locked to the previous')
+  ) {
+    const startMatch = rawMsg.match(/Opening HMR\s*\(([\d.]+)\)/i);
+    const prevMatch = rawMsg.match(/closing HMR\s*\(([\d.]+)/i) || rawMsg.match(/prior.*?Close[^)]*\(([\d.]+)\)/i);
+    const compactMsg =
+      startMatch?.[1] && prevMatch?.[1]
+        ? `Start HMR (${startMatch[1]}) must match prior Close (${prevMatch[1]}). Ask supervisor to adjust.`
+        : 'Start HMR must match prior Closing HMR. Ask supervisor to adjust.';
+    return {
+      title: 'Opening HMR Mismatch',
+      message: compactMsg,
+      code: 'HMR_CONTINUITY_MISMATCH',
+    };
+  }
+
+  if (lower.includes('hmr_gap_remarks_required') || lower.includes('explaining the meter jump')) {
+    const gapMatch = rawMsg.match(/\+([\d.]+)\s*h(?:rs)?/i);
+    const prevMatch = rawMsg.match(/closing HMR\s*\(([\d.]+)/i);
+    const compactMsg =
+      gapMatch?.[1] && prevMatch?.[1]
+        ? `Explain +${gapMatch[1]}h HMR jump vs prior Close (${prevMatch[1]}) in Remarks (5+ chars).`
+        : 'Add a 5+ char remark explaining the HMR jump from prior Close.';
+    return {
+      title: 'Remark Required for HMR Gap',
+      message: compactMsg,
+      code: 'HMR_GAP_REMARKS_REQUIRED',
+    };
+  }
+
+  if (
+    lower.includes('hmr_next_shift_overlap') ||
+    lower.includes('exceeds subsequent') ||
+    lower.includes('exceed the next shift') ||
+    lower.includes('exceeds next')
+  ) {
+    const endMatch = rawMsg.match(/Closing HMR\s*\(([\d.]+)\)/i);
+    const nextMatch = rawMsg.match(/opening HMR\s*\(([\d.]+)/i) || rawMsg.match(/next.*?Start[^)]*\(([\d.]+)\)/i);
+    const compactMsg =
+      endMatch?.[1] && nextMatch?.[1]
+        ? `Closing HMR (${endMatch[1]}) exceeds next shift Start (${nextMatch[1]}).`
+        : 'Closing HMR exceeds the next shift’s Start HMR.';
+    return {
+      title: 'Closing HMR Overlaps Next Shift',
+      message: compactMsg,
+      code: 'HMR_NEXT_SHIFT_OVERLAP',
+    };
+  }
+
+  if (
+    lower.includes('zero_hmr_remarks_required') ||
+    lower.includes('zero_hmr_remarks_too_short') ||
+    lower.includes('chk_mhl_non_breakdown_zero_hmr_remarks') ||
+    lower.includes('same start & end hmr') ||
+    lower.includes('identical start and end hmr') ||
+    lower.includes('0.0 running hours')
+  ) {
+    const isTooShort = lower.includes('zero_hmr_remarks_too_short') || lower.includes('minimum 5') || lower.includes('at least 5');
+    return {
+      title: 'Remark Required for 0.0h Run',
+      message: 'Start & End HMR match (0.0h). Add a 5+ char remark or mark Standby/Breakdown.',
+      code: isTooShort ? 'ZERO_HMR_REMARKS_TOO_SHORT' : 'ZERO_HMR_REMARKS_REQUIRED',
     };
   }
 
@@ -886,9 +993,10 @@ export function parseOperationalErrorMessage(
     lower.includes('cannot be less than start meter') ||
     lower.includes('cannot be less than starting hour meter') ||
     lower.includes('cannot be lower than start meter') ||
+    lower.includes('cannot be below start hmr') ||
     lower.includes('chk_machine_hour_logs_meter_range') ||
     lower.includes('chk_end_meter_gte_start') ||
-    lower.includes('must be ≥ start meter') ||
+    lower.includes('must be ≥') ||
     lower.includes('end meter must be')
   ) {
     const startValue =
@@ -910,7 +1018,7 @@ export function parseOperationalErrorMessage(
   ) {
     return {
       title: 'Too Many Hours',
-      message: 'A single shift cannot exceed 24 hours.',
+      message: 'Running hours cannot exceed 24h per shift.',
       code: 'EXCESS_HOURS',
     };
   }

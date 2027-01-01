@@ -13,6 +13,20 @@ It provides complete cross-platform parity between the Next.js Web App (`apps/we
 
 ---
 
+## 0.18. Responsive HMR Error Handling & Cross-Platform Validation Parity (`packages/utils`, `apps/web`, `apps/mobile`, `2027-01-01`)
+- **Strict Parsing & Cumulative Cap (`packages/utils`)**: `parseStrictHmrInput` rejects malformed text inputs (`"12abc"`, `"12..4"`), `HMR_MAX_READING = 1_000_000` caps upper meter values, `validateHmrEntryBounds` & `logsheet-editor.ts` enforce `INVALID_METER` / `METER_LIMIT_EXCEEDED`, and `parseOperationalErrorMessage` parses SQL fallback phrasings into concise (`<= 85` char) messages preserving key bounds numbers (`Start`, `Close`, `Next Start`, `+Xh`).
+- **Web Responsive Error UI (`apps/web`)**: `HMRInputs`, `OperatorEntryClient`, `AssistedShiftEntryModal`, `OperationsEditLogModal`, and `OperatorDashboard` display inline `serverError` banners, highlight invalid/missing remark fields, eliminate `OperatorDashboard` `endMeter` pre-fill, stack inputs below `360px` (`grid-cols-1 min-[360px]:grid-cols-2`), and wrap `LogsheetEditableGrid` mobile card errors cleanly (`break-words`).
+- **Mobile & Offline Parity (`apps/mobile`)**: `MobileHmrValidationBlock`, `MobileOperatorEntryCard`, `MeterLogModal`, and `OfflineCollisionModal` enforce the same strict parsing, compact banners, `serverError` wiring (`reportError` in `MeterLogModal`), dynamic offline conflict detection, and `< 360px` column stacking via `useWindowDimensions` with zero raw typography styles.
+
+---
+
+## 0.17. Chronological Machine HMR Hardening & Zero-HMR Non-Breakdown Enforcement (`supabase`, `packages/*`, `apps/web`, `apps/mobile`, `2027-01-01`)
+- **Database & RPC Contract (`supabase/migrations/20270101000003`..`20270101000011`)**:
+  - Indexed chronological neighbor resolution (`idx_mhl_active_machine_start_hmr`) via `public.get_machine_hmr_bounds(p_machine_id, p_log_date, p_start_datetime, p_exclude_log_id, p_shift_code, p_start_time)` and internal `_resolve_machine_hmr_bounds` returning `prev_log`, `next_log`, `latest_log`, `recommended_start_meter`, `min_start_meter`, and `max_end_meter`.
+  - `_get_operator_entry_context_impl` embeds `hmr_bounds` cleanly; `submit_operator_hour_log_atomic`, `admin_edit_shift_hour_log`, `admin_batch_save_machine_logsheet`, and `import_machine_hour_logs_bulk` reject regressions (`HMR_CONTINUITY_REGRESSION`), next-shift closing overlaps (`HMR_NEXT_SHIFT_OVERLAP`), operator continuity mismatches (`HMR_CONTINUITY_MISMATCH`), privileged unremarked meter jumps (`HMR_GAP_REMARKS_REQUIRED`), and same Start/End HMR on non-breakdown non-standby shifts without a `>= 5`-char remark (`ZERO_HMR_REMARKS_REQUIRED`, `ZERO_HMR_REMARKS_TOO_SHORT`).
+- **Web, Mobile & Shared Parity (`packages/utils/src/hmr-bounds.ts`, `packages/validation`, `apps/web`, `apps/mobile`)**:
+  - Web (`hmr-bounds-cache.ts`, `getMachineHmrBoundsAction`, `HMRInputs`, `OperatorEntryClient`, `AssistedShiftEntryModal`, `OperationsEditLogModal`, `LogsheetEditableGrid`) and Mobile (`useMachineHmrBounds`, `MobileHmrValidationBlock`, `MobileOperatorEntryCard`, `MeterLogModal`, `OfflineQueueManager`, `OfflineCollisionModal`) share identical bounds computation, explicit zero-HMR confirmation checkbox + remark UI, un-prefilled `endMeter`, and non-regressive Start HMR seeding.
+
 ## 0.16. Exclusive KPI Status Counting & Filtering + Web/Native Monitor Parity (`supabase`, `packages/utils`, `apps/web`, `apps/mobile`, 2026-12-16)
 
 > **Scope**: Prevent unlogged `breakdown` and `under_maintenance` equipment slots from leaking into `pending` and `unassigned` KPI counts and filtered lists while retaining health overlays on `entered` shifts and synchronizing empty states, exports, cache invalidations, and contrast accessibility across Web and Native Mobile.

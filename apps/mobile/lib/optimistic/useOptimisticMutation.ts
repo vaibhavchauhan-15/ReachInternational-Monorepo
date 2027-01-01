@@ -16,7 +16,7 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 import NetInfo from '@react-native-community/netinfo';
 import { haptics } from '../haptics';
 import { createTempId } from './tempId';
-import { SyncState } from './syncState';
+import { type SyncState } from './syncState';
 import { generateUUID, offlineQueueManager } from '../offline/OfflineQueueManager';
 import type { MutationType } from '../offline/types';
 import { postNotification } from '../notifications/postNotification';

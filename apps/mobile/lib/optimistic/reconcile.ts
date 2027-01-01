@@ -7,7 +7,7 @@
  */
 
 import { isTempId } from './tempId';
-import { SyncState } from './syncState';
+import { type SyncState } from './syncState';
 
 export interface ReconcilableItem {
   id: string;

@@ -23,6 +23,7 @@ import { canSubmitApproval } from "@reachinternational/permissions";
 import { sanitizeUserErrorMessage } from "@reachinternational/utils";
 import { processPendingApprovalOutboxItems } from "@/lib/server/approvals-outbox";
 import { transferAndApplyDocumentReplacement } from "@/lib/server/document-replacement";
+import { purgeUserStorageAndAuth } from "@/lib/server/account-deletion-purge";
 
 export interface ApprovalActionResult<T = any> {
   success: boolean;
@@ -378,8 +379,23 @@ export async function decideApprovalAction(
             .eq("topic", "file.transfer_staged_document")
             .eq("request_id", child.id);
         }
+
+        // Purge storage objects & enforce auth anonymization immediately on account_deletion approval
+        if (decidedReq?.type_key === "account_deletion") {
+          const p = (decidedReq.payload || {}) as Record<string, any>;
+          const targetUserId = p.user_id || decidedReq.subject_id || decidedReq.requested_by;
+          if (targetUserId) {
+            await purgeUserStorageAndAuth({
+              adminClient: adminSupabase,
+              userId: targetUserId,
+              requestId: decidedReq.id,
+              storagePaths: p.storage_paths ?? null,
+              authAlreadyAnonymized: Boolean(p.auth_anonymized),
+            });
+          }
+        }
       } catch (replaceErr) {
-        console.error("[decideApprovalAction] Synchronous replacement transfer error:", replaceErr);
+        console.error("[decideApprovalAction] Synchronous post-approval side-effect error:", replaceErr);
       }
     }
 
@@ -392,7 +408,7 @@ export async function decideApprovalAction(
       entity_id: input.request_id,
       metadata: {
         decision: input.decision,
-        note: input.note,
+        ...(decidedReq?.type_key === "account_deletion" ? { pii_redacted: true } : { note: input.note }),
       },
     }).catch(() => {});
 

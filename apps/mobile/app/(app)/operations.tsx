@@ -23,6 +23,7 @@ import {
   useCollapsibleScrollChrome,
 } from '../../components/navigation';
 import { MeterLogModal } from '../../components/work/MeterLogModal';
+import { getISTDateString } from '@reachinternational/utils';
 import { MobileConflictResolutionModal } from '../../components/operations/MobileConflictResolutionModal';
 import { OperationsExportModal } from '../../components/operations/OperationsExportModal';
 import { supabase } from '../../lib/supabase';
@@ -694,7 +695,9 @@ export default function OperationsScreen() {
           initialStartMeter={
             assistedRow.status === 'entered' && isManagerTier && assistedRow.start_meter != null
               ? assistedRow.start_meter
-              : (assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined)
+              : ((!assistedRow.log_date || assistedRow.log_date === getISTDateString())
+                  ? (assistedRow.current_meter ?? assistedRow.end_meter ?? assistedRow.start_meter ?? undefined)
+                  : undefined)
           }
           initialLogDate={assistedRow.log_date || undefined}
           editingLogId={assistedRow.status === 'entered' && isManagerTier ? (assistedRow.log_id || undefined) : undefined}

@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
+import { resolveMigrationPath } from '../../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -278,7 +279,7 @@ runAssertion('useUsersInfiniteQuery includes operators deployed on machinery of 
 // ─── 12. DATABASE MIGRATION 176 RPC ENHANCEMENTS ─────────────────────────────
 
 runAssertion('Migration 176 enhances directory summary and supervisor dashboard RPCs', () => {
-  const migrationPath = path.join(repoRoot, 'supabase', 'migrations', '176_enhance_directory_summary_rpcs_for_client_supervisors.sql');
+  const migrationPath = resolveMigrationPath('176_enhance_directory_summary_rpcs_for_client_supervisors.sql', repoRoot);
   assert.ok(fs.existsSync(migrationPath), 'Expected migration 176 to exist');
   const content = fs.readFileSync(migrationPath, 'utf-8');
   assert.ok(content.includes('get_machines_directory_summary'), 'Expected get_machines_directory_summary enhancement');

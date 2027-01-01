@@ -4,8 +4,10 @@
  * Verifies item enqueueing, serialization into AsyncStorage, idempotency key generation, and FIFO retrieval order.
  */
 
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+
 import { OfflineQueueManager, QUEUE_STORAGE_KEY, generateUUID } from '../OfflineQueueManager';
-import { QueuedMutation } from '../types';
 
 describe('OfflineQueueManager', () => {
   let manager: OfflineQueueManager;
@@ -24,12 +26,12 @@ describe('OfflineQueueManager', () => {
     const uuid2 = generateUUID();
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-    expect(uuid1).toMatch(uuidRegex);
-    expect(uuid2).toMatch(uuidRegex);
-    expect(uuid1).not.toBe(uuid2);
+    assert.match(uuid1, uuidRegex);
+    assert.match(uuid2, uuidRegex);
+    assert.notEqual(uuid1, uuid2);
   });
 
-  it('enqueues a shift mutation with pending status and idempotency key', async () => {
+  it('enqueues a shift mutation with pending status, idempotency key, and AsyncStorage persistence', async () => {
     const payload = {
       machine_id: 'm-123',
       start_meter: 100,
@@ -39,16 +41,17 @@ describe('OfflineQueueManager', () => {
 
     const item = await manager.enqueue('SUBMIT_HOUR_LOG', payload);
 
-    expect(item).toBeDefined();
-    expect(item.id).toBeDefined();
-    expect(item.idempotency_key).toBeDefined();
-    expect(item.status).toBe('pending');
-    expect(item.retry_count).toBe(0);
-    expect(item.payload).toEqual(payload);
+    assert.ok(item);
+    assert.ok(item.id);
+    assert.ok(item.idempotency_key);
+    assert.equal(item.status, 'pending');
+    assert.equal(item.retry_count, 0);
+    assert.deepEqual(item.payload, payload);
+    assert.ok(QUEUE_STORAGE_KEY.length > 0);
 
     const queue = await manager.getQueue();
-    expect(queue.length).toBe(1);
-    expect(queue[0].id).toBe(item.id);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].id, item.id);
   });
 
   it('preserves strict FIFO retrieval order across multiple enqueued items', async () => {
@@ -57,10 +60,10 @@ describe('OfflineQueueManager', () => {
     const item3 = await manager.enqueue('SUBMIT_HOUR_LOG', { order: 3 });
 
     const queue = await manager.getQueue();
-    expect(queue.length).toBe(3);
-    expect(queue[0].id).toBe(item1.id);
-    expect(queue[1].id).toBe(item2.id);
-    expect(queue[2].id).toBe(item3.id);
+    assert.equal(queue.length, 3);
+    assert.equal(queue[0].id, item1.id);
+    assert.equal(queue[1].id, item2.id);
+    assert.equal(queue[2].id, item3.id);
   });
 
   it('updates mutation status and handles removals correctly', async () => {
@@ -68,13 +71,13 @@ describe('OfflineQueueManager', () => {
 
     await manager.updateMutation(item.id, { status: 'syncing' });
     let state = manager.getState();
-    expect(state.syncingCount).toBe(1);
-    expect(state.pendingCount).toBe(0);
+    assert.equal(state.syncingCount, 1);
+    assert.equal(state.pendingCount, 0);
 
     await manager.removeMutation(item.id);
     state = manager.getState();
-    expect(state.queue.length).toBe(0);
-    expect(state.syncingCount).toBe(0);
+    assert.equal(state.queue.length, 0);
+    assert.equal(state.syncingCount, 0);
   });
 
   it('registers onSyncComplete listener and triggers clean teardown', () => {
@@ -83,7 +86,8 @@ describe('OfflineQueueManager', () => {
       synced += count;
     });
 
-    expect(typeof unsubscribe).toBe('function');
+    assert.equal(typeof unsubscribe, 'function');
+    assert.equal(synced, 0);
     unsubscribe();
   });
 });

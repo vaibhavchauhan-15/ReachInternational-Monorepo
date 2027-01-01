@@ -34,6 +34,7 @@ import type {
   ClientShiftCode,
   ShiftTaskRow,
   ShiftTasksResponse,
+  MachineHmrBounds,
 } from '@reachinternational/types';
 import type { QueuedMutation, MutationStatus } from '../offline/types';
 import { supabase } from '../supabase';
@@ -669,6 +670,7 @@ export function useOperatorEntryContext(
         client_machine_type: machineType,
         last_hmr: typeof res?.last_hmr === 'number' ? res.last_hmr : Number(res?.last_hmr) || 0,
         last_log: res?.last_log || null,
+        hmr_bounds: res?.hmr_bounds || null,
         shift_codes: shiftType === 'variable' ? [] : res?.shift_codes || [],
         assigned_shift_code: shiftType === 'variable' ? null : res?.assigned_shift_code || null,
         assigned_shift_codes:
@@ -1876,6 +1878,143 @@ export function useShiftEntryFleetContext(options?: {
 
       return { machines, clientShifts };
     },
+  });
+}
+
+export interface MachineHmrBoundsBundle {
+  bounds: MachineHmrBounds | null;
+  operatorOverlapLogs: Array<Record<string, any>>;
+}
+
+export async function fetchMachineHmrBoundsRpc(
+  params: {
+    machineId: string;
+    logDate: string;
+    startTime?: string | null;
+    shiftCode?: string | null;
+    excludeLogId?: string | null;
+    operatorId?: string | null;
+  },
+  signal?: AbortSignal
+): Promise<MachineHmrBoundsBundle> {
+  const prevDate = addDaysToDateStr(params.logDate, -1);
+  const nextDate = addDaysToDateStr(params.logDate, 1);
+
+  const boundsQuery = supabase.rpc('get_machine_hmr_bounds', {
+    p_machine_id: params.machineId,
+    p_log_date: params.logDate,
+    p_start_time: params.startTime?.trim() || null,
+    p_shift_code: params.shiftCode?.trim() || null,
+    p_exclude_log_id: params.excludeLogId || null,
+  });
+
+  const boundsPromise = signal ? boundsQuery.abortSignal(signal) : boundsQuery;
+
+  const opOverlapQuery = params.operatorId
+    ? supabase
+        .from('machine_hour_logs')
+        .select(
+          'id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)'
+        )
+        .eq('operator_id', params.operatorId)
+        .neq('machine_id', params.machineId)
+        .neq('is_active_slot', false)
+        .gte('log_date', prevDate)
+        .lte('log_date', nextDate)
+    : null;
+
+  const opOverlapPromise = opOverlapQuery
+    ? signal
+      ? opOverlapQuery.abortSignal(signal)
+      : opOverlapQuery
+    : Promise.resolve({ data: [], error: null });
+
+  const [boundsRes, opRes] = await Promise.all([boundsPromise, opOverlapPromise]);
+
+  if (boundsRes.error) {
+    if (isAbortError(boundsRes.error, signal)) {
+      return { bounds: null, operatorOverlapLogs: [] };
+    }
+    reportRpcFailure('fetchMachineHmrBoundsRpc', boundsRes.error);
+    throw boundsRes.error;
+  }
+
+  const operatorOverlapLogs = Array.isArray(opRes.data)
+    ? (opRes.data as Array<Record<string, any>>).map((o) => ({
+        ...o,
+        machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
+      }))
+    : [];
+
+  return {
+    bounds: (boundsRes.data as MachineHmrBounds | null) ?? null,
+    operatorOverlapLogs,
+  };
+}
+
+/**
+ * Single-roundtrip TanStack Query hook for chronological HMR bounds + cross-machine overlap logs.
+ */
+export function useMachineHmrBounds(
+  params: {
+    machineId?: string | null;
+    logDate?: string | null;
+    startTime?: string | null;
+    shiftCode?: string | null;
+    excludeLogId?: string | null;
+    operatorId?: string | null;
+  },
+  enabled: boolean = true
+) {
+  const machineId = params.machineId || '';
+  const logDate = params.logDate || '';
+  const startTime = (params.startTime || '').trim();
+  const shiftCode = (params.shiftCode || '').trim().toUpperCase();
+  const excludeLogId = params.excludeLogId || '';
+  const operatorId = params.operatorId || '';
+
+  return useQuery<MachineHmrBoundsBundle>({
+    queryKey: [
+      'operations',
+      'machine-hmr-bounds',
+      machineId,
+      logDate,
+      shiftCode,
+      startTime,
+      excludeLogId,
+      operatorId,
+    ],
+    enabled: Boolean(enabled && machineId && logDate),
+    staleTime: 15_000,
+    gcTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      fetchMachineHmrBoundsRpc(
+        {
+          machineId,
+          logDate,
+          startTime: startTime || null,
+          shiftCode: shiftCode || null,
+          excludeLogId: excludeLogId || null,
+          operatorId: operatorId || null,
+        },
+        signal
+      ),
+  });
+}
+
+export async function invalidateMachineHmrBoundsQueries(
+  queryClient: QueryClient,
+  machineId?: string | null
+): Promise<void> {
+  if (machineId) {
+    await queryClient.invalidateQueries({
+      queryKey: ['operations', 'machine-hmr-bounds', machineId],
+    });
+    return;
+  }
+  await queryClient.invalidateQueries({
+    queryKey: ['operations', 'machine-hmr-bounds'],
   });
 }
 

@@ -551,22 +551,23 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
     });
     const page = await context.newPage();
     const monitor = attachErrorMonitors(page);
+    const main = page.locator("#main-content");
 
     try {
       // 1. Settings Hub renders exact 4 cards + Sign Out without removed legacy boxes
       await page.goto("/settings", { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("settings-hub-account")).toBeVisible({ timeout: 15_000 });
+      await expect(main.getByTestId("settings-hub-account")).toBeVisible({ timeout: 15_000 });
 
       const acceptCookies = page.getByRole("button", { name: /^Accept All$/i });
-      if (await acceptCookies.isVisible().catch(() => false)) {
+      if (await acceptCookies.isVisible({ timeout: 2500 }).catch(() => false)) {
         await acceptCookies.click();
       }
-      await expect(page.getByTestId("settings-hub-notifications")).toBeVisible();
-      await expect(page.getByTestId("settings-hub-preferences")).toBeVisible();
-      await expect(page.getByTestId("settings-hub-about")).toBeVisible();
-      await expect(page.getByTestId("settings-signout-button")).toBeVisible();
+      await expect(main.getByTestId("settings-hub-notifications")).toBeVisible();
+      await expect(main.getByTestId("settings-hub-preferences")).toBeVisible();
+      await expect(main.getByTestId("settings-hub-about")).toBeVisible();
+      await expect(main.getByTestId("settings-signout-button")).toBeVisible();
 
-      const hubBodyText = await page.locator("body").innerText();
+      const hubBodyText = await main.innerText();
       expect(hubBodyText).not.toContain("Security Alerts: Always On");
       expect(hubBodyText).not.toContain("Supabase RLS Active");
       expect(hubBodyText).not.toContain("Session Role");
@@ -575,19 +576,19 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(hubBodyText).not.toContain("v1.7.0");
 
       // Open Sign Out dialog and cancel cleanly
-      await page.getByTestId("settings-signout-button").click();
+      await main.getByTestId("settings-signout-button").click();
       await expect(page.getByRole("button", { name: /^Cancel$/i })).toBeVisible();
       await page.getByRole("button", { name: /^Cancel$/i }).click();
 
       // 2. Account hub & credential sub-pages
-      await page.getByTestId("settings-hub-account").click();
+      await main.getByTestId("settings-hub-account").click();
       await expect(page).toHaveURL(/\/settings\/account$/);
-      await expect(page.getByTestId("account-personal-info")).toBeVisible();
-      await expect(page.getByTestId("account-change-password")).toBeVisible();
-      await expect(page.getByTestId("account-forgot-password")).toBeVisible();
-      await expect(page.getByTestId("account-change-email")).toBeVisible();
+      await expect(main.getByTestId("account-personal-info")).toBeVisible();
+      await expect(main.getByTestId("account-change-password")).toBeVisible();
+      await expect(main.getByTestId("account-forgot-password")).toBeVisible();
+      await expect(main.getByTestId("account-change-email")).toBeVisible();
 
-      const accountBodyText = await page.locator("body").innerText();
+      const accountBodyText = await main.innerText();
       expect(accountBodyText).not.toContain("Manage your profile identity, sign-in credentials");
       expect(accountBodyText).not.toContain("Profile & Credentials");
       expect(accountBodyText).not.toContain("Keep your identity and login authentication up to date");
@@ -601,36 +602,39 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       ]) {
         const res = await page.goto(route, { waitUntil: "domcontentloaded" });
         expect(res?.status(), `Route ${route} returned >= 500`).toBeLessThan(500);
-        await expect(page.locator("form")).toBeVisible();
+        await expect(main.locator("form")).toBeVisible();
       }
 
       // 3. Notifications optimistic toggle, Enable Push control & restore
       await page.goto("/settings/notification", { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("notification-toggle-pushEnabled")).toBeVisible({ timeout: 10_000 });
-      const notifBodyText = await page.locator("body").innerText();
+      await expect(main.getByTestId("notification-toggle-pushEnabled")).toBeVisible({ timeout: 10_000 });
+      const notifBodyText = await main.innerText();
       expect(notifBodyText).not.toContain("Control browser push delivery, operational channels, and quiet hours.");
       expect(notifBodyText).not.toContain("Delivery Status");
       expect(notifBodyText).not.toContain("Suppress non-urgent notifications overnight during rest hours");
       expect(notifBodyText).toContain("Enable Push Notifications");
 
-      const quietToggle = page.locator("#quiet-hours-toggle");
+      const quietToggle = main.locator("#quiet-hours-toggle");
       await expect(quietToggle).toBeAttached({ timeout: 10_000 });
+      if (await acceptCookies.isVisible().catch(() => false)) {
+        await acceptCookies.click();
+      }
       const initialQuietChecked = await quietToggle.isChecked();
-      await page.getByTestId("notification-toggle-quietHoursEnabled").locator("label").click();
+      await main.getByTestId("notification-toggle-quietHoursEnabled").locator("label").click();
       await expect(quietToggle).toBeChecked({ checked: !initialQuietChecked });
       await page.waitForTimeout(400);
-      await page.getByTestId("notification-toggle-quietHoursEnabled").locator("label").click();
+      await main.getByTestId("notification-toggle-quietHoursEnabled").locator("label").click();
       await expect(quietToggle).toBeChecked({ checked: initialQuietChecked });
       await page.waitForTimeout(400);
 
       // 4. Preferences + live font size scale + restore
       await page.goto("/settings/preference", { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("preference-theme-light")).toBeVisible();
-      await expect(page.getByTestId("preference-theme-dark")).toBeVisible();
-      await expect(page.getByTestId("preference-theme-system")).toBeVisible();
-      await expect(page.getByTestId("preference-haptics-toggle")).toBeVisible();
+      await expect(main.getByTestId("preference-theme-light")).toBeVisible();
+      await expect(main.getByTestId("preference-theme-dark")).toBeVisible();
+      await expect(main.getByTestId("preference-theme-system")).toBeVisible();
+      await expect(main.getByTestId("preference-haptics-toggle")).toBeVisible();
 
-      const prefsBodyText = await page.locator("body").innerText();
+      const prefsBodyText = await main.innerText();
       expect(prefsBodyText).not.toContain("Personalize theme appearance");
       expect(prefsBodyText).not.toContain("Appearance & Typography");
       expect(prefsBodyText).not.toContain("Tactile & Touch Ergonomics");
@@ -639,9 +643,9 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(prefsBodyText).toContain("Tactile vibration on taps");
 
       // Theme Mode must use the canonical segmented tablist toggle switch (not static buttons)
-      const lightTab = page.getByTestId("preference-theme-light");
-      const darkTab = page.getByTestId("preference-theme-dark");
-      const systemTab = page.getByTestId("preference-theme-system");
+      const lightTab = main.getByTestId("preference-theme-light");
+      const darkTab = main.getByTestId("preference-theme-dark");
+      const systemTab = main.getByTestId("preference-theme-system");
       await expect(lightTab).toHaveAttribute("role", "tab");
       await expect(darkTab).toHaveAttribute("role", "tab");
       await expect(systemTab).toHaveAttribute("role", "tab");
@@ -660,9 +664,9 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
         });
       });
 
-      const hapticsSwitch = page.locator("#haptics-preference-toggle");
+      const hapticsSwitch = main.locator("#haptics-preference-toggle");
       const initialHaptics = await hapticsSwitch.isChecked();
-      const hapticsLabel = page.getByTestId("preference-haptics-toggle").locator("label");
+      const hapticsLabel = main.getByTestId("preference-haptics-toggle").locator("label");
 
       // Ensure haptics ON, then switch Light -> Dark -> System and confirm live vibrate invocations
       if (!initialHaptics) {
@@ -729,11 +733,11 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(narrowPrefFit.clipped).toBe(false);
       await page.setViewportSize({ width: 1536, height: 791 });
 
-      await page.getByTestId("preference-font-size-link").click();
+      await main.getByTestId("preference-font-size-link").click();
       await expect(page).toHaveURL(/\/settings\/preference\/font-size$/);
 
       // Verify feedback removals & short responsive descriptions
-      const fontSizeBodyText = await page.locator("body").innerText();
+      const fontSizeBodyText = await main.innerText();
       expect(fontSizeBodyText).not.toContain("Adjust text scale across tables, forms");
       expect(fontSizeBodyText).not.toContain("Select a text preset to preview below");
       expect(fontSizeBodyText).not.toContain("Demonstrates proportional headline");
@@ -746,13 +750,13 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
         page.evaluate(() => {
           const h1 = document.querySelector("#main-content h1");
           const h2 = document.querySelector("#font-scale-options-heading");
-          const optSmall = document.querySelector('[data-testid="font-scale-option-small"]');
+          const optSmall = document.querySelector('#main-content [data-testid="font-scale-option-small"]');
           const optTitle = optSmall?.querySelector("span.text-\\[15px\\]");
           const optDesc = optSmall?.querySelector("p");
           const sidebarBtn = document.querySelector('[data-sidebar="desktop"] nav button, [data-sidebar="desktop"] nav a [data-active], [data-sidebar="desktop"] nav a > div');
           const sidebarText = sidebarBtn ?? document.querySelector('[data-sidebar="desktop"] nav a');
-          const previewHeadline = document.querySelector('[data-testid="font-scale-preview-card"] p');
-          const previewBadge = document.querySelector('[data-testid="font-scale-preview-card"] .badge-base');
+          const previewHeadline = document.querySelector('#main-content [data-testid="font-scale-preview-card"] p');
+          const previewBadge = document.querySelector('#main-content [data-testid="font-scale-preview-card"] .badge-base');
           return {
             attr: document.documentElement.getAttribute("data-font-scale"),
             varScale: document.documentElement.style.getPropertyValue("--font-scale"),
@@ -771,8 +775,8 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
         document.documentElement.getAttribute("data-font-scale")
       );
       if (currentScale !== "medium") {
-        await page.getByTestId("font-scale-option-medium").click();
-        await page.getByTestId("save-font-scale-button").click();
+        await main.getByTestId("font-scale-option-medium").click();
+        await main.getByTestId("save-font-scale-button").click();
         await expect(page.locator("html")).toHaveAttribute("data-font-scale", "medium");
       }
 
@@ -780,13 +784,13 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(mediumMetrics.attr).toBe("medium");
 
       // Select Large -> verify preview updates live before saving, then Save Changes -> verify global scaling
-      await page.getByTestId("font-scale-option-large").click();
-      await expect(page.getByTestId("font-scale-preview-card")).toHaveAttribute("data-font-scale", "large");
+      await main.getByTestId("font-scale-option-large").click();
+      await expect(main.getByTestId("font-scale-preview-card")).toHaveAttribute("data-font-scale", "large");
       const previewOnlyMetrics = await readFontMetrics();
       expect(previewOnlyMetrics.previewHeadline).toBeGreaterThan(mediumMetrics.previewHeadline * 1.15);
       expect(previewOnlyMetrics.previewBadge).toBeGreaterThan(mediumMetrics.previewBadge * 1.15);
 
-      await page.getByTestId("save-font-scale-button").click();
+      await main.getByTestId("save-font-scale-button").click();
       await expect(page.locator("html")).toHaveAttribute("data-font-scale", "large");
       const largeMetrics = await readFontMetrics();
       expect(largeMetrics.attr).toBe("large");
@@ -816,10 +820,10 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(dashLarge.overflow).toBeLessThanOrEqual(1);
 
       await page.goto("/operations", { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("shift-kpi-card-all")).toBeVisible();
+      await expect(main.getByTestId("shift-kpi-card-all")).toBeVisible();
       const opsLarge = await page.evaluate(() => {
         const h1 = document.querySelector("#main-content h1");
-        const kpiLabel = document.querySelector('[data-testid="shift-kpi-card-all"] span.truncate');
+        const kpiLabel = document.querySelector('#main-content [data-testid="shift-kpi-card-all"] span.truncate');
         return {
           attr: document.documentElement.getAttribute("data-font-scale"),
           h1: h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0,
@@ -836,10 +840,10 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/settings/preference/font-size", { waitUntil: "domcontentloaded" });
       await expect(page.locator('[data-mobile-chrome-header="true"] h1')).toBeVisible();
-      await expect(page.getByTestId("font-scale-option-small")).toBeVisible();
+      await expect(main.getByTestId("font-scale-option-small")).toBeVisible();
       const mobileLarge = await page.evaluate(() => {
         const headerTitle = document.querySelector('[data-mobile-chrome-header="true"] h1');
-        const bodyP = document.querySelector('[data-testid="font-scale-option-small"] p');
+        const bodyP = document.querySelector('#main-content [data-testid="font-scale-option-small"] p');
         return {
           headerTitle: headerTitle ? parseFloat(getComputedStyle(headerTitle).fontSize) : 0,
           bodyP: bodyP ? parseFloat(getComputedStyle(bodyP).fontSize) : 0,
@@ -852,8 +856,8 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
 
       // Restore Desktop viewport, verify Small preset scales down, then restore Medium preset
       await page.setViewportSize({ width: 1536, height: 791 });
-      await page.getByTestId("font-scale-option-small").click();
-      await page.getByTestId("save-font-scale-button").click();
+      await main.getByTestId("font-scale-option-small").click();
+      await main.getByTestId("save-font-scale-button").click();
       await expect(page.locator("html")).toHaveAttribute("data-font-scale", "small");
       const smallMetrics = await readFontMetrics();
       expect(smallMetrics.attr).toBe("small");
@@ -861,8 +865,8 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
       expect(smallMetrics.optDesc).toBeLessThan(mediumMetrics.optDesc * 0.96);
       expect(smallMetrics.sidebar).toBeLessThan(mediumMetrics.sidebar * 0.96);
 
-      await page.getByTestId("font-scale-option-medium").click();
-      await page.getByTestId("save-font-scale-button").click();
+      await main.getByTestId("font-scale-option-medium").click();
+      await main.getByTestId("save-font-scale-button").click();
       const restoredScale = await page.evaluate(() =>
         document.documentElement.getAttribute("data-font-scale")
       );
@@ -870,11 +874,12 @@ test.describe("03 — Critical Operational Workflows (Read-Safe)", () => {
 
       // 5. About App hub, Web App v1.6.1 version, & all sub-pages
       await page.goto("/settings/aboutapp", { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("about-whats-new")).toBeVisible();
-      await expect(page.getByTestId("about-app-info")).toBeVisible();
-      await expect(page.getByTestId("about-us")).toBeVisible();
-      await expect(page.getByTestId("about-cookies")).toBeVisible();
-      await expect(page.getByTestId("about-support")).toBeVisible();
+      const aboutMain = page.locator("#main-content");
+      await expect(aboutMain.getByTestId("about-whats-new")).toBeVisible();
+      await expect(aboutMain.getByTestId("about-app-info")).toBeVisible();
+      await expect(aboutMain.getByTestId("about-us")).toBeVisible();
+      await expect(aboutMain.getByTestId("about-cookies")).toBeVisible();
+      await expect(aboutMain.getByTestId("about-support")).toBeVisible();
 
       const aboutBodyText = await page.locator("body").innerText();
       expect(aboutBodyText).not.toContain("Release changelog, technical platform details");

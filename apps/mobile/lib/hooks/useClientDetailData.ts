@@ -12,7 +12,7 @@
 
 import { useMemo, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_CLIENT_SHIFT_PRESET_ID, getClientShiftPresetById } from '@reachinternational/utils';
+import { DEFAULT_CLIENT_SHIFT_PRESET_ID, getClientShiftPresetById, getISTDateString } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
@@ -1192,7 +1192,7 @@ export function useClientDetailData(rawId: string, activeTab: ClientDetailTabKey
           shift_code: payload.shiftCode || null,
           shift_start: payload.shiftStartTime || null,
           shift_end: payload.shiftEndTime || null,
-          valid_from: new Date().toISOString().slice(0, 10),
+          valid_from: getISTDateString(),
           valid_to: null,
           is_active: true,
           assigned_at: new Date().toISOString(),

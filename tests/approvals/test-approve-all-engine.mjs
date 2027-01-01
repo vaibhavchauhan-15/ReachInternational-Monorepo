@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
@@ -50,8 +51,8 @@ function check(desc, fn) {
 // -----------------------------------------------------------------------------
 console.log('--- 1. Migration 218 & Rollback 219 Invariants ---');
 
-const migration218Path = path.resolve(rootDir, 'supabase/migrations/218_approve_all_pending_registrations.sql');
-const rollback219Path = path.resolve(rootDir, 'supabase/migrations/219_rollback_approve_all_pending_registrations.sql');
+const migration218Path = resolveMigrationPath('218_approve_all_pending_registrations.sql', rootDir);
+const rollback219Path = resolveMigrationPath('219_rollback_approve_all_pending_registrations.sql', rootDir);
 
 check('Migration 218 and Rollback 219 files exist', () => {
   assert(fs.existsSync(migration218Path), 'Migration 218 file must exist');

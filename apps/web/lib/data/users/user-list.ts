@@ -3,7 +3,15 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import type { User } from "@/lib/types/database";
-import { chunkIds, getISTDateString, sanitizeSearchInput, tokenizeSearchQuery } from "@reachinternational/utils";
+import {
+  addDaysToDateStr,
+  chunkIds,
+  getISTDateString,
+  getISTStartOfDayISOString,
+  getISTYearMonthDay,
+  sanitizeSearchInput,
+  tokenizeSearchQuery,
+} from "@reachinternational/utils";
 import { SUPERVISOR_VISIBLE_USER_ROLES } from "@reachinternational/permissions";
 import { getActiveSupervisorsCached } from "./user-shared";
 
@@ -339,24 +347,18 @@ export async function getUserList(params: UserListParams = {}): Promise<UserList
   }
 
   if (dateRange && dateRange !== "all") {
-    const today = new Date(getISTDateString());
+    const todayStr = getISTDateString();
     if (dateRange === "today") {
-      query = query.gte("created_at", today.toISOString());
+      query = query.gte("created_at", getISTStartOfDayISOString(todayStr));
     } else if (dateRange === "7days") {
-      const d = new Date(today);
-      d.setDate(d.getDate() - 7);
-      query = query.gte("created_at", d.toISOString());
+      query = query.gte("created_at", getISTStartOfDayISOString(addDaysToDateStr(todayStr, -7)));
     } else if (dateRange === "30days") {
-      const d = new Date(today);
-      d.setDate(d.getDate() - 30);
-      query = query.gte("created_at", d.toISOString());
+      query = query.gte("created_at", getISTStartOfDayISOString(addDaysToDateStr(todayStr, -30)));
     } else if (dateRange === "90days") {
-      const d = new Date(today);
-      d.setDate(d.getDate() - 90);
-      query = query.gte("created_at", d.toISOString());
+      query = query.gte("created_at", getISTStartOfDayISOString(addDaysToDateStr(todayStr, -90)));
     } else if (dateRange === "this_year") {
-      const d = new Date(today.getFullYear(), 0, 1);
-      query = query.gte("created_at", d.toISOString());
+      const { year } = getISTYearMonthDay();
+      query = query.gte("created_at", getISTStartOfDayISOString(`${year}-01-01`));
     }
   }
 

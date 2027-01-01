@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { resolveMigrationPath } from '../../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.resolve(path.dirname(__filename), '..');
@@ -331,8 +332,19 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
  assert(errorStateContent.includes('isNetworkError(error)') && errorStateContent.includes('@reachinternational/utils'), 'ErrorState classifies Android UnknownHostException / DNS failures as network (zero host leakage)');
   assert(operatorEntryContent.includes('isError && !entryContext') && operatorEntryContent.includes('<ErrorState'), 'MobileOperatorEntryCard renders ErrorState on query failure');
   assert(operatorEntryContent.includes('No Equipment Assigned') && operatorEntryContent.includes('<EmptyState'), 'MobileOperatorEntryCard renders EmptyState when unassigned');
-  assert(operatorEntryContent.includes('isMeterRegressed') && operatorEntryContent.includes('End meter must be ≥'), 'MobileOperatorEntryCard validates meter regression via full-width alert');
-  assert(operatorEntryContent.includes('isOver24Hours') && operatorEntryContent.includes('Running hours cannot exceed 24h.'), 'MobileOperatorEntryCard validates running hours cap via full-width alert');
+  const hmrValidationBlockContent = fs.readFileSync(path.join(__dirname, 'components', 'operations', 'MobileHmrValidationBlock.tsx'), 'utf8');
+  assert(
+    operatorEntryContent.includes('<MobileHmrValidationBlock') &&
+    hmrValidationBlockContent.includes('isMeterRegressed') &&
+    hmrValidationBlockContent.includes('End meter must be ≥'),
+    'MobileOperatorEntryCard validates meter regression via full-width alert'
+  );
+  assert(
+    operatorEntryContent.includes('<MobileHmrValidationBlock') &&
+    hmrValidationBlockContent.includes('isOver24Hours') &&
+    hmrValidationBlockContent.includes('Running hours cannot exceed 24h.'),
+    'MobileOperatorEntryCard validates running hours cap via full-width alert'
+  );
   assert(operatorEntryContent.includes('isFutureShift') && operatorEntryContent.includes('Shift in progress · Submit logs after'), 'MobileOperatorEntryCard displays short & informative in-progress shift advisory banner');
   assert(monitorContent.includes('if (isError && rows.length === 0)') && monitorContent.includes('<ErrorState'), 'MobileTodayShiftMonitorTab renders ErrorState on query failure');
   assert(monitorContent.includes('variant="no-results"') && monitorContent.includes('variant="filtered"') && monitorContent.includes('variant="empty"'), 'MobileTodayShiftMonitorTab handles all semantic EmptyState variants');
@@ -381,7 +393,7 @@ assert(!userTouchCardContent.includes('elevation:') && !userTouchCardContent.inc
   const attendanceEmployeeCardContent = fs.readFileSync(attendanceEmployeeCardPath, 'utf8');
   assert(attendanceEmployeeCardContent.includes('React.memo'), 'AttendanceEmployeeCard is wrapped in React.memo for row memoization');
 
-  const migration171Path = path.join(__dirname, '../../supabase/migrations/171_attendance_daily_detail_pagination.sql');
+  const migration171Path = resolveMigrationPath('171_attendance_daily_detail_pagination.sql', path.resolve(__dirname, '../..'));
   assert(fs.existsSync(migration171Path), 'Migration 171 for attendance daily detail pagination exists');
   const migration171Content = fs.readFileSync(migration171Path, 'utf8');
   assert(migration171Content.includes('p_page int') && migration171Content.includes('p_page_size int'), 'Migration 171 implements paginated get_attendance_daily_detail');

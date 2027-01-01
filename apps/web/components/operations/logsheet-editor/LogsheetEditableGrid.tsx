@@ -13,10 +13,89 @@ import {
   formatDate,
   formatShiftSlotName,
   isLogsheetRowDirty,
+  isZeroRunningHoursEntry,
+  stripBreakdownPrefixForRemarks,
+  ZERO_HMR_MIN_REMARKS_LENGTH,
   type LogsheetDraftRow,
   type LogsheetGridValidation,
   type LogsheetShiftCodeOption,
 } from "@reachinternational/utils";
+
+function LogsheetRowRemarkInput({
+  row,
+  rowLabelSuffix,
+  continuityMsg,
+  isDirty,
+  compact,
+  onChange,
+}: {
+  row: LogsheetDraftRow;
+  rowLabelSuffix: string;
+  continuityMsg?: string;
+  isDirty: boolean;
+  compact?: boolean;
+  onChange: (value: string) => void;
+}) {
+  if (row.isStandby) return null;
+  const sN = Number(row.startMeterInput);
+  const eN = Number(row.endMeterInput);
+  const isZeroRow =
+    row.startMeterInput.trim() !== "" &&
+    row.endMeterInput.trim() !== "" &&
+    isZeroRunningHoursEntry({
+      startMeter: sN,
+      endMeter: eN,
+      isStandby: row.isStandby,
+      isBreakdown: row.isBreakdown,
+    });
+  const needsRemark = isZeroRow || Boolean(continuityMsg) || row.remarks.trim() !== "";
+  if (!needsRemark) return null;
+
+  const cleanLen = stripBreakdownPrefixForRemarks(row.remarks).length;
+  const isMissingRequired =
+    (isZeroRow || (Boolean(continuityMsg) && isDirty)) &&
+    cleanLen < ZERO_HMR_MIN_REMARKS_LENGTH;
+
+  return (
+    <div className={compact ? "mt-1.5 max-w-[185px]" : "flex flex-col gap-1"}>
+      {!compact && (
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="font-medium text-muted-foreground">
+            Remarks{isZeroRow || continuityMsg ? " *" : ""}
+          </span>
+          {isMissingRequired && (
+            <span className="font-mono text-amber-700 dark:text-amber-400">
+              {cleanLen}/{ZERO_HMR_MIN_REMARKS_LENGTH} chars
+            </span>
+          )}
+        </div>
+      )}
+      <input
+        type="text"
+        maxLength={500}
+        value={row.remarks}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={
+          isZeroRow
+            ? `Explain 0h run (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars)`
+            : `Explain HMR gap (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars)`
+        }
+        title={
+          row.remarks ||
+          (isZeroRow
+            ? "Remark required for identical Start and Closed HMR"
+            : "Remark required for HMR continuity gap")
+        }
+        aria-label={`Remarks for ${rowLabelSuffix}`}
+        className={cn(
+          "w-full border bg-background text-foreground placeholder:text-muted-foreground/60 focus:border-sky-500 focus:outline-none",
+          compact ? "h-7 rounded-md px-2 text-[11px]" : "h-9 rounded-lg px-2.5 text-xs",
+          isMissingRequired ? "border-amber-500/70" : "border-border"
+        )}
+      />
+    </div>
+  );
+}
 import { Badge, CustomTimePicker, MotionCollapse, Switch } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
@@ -796,14 +875,22 @@ export function LogsheetEditableGrid({
                         </div>
                       )}
 
+                      <LogsheetRowRemarkInput
+                        row={row}
+                        rowLabelSuffix={rowLabelSuffix}
+                        continuityMsg={continuityMsg}
+                        isDirty={isDirty}
+                        onChange={(remarks) => onUpdateRow(row.rowKey, { remarks })}
+                      />
+
                       {primaryRowError && (
-                        <div className="flex items-center gap-1 min-w-0">
+                        <div className="flex items-start gap-1.5 min-w-0 rounded-md border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1">
+                          <AlertTriangle size={12} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                           <span
                             title={rowErrors.join(" • ")}
-                            className="text-[11px] leading-tight text-rose-700 dark:text-rose-400 font-medium whitespace-nowrap truncate"
+                            className="text-[11px] leading-snug text-rose-700 dark:text-rose-300 font-medium break-words min-w-0 flex-1"
                           >
-                            {primaryRowError}
-                            {extraErrorCount > 0 ? ` (+${extraErrorCount})` : ""}
+                            {rowErrors.join(" · ")}
                           </span>
                         </div>
                       )}
@@ -964,6 +1051,15 @@ export function LogsheetEditableGrid({
                           </span>
                         </div>
                       )}
+
+                      <LogsheetRowRemarkInput
+                        row={row}
+                        rowLabelSuffix={rowLabelSuffix}
+                        continuityMsg={continuityMsg}
+                        isDirty={isDirty}
+                        compact
+                        onChange={(remarks) => onUpdateRow(row.rowKey, { remarks })}
+                      />
                     </td>
 
                     {/* 2. Shift Name Custom Dropdown (Fixed, auto-sized to shift name) / Slot # (Variable) */}

@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { TAGS } from "@/lib/cache/tags";
 import { getPendingAccountDeletionForUser } from "@/lib/data/account-deletion";
 import { submitToApprovalEngineSafely } from "@/lib/server/approval-engine-bridge";
+import { purgeUserStorageAndAuth } from "@/lib/server/account-deletion-purge";
 import type {
   AccountDeletionRequest,
   AccountDeletionSource,
@@ -26,6 +27,92 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 function isValidUuid(id?: string | null): boolean {
   if (!id || typeof id !== "string") return false;
   return UUID_REGEX.test(id.trim());
+}
+
+async function resolveNonPendingDeletionError(
+  adminClient: ReturnType<typeof createSupabaseAdminClient>,
+  requestId: string,
+  userId: string | null | undefined,
+  actionLabel: "approve" | "reject" | "cancel"
+): Promise<string> {
+  let directQuery = adminClient
+    .from("account_deletion_requests")
+    .select("status")
+    .eq("id", requestId);
+  if (userId) directQuery = directQuery.eq("user_id", userId);
+  const { data: directRow } = await directQuery.maybeSingle();
+
+  let currentStatus = directRow?.status as string | undefined;
+  if (!currentStatus) {
+    let fallbackQuery = adminClient
+      .from("profile_change_requests")
+      .select("status")
+      .eq("id", requestId);
+    if (userId) fallbackQuery = fallbackQuery.eq("user_id", userId);
+    const { data: fallbackRow } = await fallbackQuery.maybeSingle();
+    currentStatus = fallbackRow?.status as string | undefined;
+  }
+
+  if (currentStatus && currentStatus !== "pending") {
+    return `Cannot ${actionLabel} an account deletion request that is already ${currentStatus}.`;
+  }
+  return "Pending account deletion request not found.";
+}
+
+async function syncDeletionWithApprovalEngine(params: {
+  adminClient: ReturnType<typeof createSupabaseAdminClient>;
+  actorId: string;
+  requestId: string;
+  targetUserId?: string | null;
+  decision: "approve" | "reject" | "cancel";
+  note?: string;
+}): Promise<void> {
+  const { adminClient, actorId, requestId, targetUserId, decision, note } = params;
+  const subjectIds = Array.from(
+    new Set([targetUserId, requestId].filter((id): id is string => Boolean(id)))
+  );
+  if (subjectIds.length === 0) return;
+
+  try {
+    const { data: engineRows } = await adminClient
+      .from("approval_requests")
+      .select("id, version")
+      .eq("type_key", "account_deletion")
+      .eq("status", "pending")
+      .in("subject_id", subjectIds);
+
+    for (const engineReq of engineRows || []) {
+      if (decision === "cancel") {
+        const { error: cancelRpcErr } = await adminClient.rpc("approval_cancel", {
+          p_request_id: engineReq.id,
+          p_note: note || "Cancelled by requester.",
+        });
+        if (cancelRpcErr) {
+          await adminClient
+            .from("approval_requests")
+            .update({
+              status: "cancelled",
+              decided_by: actorId,
+              decided_at: new Date().toISOString(),
+              decision_note: note || "Cancelled by requester.",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", engineReq.id)
+            .eq("status", "pending");
+        }
+      } else {
+        await adminClient.rpc("approval_decide", {
+          p_request_id: engineReq.id,
+          p_decision: decision,
+          p_note: note,
+          p_actor_id: actorId,
+          p_expected_version: engineReq.version,
+        });
+      }
+    }
+  } catch {
+    // Non-blocking approval engine sync
+  }
 }
 
 /**
@@ -403,9 +490,12 @@ export async function approveAccountDeletionRequestAction(
       }
     }
 
-    // 1. Try updating direct account_deletion_requests
-    let directUpdated = false;
-    const { error: directErr } = await adminClient
+    if (!isValidUuid(requestId)) {
+      return { success: false, error: "Invalid deletion request identifier." };
+    }
+
+    // 1. Try updating pending direct account_deletion_requests
+    const { data: directUpdatedRows, error: directErr } = await adminClient
       .from("account_deletion_requests")
       .update({
         status: "approved",
@@ -414,14 +504,16 @@ export async function approveAccountDeletionRequestAction(
         reviewed_at: now,
         updated_at: now,
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "pending")
+      .select("id, user_id, email");
 
-    if (!directErr) {
-      directUpdated = true;
+    if (directErr) {
+      return { success: false, error: directErr.message || "Failed to approve deletion request." };
     }
 
-    // 2. Also try updating fallback profile_change_requests if relevant
-    await adminClient
+    // 2. Also try updating pending fallback profile_change_requests if relevant
+    const { data: fallbackUpdatedRows, error: fallbackErr } = await adminClient
       .from("profile_change_requests")
       .update({
         status: "approved",
@@ -429,38 +521,107 @@ export async function approveAccountDeletionRequestAction(
         reviewed_at: now,
         updated_at: now,
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "pending")
+      .select("id, user_id");
 
-    // 3. De-provision / deactivate the user account in users table
-    if (effectiveUserId) {
-      const { error: userUpdateErr } = await adminClient
-        .from("users")
-        .update({
-          status: "inactive",
-          aadhaar_number: null,
-          license_number: null,
-          updated_at: now,
-        })
-        .eq("id", effectiveUserId);
-
-      if (userUpdateErr) {
-        console.warn("[AccountDeletion] Note updating user status:", userUpdateErr);
-      }
+    if (fallbackErr) {
+      return { success: false, error: fallbackErr.message || "Failed to approve deletion request." };
     }
 
-    // Structured Audit Log
+    const totalUpdated = (directUpdatedRows?.length ?? 0) + (fallbackUpdatedRows?.length ?? 0);
+    if (totalUpdated === 0) {
+      const errorMsg = await resolveNonPendingDeletionError(adminClient, requestId, null, "approve");
+      return { success: false, error: errorMsg };
+    }
+
+    if (!effectiveUserId) {
+      effectiveUserId =
+        (directUpdatedRows?.[0]?.user_id as string | undefined) ||
+        (fallbackUpdatedRows?.[0]?.user_id as string | undefined) ||
+        null;
+    }
+
+    // 3. Unified anonymization, auth revocation, and KYC storage purge
+    let anonResult: Record<string, any> | null = null;
+    if (effectiveUserId) {
+      const { data: rpcData, error: rpcErr } = await adminClient.rpc(
+        "anonymize_and_deactivate_user_atomic",
+        {
+          p_target_user_id: effectiveUserId,
+          p_actor_id: currentUser.id,
+          p_reason: finalAdminNotes,
+        }
+      );
+
+      if (rpcErr) {
+        console.warn("[AccountDeletion] Anonymization RPC note:", rpcErr);
+      } else if (rpcData && typeof rpcData === "object") {
+        anonResult = rpcData as Record<string, any>;
+      }
+
+      if (!anonResult?.anonymized && anonResult?.action !== "anonymized") {
+        const { error: userUpdateErr } = await adminClient
+          .from("users")
+          .update({
+            status: "inactive",
+            full_name: "Deleted User",
+            email: `deleted+${effectiveUserId}@anonymized.local`,
+            phone: null,
+            phone_normalized: null,
+            street: null,
+            city: "Redacted",
+            district: "Redacted",
+            state: "Redacted",
+            state_id: null,
+            aadhaar_number: null,
+            license_number: null,
+            bank_account_number: null,
+            bank_ifsc_code: null,
+            supervisor_id: null,
+            complete_profile: false,
+            updated_at: now,
+          })
+          .eq("id", effectiveUserId);
+
+        if (userUpdateErr) {
+          console.warn("[AccountDeletion] Note updating user status:", userUpdateErr);
+        }
+      }
+
+      await purgeUserStorageAndAuth({
+        adminClient,
+        userId: effectiveUserId,
+        requestId,
+        storagePaths: anonResult?.storage_paths ?? null,
+        authAlreadyAnonymized: Boolean(anonResult?.auth_anonymized),
+      });
+    } else {
+      await adminClient
+        .from("account_deletion_requests")
+        .update({
+          email: `deleted+${requestId}@anonymized.local`,
+          full_name: "Deleted User",
+          phone: null,
+          reason: "Redacted upon account deletion",
+          updated_at: now,
+        })
+        .eq("id", requestId);
+    }
+
+    // Structured Audit Log (PII-free)
     try {
       await logAudit({
         action: "user.account_deleted",
         entity_type: "account_deletion_request",
         entity_id: requestId,
         user_id: effectiveUserId || undefined,
-        actor_name: currentUser.full_name || currentUser.email,
+        actor_name: currentUser.full_name || "Administrator",
         actor_role: currentUser.role,
         metadata: {
           requestId,
           userId: effectiveUserId,
-          adminNotes: finalAdminNotes,
+          piiRedacted: true,
           deactivatedAt: now,
         },
       });
@@ -474,25 +635,14 @@ export async function approveAccountDeletionRequestAction(
       revalidatePath("/users");
     } catch {}
 
-    // Synchronize with unified approval engine if an open request exists
-    try {
-      const { data: engineReq } = await adminClient
-        .from("approval_requests")
-        .select("id, version")
-        .eq("type_key", "account_deletion")
-        .eq("subject_id", requestId)
-        .eq("status", "pending")
-        .maybeSingle();
-
-      if (engineReq) {
-        await adminClient.rpc("approval_decide", {
-          p_request_id: engineReq.id,
-          p_decision: "approve",
-          p_actor_id: currentUser.id,
-          p_expected_version: engineReq.version,
-        });
-      }
-    } catch {}
+    await syncDeletionWithApprovalEngine({
+      adminClient,
+      actorId: currentUser.id,
+      requestId,
+      targetUserId: effectiveUserId,
+      decision: "approve",
+      note: finalAdminNotes,
+    });
 
     return {
       success: true,
@@ -520,32 +670,60 @@ export async function rejectAccountDeletionRequestAction(
       return { success: false, error: "Only administrators can reject account deletions." };
     }
 
+    if (!isValidUuid(requestId)) {
+      return { success: false, error: "Invalid deletion request identifier." };
+    }
+
     const adminClient = createSupabaseAdminClient();
     const now = new Date().toISOString();
+    const rejectionNotes = adminNotes || "Request declined by administrator.";
 
-    // 1. Try direct update
-    await adminClient
+    // 1. Transition only pending direct rows
+    const { data: directUpdatedRows, error: directErr } = await adminClient
       .from("account_deletion_requests")
       .update({
         status: "rejected",
-        admin_notes: adminNotes || "Request declined by administrator.",
+        admin_notes: rejectionNotes,
         reviewed_by: currentUser.id,
         reviewed_at: now,
         updated_at: now,
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "pending")
+      .select("id, user_id");
 
-    // 2. Also try fallback table
-    await adminClient
+    if (directErr) {
+      return { success: false, error: directErr.message || "Failed to reject deletion request." };
+    }
+
+    // 2. Transition only pending fallback rows
+    const { data: fallbackUpdatedRows, error: fallbackErr } = await adminClient
       .from("profile_change_requests")
       .update({
         status: "rejected",
-        rejection_reason: adminNotes || "Request declined by administrator.",
+        rejection_reason: rejectionNotes,
         reviewed_by: currentUser.id,
         reviewed_at: now,
         updated_at: now,
       })
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "pending")
+      .select("id, user_id");
+
+    if (fallbackErr) {
+      return { success: false, error: fallbackErr.message || "Failed to reject deletion request." };
+    }
+
+    const totalUpdated = (directUpdatedRows?.length ?? 0) + (fallbackUpdatedRows?.length ?? 0);
+    if (totalUpdated === 0) {
+      const errorMsg = await resolveNonPendingDeletionError(adminClient, requestId, null, "reject");
+      return { success: false, error: errorMsg };
+    }
+
+    const targetUserId =
+      (directUpdatedRows?.[0]?.user_id as string | undefined) ||
+      (fallbackUpdatedRows?.[0]?.user_id as string | undefined) ||
+      null;
 
     try {
       await logAudit({
@@ -556,7 +734,7 @@ export async function rejectAccountDeletionRequestAction(
         actor_role: currentUser.role,
         metadata: {
           requestId,
-          adminNotes,
+          adminNotes: rejectionNotes,
         },
       });
     } catch {}
@@ -567,26 +745,14 @@ export async function rejectAccountDeletionRequestAction(
       revalidatePath("/users");
     } catch {}
 
-    // Synchronize with unified approval engine if an open request exists
-    try {
-      const { data: engineReq } = await adminClient
-        .from("approval_requests")
-        .select("id, version")
-        .eq("type_key", "account_deletion")
-        .eq("subject_id", requestId)
-        .eq("status", "pending")
-        .maybeSingle();
-
-      if (engineReq) {
-        await adminClient.rpc("approval_decide", {
-          p_request_id: engineReq.id,
-          p_decision: "reject",
-          p_note: adminNotes || "Request declined by administrator.",
-          p_actor_id: currentUser.id,
-          p_expected_version: engineReq.version,
-        });
-      }
-    } catch {}
+    await syncDeletionWithApprovalEngine({
+      adminClient,
+      actorId: currentUser.id,
+      requestId,
+      targetUserId,
+      decision: "reject",
+      note: rejectionNotes,
+    });
 
     return {
       success: true,
@@ -626,26 +792,62 @@ export async function cancelMyAccountDeletionRequestAction(
       return { success: false, error: "You must be signed in to cancel a deletion request." };
     }
 
+    if (!isValidUuid(requestId)) {
+      return { success: false, error: "Invalid deletion request identifier." };
+    }
+
     const adminClient = createSupabaseAdminClient();
     const now = new Date().toISOString();
 
-    await adminClient
+    const { data: directCancelledRows, error: directErr } = await adminClient
       .from("account_deletion_requests")
       .update({
         status: "cancelled",
         updated_at: now,
       })
       .eq("id", requestId)
-      .eq("user_id", currentUser.id);
+      .eq("user_id", currentUser.id)
+      .eq("status", "pending")
+      .select("id");
 
-    await adminClient
+    if (directErr) {
+      return { success: false, error: directErr.message || "Failed to cancel deletion request." };
+    }
+
+    const { data: fallbackCancelledRows, error: fallbackErr } = await adminClient
       .from("profile_change_requests")
       .update({
         status: "cancelled",
         updated_at: now,
       })
       .eq("id", requestId)
-      .eq("user_id", currentUser.id);
+      .eq("user_id", currentUser.id)
+      .eq("status", "pending")
+      .select("id");
+
+    if (fallbackErr) {
+      return { success: false, error: fallbackErr.message || "Failed to cancel deletion request." };
+    }
+
+    const totalCancelled = (directCancelledRows?.length ?? 0) + (fallbackCancelledRows?.length ?? 0);
+    if (totalCancelled === 0) {
+      const errorMsg = await resolveNonPendingDeletionError(
+        adminClient,
+        requestId,
+        currentUser.id,
+        "cancel"
+      );
+      return { success: false, error: errorMsg };
+    }
+
+    await syncDeletionWithApprovalEngine({
+      adminClient,
+      actorId: currentUser.id,
+      requestId,
+      targetUserId: currentUser.id,
+      decision: "cancel",
+      note: "Cancelled by requester.",
+    });
 
     try {
       revalidateTag(TAGS.users, { expire: 0 });

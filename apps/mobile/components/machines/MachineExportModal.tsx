@@ -16,7 +16,7 @@ import { showToast } from '../ui';
 import { haptics } from '@/lib/haptics';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
 import { Printer, FileSpreadsheet, X, CheckCircle, Clock, ShieldAlert, SlidersHorizontal } from '../ui/icon';
-import { formatDate, formatTo12Hour } from '@reachinternational/utils';
+import { formatDate, formatISTTimeHHMM, formatTo12Hour, getISTDateString } from '@reachinternational/utils';
 import { notifyMachineExported } from '../../lib/notifications';
 import {
   buildPdfHtmlHeader,
@@ -128,9 +128,7 @@ export const MachineExportModal: React.FC<MachineExportModalProps> = ({
 
   const generateReportHtml = (): string => {
     const now = new Date();
-    const exportDateTime = `${formatDate(now.toISOString().split('T')[0])}, ${formatTo12Hour(
-      `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    )}`;
+    const exportDateTime = `${formatDate(getISTDateString(now))}, ${formatTo12Hour(formatISTTimeHHMM(now))}`;
 
     const tabObj = FILTER_TABS.find((t) => t.value === activeFilter);
     const filterLabel = tabObj ? tabObj.label : 'All Fleet';

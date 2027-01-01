@@ -1,3 +1,4 @@
+import { getISTDateString } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 export interface AttendanceDayEntry {
@@ -124,7 +125,7 @@ export async function fetchAttendanceDetailFallback(
   const daysInMonth = new Date(year, month, 0).getDate();
   const monthEnd = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
-  // 3. Fetch machine hour logs for the operator
+  // 3. Fetch active, non-rejected, non-superseded machine hour logs for the operator
   let logs: any[] = [];
   try {
     const { data: logData, error: logError } = await supabase
@@ -146,6 +147,7 @@ export async function fetchAttendanceDetailFallback(
         shift_code,
         location,
         remarks,
+        is_active_slot,
         machines:machine_id (
           id,
           machine_id,
@@ -156,12 +158,40 @@ export async function fetchAttendanceDetailFallback(
         )
       `)
       .eq('operator_id', employeeId)
+      .eq('is_active_slot', true)
       .gte('log_date', monthStart)
       .lte('log_date', monthEnd)
       .order('start_time', { ascending: true });
 
-    if (!logError && logData) {
-      logs = logData;
+    if (!logError && logData && logData.length > 0) {
+      const candidateIds = logData
+        .map((l: { id?: string }) => l.id)
+        .filter((id): id is string => Boolean(id));
+      const [{ data: rejectedReviews }, { data: replacementRows }] = await Promise.all([
+        supabase
+          .from('machine_log_reviews')
+          .select('log_id')
+          .in('log_id', candidateIds)
+          .eq('status', 'rejected'),
+        supabase
+          .from('machine_hour_logs')
+          .select('replaces_log_id')
+          .in('replaces_log_id', candidateIds),
+      ]);
+
+      const excludedIds = new Set<string>([
+        ...(rejectedReviews || [])
+          .map((r: { log_id?: string | null }) => r.log_id)
+          .filter((id): id is string => Boolean(id)),
+        ...(replacementRows || [])
+          .map((r: { replaces_log_id?: string | null }) => r.replaces_log_id)
+          .filter((id): id is string => Boolean(id)),
+      ]);
+
+      logs = logData.filter(
+        (l: { id: string; is_active_slot?: boolean | null }) =>
+          l.is_active_slot !== false && !excludedIds.has(l.id)
+      );
     }
   } catch (err) {
     console.warn('[attendance-detail] Fallback logs lookup warning:', err);
@@ -178,15 +208,7 @@ export async function fetchAttendanceDetailFallback(
   }
 
   // 5. Authoritative Indian date string (YYYY-MM-DD) for past/future determination
-  let today = new Date().toISOString().slice(0, 10);
-  try {
-    today = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {}
+  const today = getISTDateString();
 
   const days: AttendanceDay[] = [];
   for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {

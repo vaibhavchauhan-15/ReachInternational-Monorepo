@@ -22,6 +22,7 @@ import {
   sweepStaleTestUsersByEmailPrefixes,
 } from '../../scripts/lib/dev-test-cleanup.mjs';
 import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -552,7 +553,7 @@ async function liveChecks() {
     ];
     const effective = new Map(); // producer fn name -> SQL body (latest wins)
     for (const m of migrations) {
-      const sql = fs.readFileSync(path.join(ROOT, m), 'utf8').replace(/--[^\n]*/g, '');
+      const sql = fs.readFileSync(resolveMigrationPath(m, ROOT), 'utf8').replace(/--[^\n]*/g, '');
       for (const fn of sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(\)[\s\S]*?AS \$\$([\s\S]*?)\$\$;/g)) {
         effective.set(fn[1], { file: m, body: fn[2] });
       }

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
@@ -44,8 +45,8 @@ async function run() {
     // 1. Database Migration 203 & 204 Verification
     // -------------------------------------------------------------
     console.log('--- 1. Database Migrations 203 & 204 Invariants ---');
-    const mig203Path = path.join(rootDir, 'supabase/migrations/203_guarantee_registration_and_document_approvals.sql');
-    assert(fs.existsSync(mig203Path), 'Migration 203 file exists in supabase/migrations');
+    const mig203Path = resolveMigrationPath('203_guarantee_registration_and_document_approvals.sql', rootDir);
+    assert(fs.existsSync(mig203Path), 'Migration 203 file exists in repository history');
     const mig203 = fs.readFileSync(mig203Path, 'utf8');
 
     assert(
@@ -71,8 +72,8 @@ async function run() {
       'approval_apply_document_verify synchronizes both verification_status and status to verified'
     );
 
-    const mig204Path = path.join(rootDir, 'supabase/migrations/204_native_approvals_documents_and_storage_guarantee.sql');
-    assert(fs.existsSync(mig204Path), 'Migration 204 file exists in supabase/migrations');
+    const mig204Path = resolveMigrationPath('204_native_approvals_documents_and_storage_guarantee.sql', rootDir);
+    assert(fs.existsSync(mig204Path), 'Migration 204 file exists in repository history');
     const mig204 = fs.readFileSync(mig204Path, 'utf8');
     assert(
       mig204.includes('Admins and HR can read doc_staging') &&

@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { NAV_ITEMS } from '../../packages/permissions/src/navigation.ts';
+import { canDecideApproval } from '../../packages/permissions/src/approvals.ts';
+
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,24 +38,37 @@ function check(desc, fn) {
 }
 
 // -----------------------------------------------------------------------------
-// 1. Permissions Package Matrix & Route Guard
+// 1. Permissions Package Matrix & Route Guard (Real Runtime Imports)
 // -----------------------------------------------------------------------------
 console.log('--- 1. Permissions Matrix & RBAC Standards ---');
 
-const navCode = fs.readFileSync(path.resolve(rootDir, 'packages/permissions/src/navigation.ts'), 'utf8');
-const approvalsPermCode = fs.readFileSync(path.resolve(rootDir, 'packages/permissions/src/approvals.ts'), 'utf8');
-
-check('NAV_ITEMS restricts /approvals strictly to super_admin and admin', () => {
-  assert(navCode.includes('key: "approvals"'), 'Contains approvals nav item');
-  const match = navCode.match(/key:\s*"approvals"[\s\S]*?roles:\s*\[([\s\S]*?)\]/);
-  assert(match, 'Matched roles array for approvals');
-  const roles = match[1].split(',').map((r) => r.trim().replace(/['"]/g, '')).filter(Boolean);
-  assert.deepEqual(roles, ['super_admin', 'admin']);
+check('NAV_ITEMS restricts /approvals strictly to super_admin and admin across all 8 roles', () => {
+  const approvalsNav = NAV_ITEMS.find((item) => item.key === 'approvals');
+  assert.ok(approvalsNav, 'NAV_ITEMS must contain approvals nav item');
+  assert.deepEqual([...approvalsNav.roles], ['super_admin', 'admin']);
 });
 
-check('canDecideApproval strictly requires super_admin or admin role', () => {
-  assert(approvalsPermCode.includes('approverRole !== "super_admin" && approverRole !== "admin"'), 'Rejects non-admins');
-  assert(approvalsPermCode.includes('targetRole !== "super_admin"'), 'Blocks admin from deciding super_admin');
+check('canDecideApproval enforces strict admin-only, hierarchy, and non-self rules across all 8 roles', () => {
+  const superAdmin = { id: 'sa-1', role: 'super_admin' };
+  const admin = { id: 'ad-1', role: 'admin' };
+  const targetAdmin = { id: 'ad-2', role: 'admin' };
+  const targetOperator = { id: 'op-1', role: 'operator' };
+  const nonAdminRoles = ['manager', 'supervisor', 'hr', 'operator', 'sales', 'marketing'];
+
+  for (const role of nonAdminRoles) {
+    assert.equal(
+      canDecideApproval({ id: `u-${role}`, role }, targetOperator, 'registration'),
+      false,
+      `Non-admin role "${role}" must not be able to decide approvals`
+    );
+  }
+
+  assert.equal(canDecideApproval(admin, targetOperator, 'registration'), true);
+  assert.equal(canDecideApproval(admin, targetAdmin, 'profile_change'), true);
+  assert.equal(canDecideApproval(admin, superAdmin, 'profile_change'), false, 'Admin must not decide super_admin request');
+  assert.equal(canDecideApproval(admin, admin, 'profile_change'), false, 'Self-approval must be blocked by default');
+  assert.equal(canDecideApproval(superAdmin, targetAdmin, 'profile_change'), true);
+  assert.equal(canDecideApproval(superAdmin, superAdmin, 'profile_change', true), true, 'Explicit allowSelfApprove permitted when flagged');
 });
 
 // -----------------------------------------------------------------------------
@@ -162,7 +179,7 @@ check('Mobile quickAccessRegistry registers nav-approvals for admin roles only',
 // -----------------------------------------------------------------------------
 console.log('\n--- 5. Database Schema & Scalability Invariants ---');
 
-const migration202 = fs.readFileSync(path.resolve(rootDir, 'supabase/migrations/202_admin_only_approvals_optimization.sql'), 'utf8');
+const migration202 = fs.readFileSync(resolveMigrationPath('202_admin_only_approvals_optimization.sql', rootDir), 'utf8');
 
 check('Migration 202 creates multi-column composite index for non-pending tabs', () => {
   assert(migration202.includes('CREATE INDEX IF NOT EXISTS idx_approval_requests_status_created'), 'Creates status + created_at index');

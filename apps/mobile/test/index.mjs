@@ -53,6 +53,7 @@ export const SUITES = [
     file: 'test-mobile-document-upload-staging.mjs',
     name: 'Zero-Byte Document Upload & Staging',
     category: 'auth',
+    requiresDb: true,
     description: 'Background upload directly to doc_staging, adaptive compression loop, zero-byte auth payload',
   },
 
@@ -83,6 +84,7 @@ export const SUITES = [
     file: 'test-machines-rbac.mjs',
     name: 'Machines RBAC (5 enforcement layers)',
     category: 'auth',
+    requiresDb: true,
     description: 'Shared capability matrix, route redirect, role projection, lazy mounting, live RLS/RPC 42501 checks',
   },
   {
@@ -383,12 +385,27 @@ export const SUITES = [
     description: 'Account settings, notification toggles, theme switcher, account deletion',
   },
 
+  {
+    id: 'machine-detail-assign-personnel',
+    file: 'test-machine-detail-assign-personnel-modal.mjs',
+    name: 'Machine Detail Assign Personnel Modal',
+    category: 'operations',
+    description: 'Machine detail supervisor/operator edit triggers, drawer integration, and Sheet/Scrim animation guards',
+  },
+  {
+    id: 'shift-card-selector-compact',
+    file: 'test-shift-card-selector-compact.mjs',
+    name: 'Shift Card Selector Compact Layout',
+    category: 'operations',
+    description: 'Compact Shift A/B/C and S1/S2/S3 formatting, single-row layout, and drawer parity',
+  },
   // Notifications & Realtime
   {
     id: 'mobile-push',
     file: 'test-mobile-push-notifications.mjs',
     name: 'Push Notifications (Expo SDK 58)',
     category: 'notifications',
+    requiresDb: true,
     description: 'Channels, icon, foreground handlers, deep-link allowlist, settings sync, DB RPCs',
   },
 ];
@@ -418,6 +435,7 @@ Usage:
 Options:
   --category=<cat>, -c <cat>   Run only suites in specified category
   --filter=<pattern>, -f <pat> Filter suites by regex pattern
+  --fast, --offline            Skip Dev-DB / Management API suites (offline-safe)
   --list, -l                   List all registered suites and categories
   --help, -h                   Show this help message
 
@@ -427,7 +445,7 @@ Available Categories:
     .join('\n  ')}
 
 Examples:
-  node test/index.mjs                     # Run all 29 test suites
+  node test/index.mjs                     # Run all ${SUITES.length} test suites
   node test/index.mjs --category=auth     # Run auth & sign-up suites
   node test/index.mjs machines            # Run machine fleet tests
   node test/index.mjs badge               # Run badge component tests
@@ -437,7 +455,7 @@ Examples:
 
 if (args.includes('--list') || args.includes('-l')) {
   console.log('\n======================================================');
-  console.log('  REGISTERED MOBILE TEST SUITES (29 SUITES TOTAL)');
+  console.log(`  REGISTERED MOBILE TEST SUITES (${SUITES.length} SUITES TOTAL)`);
   console.log('======================================================\n');
 
   for (const [catKey, catName] of Object.entries(CATEGORIES)) {
@@ -450,6 +468,8 @@ if (args.includes('--list') || args.includes('-l')) {
   console.log('\n');
   process.exit(0);
 }
+
+const FAST_ONLY = args.includes('--fast') || args.includes('--offline');
 
 // Category filter
 let categoryFilter = null;
@@ -472,6 +492,10 @@ if (positional.length > 0) {
 
 // ─── FILTER SELECTION ───
 let selectedSuites = SUITES;
+
+if (FAST_ONLY) {
+  selectedSuites = selectedSuites.filter((s) => !s.requiresDb);
+}
 
 if (categoryFilter) {
   selectedSuites = selectedSuites.filter((s) => s.category === categoryFilter);
@@ -500,6 +524,7 @@ if (patternFilter) {
 console.log('\n================================================================');
 console.log('  REACH OPS — NATIVE MOBILE VERIFICATION RUNNER');
 console.log(`  Selected Suites: ${selectedSuites.length} of ${SUITES.length}`);
+if (FAST_ONLY) console.log('  Mode:            Offline Fast (--fast, Dev-DB suites skipped)');
 if (categoryFilter) console.log(`  Category Filter: ${CATEGORIES[categoryFilter] || categoryFilter}`);
 if (patternFilter) console.log(`  Pattern Filter:  ${patternFilter}`);
 console.log('================================================================\n');

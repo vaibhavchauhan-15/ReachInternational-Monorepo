@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const {
   supabaseUrl: SUPABASE_URL,
@@ -37,11 +38,11 @@ function assert(condition, message) {
 
 async function runTests() {
   console.log('\n--- 1. File & Schema Asset Verification ---');
-  const migrationPath = path.resolve(process.cwd(), 'supabase/migrations/20261101061529_rfq.sql');
+  const migrationPath = resolveMigrationPath('20261101061529_rfq.sql');
   const seedPath = path.resolve(process.cwd(), 'supabase/seed.rfq.sql');
   const testSqlPath = path.resolve(process.cwd(), 'supabase/tests/rfq.sql');
 
-  assert(fs.existsSync(migrationPath), 'Migration supabase/migrations/20261101061529_rfq.sql exists');
+  assert(fs.existsSync(migrationPath), 'Migration 20261101061529_rfq.sql exists');
   assert(fs.existsSync(seedPath), 'Seed supabase/seed.rfq.sql exists');
   assert(fs.existsSync(testSqlPath), 'pgTAP test suite supabase/tests/rfq.sql exists');
 

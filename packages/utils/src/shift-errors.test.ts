@@ -427,3 +427,59 @@ test("preserves clean human-readable 23514 business rule message instead of mask
   assert.equal(customRule.title, "Check Shift Details");
   assert.equal(customRule.message, "Select a site location before logging hours.");
 });
+
+test("maps chronological HMR continuity, next-shift overlap, and zero-HMR remark errors cleanly", () => {
+  const reg = parseOperationalErrorMessage(
+    { code: "23514", details: "HMR_CONTINUITY_REGRESSION", message: "Opening HMR cannot be lower than the previous shift's closing HMR (1008)." },
+    context
+  );
+  assert.equal(reg.code, "HMR_CONTINUITY_REGRESSION");
+  assert.equal(reg.title, "Opening HMR Too Low");
+
+  const mismatch = parseOperationalErrorMessage(
+    { code: "23514", details: "HMR_CONTINUITY_MISMATCH", message: "Opening HMR must match the previous shift's closing HMR." },
+    context
+  );
+  assert.equal(mismatch.code, "HMR_CONTINUITY_MISMATCH");
+
+  const gapRemark = parseOperationalErrorMessage(
+    { code: "23514", details: "HMR_GAP_REMARKS_REQUIRED", message: "Remark required" },
+    context
+  );
+  assert.equal(gapRemark.code, "HMR_GAP_REMARKS_REQUIRED");
+
+  const overlap = parseOperationalErrorMessage(
+    { code: "23514", details: "HMR_NEXT_SHIFT_OVERLAP", message: "Closing HMR exceeds next shift's opening HMR." },
+    context
+  );
+  assert.equal(overlap.code, "HMR_NEXT_SHIFT_OVERLAP");
+
+  const zeroShort = parseOperationalErrorMessage(
+    { code: "23514", details: "ZERO_HMR_REMARKS_TOO_SHORT", message: "Too short" },
+    context
+  );
+  assert.equal(zeroShort.code, "ZERO_HMR_REMARKS_TOO_SHORT");
+
+  // Message-only fallbacks when DETAIL code is omitted
+  const msgOnlyReg = parseOperationalErrorMessage(
+    { code: "23514", message: "Opening HMR (120.00) cannot be less than previous Shift A closing HMR (130.00 on 2026-12-31)." },
+    context
+  );
+  assert.equal(msgOnlyReg.code, "HMR_CONTINUITY_REGRESSION");
+  assert.match(msgOnlyReg.message, /120\.00/);
+  assert.match(msgOnlyReg.message, /130\.00/);
+
+  const msgOnlyNext = parseOperationalErrorMessage(
+    { code: "23514", message: "Closing HMR (308.00) exceeds subsequent shift opening HMR (300.00 on 2026-12-31)." },
+    context
+  );
+  assert.equal(msgOnlyNext.code, "HMR_NEXT_SHIFT_OVERLAP");
+  assert.match(msgOnlyNext.message, /308\.00/);
+  assert.match(msgOnlyNext.message, /300\.00/);
+
+  const overCap = parseOperationalErrorMessage(
+    { message: "Meter reading exceeds maximum allowed limit (1,000,000 hrs)" },
+    context
+  );
+  assert.equal(overCap.code, "METER_LIMIT_EXCEEDED");
+});

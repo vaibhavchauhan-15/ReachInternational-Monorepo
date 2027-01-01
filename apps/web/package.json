@@ -16,7 +16,8 @@
     "prestart": "node scripts/guard-start.js",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-unit-tests.mjs"
   },
   "dependencies": {
     "@animateicons/react": "^0.5.0",

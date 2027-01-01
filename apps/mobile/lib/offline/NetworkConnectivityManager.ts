@@ -11,7 +11,7 @@
  * 5. Emits verified reconnect signals to the Synchronization Coordinator.
  */
 
-import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { onlineManager } from '@tanstack/react-query';
 
 export interface NetworkTelemetry {

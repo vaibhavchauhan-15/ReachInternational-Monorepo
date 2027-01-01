@@ -370,8 +370,8 @@ Enforced in three places:
 
 - PostgreSQL trigger `trg_enforce_machine_hour_logs_immutable` on `public.machine_hour_logs`
   (`BEFORE UPDATE OR DELETE`) raises `23514`.
-  See [`132_enforce_shift_logs_immutable_and_optimize_queries.sql`](supabase/migrations/132_enforce_shift_logs_immutable_and_optimize_queries.sql)
-  and the refined function in [`165_prevent_duplicate_and_cross_machine_operator_shift_logs.sql`](supabase/migrations/165_prevent_duplicate_and_cross_machine_operator_shift_logs.sql).
+  See [`132_enforce_shift_logs_immutable_and_optimize_queries.sql`](supabase/migrations_archive/132_enforce_shift_logs_immutable_and_optimize_queries.sql)
+  and the refined function in [`165_prevent_duplicate_and_cross_machine_operator_shift_logs.sql`](supabase/migrations_archive/165_prevent_duplicate_and_cross_machine_operator_shift_logs.sql).
 - `deleteOperatorHourLogAction` and `updateOperatorHourLogAction`
   (`apps/web/app/actions/operators.ts`) return “Shift logs are strictly immutable…” for every role.
 - `UPDATE`/`DELETE` RLS policies on the table were dropped in migration 132.

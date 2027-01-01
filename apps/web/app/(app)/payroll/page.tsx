@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { requireRole } from "@/lib/dal";
 import { getHRPayrollSummaryData } from "@/lib/data/payroll";
+import { getISTMonthString } from "@reachinternational/utils";
 import type { UserRole } from "@/lib/types/database";
 import { PayrollClient } from "./PayrollClient";
 import PayrollLoading from "./loading";
@@ -35,8 +36,7 @@ async function PayrollContent({
 }) {
   const params = searchParams ? await searchParams : {};
 
-  const now = new Date();
-  const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const currentMonthStr = getISTMonthString();
   const effectiveMonth =
     params.month && /^\d{4}-\d{2}$/.test(params.month) ? params.month : currentMonthStr;
 

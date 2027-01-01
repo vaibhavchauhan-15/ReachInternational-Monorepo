@@ -3,6 +3,8 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { resolveMigrationPath } from "../../scripts/lib/migration-path.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 
@@ -17,7 +19,10 @@ function check(name, fn) {
   passed++;
 }
 
-const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8").replace(/\r\n/g, "\n");
+const read = (rel) =>
+  fs
+    .readFileSync(rel.startsWith("supabase/") ? resolveMigrationPath(rel, repoRoot) : path.join(repoRoot, rel), "utf8")
+    .replace(/\r\n/g, "\n");
 
 // 1. Shared Types Contract
 check("packages/types: exports all live analytics DTOs", () => {

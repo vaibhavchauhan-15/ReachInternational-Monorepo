@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(__filename), '../..');
@@ -41,10 +42,11 @@ function assert(condition, message) {
 
 try {
   // Paths
-  const migrationUpPath = fs.existsSync(path.join(rootDir, 'supabase', 'migrations', '201_unified_approval_engine.sql'))
-    ? path.join(rootDir, 'supabase', 'migrations', '201_unified_approval_engine.sql')
-    : path.join(rootDir, 'supabase', 'migrations', '200_unified_approval_engine.sql');
-  const migrationDownPath = path.join(rootDir, 'supabase', 'migrations', '200_rollback_unified_approval_engine.sql');
+  const mig201Path = resolveMigrationPath('201_unified_approval_engine.sql', rootDir);
+  const migrationUpPath = fs.existsSync(mig201Path)
+    ? mig201Path
+    : resolveMigrationPath('200_unified_approval_engine.sql', rootDir);
+  const migrationDownPath = resolveMigrationPath('200_rollback_unified_approval_engine.sql', rootDir);
   const webDalPath = path.join(rootDir, 'apps/web/lib/dal/approvals.ts');
   const webActionsPath = path.join(rootDir, 'apps/web/app/actions/approvals.ts');
   const outboxWorkerPath = path.join(rootDir, 'apps/web/app/api/approvals/outbox/route.ts');

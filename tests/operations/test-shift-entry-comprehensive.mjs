@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
@@ -60,7 +61,7 @@ async function checkAsync(desc, fn) {
 console.log('--- 1. Static Invariants & Codebase Verification ---');
 
 const migrationSql = fs.readFileSync(
-  path.resolve(rootDir, 'supabase/migrations/246_allow_unassigned_operator_shift_entry_and_site_machines.sql'),
+  resolveMigrationPath('246_allow_unassigned_operator_shift_entry_and_site_machines.sql', rootDir),
   'utf8'
 );
 const webActionCode = fs.readFileSync(

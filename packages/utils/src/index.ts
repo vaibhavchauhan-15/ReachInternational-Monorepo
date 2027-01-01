@@ -16,6 +16,7 @@ export * from './operations-keys.ts';
 export * from './operations-dates.ts';
 export * from './operations-daily-logs.ts';
 export * from './logsheet-editor.ts';
+export * from './hmr-bounds.ts';
 export * from './morph-origin.ts';
 export * from './action-drawer.ts';
 export * from './operations-roster.ts';

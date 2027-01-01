@@ -748,6 +748,7 @@ async function run() {
 
     await test('2.10 Variable-shift manual Overtime Hours persists accurately across Enter (submit_operator_hour_log_atomic) and Edit (admin_edit_shift_hour_log)', async () => {
       // Enter 6h variable shift (08:00 AM - 02:00 PM) with manual 2.5h OT as Manager
+      // Note: dayMinus10 precedes yesterday's seedVar3 (300..303), so chronologically valid meters stay <= 300.
       const { data: varEnterRes, error: varEnterErr } = await supabase.rpc('submit_operator_hour_log_atomic', {
         p_machine_id: mVar3.id,
         p_operator_id: op1.id,
@@ -756,9 +757,10 @@ async function run() {
         p_log_date: dayMinus10,
         p_start_time: '08:00 AM',
         p_end_time: '02:00 PM',
-        p_start_meter: 303,
-        p_end_meter: 308,
+        p_start_meter: 280,
+        p_end_meter: 285,
         p_overtime_hours: 2.5,
+        p_remarks: 'Pre-deployment calibration run on variable shift',
         p_entered_by: manager.id,
         p_idempotency_key: `adm_var_ot_enter_${tag}`,
       });
@@ -784,8 +786,8 @@ async function run() {
         p_log_date: dayMinus10,
         p_start_time: '08:00:00',
         p_end_time: '18:00:00',
-        p_start_meter: 303,
-        p_end_meter: 311,
+        p_start_meter: 280,
+        p_end_meter: 288,
         p_overtime_hours: 3.25,
         p_actor_id: manager.id,
       });

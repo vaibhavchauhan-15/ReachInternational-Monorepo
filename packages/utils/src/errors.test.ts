@@ -184,3 +184,17 @@ test("isAbortError: returns false for actual database or network errors", () => 
   assert.equal(isAbortError(null), false);
   assert.equal(isAbortError(undefined), false);
 });
+
+test("sanitizeDatabaseError: maps chronological HMR continuity and zero-HMR check codes cleanly", () => {
+  const reg = sanitizeDatabaseError({ code: "23514", details: "HMR_CONTINUITY_REGRESSION", message: "regression" });
+  assert.equal(reg.statusCode, 400);
+  assert.ok(reg.fieldErrors?.startMeter);
+
+  const overlap = sanitizeDatabaseError({ code: "23514", details: "HMR_NEXT_SHIFT_OVERLAP", message: "overlap" });
+  assert.equal(overlap.statusCode, 400);
+  assert.ok(overlap.fieldErrors?.endMeter);
+
+  const zero = sanitizeDatabaseError({ code: "23514", details: "ZERO_HMR_REMARKS_REQUIRED", message: "remarks" });
+  assert.equal(zero.statusCode, 400);
+  assert.ok(zero.fieldErrors?.remarks);
+});

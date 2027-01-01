@@ -890,7 +890,7 @@ function ApprovalDetailPanelInner({
               User Reason: &ldquo;{payload.reason || "Not specified"}&rdquo;
             </p>
             <p className="text-[var(--color-ink-muted)]">
-              Cooling-off grace period: 7 days. Hard deletion will occur following the grace window.
+              Upon approval, access, KYC documents, banking details, and push tokens are immediately erased while anonymized operational records are retained for statutory compliance.
             </p>
           </div>
         )}

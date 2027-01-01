@@ -4,6 +4,7 @@ import { forbidden, notFound, redirect } from "next/navigation";
 import { getCurrentUser, requireRole } from "@/lib/dal";
 import { resolveUserId, getAuthorizedUserDetail, canInspectUserProfile } from "@/lib/data/users";
 import { getAttendanceDetail, type AttendanceDetailResult } from "@/lib/data/attendance/attendance-detail";
+import { getISTYearMonthDay } from "@reachinternational/utils";
 import { AttendanceDetailClient } from "./AttendanceDetailClient";
 import AttendanceDetailLoading from "./loading";
 
@@ -96,9 +97,9 @@ export default async function AttendanceDetailPage({
     forbidden();
   }
 
-  const now = new Date();
-  let year = now.getFullYear();
-  let month = now.getMonth() + 1;
+  const istNow = getISTYearMonthDay();
+  let year = istNow.year;
+  let month = istNow.month;
 
   if (sp.month && /^\d{4}-\d{2}$/.test(sp.month)) {
     const [y, m] = sp.month.split("-").map(Number);

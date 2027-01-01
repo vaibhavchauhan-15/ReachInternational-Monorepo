@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  ZERO_HMR_MIN_REMARKS_LENGTH,
+  isZeroRunningHoursWithoutReason,
+  stripBreakdownPrefixForRemarks,
+} from "@reachinternational/utils";
 
 export const MACHINE_CONDITIONS = [
   "good",
@@ -94,6 +99,17 @@ export const CreateHourLogSchema = z.object({
 }, {
   message: "Breakdown duration cannot exceed total shift duration.",
   path: ["breakdown_hours"],
+}).refine((data) => {
+  return !isZeroRunningHoursWithoutReason({
+    startMeter: data.start_meter,
+    endMeter: data.end_meter,
+    isStandby: data.is_standby,
+    isBreakdown: data.is_breakdown,
+    remarks: data.remarks,
+  });
+}, {
+  message: `When Start and End HMR are identical on a non-breakdown shift, enter a remark (at least ${ZERO_HMR_MIN_REMARKS_LENGTH} characters) or enable Standby.`,
+  path: ["remarks"],
 });
 
 export type CreateHourLogInput = z.infer<typeof CreateHourLogSchema>;
@@ -154,6 +170,17 @@ export const SubmitHourLogSchema = z.object({
 }, {
   message: "Breakdown duration cannot exceed total shift duration.",
   path: ["breakdownHours"],
+}).refine((data) => {
+  return !isZeroRunningHoursWithoutReason({
+    startMeter: data.startMeter,
+    endMeter: data.endMeter,
+    isStandby: data.isStandby,
+    isBreakdown: data.isBreakdown,
+    remarks: data.remarks,
+  });
+}, {
+  message: `When Start and End HMR are identical on a non-breakdown shift, enter a remark (at least ${ZERO_HMR_MIN_REMARKS_LENGTH} characters) or enable Standby.`,
+  path: ["remarks"],
 });
 
 export type SubmitHourLogInput = z.infer<typeof SubmitHourLogSchema>;
@@ -196,6 +223,21 @@ export const UpdateHourLogSchema = z.object({
 }, {
   message: "Machine running hours cannot exceed 24 hours in a single log.",
   path: ["endMeter"],
+}).refine((data) => {
+  if (
+    data.startMeter !== undefined &&
+    data.startMeter !== null &&
+    data.endMeter !== undefined &&
+    data.endMeter !== null &&
+    Math.abs(data.endMeter - data.startMeter) < 0.0001 &&
+    data.isBreakdown === false
+  ) {
+    return stripBreakdownPrefixForRemarks(data.remarks).length >= ZERO_HMR_MIN_REMARKS_LENGTH;
+  }
+  return true;
+}, {
+  message: `When Start and End HMR are identical on a non-breakdown shift, enter a remark (at least ${ZERO_HMR_MIN_REMARKS_LENGTH} characters).`,
+  path: ["remarks"],
 });
 
 export type UpdateHourLogInput = z.infer<typeof UpdateHourLogSchema>;

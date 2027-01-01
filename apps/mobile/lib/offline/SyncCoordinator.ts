@@ -19,8 +19,8 @@
  * 7. Invalidate/refetch only queries affected by successful mutations.
  */
 
-import { QueryClient, Query } from '@tanstack/react-query';
-import { networkConnectivityManager, NetworkTelemetry } from './NetworkConnectivityManager';
+import { type QueryClient, type Query } from '@tanstack/react-query';
+import { networkConnectivityManager, type NetworkTelemetry } from './NetworkConnectivityManager';
 import { offlineQueueManager } from './OfflineQueueManager';
 
 export interface SyncStats {

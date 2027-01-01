@@ -20,6 +20,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Pressable } from '../ui/touch/Pressable';
 import { haptics } from '../../lib/haptics';
@@ -30,6 +31,7 @@ import {
   Truck,
   Building2,
   Lock,
+  Unlock,
   AlertTriangle,
   Calendar,
   Clock,
@@ -54,11 +56,15 @@ import {
   formatShiftOverrideWarning,
   formatShiftSlotName,
   resolveOperatorEntryConstraints,
+  validateHmrEntryBounds,
+  isZeroRunningHoursEntry,
+  parseStrictHmrInput,
+  stripBreakdownPrefixForRemarks,
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
 } from '@reachinternational/utils';
 import { useToast, EmptyState, ErrorState, FormError, Skeleton, SearchableSelect, Badge, MorphExpandable, type SelectOption } from '../ui';
-import type { OperatorEntryContext, ClientShiftCode } from '@reachinternational/types';
+import type { OperatorEntryContext, ClientShiftCode, MachineHmrBounds } from '@reachinternational/types';
 import { CreateHourLogSchema } from '@reachinternational/validation';
 import { supabase } from '../../lib/supabase';
 import { useNetworkStatus } from '../../lib/offline/useNetworkStatus';
@@ -76,7 +82,10 @@ import {
   useOperationsClientsLazy,
   useOperationsClientShifts,
   useOperatorEntryContext,
+  useMachineHmrBounds,
+  invalidateMachineHmrBoundsQueries,
 } from '../../lib/hooks/useOperationsData';
+import { MobileHmrValidationBlock } from './MobileHmrValidationBlock';
 
 const DRAFT_STORAGE_KEY = '@reach_operator_log_draft';
 export { STANDBY_REASONS };
@@ -158,6 +167,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }) {
   const colors = useThemeColors();
   const isDark = colors === DARK_THEME.colors;
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrowMeterLayout = windowWidth < 360;
   const { toast } = useToast();
   const { isOffline } = useNetworkStatus();
   const { user } = useAuth();
@@ -195,23 +206,39 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   );
   const currentContext = dateContext !== undefined ? dateContext : entryContext;
 
-  // 1. Initial State from context
-  const initialHmrStr =
-    currentContext?.last_hmr !== undefined && currentContext?.last_hmr !== null
-      ? String(currentContext.last_hmr)
-      : '0';
+  // 1. Initial State from chronological bounds / context
+  const initialRecommendedHmr =
+    currentContext?.hmr_bounds !== undefined && currentContext?.hmr_bounds !== null
+      ? currentContext.hmr_bounds.recommended_start_meter !== null
+        ? String(currentContext.hmr_bounds.recommended_start_meter)
+        : ''
+      : currentContext?.last_hmr !== undefined && currentContext?.last_hmr !== null
+        ? String(currentContext.last_hmr)
+        : '0';
 
-  const [startMeter, setStartMeter] = useState<string>(() => initialHmrStr);
-  const [endMeter, setEndMeter] = useState<string>(() => initialHmrStr);
+  const [startMeter, setStartMeter] = useState<string>(() => initialRecommendedHmr);
+  const [endMeter, setEndMeter] = useState<string>('');
+  const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(
+    () => Boolean(currentContext?.hmr_bounds?.min_start_meter != null)
+  );
+  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
 
   // Sync state whenever dateContext updates
   useEffect(() => {
     if (dateContext) {
-      if (dateContext.last_hmr !== undefined && dateContext.last_hmr !== null) {
-        const val = String(dateContext.last_hmr);
-        setStartMeter(val);
-        setEndMeter(val);
-      }
+      const nextRec =
+        dateContext.hmr_bounds !== undefined && dateContext.hmr_bounds !== null
+          ? dateContext.hmr_bounds.recommended_start_meter !== null
+            ? String(dateContext.hmr_bounds.recommended_start_meter)
+            : ''
+          : dateContext.last_hmr !== undefined && dateContext.last_hmr !== null
+            ? String(dateContext.last_hmr)
+            : '';
+      setStartMeter(nextRec);
+      setEndMeter('');
+      setZeroHmrConfirmed(false);
+      setIsStartMeterLocked(Boolean(dateContext.hmr_bounds?.min_start_meter != null));
       const preferredMachineId = dateContext.assigned_machine?.id || dateContext.machine?.id;
       if (preferredMachineId && !selectedMachineId) {
         setSelectedMachineId(preferredMachineId);
@@ -418,10 +445,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (currentContext.client?.id && !selectedClientId) {
         setSelectedClientId(currentContext.client.id);
       }
-      if (currentContext.last_hmr !== undefined && currentContext.last_hmr !== null) {
-        const hmrStr = String(currentContext.last_hmr);
-        setStartMeter(hmrStr);
-        setEndMeter((prev) => (prev === '' || prev === '0' ? hmrStr : prev));
+      if (currentContext.hmr_bounds) {
+        setIsStartMeterLocked(currentContext.hmr_bounds.min_start_meter !== null);
+        if (currentContext.hmr_bounds.recommended_start_meter !== null) {
+          setStartMeter(String(currentContext.hmr_bounds.recommended_start_meter));
+        }
+      } else if (currentContext.last_hmr !== undefined && currentContext.last_hmr !== null) {
+        setStartMeter(String(currentContext.last_hmr));
       }
 
       if (resolvedInitialShift) {
@@ -503,12 +533,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
   const handleSelectMachine = useCallback((machineId: string) => {
     setSelectedMachineId(machineId);
+    setEndMeter('');
+    setZeroHmrConfirmed(false);
     const sm = currentContext?.site_machines?.find((x) => x.id === machineId);
     if (sm) {
       if (typeof (sm as any).hour_meter === 'number') {
-        const hmrStr = String((sm as any).hour_meter);
-        setStartMeter(hmrStr);
-        setEndMeter(hmrStr);
+        setStartMeter(String((sm as any).hour_meter));
       }
       if (sm.client_id) {
         setSelectedClientId(sm.client_id);
@@ -518,9 +548,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     const m = (lazyMachines || []).find((x) => x.id === machineId) || (currentContext?.machine?.id === machineId ? (currentContext.machine as any) : null);
     if (m) {
       if (typeof (m as any).hour_meter === 'number') {
-        const hmrStr = String((m as any).hour_meter);
-        setStartMeter(hmrStr);
-        setEndMeter(hmrStr);
+        setStartMeter(String((m as any).hour_meter));
       }
       if ((m as any).client_id) {
         setSelectedClientId((m as any).client_id);
@@ -707,18 +735,22 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     breakdownReason,
   ]);
 
-  // Start meter change handler
+  // Start & End meter change handlers (never auto-sync End equal to Start on active shifts)
   const handleStartMeterChange = (val: string) => {
     setStartMeter(val);
-    if (endMeter === startMeter || endMeter === '') {
-      setEndMeter(val);
-    }
+    setZeroHmrConfirmed(false);
+  };
+
+  const handleEndMeterChange = (val: string) => {
+    setEndMeter(val);
+    setZeroHmrConfirmed(false);
   };
 
   // Switch Shift
   const handleSelectShift = (sc: ShiftCardItem | ClientShiftCode) => {
     haptics.select();
     setSelectedShiftCode(sc.code);
+    setZeroHmrConfirmed(false);
 
     if (!isVariableShift) {
       const s = formatTo12Hour(sc.start_time || (sc as any).raw_start_time);
@@ -761,18 +793,28 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     }
   }, [initialDate, logDate]);
 
-  // Derived Meters and Running Hours
-  const startTrimmed = startMeter.trim();
-  const endTrimmed = endMeter.trim();
-  const startParsed = startTrimmed === '' ? NaN : parseFloat(startTrimmed);
-  const endParsed = endTrimmed === '' ? NaN : parseFloat(endTrimmed);
-  const isStartNegative = !Number.isNaN(startParsed) && startParsed < 0;
-  const isStartInvalid = startTrimmed !== '' && Number.isNaN(startParsed);
-  const isEndNegative = !isStandby && !Number.isNaN(endParsed) && endParsed < 0;
-  const isEndInvalid = !isStandby && endTrimmed !== '' && Number.isNaN(endParsed);
+  // Derived Meters and Running Hours (strict parsing prevents partial truncation bugs)
+  const startState = parseStrictHmrInput(startMeter);
+  const endState = parseStrictHmrInput(endMeter);
+  const startTrimmed = startState.trimmed;
+  const endTrimmed = endState.trimmed;
+  const startParsed = startState.value;
+  const endParsed = endState.value;
+  const isStartNegative = startState.isNegative;
+  const isStartInvalid = startState.isInvalid;
+  const isStartOverMax = startState.isOverMax;
+  const isEndNegative = !isStandby && endState.isNegative;
+  const isEndInvalid = !isStandby && endState.isInvalid;
+  const isEndOverMax = !isStandby && endState.isOverMax;
   const startNum = !Number.isNaN(startParsed) ? startParsed : 0;
-  const endNum = !Number.isNaN(endParsed) ? endParsed : 0;
-  const hasStartIssue = isStartNegative || isStartInvalid;
+  const endNum = isStandby ? startNum : (!Number.isNaN(endParsed) ? endParsed : 0);
+  const hasStartIssue = isStartNegative || isStartInvalid || isStartOverMax;
+  const isStandbyMismatch =
+    isStandby &&
+    !hasStartIssue &&
+    !endState.isEmpty &&
+    !endState.isInvalid &&
+    Math.abs(endParsed - startNum) >= 0.0001;
   const isMeterRegressed =
     !isStandby &&
     endTrimmed !== '' &&
@@ -780,14 +822,90 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     !isEndNegative &&
     !isEndInvalid &&
     endNum < startNum;
-  const hasEndIssue = isEndNegative || isEndInvalid || isMeterRegressed;
+  const hasEndIssue = isEndNegative || isEndInvalid || isEndOverMax || isMeterRegressed || isStandbyMismatch;
   const runningHours = useMemo(() => {
     if (isStandby) return 0;
-    if (endTrimmed === '' || Number.isNaN(endParsed) || endNum < startNum) return 0;
+    if (endTrimmed === '' || Number.isNaN(endParsed) || isStartInvalid || endNum < startNum) return 0;
     return Math.max(0, Math.round((endNum - startNum) * 10) / 10);
-  }, [isStandby, startNum, endNum, endTrimmed, endParsed]);
+  }, [isStandby, startNum, endNum, endTrimmed, endParsed, isStartInvalid]);
 
   const isOver24Hours = !isStandby && !hasStartIssue && !hasEndIssue && runningHours > 24;
+
+  useEffect(() => {
+    setSubmitError((prev) => (prev ? null : prev));
+  }, [startMeter, endMeter, breakdownReason, isBreakdown, isStandby, logDate, selectedShiftCode, activeMachine?.id]);
+
+  // Dynamic chronological HMR bounds (auto-refreshes when date, machine, shift code, or custom start time changes)
+  const hmrBoundsQuery = useMachineHmrBounds(
+    {
+      machineId: activeMachine?.id,
+      logDate,
+      startTime,
+      shiftCode: isVariableShift ? null : selectedShiftCode,
+    },
+    Boolean(isActive && activeMachine?.id && logDate)
+  );
+
+  const effectiveHmrBounds = useMemo<MachineHmrBounds | null>(() => {
+    if (hmrBoundsQuery.data?.bounds) return hmrBoundsQuery.data.bounds;
+    if (
+      currentContext?.hmr_bounds &&
+      currentContext.hmr_bounds.machine_id === activeMachine?.id &&
+      currentContext.hmr_bounds.target_date === logDate
+    ) {
+      return currentContext.hmr_bounds;
+    }
+    return null;
+  }, [hmrBoundsQuery.data?.bounds, currentContext?.hmr_bounds, activeMachine?.id, logDate]);
+
+  useEffect(() => {
+    if (!effectiveHmrBounds) return;
+    setIsStartMeterLocked(effectiveHmrBounds.min_start_meter !== null);
+    if (effectiveHmrBounds.min_start_meter !== null) {
+      setStartMeter(String(effectiveHmrBounds.min_start_meter));
+    } else if (effectiveHmrBounds.recommended_start_meter !== null) {
+      setStartMeter(String(effectiveHmrBounds.recommended_start_meter));
+    } else if (effectiveHmrBounds.has_future_logs_only) {
+      setStartMeter('');
+    }
+  }, [effectiveHmrBounds]);
+
+  const hmrValidation = useMemo(() => {
+    if (!startTrimmed || (!isStandby && !endTrimmed)) return null;
+    if (isStartInvalid || (!isStandby && isEndInvalid)) {
+      return {
+        isValid: false as const,
+        blockingCode: 'INVALID_METER' as const,
+        blockingTitle: 'Meter Reading Error',
+        blockingError: 'Enter valid numeric Start and End HMR.',
+        gapHours: null,
+        nextGapHours: null,
+        isGapOverriddenByStaff: false,
+        isZeroRunningHours: false,
+      };
+    }
+    return validateHmrEntryBounds({
+      startMeter: startNum,
+      endMeter: isStandby ? startNum : endNum,
+      isStandby,
+      isBreakdown,
+      remarks: breakdownReason,
+      isStaffRole: isSupervisorOrAdmin,
+      bounds: effectiveHmrBounds,
+    });
+  }, [
+    startTrimmed,
+    endTrimmed,
+    isStartInvalid,
+    isEndInvalid,
+    startNum,
+    endNum,
+    isStandby,
+    isBreakdown,
+    breakdownReason,
+    isSupervisorOrAdmin,
+    effectiveHmrBounds,
+  ]);
 
   // Breakdown duration calculation
   const breakdownStats = useMemo(() => {
@@ -1005,15 +1123,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       }
     }
 
+    const reportHmrIssue = (title: string, message: string) => {
+      haptics.reject();
+      setSubmitError({ title, message });
+      postNotification({ category: 'log_entry', title, body: message, severity: 'error' });
+      toast('error', title, message);
+    };
+
     if (isStandby) {
-      if (startNum !== endNum) {
-        haptics.reject();
-        const err = {
-          title: 'Invalid Standby Meter',
-          message: 'Start and end meters must match on standby.',
-        };
-        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-        toast('error', err.title, err.message);
+      if (startState.isEmpty || startState.isInvalid || isStartNegative || isStartOverMax) {
+        reportHmrIssue(
+          isStartOverMax ? 'HMR Above Limit' : 'Meter Reading Error',
+          isStartOverMax ? 'Start HMR cannot exceed 1,000,000 hrs.' : 'Start HMR must be 0 or greater.'
+        );
+        return;
+      }
+      if (!endState.isEmpty && (endState.isInvalid || Math.abs(endNum - startNum) >= 0.0001)) {
+        reportHmrIssue('Invalid Standby Meter', 'Standby keeps Start & End HMR equal.');
         return;
       }
       if (!standbyReason) {
@@ -1024,22 +1150,34 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         return;
       }
     } else {
-      if (!endMeter.trim() || isNaN(endNum) || endNum < startNum) {
-        haptics.reject();
-        const err = {
-          title: 'Meter Reading Error',
-          message: `End meter cannot be lower than start meter (${startNum.toFixed(1)}).`,
-        };
-        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-        toast('error', err.title, err.message);
+      if (startState.isEmpty || startState.isInvalid) {
+        reportHmrIssue('Meter Reading Error', 'Enter a valid numeric Start HMR.');
+        return;
+      }
+      if (endState.isEmpty || endState.isInvalid) {
+        reportHmrIssue('Meter Reading Error', 'Enter a valid numeric End HMR.');
         return;
       }
 
-      if (runningHours > 24) {
-        haptics.reject();
-        const err = { title: 'Too Many Hours', message: 'A single shift cannot exceed 24 hours.' };
-        postNotification({ category: 'log_entry', title: err.title, body: err.message, severity: 'error' });
-        toast('error', err.title, err.message);
+      const boundsCheck = validateHmrEntryBounds({
+        startMeter: startState.value,
+        endMeter: endState.value,
+        isStandby: false,
+        isBreakdown,
+        remarks: breakdownReason,
+        isStaffRole: isSupervisorOrAdmin,
+        bounds: effectiveHmrBounds,
+      });
+      if (!boundsCheck.isValid) {
+        reportHmrIssue(
+          boundsCheck.blockingTitle || 'Meter Validation Failed',
+          boundsCheck.blockingError || 'Check your HMR readings.'
+        );
+        return;
+      }
+
+      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
+        reportHmrIssue('Confirm 0.0h Reading', 'Confirm the Start & End HMR checkbox above.');
         return;
       }
 
@@ -1181,8 +1319,8 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           );
       const effectiveAssignmentId = matchedAss?.assignment_id || null;
 
-      const trimmedBreakdownRemark = breakdownReason.trim();
-      const finalRemarks = !isStandby && isBreakdown && trimmedBreakdownRemark ? trimmedBreakdownRemark : null;
+      const trimmedRemark = stripBreakdownPrefixForRemarks(breakdownReason);
+      const finalRemarks = !isStandby && trimmedRemark ? trimmedRemark : null;
 
       const rpcParams = {
         p_assignment_id: effectiveAssignmentId,
@@ -1319,7 +1457,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         });
         toast('info', 'Shift Log Queued', 'Shift log saved locally! Will sync automatically when back online.');
         setStartMeter(String(endNum));
-        setEndMeter(String(endNum));
+        setEndMeter('');
+        setZeroHmrConfirmed(false);
+        setIsStartMeterLocked(true);
         if (onSuccess) onSuccess();
         return;
       }
@@ -1440,9 +1580,12 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       });
       toast('success', successTitle, successBody);
 
-      // Advance start meter
+      // Advance start meter without pre-filling end meter
+      await invalidateMachineHmrBoundsQueries(queryClient, effectiveMachine.id);
       setStartMeter(String(endNum));
-      setEndMeter(String(endNum));
+      setEndMeter('');
+      setZeroHmrConfirmed(false);
+      setIsStartMeterLocked(true);
       setIsBreakdown(false);
       setBreakdownReason('');
 
@@ -1479,7 +1622,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           });
           toast('info', 'Saved Offline', 'Network lost: Shift log saved locally! Will sync automatically when back online.');
           setStartMeter(String(endNum));
-          setEndMeter(String(endNum));
+          setEndMeter('');
+          setZeroHmrConfirmed(false);
+          setIsStartMeterLocked(true);
           setIsBreakdown(false);
           setBreakdownReason('');
           if (onSuccess) onSuccess();
@@ -1514,6 +1659,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       });
 
       haptics.reject();
+      setSubmitError({ title: parsedErr.title, message: parsedErr.message });
       postNotification({
         category: 'log_entry',
         title: parsedErr.title,
@@ -1618,6 +1764,13 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }
 
   const { machine, client, last_log } = currentContext || {};
+  const activeLastLog = effectiveHmrBounds ? effectiveHmrBounds.prev_log : last_log;
+  const activeNextLog = effectiveHmrBounds?.next_log ?? null;
+  const minStartMeter = effectiveHmrBounds?.min_start_meter ?? null;
+  const maxEndMeter =
+    effectiveHmrBounds && !effectiveHmrBounds.has_legacy_chain_inversion
+      ? effectiveHmrBounds.max_end_meter ?? null
+      : null;
 
   return (
     <View
@@ -1746,13 +1899,64 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           )}
         </View>
 
-        <View style={styles.meterRow}>
+        <View style={[styles.meterRow, isNarrowMeterLayout && styles.meterRowStacked]}>
           {/* Start Meter Field */}
-          <View style={[styles.meterField, styles.meterColumn, { minWidth: 0 }]}>
+          <View style={[styles.meterField, isNarrowMeterLayout ? styles.meterColumnFull : styles.meterColumn, { minWidth: 0 }]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               Start <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
+            {minStartMeter !== null && (
+              isSupervisorOrAdmin ? (
+                <Pressable
+                  onPress={() => {
+                    haptics.select();
+                    setIsStartMeterLocked(!isStartMeterLocked);
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={isStartMeterLocked ? 'Unlock Starting HMR' : 'Lock Starting HMR'}
+                  style={[
+                    styles.hmrLockPill,
+                    {
+                      backgroundColor: isStartMeterLocked
+                        ? colors.canvasElevated
+                        : isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.10)',
+                      borderColor: isStartMeterLocked ? colors.hairline : 'rgba(245, 158, 11, 0.40)',
+                    },
+                  ]}
+                >
+                  {isStartMeterLocked ? (
+                    <Lock size={10} color={colors.mute} />
+                  ) : (
+                    <Unlock size={10} color={colors.warning} />
+                  )}
+                  <Text
+                    variant="mono"
+                    style={{ color: isStartMeterLocked ? colors.mute : colors.warning }}
+                  >
+                    {isStartMeterLocked ? 'Locked' : 'Unlocked'}
+                  </Text>
+                </Pressable>
+              ) : (
+                isStartMeterLocked && (
+                  <View
+                    style={[
+                      styles.hmrLockPill,
+                      {
+                        backgroundColor: colors.canvasElevated,
+                        borderColor: colors.hairline,
+                      },
+                    ]}
+                  >
+                    <Lock size={10} color={colors.mute} />
+                    <Text variant="mono" style={{ color: colors.mute }}>
+                      Prev {minStartMeter.toFixed(1)}
+                    </Text>
+                  </View>
+                )
+              )
+            )}
           </View>
 
           {/* Progressive: skeleton while HMR value is fetching, real input once ready */}
@@ -1772,15 +1976,24 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               aria-autocomplete="none"
               value={startMeter}
               onChangeText={handleStartMeterChange}
-              editable={true}
-              error={hasStartIssue}
+              editable={!isStartMeterLocked}
+              error={
+                hasStartIssue ||
+                hmrValidation?.blockingCode === 'HMR_CONTINUITY_REGRESSION' ||
+                hmrValidation?.blockingCode === 'HMR_CONTINUITY_MISMATCH'
+              }
               style={[
                 styles.meterInput,
                 monoTypeStyle,
                 styles.tabularNums,
                 {
-                  backgroundColor: colors.canvasElevated,
-                  borderColor: hasStartIssue ? colors.error : colors.hairline,
+                  backgroundColor: isStartMeterLocked ? colors.hairlineSoft : colors.canvasElevated,
+                  borderColor:
+                    hasStartIssue ||
+                    hmrValidation?.blockingCode === 'HMR_CONTINUITY_REGRESSION' ||
+                    hmrValidation?.blockingCode === 'HMR_CONTINUITY_MISMATCH'
+                      ? colors.error
+                      : colors.hairline,
                   color: colors.ink,
                 },
               ]}
@@ -1789,13 +2002,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         </View>
 
           {/* End Meter Field */}
-          <View style={[styles.meterField, styles.meterColumn, { minWidth: 0 }]}>
+          <View style={[styles.meterField, isNarrowMeterLayout ? styles.meterColumnFull : styles.meterColumn, { minWidth: 0 }]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               End <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
             <Text variant="mono" style={[styles.tabularNums, { color: colors.mute }]}>
-              Min: {startNum.toFixed(1)}
+              Min {startNum.toFixed(1)}
+              {maxEndMeter !== null ? ` · Max ${maxEndMeter.toFixed(1)}` : ''}
             </Text>
           </View>
 
@@ -1810,17 +2024,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             autoCorrect={false}
             spellCheck={false}
             aria-autocomplete="none"
+            placeholder={startTrimmed ? `> ${startNum.toFixed(1)}` : 'Enter End HMR'}
             value={isStandby ? startMeter : endMeter}
-            onChangeText={isStandby ? undefined : setEndMeter}
+            onChangeText={isStandby ? undefined : handleEndMeterChange}
             editable={!isStandby}
-            error={hasEndIssue}
+            error={hasEndIssue || hmrValidation?.blockingCode === 'HMR_NEXT_SHIFT_OVERLAP'}
             style={[
               styles.meterInput,
               monoTypeStyle,
               styles.tabularNums,
               {
                 backgroundColor: isStandby ? colors.hairlineSoft : colors.canvasElevated,
-                borderColor: hasEndIssue ? colors.error : isOver24Hours ? colors.warning : colors.hairline,
+                borderColor:
+                  hasEndIssue || hmrValidation?.blockingCode === 'HMR_NEXT_SHIFT_OVERLAP'
+                    ? colors.error
+                    : isOver24Hours
+                    ? colors.warning
+                    : colors.hairline,
                 color: colors.ink,
               },
             ]}
@@ -1834,83 +2054,20 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           </Text>
         )}
 
-        {/* Full-width responsive Start & End HMR validation errors/warnings */}
-        {(hasStartIssue || hasEndIssue || isOver24Hours) && (
-          <View style={styles.hmrAlertsStack} accessibilityLiveRegion="polite">
-            {hasStartIssue && (
-              <View
-                style={[
-                  styles.advisoryBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
-                  Start meter must be 0 or greater.
-                </Text>
-              </View>
-            )}
-            {(isEndNegative || isEndInvalid) && (
-              <View
-                style={[
-                  styles.advisoryBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
-                  End meter must be 0 or greater.
-                </Text>
-              </View>
-            )}
-            {isMeterRegressed && (
-              <View
-                style={[
-                  styles.advisoryBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: colors.error, flex: 1 }}>
-                  End meter must be ≥ {startNum.toFixed(1)}.
-                </Text>
-              </View>
-            )}
-            {isOver24Hours && (
-              <View
-                style={[
-                  styles.advisoryBanner,
-                  {
-                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(245, 158, 11, 0.35)',
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={colors.warning} />
-                <Text variant="caption" weight="medium" style={{ color: isDark ? '#fbbf24' : '#92400e', flex: 1 }}>
-                  Running hours cannot exceed 24h.
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
+        {/* Full-width responsive chronological continuity, zero-HMR confirmation & remarks */}
+        <MobileHmrValidationBlock
+          startMeter={startMeter}
+          endMeter={isStandby ? startMeter : endMeter}
+          bounds={effectiveHmrBounds}
+          isStaffRole={isSupervisorOrAdmin}
+          isStandby={isStandby}
+          isBreakdown={isBreakdown}
+          remarks={breakdownReason}
+          onRemarksChange={setBreakdownReason}
+          zeroHmrConfirmed={zeroHmrConfirmed}
+          onZeroHmrConfirmChange={setZeroHmrConfirmed}
+          serverError={submitError}
+        />
       </View>
 
       {/* 3. LAST SHIFT SECTION */}
@@ -1931,9 +2088,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           ]}
         >
           <Text variant="mono" style={[styles.lastShiftLabel, { color: isDark ? '#6ee7b7' : '#047857' }]}>
-            LAST SHIFT
+            {activeNextLog ? 'PREVIOUS SHIFT (CHRONOLOGICAL)' : 'LAST SHIFT'}
           </Text>
-          {last_log?.entry_source && last_log.entry_source !== 'operator' && (
+          {activeLastLog?.entry_source && activeLastLog.entry_source !== 'operator' && (
             <Badge
               variant="info"
               size="sm"
@@ -1969,14 +2126,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               <Skeleton width={90} height={14} borderRadius={4} animate />
             </View>
           </View>
-        ) : last_log ? (
+        ) : activeLastLog ? (
           <View style={styles.lastShiftRows}>
             <View style={styles.lastShiftRow}>
               <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
-                Last Recorded Date
+                Closing HMR
               </Text>
               <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
-                {formatDate(last_log.log_date)}
+                {Number(activeLastLog.end_meter).toFixed(1)}h
+              </Text>
+            </View>
+
+            <View style={styles.lastShiftRow}>
+              <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
+                Date
+              </Text>
+              <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
+                {formatDate(activeLastLog.log_date)}
               </Text>
             </View>
 
@@ -1985,29 +2151,59 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
                 Shift End Time
               </Text>
               <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#ecfdf5' : '#064e3b' }]}>
-                {formatTo12Hour(last_log.end_time) || last_log.end_time || '—'}
+                {formatTo12Hour(activeLastLog.end_time) || activeLastLog.end_time || '—'}
               </Text>
             </View>
 
             <View style={styles.lastShiftRow}>
               <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#a7f3d0' : '#065f46' }]}>
-                Last Entry By
+                Entry By
               </Text>
               <Text
                 variant="mono"
                 numberOfLines={1}
                 style={[styles.lastShiftRowValue, { color: isDark ? '#ecfdf5' : '#064e3b', maxWidth: '58%' }]}
               >
-                {last_log.entered_by_name || last_log.operator_name || 'Operator'}
+                {activeLastLog.entered_by_name || activeLastLog.operator_name || 'Operator'}
               </Text>
             </View>
+
+            {activeNextLog && (
+              <View style={styles.lastShiftRow}>
+                <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#7dd3fc' : '#0369a1' }]}>
+                  Next Shift ({activeNextLog.shift_code ? `Shift ${activeNextLog.shift_code}` : formatDate(activeNextLog.log_date)})
+                </Text>
+                <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#7dd3fc' : '#0369a1' }]}>
+                  Opened {Number(activeNextLog.start_meter).toFixed(1)}h
+                </Text>
+              </View>
+            )}
           </View>
         ) : (
-          <View style={styles.lastShiftEmptyRow}>
-            <Text variant="caption" style={{ color: isDark ? '#a7f3d0' : '#065f46', flex: 1 }}>
-              No previous shift log recorded for this machine yet.
-            </Text>
-            <Badge variant="success" size="sm" shape="pill" label="First Entry" />
+          <View style={styles.lastShiftRows}>
+            <View style={styles.lastShiftEmptyRow}>
+              <Text variant="caption" style={{ color: isDark ? '#a7f3d0' : '#065f46', flex: 1 }}>
+                {effectiveHmrBounds?.has_future_logs_only
+                  ? 'No earlier shift recorded before this date and shift.'
+                  : 'No previous shift log recorded for this machine yet.'}
+              </Text>
+              <Badge
+                variant="success"
+                size="sm"
+                shape="pill"
+                label={effectiveHmrBounds?.has_future_logs_only ? 'Backfill Slot' : 'First Entry'}
+              />
+            </View>
+            {activeNextLog && (
+              <View style={styles.lastShiftRow}>
+                <Text variant="caption" style={[styles.lastShiftRowLabel, { color: isDark ? '#7dd3fc' : '#0369a1' }]}>
+                  Next Shift ({activeNextLog.shift_code ? `Shift ${activeNextLog.shift_code}` : formatDate(activeNextLog.log_date)})
+                </Text>
+                <Text variant="mono" style={[styles.lastShiftRowValue, styles.tabularNums, { color: isDark ? '#7dd3fc' : '#0369a1' }]}>
+                  Opened {Number(activeNextLog.start_meter).toFixed(1)}h
+                </Text>
+              </View>
+            )}
           </View>
         )}
       </View>
@@ -2511,11 +2707,40 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         <Pressable
           variant="buttonPrimary"
           onPress={handleSubmit}
-          disabled={isSubmitting || !activeMachine?.id || hasStartIssue || hasEndIssue || isOver24Hours}
+          disabled={
+            isSubmitting ||
+            !activeMachine?.id ||
+            (!isStandby && !endTrimmed) ||
+            hasStartIssue ||
+            hasEndIssue ||
+            isOver24Hours ||
+            hmrValidation?.isValid === false ||
+            (Boolean(
+              isZeroRunningHoursEntry({
+                startMeter: startNum,
+                endMeter: isStandby ? startNum : endNum,
+                isStandby,
+                isBreakdown,
+              })
+            ) && !zeroHmrConfirmed)
+          }
           style={[
             styles.submitBtn,
             { backgroundColor: colors.primary },
-            (!activeMachine?.id || hasStartIssue || hasEndIssue || isOver24Hours) && { opacity: 0.5 },
+            (!activeMachine?.id ||
+              (!isStandby && !endTrimmed) ||
+              hasStartIssue ||
+              hasEndIssue ||
+              isOver24Hours ||
+              hmrValidation?.isValid === false ||
+              (Boolean(
+                isZeroRunningHoursEntry({
+                  startMeter: startNum,
+                  endMeter: isStandby ? startNum : endNum,
+                  isStandby,
+                  isBreakdown,
+                })
+              ) && !zeroHmrConfirmed)) && { opacity: 0.5 },
           ]}
         >
           {isSubmitting ? (
@@ -2608,6 +2833,9 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 2,
   },
+  meterRowStacked: {
+    flexDirection: 'column',
+  },
   hmrAlertsStack: {
     gap: 6,
     width: '100%',
@@ -2616,11 +2844,26 @@ const styles = StyleSheet.create({
   meterColumn: {
     flex: 1,
   },
+  meterColumnFull: {
+    width: '100%',
+  },
   meterLabelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 4,
     marginBottom: 6,
+  },
+  hmrLockPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    minHeight: 26,
+    borderRadius: radiusNumeric.full,
+    borderWidth: 1,
   },
   inputLabel: {
   },

@@ -59,54 +59,6 @@ export const DEFAULT_CLIENT_SHIFTS: ClientShiftCode[] = [
   },
 ];
 
-export const DEFAULT_VARIABLE_SHIFTS: ClientShiftCode[] = [
-  {
-    id: "default-var-s1",
-    client_id: "",
-    code: "S1",
-    name: "Shift S1",
-    start_time: "Flexible",
-    end_time: "Variable",
-    raw_start_time: "Flexible",
-    raw_end_time: "Variable",
-    scheduled_minutes: 0,
-    normal_minutes: 480,
-    crosses_midnight: false,
-    display_order: 1,
-    is_active: true,
-  },
-  {
-    id: "default-var-s2",
-    client_id: "",
-    code: "S2",
-    name: "Shift S2",
-    start_time: "Flexible",
-    end_time: "Variable",
-    raw_start_time: "Flexible",
-    raw_end_time: "Variable",
-    scheduled_minutes: 0,
-    normal_minutes: 480,
-    crosses_midnight: false,
-    display_order: 2,
-    is_active: true,
-  },
-  {
-    id: "default-var-s3",
-    client_id: "",
-    code: "S3",
-    name: "Shift S3",
-    start_time: "Flexible",
-    end_time: "Variable",
-    raw_start_time: "Flexible",
-    raw_end_time: "Variable",
-    scheduled_minutes: 0,
-    normal_minutes: 480,
-    crosses_midnight: false,
-    display_order: 3,
-    is_active: true,
-  },
-];
-
 interface ShiftInputsProps {
   logDate: string;
   onLogDateChange: (val: string) => void;

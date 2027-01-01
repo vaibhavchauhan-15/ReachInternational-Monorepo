@@ -1018,7 +1018,7 @@ export function ApprovalDetailBottomSheet({
                         &ldquo;{payload.reason || "No reason specified"}&rdquo;
                       </Text>
                       <Text variant="micro" style={{ color: colors.mute, marginTop: 4 }}>
-                        A 7-day cooling off period applies upon approval.
+                        Upon approval, access, KYC documents, banking details, and push tokens are immediately erased while anonymized operational records are retained for statutory compliance.
                       </Text>
                     </View>
                   </View>

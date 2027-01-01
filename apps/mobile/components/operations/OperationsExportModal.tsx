@@ -17,6 +17,7 @@ import { Printer, FileSpreadsheet, X } from '../ui/icon';
 import {
   formatDate,
   formatTo12Hour,
+  formatISTTimeHHMM,
   parseBreakdownString,
   getISTDateString,
   buildA4PrintCssVarsString,
@@ -832,10 +833,8 @@ export const OperationsExportModal: React.FC<OperationsExportModalProps> = ({
   const generateReportHtml = (): string => {
     const now = new Date();
     const exportDateTime = `${formatDate(
-      now.toISOString().split('T')[0]
-    )}, ${formatTo12Hour(
-      `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    )}`;
+      getISTDateString(now)
+    )}, ${formatTo12Hour(formatISTTimeHHMM(now))}`;
 
     const isUuid = (val?: string | null): boolean =>
       Boolean(

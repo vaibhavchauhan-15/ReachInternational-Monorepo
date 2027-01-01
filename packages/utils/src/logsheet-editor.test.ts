@@ -199,8 +199,17 @@ describe("logsheet-editor utilities", () => {
     assert.equal(vMissingMeters.stats.dirtyCount, 1);
     assert.equal(vMissingMeters.stats.errorCount, 1);
 
+    // Gap > 0.05 without a remark fails validation; adding a remark passes
     rows[2].startMeterInput = "13265.5";
     rows[2].endMeterInput = "13268.5";
+    const vGapMissingRemark = validateLogsheetDraftRows(rows, {
+      shiftType: "fixed",
+      previousClosingMeter: 13253.1,
+      nowMs: Date.parse("2026-12-29T10:00:00Z"),
+    });
+    assert.equal(vGapMissingRemark.stats.errorCount, 1);
+
+    rows[2].remarks = "Gap verified";
     const vValid = validateLogsheetDraftRows(rows, {
       shiftType: "fixed",
       previousClosingMeter: 13253.1,
@@ -209,6 +218,25 @@ describe("logsheet-editor utilities", () => {
     assert.equal(vValid.stats.dirtyCount, 1);
     assert.equal(vValid.stats.errorCount, 0);
     assert.equal(vValid.stats.totalRunningHours, 7.5);
+
+    // Zero running hours without Breakdown/Standby requires a remark >= 5 chars
+    rows[2].startMeterInput = "13261.1";
+    rows[2].endMeterInput = "13261.1";
+    rows[2].remarks = "ok";
+    const vZeroInvalid = validateLogsheetDraftRows(rows, {
+      shiftType: "fixed",
+      previousClosingMeter: 13253.1,
+      nowMs: Date.parse("2026-12-29T10:00:00Z"),
+    });
+    assert.equal(vZeroInvalid.stats.errorCount, 1);
+
+    rows[2].remarks = "Power outage stopped machine";
+    const vZeroValid = validateLogsheetDraftRows(rows, {
+      shiftType: "fixed",
+      previousClosingMeter: 13253.1,
+      nowMs: Date.parse("2026-12-29T10:00:00Z"),
+    });
+    assert.equal(vZeroValid.stats.errorCount, 0);
   });
 
   it("calculates variable-shift OT from start/end times and validates breakdown start/end times", () => {

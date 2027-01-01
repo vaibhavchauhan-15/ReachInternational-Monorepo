@@ -11,10 +11,12 @@ import type { MorphOriginSource } from '../ui/MorphSurface';
 import { haptics } from '@/lib/haptics';
 import { supabase } from '../../lib/supabase';
 import { spacingNumeric, radiusNumeric } from '@reachinternational/design-tokens';
-import { X, Clock, AlertTriangle, User, CheckCircle2, Building2, Lock, Truck } from '../ui/icon';
+import { useQueryClient } from '@tanstack/react-query';
+import { X, Clock, AlertTriangle, User, CheckCircle2, Building2, Lock, Unlock, Truck } from '../ui/icon';
 import { validateMobileClipboardInput } from '../../lib/security/clipboard';
 import { HmrSchema, CreateHourLogSchema } from '@reachinternational/validation';
 import { isManagerOrAbove } from '@reachinternational/permissions';
+import type { MachineHmrBounds } from '@reachinternational/types';
 import {
   computeShiftTiming,
   computeBreakdownDuration,
@@ -30,6 +32,10 @@ import {
   estimateShiftHoursAndOvertime,
   isShiftCodeEqual,
   checkCandidateMachineShiftOverlap,
+  validateHmrEntryBounds,
+  isZeroRunningHoursEntry,
+  parseStrictHmrInput,
+  stripBreakdownPrefixForRemarks,
   type ShiftLogOverlapCandidate,
   STANDBY_REASONS,
   DEFAULT_STANDBY_REASON,
@@ -39,9 +45,12 @@ import { offlineQueueManager } from '../../lib/offline/OfflineQueueManager';
 import { notifyLogEntryCreated, notifyMachineStatusChanged, notifyAssistedShiftLogged } from '../../lib/notifications';
 import {
   fetchClientShiftConfigRpc,
+  invalidateMachineHmrBoundsQueries,
+  useMachineHmrBounds,
   useShiftEntryFleetContext,
   type MobileShiftEntryFleetMachine,
 } from '../../lib/hooks/useOperationsData';
+import { MobileHmrValidationBlock } from '../operations/MobileHmrValidationBlock';
 
 export interface MeterLogModalProps {
   visible: boolean;
@@ -95,6 +104,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   const { theme } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const { isOffline } = useNetworkStatus();
+  const queryClient = useQueryClient();
   const monoTypeStyle = useTypeStyle('mono');
 
   const canFullOverride = isManagerOrAbove(currentUserRole);
@@ -139,7 +149,9 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
   const [logDate, setLogDate] = useState(() => getISTDateString());
   const [startMeter, setStartMeter] = useState('0');
-  const [endMeter, setEndMeter] = useState('0');
+  const [endMeter, setEndMeter] = useState('');
+  const [isStartMeterLocked, setIsStartMeterLocked] = useState(true);
+  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState(false);
   const [startTime, setStartTime] = useState('06:00 AM');
   const [endTime, setEndTime] = useState('02:00 PM');
   const [overtimeHours, setOvertimeHours] = useState('0');
@@ -179,8 +191,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       if (existingLog.location) setLocation(existingLog.location);
       const bkd = Boolean(existingLog.is_breakdown);
       setIsBreakdown(bkd);
-      if (bkd && existingLog.remarks) {
-        setRemarks(existingLog.remarks.replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, '').trim());
+      if (existingLog.remarks) {
+        setRemarks(stripBreakdownPrefixForRemarks(String(existingLog.remarks)));
       } else {
         setRemarks('');
       }
@@ -235,8 +247,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         if (data.breakdown_end_time) {
           setBreakdownEndTime(formatTo12Hour(data.breakdown_end_time) || data.breakdown_end_time);
         }
-        if (bkd && data.remarks) {
-          setRemarks(String(data.remarks).replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, '').trim());
+        if (data.remarks) {
+          setRemarks(stripBreakdownPrefixForRemarks(String(data.remarks)));
         } else {
           setRemarks('');
         }
@@ -351,18 +363,18 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
   const pastDates = React.useMemo(() => {
     const dates = [];
-    const now = new Date();
+    const todayStr = getISTDateString();
+    const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     for (let i = 0; i <= 7; i++) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const str = getISTDateString(d);
-      const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-      const dayNum = d.getDate();
-      const monthShort = d.toLocaleDateString('en-US', { month: 'short' });
+      const str = i === 0 ? todayStr : addDaysToDateStr(todayStr, -i);
+      const [y, m, dNum] = str.split('-').map(Number);
+      const weekday = WEEKDAY_SHORT[new Date(Date.UTC(y, m - 1, dNum)).getUTCDay()];
+      const monthShort = MONTH_SHORT[m - 1] || '';
       dates.push({
         str,
         label: i === 0 ? 'Today' : i === 1 ? 'Yesterday' : `${i}d ago`,
-        subLabel: `${weekday}, ${dayNum} ${monthShort}`,
+        subLabel: `${weekday}, ${dNum} ${monthShort}`,
       });
     }
     if (isEditMode && logDate && !dates.some((d) => d.str === logDate)) {
@@ -435,79 +447,86 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   const [hasStandbyToday, setHasStandbyToday] = useState(false);
   const isOperatorShiftLocked = Boolean(!isPrivilegedCaller && !isVariableShift && assignedShiftCodes.length > 0);
 
-  const fetchTodayLogs = async (mId?: string, dateOverride?: string): Promise<string[]> => {
-    const activeMachine = mId || activeTargetMachineId;
-    const targetDateStr = dateOverride || logDate || getISTDateString();
-    if (!activeMachine) return [];
+  const hmrBoundsQuery = useMachineHmrBounds(
+    {
+      machineId: activeTargetMachineId,
+      logDate,
+      startTime,
+      shiftCode: isVariableShift ? null : selectedShiftCode,
+      excludeLogId: isEditMode ? activeLogId : null,
+      operatorId: effectiveOperatorIdUi || null,
+    },
+    Boolean(visible && activeTargetMachineId && logDate)
+  );
+  const hmrBounds: MachineHmrBounds | null = hmrBoundsQuery.data?.bounds ?? null;
 
-    try {
-      const prevDateStr = addDaysToDateStr(targetDateStr, -1);
-      const nextDateStr = addDaysToDateStr(targetDateStr, 1);
-      const effectiveOpForOverlap =
-        selectedOperatorId || hydratedOperatorId || targetOperatorId || undefined;
-
-      const [windowRes, opRes] = await Promise.all([
-        supabase
-          .from('machine_hour_logs')
-          .select('id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, replaces_log_id, is_active_slot')
-          .eq('machine_id', activeMachine)
-          .gte('log_date', prevDateStr)
-          .lte('log_date', nextDateStr)
-          .order('start_time', { ascending: true }),
-        effectiveOpForOverlap
-          ? supabase
-              .from('machine_hour_logs')
-              .select('id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)')
-              .eq('operator_id', effectiveOpForOverlap)
-              .neq('machine_id', activeMachine)
-              .gte('log_date', prevDateStr)
-              .lte('log_date', nextDateStr)
-          : Promise.resolve({ data: [] }),
-      ]);
-
-      const windowRows = (windowRes.data || []) as any[];
-      const opRows = (opRes.data || []) as any[];
-      const ids = Array.from(new Set([...windowRows.map((r) => r.id), ...opRows.map((r) => r.id)]));
-
-      let rejectedIds = new Set<string>();
-      let replacedIds = new Set<string>();
-      if (ids.length > 0) {
-        const [revRes, repRes] = await Promise.all([
-          supabase.from('machine_log_reviews').select('log_id').in('log_id', ids).eq('status', 'rejected'),
-          supabase.from('machine_hour_logs').select('replaces_log_id').in('replaces_log_id', ids),
-        ]);
-        rejectedIds = new Set((revRes.data || []).map((r: any) => r.log_id));
-        replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
-      }
-
-      const validWindowRows = windowRows.filter(
-        (r) => r.id !== activeLogId && r.is_active_slot !== false && !rejectedIds.has(r.id) && !replacedIds.has(r.id)
-      );
-      const validOpRows = opRows
-        .filter((r) => r.id !== activeLogId && r.is_active_slot !== false && !rejectedIds.has(r.id) && !replacedIds.has(r.id))
-        .map((r) => ({
-          ...r,
-          machine_code: Array.isArray(r.machine) ? r.machine[0]?.machine_id : r.machine?.machine_id,
-        }));
-
-      setOverlapMachineLogs(validWindowRows);
-      setOverlapOperatorLogs(validOpRows);
-
-      const validDayRows = validWindowRows.filter(
-        (r) => String(r.log_date || '').split('T')[0] === targetDateStr
-      );
-
-      const codes = validDayRows
-        .filter((d) => !d.is_standby && d.shift_code)
-        .map((d) => String(d.shift_code));
-      setTodayLoggedCodes(codes);
-      setTodayLogs(validDayRows as any);
-      setHasStandbyToday(validDayRows.some((d) => d.is_standby === true));
-      return codes;
-    } catch {
-      // Non-blocking fallback
+  useEffect(() => {
+    if (!visible || !activeTargetMachineId) {
+      setOverlapMachineLogs([]);
+      setOverlapOperatorLogs([]);
+      setTodayLoggedCodes([]);
+      setTodayLogs([]);
+      setHasStandbyToday(false);
+      return;
     }
-    return [];
+    const bundle = hmrBoundsQuery.data;
+    if (!bundle) return;
+
+    const candidateMap = new Map<string, ShiftLogOverlapCandidate>();
+    const pushCand = (item: any) => {
+      if (!item || !item.id || (activeLogId && item.id === activeLogId)) return;
+      candidateMap.set(item.id, {
+        id: item.id,
+        machine_id: activeTargetMachineId,
+        log_date: item.log_date ?? '',
+        start_time: item.start_time ?? undefined,
+        end_time: item.end_time ?? undefined,
+        start_datetime: item.start_datetime ?? undefined,
+        end_datetime: item.end_datetime ?? undefined,
+        shift_code: item.shift_code ?? undefined,
+        is_standby: Boolean(item.is_standby),
+      });
+    };
+
+    pushCand(bundle.bounds?.prev_log);
+    for (const d of bundle.bounds?.day_logs || []) pushCand(d);
+    pushCand(bundle.bounds?.next_log);
+
+    setOverlapMachineLogs(Array.from(candidateMap.values()));
+    setOverlapOperatorLogs((bundle.operatorOverlapLogs || []) as unknown as ShiftLogOverlapCandidate[]);
+
+    const validDayRows = (bundle.bounds?.day_logs || []).filter(
+      (d) => !activeLogId || d.id !== activeLogId
+    );
+    const codes = validDayRows
+      .filter((d) => !d.is_standby && d.shift_code)
+      .map((d) => String(d.shift_code));
+    setTodayLoggedCodes(codes);
+    setTodayLogs(validDayRows as any);
+    setHasStandbyToday(validDayRows.some((d) => Boolean(d.is_standby)));
+
+    if (!isEditMode && bundle.bounds) {
+      setIsStartMeterLocked(bundle.bounds.min_start_meter !== null);
+      if (!hasUserEditedMetersRef.current) {
+        if (bundle.bounds.min_start_meter !== null) {
+          setStartMeter(String(bundle.bounds.min_start_meter));
+        } else if (bundle.bounds.recommended_start_meter !== null) {
+          setStartMeter(String(bundle.bounds.recommended_start_meter));
+        } else {
+          setStartMeter('');
+        }
+      }
+    }
+  }, [visible, activeTargetMachineId, activeLogId, isEditMode, hmrBoundsQuery.data]);
+
+  const fetchTodayLogs = async (): Promise<string[]> => {
+    const res = await hmrBoundsQuery.refetch();
+    const validDayRows = (res.data?.bounds?.day_logs || []).filter(
+      (d) => !activeLogId || d.id !== activeLogId
+    );
+    return validDayRows
+      .filter((d) => !d.is_standby && d.shift_code)
+      .map((d) => String(d.shift_code));
   };
 
   const fetchAssignedShifts = async (mId?: string, opId?: string, dateOverride?: string): Promise<string[]> => {
@@ -770,7 +789,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
 
     Promise.all([
       fetchAssignedShifts(activeTargetMachineId, hydratedOperatorId || targetOperatorId || selectedOperatorId, logDate),
-      fetchTodayLogs(activeTargetMachineId, logDate),
+      fetchTodayLogs(),
     ]).then(([codes, loggedCodes]) => {
       if (selectedClientId) {
         fetchShiftCodes(selectedClientId, codes, loggedCodes);
@@ -803,7 +822,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           filter: `machine_id=eq.${activeTargetMachineId}`,
         },
         async () => {
-          fetchTodayLogs(activeTargetMachineId, logDate);
+          void fetchTodayLogs();
         }
       )
       .on(
@@ -850,34 +869,36 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
   const handleSelectShift = (shift: any) => {
     hasUserEditedShiftRef.current = true;
     setSelectedShiftCode(shift.code);
+    setZeroHmrConfirmed(false);
     const s = formatTo12Hour(shift.start_time) || shift.start_time;
     const e = formatTo12Hour(shift.end_time) || shift.end_time;
     if (s) setStartTime(s);
     if (e) setEndTime(e);
     const defaultOt = shift.default_ot_minutes ? String(shift.default_ot_minutes / 60) : '0';
     setOvertimeHours(defaultOt);
-
-    if (todayLogs.length > 0) {
-      const highestEndMeter = Math.max(...todayLogs.map((l) => Number(l.end_meter) || 0));
-      if (highestEndMeter > 0) {
-        setStartMeter(String(highestEndMeter));
-        setEndMeter(String(highestEndMeter));
-      }
-    }
   };
 
-  const [latestTimeline, setLatestTimeline] = useState<{
-    latestLog: any | null;
-    endDateTime: Date | null;
-    formattedEndTime: string;
-    formattedEndDate: string;
-  } | null>(null);
+  const latestTimeline = React.useMemo(() => {
+    if (!hmrBounds?.prev_log || !activeTargetMachineId) return null;
+    const timeline = findLatestMachineLogTimeline(
+      [{ ...hmrBounds.prev_log, machine_id: activeTargetMachineId }],
+      activeTargetMachineId,
+      isEditMode ? activeLogId ?? undefined : undefined
+    );
+    return timeline.latestLog ? timeline : null;
+  }, [hmrBounds?.prev_log, activeTargetMachineId, isEditMode, activeLogId]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef<boolean>(false);
+  const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
+
+  useEffect(() => {
+    setSubmitError((prev) => (prev ? null : prev));
+  }, [visible, startMeter, endMeter, remarks, isBreakdown, isStandby, logDate, selectedShiftCode, activeTargetMachineId]);
 
   const reportError = (msg: string, title = 'Check Shift Details') => {
     if (msg) {
+      setSubmitError({ title, message: msg });
       haptics.reject();
       showToast('error', title, msg);
     }
@@ -1043,6 +1064,8 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       setClientShiftType(initSt);
       setIsStandby(false);
       setStandbyReason(DEFAULT_STANDBY_REASON);
+      setZeroHmrConfirmed(false);
+      setIsStartMeterLocked(!isEditMode);
       if (initSt === 'variable') {
         setShiftCodes([]);
         setSelectedShiftCode(null);
@@ -1051,28 +1074,29 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       }
       if (initialLogDate) setLogDate(initialLogDate);
       if (initialClientId) setSelectedClientId(initialClientId);
-      if (initialStartMeter !== undefined && initialStartMeter !== null && initialStartMeter !== '') {
-        const smStr = String(initialStartMeter);
-        setStartMeter(smStr);
-        setEndMeter(smStr);
+      const isInitDateToday = !initialLogDate || initialLogDate === getISTDateString();
+      if (!isEditMode && isInitDateToday && initialStartMeter !== undefined && initialStartMeter !== null && initialStartMeter !== '') {
+        setStartMeter(String(initialStartMeter));
+      } else if (!isEditMode) {
+        setStartMeter('');
+      }
+      if (!isEditMode) {
+        setEndMeter('');
       }
       fetchTargetUserShift();
       if (!isPrivilegedCaller) {
         fetchClients();
       }
-      if (machineId && !isEditMode) {
-        fetchLatestMachineLog(machineId, false);
-      } else {
-        setLatestTimeline(null);
-      }
     }
-  }, [visible, machineId, targetOperatorId, initialLogDate, initialShiftCode, initialClientId, initialClientShiftType, initialStartMeter]);
+  }, [visible, machineId, targetOperatorId, initialLogDate, initialShiftCode, initialClientId, initialClientShiftType, initialStartMeter, isEditMode]);
 
   useEffect(() => {
     if (!visible || !canFullOverride || isEditMode || !activeTargetMachineId) return;
     if (prevEnterMachineIdRef.current !== null && prevEnterMachineIdRef.current !== activeTargetMachineId) {
       prevEnterMachineIdRef.current = activeTargetMachineId;
-      fetchLatestMachineLog(activeTargetMachineId, true);
+      hasUserEditedMetersRef.current = false;
+      setEndMeter('');
+      setZeroHmrConfirmed(false);
     }
   }, [visible, canFullOverride, isEditMode, activeTargetMachineId]);
 
@@ -1113,53 +1137,6 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     }
   };
 
-  const fetchLatestMachineLog = async (machineOverride?: string, forceResetMeters = false) => {
-    const targetMId = machineOverride || activeTargetMachineId;
-    if (!targetMId) return;
-    try {
-      const { data } = await supabase
-        .from('machine_hour_logs')
-        .select('id, machine_id, log_date, end_date, start_time, end_time, start_datetime, end_datetime, end_meter, location, client_id, is_standby')
-        .eq('machine_id', targetMId)
-        .order('log_date', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(8);
-
-      if (data && data.length > 0) {
-        const ids = data.map((d: any) => d.id);
-        const [revRes, repRes] = await Promise.all([
-          supabase.from('machine_log_reviews').select('log_id').in('log_id', ids).eq('status', 'rejected'),
-          supabase.from('machine_hour_logs').select('replaces_log_id').in('replaces_log_id', ids),
-        ]);
-        const rejectedIds = new Set((revRes.data || []).map((r: any) => r.log_id));
-        const replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
-        const validData = data.filter((d: any) => !rejectedIds.has(d.id) && !replacedIds.has(d.id) && !d.is_standby);
-
-        if (validData.length > 0) {
-          const timeline = findLatestMachineLogTimeline(validData, targetMId);
-          setLatestTimeline(timeline);
-          const hasInitMeter = !forceResetMeters && initialStartMeter !== undefined && initialStartMeter !== null && initialStartMeter !== '';
-          if (!hasInitMeter && timeline.latestLog?.end_meter != null) {
-            setStartMeter(String(timeline.latestLog.end_meter));
-            setEndMeter(String(timeline.latestLog.end_meter));
-          }
-          if (timeline.latestLog?.location && (forceResetMeters || !location)) setLocation(timeline.latestLog.location);
-          if ((forceResetMeters || !initialClientId) && timeline.latestLog?.client_id) setSelectedClientId(timeline.latestLog.client_id);
-          return;
-        }
-      }
-      if (forceResetMeters) {
-        setLatestTimeline(null);
-        const { data: mData } = await supabase.from('machines').select('hour_meter').eq('id', targetMId).maybeSingle();
-        const fallbackMeter = mData?.hour_meter != null ? String(mData.hour_meter) : '0';
-        setStartMeter(fallbackMeter);
-        setEndMeter(fallbackMeter);
-      }
-    } catch {
-      // Ignore if no prior log
-    }
-  };
-
   const handleSelectClient = (c: { id: string; name: string; shift_type?: 'fixed' | 'variable'; street?: string; address?: string; city?: string; district?: string; state?: string; pincode?: string }) => {
     setSelectedClientId(c.id);
     if (c.shift_type === 'variable') {
@@ -1179,6 +1156,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     hasUserEditedMetersRef.current = true;
     const res = validateMobileClipboardInput(val, HmrSchema);
     setStartMeter(res.sanitizedValue);
+    setZeroHmrConfirmed(false);
     if (isStandby) {
       setEndMeter(res.sanitizedValue);
     }
@@ -1188,19 +1166,30 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     hasUserEditedMetersRef.current = true;
     const res = validateMobileClipboardInput(val, HmrSchema);
     setEndMeter(res.sanitizedValue);
+    setZeroHmrConfirmed(false);
   };
 
-  const startTrimmed = startMeter.trim();
-  const endTrimmed = endMeter.trim();
-  const startParsed = startTrimmed === '' ? NaN : parseFloat(startTrimmed);
-  const endParsed = endTrimmed === '' ? NaN : parseFloat(endTrimmed);
-  const isStartNegative = !Number.isNaN(startParsed) && startParsed < 0;
-  const isStartInvalid = startTrimmed !== '' && Number.isNaN(startParsed);
-  const isEndNegative = !isStandby && !Number.isNaN(endParsed) && endParsed < 0;
-  const isEndInvalid = !isStandby && endTrimmed !== '' && Number.isNaN(endParsed);
+  const startState = parseStrictHmrInput(startMeter);
+  const endState = parseStrictHmrInput(endMeter);
+  const startTrimmed = startState.trimmed;
+  const endTrimmed = endState.trimmed;
+  const startParsed = startState.value;
+  const endParsed = endState.value;
+  const isStartNegative = startState.isNegative;
+  const isStartInvalid = startState.isInvalid;
+  const isStartOverMax = startState.isOverMax;
+  const isEndNegative = !isStandby && endState.isNegative;
+  const isEndInvalid = !isStandby && endState.isInvalid;
+  const isEndOverMax = !isStandby && endState.isOverMax;
   const startVal = !Number.isNaN(startParsed) ? startParsed : 0;
   const endVal = isStandby ? startVal : (!Number.isNaN(endParsed) ? endParsed : 0);
-  const hasStartMeterIssue = isStartNegative || isStartInvalid;
+  const hasStartMeterIssue = isStartNegative || isStartInvalid || isStartOverMax;
+  const isStandbyMismatch =
+    isStandby &&
+    !hasStartMeterIssue &&
+    !endState.isEmpty &&
+    !endState.isInvalid &&
+    Math.abs(endParsed - startVal) >= 0.0001;
   const isMeterRegressed =
     !isStandby &&
     endTrimmed !== '' &&
@@ -1208,9 +1197,47 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
     !isEndNegative &&
     !isEndInvalid &&
     endVal < startVal;
-  const hasEndMeterIssue = isEndNegative || isEndInvalid || isMeterRegressed;
+  const hasEndMeterIssue =
+    isEndNegative || isEndInvalid || isEndOverMax || isMeterRegressed || isStandbyMismatch;
   const runningHours = isStandby ? 0 : Math.max(0, Math.round((endVal - startVal) * 10) / 10);
   const isOver24Hours = !isStandby && !hasStartMeterIssue && !hasEndMeterIssue && runningHours > 24;
+
+  const hmrValidation = React.useMemo(() => {
+    if (!startTrimmed || (!isStandby && !endTrimmed)) return null;
+    if (isStartInvalid || (!isStandby && isEndInvalid)) {
+      return {
+        isValid: false as const,
+        blockingCode: 'INVALID_METER' as const,
+        blockingTitle: 'Meter Reading Error',
+        blockingError: 'Enter valid numeric Start and End HMR.',
+        gapHours: null,
+        nextGapHours: null,
+        isGapOverriddenByStaff: false,
+        isZeroRunningHours: false,
+      };
+    }
+    return validateHmrEntryBounds({
+      startMeter: startVal,
+      endMeter: isStandby ? startVal : endVal,
+      isStandby,
+      isBreakdown,
+      remarks,
+      isStaffRole: isPrivilegedCaller,
+      bounds: hmrBounds,
+    });
+  }, [
+    startTrimmed,
+    endTrimmed,
+    isStartInvalid,
+    isEndInvalid,
+    startVal,
+    endVal,
+    isStandby,
+    isBreakdown,
+    remarks,
+    isPrivilegedCaller,
+    hmrBounds,
+  ]);
 
   const shiftEstimate = React.useMemo(() => {
     if (isStandby) {
@@ -1253,32 +1280,38 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
       return;
     }
 
-    if (!startMeter.trim()) {
-      reportError('Enter a valid start meter reading.', 'Start Meter Required');
+    if (startState.isEmpty || startState.isInvalid) {
+      reportError('Enter a valid numeric Start HMR.', 'Meter Reading Error');
       return;
     }
-    const parsedStart = parseFloat(startMeter);
-    if (isNaN(parsedStart) || parsedStart < 0) {
-      reportError('Meter readings cannot be negative.', 'Meter Reading Error');
+    if (isStartNegative || isStartOverMax) {
+      reportError(
+        isStartOverMax ? 'Start HMR cannot exceed 1,000,000 hrs.' : 'Start HMR must be 0 or greater.',
+        isStartOverMax ? 'HMR Above Limit' : 'Meter Reading Error'
+      );
       return;
     }
+    const parsedStart = startState.value;
 
-    const parsedEnd = isStandby ? parsedStart : parseFloat(endMeter);
+    const parsedEnd = isStandby ? parsedStart : endState.value;
     if (!isStandby) {
-      if (!endMeter.trim()) {
-        reportError('Enter a valid end meter reading.', 'End Meter Required');
+      if (endState.isEmpty || endState.isInvalid) {
+        reportError('Enter a valid numeric End HMR.', 'Meter Reading Error');
         return;
       }
-      if (isNaN(parsedEnd) || parsedEnd < 0) {
-        reportError('Meter readings cannot be negative.', 'Meter Reading Error');
+      if (isEndNegative || isEndOverMax) {
+        reportError(
+          isEndOverMax ? 'End HMR cannot exceed 1,000,000 hrs.' : 'End HMR must be 0 or greater.',
+          isEndOverMax ? 'HMR Above Limit' : 'Meter Reading Error'
+        );
         return;
       }
       if (parsedEnd < parsedStart) {
-        reportError(`End meter cannot be lower than start meter (${parsedStart.toFixed(1)}).`, 'Meter Reading Error');
+        reportError(`End meter must be ≥ ${parsedStart.toFixed(1)}.`, 'Meter Reading Error');
         return;
       }
       if (parsedEnd - parsedStart > 24) {
-        reportError('A single shift cannot exceed 24 hours.', 'Too Many Hours');
+        reportError('Running hours cannot exceed 24h.', 'Too Many Hours');
         return;
       }
     }
@@ -1405,6 +1438,35 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           return;
         }
       }
+
+      const boundsCheck = validateHmrEntryBounds({
+        startMeter: parsedStart,
+        endMeter: parsedEnd,
+        isStandby: false,
+        isBreakdown,
+        remarks,
+        isStaffRole: isPrivilegedCaller,
+        bounds: hmrBounds,
+      });
+      if (!boundsCheck.isValid) {
+        reportError(
+          boundsCheck.blockingError || 'Check your HMR readings.',
+          boundsCheck.blockingTitle || 'Meter Validation Failed'
+        );
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
+        reportError(
+          'Confirm the Start & End HMR checkbox above.',
+          'Confirm 0.0h Reading'
+        );
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
     }
 
     let logPayload: Record<string, any> | null = null;
@@ -1436,7 +1498,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         bkdDecimalHours = breakdownStats.durationDecimalHours;
       }
 
-      let remarksPayload = isBreakdown ? remarks.trim() : '';
+      let remarksPayload = stripBreakdownPrefixForRemarks(remarks);
 
       const effectiveDate = shiftStats.resolvedStartDate || logDate;
       const effectiveShift = isVariableShift ? 'var' : (selectedShiftCode || 'S1');
@@ -1505,6 +1567,10 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         }
 
         haptics.confirm();
+        void invalidateMachineHmrBoundsQueries(queryClient, activeTargetMachineId);
+        if (machineId && machineId !== activeTargetMachineId) {
+          void invalidateMachineHmrBoundsQueries(queryClient, machineId);
+        }
         reportSuccess(
           'Shift Log Updated',
           activeTargetMachineId !== machineId
@@ -1795,6 +1861,7 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         if (onSubmit) onSubmit(submittedLogRecord);
         onClose();
       }, 500);
+      void invalidateMachineHmrBoundsQueries(queryClient, submitMachineId);
     } catch (err: any) {
       let displayErr = err;
       const errMsg = err?.message || 'Failed to submit meter log.';
@@ -1843,12 +1910,11 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         endTime,
         shiftCode: isVariableShift ? undefined : (selectedShiftCode || 'S1'),
         machineCode: displayMachineCode,
-        startMeter: parseFloat(startMeter),
-        endMeter: parseFloat(endMeter),
+        startMeter: startVal,
+        endMeter: endVal,
         assignedShifts: assignedShiftCodes,
       });
-      haptics.reject();
-      showToast('error', parsedErr.title, parsedErr.message);
+      reportError(parsedErr.message, parsedErr.title);
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -2175,15 +2241,70 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
         />
 
         {/* Meter Inputs */}
-        <View style={styles.rowInputs}>
-          <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={[styles.rowInputs, windowWidth < 360 && styles.rowInputsStacked]}>
+          <View style={windowWidth < 360 ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
+            <View style={styles.meterHeaderRow}>
+              <Text variant="label" style={{ color: theme.colors.ink }}>
+                Start Meter (hrs) *
+              </Text>
+              {hmrBounds?.min_start_meter !== null && hmrBounds?.min_start_meter !== undefined && (
+                isPrivilegedCaller ? (
+                  <Touchable
+                    preset="button"
+                    onPress={() => {
+                      haptics.select();
+                      setIsStartMeterLocked(!isStartMeterLocked);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={isStartMeterLocked ? 'Unlock Opening HMR' : 'Lock Opening HMR'}
+                    style={[
+                      styles.hmrLockChip,
+                      {
+                        backgroundColor: isStartMeterLocked ? theme.colors.canvasElevated : theme.colors.warning + '18',
+                        borderColor: isStartMeterLocked ? theme.colors.hairline : theme.colors.warning,
+                      },
+                    ]}
+                  >
+                    {isStartMeterLocked ? (
+                      <Lock size={10} color={theme.colors.mute} />
+                    ) : (
+                      <Unlock size={10} color={theme.colors.warning} />
+                    )}
+                    <Text
+                      variant="mono"
+                      style={{ color: isStartMeterLocked ? theme.colors.mute : theme.colors.warning }}
+                    >
+                      {isStartMeterLocked ? 'Locked' : 'Unlocked'}
+                    </Text>
+                  </Touchable>
+                ) : (
+                  isStartMeterLocked && (
+                    <View
+                      style={[
+                        styles.hmrLockChip,
+                        { backgroundColor: theme.colors.canvasElevated, borderColor: theme.colors.hairline },
+                      ]}
+                    >
+                      <Lock size={10} color={theme.colors.mute} />
+                      <Text variant="mono" style={{ color: theme.colors.mute }}>
+                        Prev {Number(hmrBounds.min_start_meter).toFixed(1)}
+                      </Text>
+                    </View>
+                  )
+                )
+              )}
+            </View>
             <Input
-              label="Start Meter (hrs) *"
               value={startMeter}
               onChangeText={handleStartMeterChange}
+              editable={!isStartMeterLocked}
               keyboardType="numeric"
               inputMode="decimal"
-              error={hasStartMeterIssue ? ' ' : undefined}
+              error={
+                hasStartMeterIssue ||
+                hmrValidation?.blockingCode === 'HMR_CONTINUITY_REGRESSION' ||
+                hmrValidation?.blockingCode === 'HMR_CONTINUITY_MISMATCH'
+              }
               name="start_meter_val"
               id="start_meter_val"
               autoComplete={Platform.OS === 'web' ? ('one-time-code' as any) : 'off'}
@@ -2194,15 +2315,26 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
               aria-autocomplete="none"
             />
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={windowWidth < 360 ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
+            <View style={styles.meterHeaderRow}>
+              <Text variant="label" style={{ color: theme.colors.ink }}>
+                End Meter (hrs) *
+              </Text>
+              <Text variant="mono" style={{ color: theme.colors.mute }}>
+                Min {startVal.toFixed(1)}
+                {hmrBounds && !hmrBounds.has_legacy_chain_inversion && hmrBounds.max_end_meter != null
+                  ? ` · Max ${Number(hmrBounds.max_end_meter).toFixed(1)}`
+                  : ''}
+              </Text>
+            </View>
             <Input
-              label="End Meter (hrs) *"
               value={isStandby ? startMeter : endMeter}
               onChangeText={isStandby ? undefined : handleEndMeterChange}
               editable={!isStandby}
+              placeholder={startTrimmed ? `> ${startVal.toFixed(1)}` : 'Enter End HMR'}
               keyboardType="numeric"
               inputMode="decimal"
-              error={hasEndMeterIssue ? ' ' : undefined}
+              error={hasEndMeterIssue || hmrValidation?.blockingCode === 'HMR_NEXT_SHIFT_OVERLAP'}
               name="end_meter_val"
               id="end_meter_val"
               autoComplete={Platform.OS === 'web' ? ('one-time-code' as any) : 'off'}
@@ -2215,75 +2347,20 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
           </View>
         </View>
 
-        {/* Full-width responsive HMR validation feedback below both Start & End */}
-        {(hasStartMeterIssue || hasEndMeterIssue || isOver24Hours) && (
-          <View style={styles.hmrAlertsStack} accessibilityLiveRegion="polite">
-            {hasStartMeterIssue && (
-              <View
-                style={[
-                  styles.hmrAlertBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={theme.colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
-                  Start meter must be 0 or greater.
-                </Text>
-              </View>
-            )}
-            {(isEndNegative || isEndInvalid) && (
-              <View
-                style={[
-                  styles.hmrAlertBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={theme.colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
-                  End meter must be 0 or greater.
-                </Text>
-              </View>
-            )}
-            {isMeterRegressed && (
-              <View
-                style={[
-                  styles.hmrAlertBanner,
-                  {
-                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
-                    borderColor: 'rgba(239, 68, 68, 0.35)',
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={theme.colors.error} />
-                <Text variant="caption" weight="medium" style={{ color: theme.colors.error, flex: 1 }}>
-                  End meter must be ≥ {startVal.toFixed(1)}.
-                </Text>
-              </View>
-            )}
-            {isOver24Hours && (
-              <View
-                style={[
-                  styles.hmrAlertBanner,
-                  {
-                    backgroundColor: 'rgba(245, 158, 11, 0.10)',
-                    borderColor: 'rgba(245, 158, 11, 0.35)',
-                  },
-                ]}
-              >
-                <AlertTriangle size={14} color={theme.colors.warning} />
-                <Text variant="caption" weight="medium" style={{ color: theme.colors.warning, flex: 1 }}>
-                  Running hours cannot exceed 24h.
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
+        {/* Full-width responsive chronological continuity, zero-HMR confirmation & remarks */}
+        <MobileHmrValidationBlock
+          startMeter={startMeter}
+          endMeter={isStandby ? startMeter : endMeter}
+          bounds={hmrBounds}
+          isStaffRole={isPrivilegedCaller}
+          isStandby={isStandby}
+          isBreakdown={isBreakdown}
+          remarks={remarks}
+          onRemarksChange={setRemarks}
+          zeroHmrConfirmed={zeroHmrConfirmed}
+          onZeroHmrConfirmChange={setZeroHmrConfirmed}
+          serverError={submitError}
+        />
 
         {/* Calculated Running Hours Box */}
         <View style={[styles.calcBox, { backgroundColor: theme.colors.hairlineSoft }]}>
@@ -2794,6 +2871,16 @@ export const MeterLogModal: React.FC<MeterLogModalProps> = ({
             isSelectedFixedShiftAlreadyLogged ||
             hasStartMeterIssue ||
             hasEndMeterIssue ||
+            (!isStandby && !endTrimmed) ||
+            hmrValidation?.isValid === false ||
+            (Boolean(
+              isZeroRunningHoursEntry({
+                startMeter: startVal,
+                endMeter: isStandby ? startVal : endVal,
+                isStandby,
+                isBreakdown,
+              })
+            ) && !zeroHmrConfirmed) ||
             (canFullOverride && !effectiveOperatorIdUi)
           )}
           variant="primary"
@@ -2872,6 +2959,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  rowInputsStacked: {
+    flexDirection: 'column',
+  },
   hmrAlertsStack: {
     gap: 6,
     width: '100%',
@@ -2886,6 +2976,25 @@ const styles = StyleSheet.create({
     borderRadius: radiusNumeric.sm,
     borderWidth: 1,
     width: '100%',
+  },
+  meterHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    marginBottom: 4,
+    minHeight: 28,
+  },
+  hmrLockChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    minHeight: 26,
+    borderRadius: radiusNumeric.full,
+    borderWidth: 1,
   },
   calcBox: {
     padding: 12,

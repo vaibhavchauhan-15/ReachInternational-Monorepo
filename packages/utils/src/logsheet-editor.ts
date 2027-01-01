@@ -7,6 +7,13 @@
  */
 
 import { estimateShiftHoursAndOvertime } from "./shift.ts";
+import {
+  HMR_CONTINUITY_TOLERANCE_HOURS,
+  HMR_MAX_READING,
+  ZERO_HMR_MIN_REMARKS_LENGTH,
+  isZeroRunningHoursEntry,
+  stripBreakdownPrefixForRemarks,
+} from "./hmr-bounds.ts";
 
 export interface LogsheetMachineInfo {
   id: string;
@@ -680,6 +687,12 @@ export function validateLogsheetDraftRows(
   const daySet = new Set<string>();
 
   let lastMeterChain = options.previousClosingMeter;
+  let prevActiveRow: {
+    row: LogsheetDraftRow;
+    dirty: boolean;
+    endNum: number;
+    origEndNum: number | null;
+  } | null = null;
 
   const activeRowsForOverlap: Array<{
     rowKey: string;
@@ -713,6 +726,9 @@ export function validateLogsheetDraftRows(
     const otNum =
       row.overtimeInput.trim() === "" ? 0 : Number(row.overtimeInput);
 
+    let gapBlockedMessage: string | null = null;
+    let regressionMessage: string | null = null;
+
     if (
       startNum !== null &&
       endNum !== null &&
@@ -723,14 +739,54 @@ export function validateLogsheetDraftRows(
       totalRunningHours += endNum - startNum;
       if (!row.isStandby && lastMeterChain !== null) {
         const diff = Math.round((startNum - lastMeterChain) * 100) / 100;
-        if (Math.abs(diff) > 0.05) {
+        if (Math.abs(diff) > HMR_CONTINUITY_TOLERANCE_HOURS) {
           continuityWarnings[row.rowKey] =
             diff > 0
               ? `Start HMR is +${diff.toFixed(2)}h above prior Closed HMR (${lastMeterChain})`
               : `Start HMR is ${diff.toFixed(2)}h below prior Closed HMR (${lastMeterChain})`;
+
+      if (
+        diff > HMR_CONTINUITY_TOLERANCE_HOURS &&
+        stripBreakdownPrefixForRemarks(row.remarks).length < ZERO_HMR_MIN_REMARKS_LENGTH
+      ) {
+        gapBlockedMessage = `+${diff.toFixed(2)}h gap from ${lastMeterChain} needs 5+ char remark`;
+      }
+      if (diff < -HMR_CONTINUITY_TOLERANCE_HOURS) {
+        regressionMessage = `Start (${startNum}) below prior Close (${lastMeterChain})`;
+      }
         }
       }
+
+      if (
+        !dirty &&
+        !row.isStandby &&
+        prevActiveRow?.dirty &&
+        startNum < prevActiveRow.endNum - HMR_CONTINUITY_TOLERANCE_HOURS
+      ) {
+        const wasAlreadyInverted =
+          prevActiveRow.origEndNum !== null &&
+          prevActiveRow.origEndNum > startNum + HMR_CONTINUITY_TOLERANCE_HOURS;
+        if (!wasAlreadyInverted) {
+          rowErrors[prevActiveRow.row.rowKey] = [
+            ...(rowErrors[prevActiveRow.row.rowKey] ?? []),
+            `Close (${prevActiveRow.endNum}) > next Start (${startNum})`,
+          ];
+        }
+      }
+
+      const rawOrigEnd = row.original?.endMeterInput?.trim();
+      const parsedOrigEnd =
+        rawOrigEnd && rawOrigEnd !== "" ? Number(rawOrigEnd) : null;
       lastMeterChain = endNum;
+      prevActiveRow = {
+        row,
+        dirty,
+        endNum,
+        origEndNum:
+          parsedOrigEnd !== null && Number.isFinite(parsedOrigEnd)
+            ? parsedOrigEnd
+            : null,
+      };
     }
 
     if (Number.isFinite(otNum) && otNum > 0) {
@@ -754,15 +810,37 @@ export function validateLogsheetDraftRows(
     if (!dirty) continue;
 
     const errs: string[] = [];
+    if (regressionMessage) errs.push(regressionMessage);
+    if (gapBlockedMessage) errs.push(gapBlockedMessage);
+    if (
+      startNum !== null &&
+      endNum !== null &&
+      isZeroRunningHoursEntry({
+        startMeter: startNum,
+        endMeter: endNum,
+        isStandby: row.isStandby,
+        isBreakdown: row.isBreakdown,
+      }) &&
+      stripBreakdownPrefixForRemarks(row.remarks).length <
+        ZERO_HMR_MIN_REMARKS_LENGTH
+    ) {
+      errs.push(
+        `0.0h run needs ${ZERO_HMR_MIN_REMARKS_LENGTH}+ char remark or Standby/Breakdown`
+      );
+    }
     if (!row.operatorId) {
       errs.push("Select an operator");
     }
 
     if (startNum === null || !Number.isFinite(startNum) || startNum < 0) {
       errs.push("Valid Start HMR required");
+    } else if (startNum > HMR_MAX_READING) {
+      errs.push("Start HMR exceeds 1,000,000");
     }
     if (endNum === null || !Number.isFinite(endNum) || endNum < 0) {
       errs.push("Valid Closed HMR required");
+    } else if (endNum > HMR_MAX_READING) {
+      errs.push("Closed HMR exceeds 1,000,000");
     }
     if (
       startNum !== null &&

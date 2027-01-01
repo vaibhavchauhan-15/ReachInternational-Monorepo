@@ -25,7 +25,7 @@ import {
   ASSIGNMENT_DATE_WINDOW_PAST_DAYS,
   ASSIGNMENT_DATE_WINDOW_FUTURE_DAYS,
 } from "@reachinternational/utils";
-import { DEFAULT_CLIENT_SHIFTS, DEFAULT_VARIABLE_SHIFTS } from "../operations/entry/ShiftInputs";
+import { DEFAULT_CLIENT_SHIFTS } from "../operations/entry/ShiftInputs";
 import {
   getAssignableMachinesAction,
   getOperatorActiveAssignmentsAction,

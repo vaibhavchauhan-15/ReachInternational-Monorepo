@@ -528,6 +528,65 @@ function _sanitizeDatabaseErrorRaw(
       };
     }
     if (
+      combined.includes("hmr_continuity_regression") ||
+      combined.includes("below previous shift") ||
+      combined.includes("cannot be less than previous")
+    ) {
+      return {
+        error: "Start HMR cannot be below the previous shift's Close.",
+        fieldErrors: { startMeter: "Below prior shift's Close." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (
+      combined.includes("hmr_continuity_mismatch") ||
+      combined.includes("must match previous")
+    ) {
+      return {
+        error: "Start HMR must match prior Close. Ask supervisor to adjust.",
+        fieldErrors: { startMeter: "Must match prior Close." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("hmr_gap_remarks_required")) {
+      return {
+        error: "Explain the HMR jump from prior Close in Remarks (min 5 chars).",
+        fieldErrors: { remarks: "Explain HMR gap (min 5 chars)." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("hmr_next_shift_overlap") || combined.includes("exceeds subsequent")) {
+      return {
+        error: "Closing HMR exceeds the next shift's Start HMR.",
+        fieldErrors: { endMeter: "Exceeds next shift's Start." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (
+      combined.includes("zero_hmr_remarks_required") ||
+      combined.includes("zero_hmr_remarks_too_short") ||
+      combined.includes("chk_mhl_non_breakdown_zero_hmr_remarks")
+    ) {
+      return {
+        error: "0.0h run without Standby/Breakdown needs a 5+ char remark.",
+        fieldErrors: { remarks: "Explain 0.0h run (min 5 chars)." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (combined.includes("exceeds maximum allowed limit") || combined.includes("1000000")) {
+      return {
+        error: "Meter reading cannot exceed 1,000,000 hrs.",
+        fieldErrors: { endMeter: "Cannot exceed 1,000,000 hrs." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (
       combined.includes("meter_range") ||
       combined.includes("chk_end_meter_gte_start") ||
       combined.includes("cannot be less than start meter")

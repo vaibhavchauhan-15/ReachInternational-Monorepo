@@ -152,7 +152,7 @@ check(!fs.existsSync(path.join(rootDir, 'apps/mobile/components/machines/CustomF
 check(!fs.existsSync(path.join(rootDir, 'apps/mobile/components/users/CustomFilterSelectorModal.tsx')), 'Duplicate users/CustomFilterSelectorModal deleted');
 check(!fs.existsSync(path.join(rootDir, 'apps/mobile/components/operations/OperationsFilterSelectorModal.tsx')), 'Duplicate operations/OperationsFilterSelectorModal deleted');
 
-const usersSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/app/(app)/users/index.tsx'), 'utf8');
+const usersSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/app/(app)/users/index.tsx'), 'utf8').replace(/\r\n/g, '\n');
 check(usersSrc.includes("title=\"Sort By\"\n                isFiltered={sortBy !== 'newest'}"), 'users/index.tsx Sort By compares against true default newest');
 
 const clientsSrc = fs.readFileSync(path.join(rootDir, 'apps/mobile/app/(app)/clients/index.tsx'), 'utf8');

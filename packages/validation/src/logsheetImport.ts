@@ -3,6 +3,8 @@ import {
   computeShiftTiming,
   computeBreakdownDuration,
   formatTo12Hour,
+  ZERO_HMR_MIN_REMARKS_LENGTH,
+  stripBreakdownPrefixForRemarks,
 } from "@reachinternational/utils";
 
 /**
@@ -300,6 +302,11 @@ export const LOGSHEET_ISSUE_CODES = {
   NEGATIVE_READING: "negative_reading",
   METER_REGRESSION: "meter_regression",
   RUNNING_HOURS_LIMIT: "running_hours_limit",
+  CONTINUITY_REGRESSION: "continuity_regression",
+  CONTINUITY_GAP_REMARKS_REQUIRED: "continuity_gap_remarks_required",
+  NEXT_SHIFT_OVERLAP: "next_shift_overlap",
+  ZERO_HMR_REMARKS_REQUIRED: "zero_hmr_remarks_required",
+  ZERO_HMR_REMARKS_TOO_SHORT: "zero_hmr_remarks_too_short",
   INVALID_BOOLEAN: "invalid_boolean",
   INVALID_ENUM: "invalid_enum",
   TEXT_TOO_LONG: "text_too_long",
@@ -1080,6 +1087,26 @@ export function validateLogsheetRowBusiness(
   }
   if (row.endMeter - row.startMeter > 24) {
     push("end_meter", String(row.endMeter), LOGSHEET_ISSUE_CODES.RUNNING_HOURS_LIMIT, "Running hours (End HMR - Start HMR) cannot exceed 24 hours in a single log.", "End HMR - Start HMR <= 24");
+  }
+  if (!row.isBreakdown && Math.abs(row.endMeter - row.startMeter) < 0.0001) {
+    const cleanRemark = stripBreakdownPrefixForRemarks(row.remarks);
+    if (cleanRemark.length === 0) {
+      push(
+        "remarks",
+        row.remarks,
+        LOGSHEET_ISSUE_CODES.ZERO_HMR_REMARKS_REQUIRED,
+        `Start HMR and End HMR are identical on a non-breakdown shift. Add a remark (at least ${ZERO_HMR_MIN_REMARKS_LENGTH} characters) explaining why — or enable Breakdown?.`,
+        `Explanatory remark (>= ${ZERO_HMR_MIN_REMARKS_LENGTH} characters)`
+      );
+    } else if (cleanRemark.length < ZERO_HMR_MIN_REMARKS_LENGTH) {
+      push(
+        "remarks",
+        row.remarks,
+        LOGSHEET_ISSUE_CODES.ZERO_HMR_REMARKS_TOO_SHORT,
+        `Please provide at least ${ZERO_HMR_MIN_REMARKS_LENGTH} characters in Remarks explaining why Start and End HMR match.`,
+        `Explanatory remark (>= ${ZERO_HMR_MIN_REMARKS_LENGTH} characters)`
+      );
+    }
   }
 
   // Shift timing (existing computeShiftTiming rules: identical times, >24h, valid range)

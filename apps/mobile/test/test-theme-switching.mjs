@@ -6,7 +6,7 @@ import path from 'node:path';
 const MOBILE_ROOT = path.resolve(import.meta.dirname, '..');
 
 function readMobileFile(relPath) {
-  return fs.readFileSync(path.join(MOBILE_ROOT, relPath), 'utf8');
+  return fs.readFileSync(path.join(MOBILE_ROOT, relPath), 'utf8').replace(/\r\n/g, '\n');
 }
 
 console.log('Running Mobile Material 3 Theme Transition & Optimization Tests...\n');

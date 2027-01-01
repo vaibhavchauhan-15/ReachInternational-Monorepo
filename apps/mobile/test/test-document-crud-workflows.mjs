@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import assert from 'assert';
 import { fileURLToPath } from 'url';
+import { resolveMigrationPath } from '../../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const mobileDir = path.resolve(path.dirname(__filename), '..');
@@ -57,12 +58,12 @@ const webDocActionsFile = fs.readFileSync(
 );
 
 const migration174File = fs.readFileSync(
-  path.join(rootDir, 'supabase/migrations/174_fix_user_documents_rls_and_storage_policies.sql'),
+  resolveMigrationPath('174_fix_user_documents_rls_and_storage_policies.sql', rootDir),
   'utf8'
 );
 
 const migration194File = fs.readFileSync(
-  path.join(rootDir, 'supabase/migrations/194_phase1_storage_and_document_foundation.sql'),
+  resolveMigrationPath('194_phase1_storage_and_document_foundation.sql', rootDir),
   'utf8'
 );
 

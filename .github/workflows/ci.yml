@@ -41,7 +41,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Static Secret & Client-Boundary Scan
-        run: pnpm qa:secrets
+        run: node scripts/qa-secret-scan.mjs --strict
 
       - name: Workspace Typecheck Validation
         run: pnpm typecheck
@@ -66,13 +66,21 @@ jobs:
           pnpm --filter @reachinternational/validation test
           pnpm --filter @reachinternational/utils test
 
+      - name: Web & Mobile Unit Tests
+        run: |
+          pnpm --filter @reachinternational/web test
+          pnpm --filter @reachinternational/mobile test:unit
+
       - name: Install Playwright Chromium for Mobile Runtime Tests
         run: pnpm --filter @reachinternational/web exec playwright install --with-deps chromium
 
       - name: Run Mobile Test Suite & Maestro Static Validation
         run: |
-          node apps/mobile/test/run-tests.mjs
-          node apps/mobile/test/index.mjs
+          if [ -n "${{ env.SUPABASE_SECRET_KEY }}" ]; then
+            node apps/mobile/test/index.mjs
+          else
+            node apps/mobile/test/index.mjs --fast
+          fi
           node scripts/qa-maestro.mjs
 
       # Full monorepo acceptance battery (static + live Dev DB suites).
@@ -91,6 +99,63 @@ jobs:
 
       - name: Web Application Build Validation
         run: pnpm --filter @reachinternational/web build
+
+  db-local-replay:
+    name: Local Supabase Migration Replay & Overload Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Phase 6 Migration & Overload Static Contract
+        run: node scripts/tests/test-phase6-migrations-and-overloads.mjs
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start Local Supabase & Replay Baseline Migrations
+        run: |
+          supabase start --exclude vector,imgproxy,studio,inbucket
+          supabase db reset --local
+
+      - name: Verify Zero Unintended Duplicate RPC Overloads & Core Schema
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -c "
+          DO \$\$
+          DECLARE
+            v_bad text;
+            v_att_count int;
+          BEGIN
+            SELECT string_agg(p.proname || ' (' || count(*) || ')', ', ')
+            INTO v_bad
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+              AND NOT EXISTS (SELECT 1 FROM pg_depend de WHERE de.objid = p.oid AND de.deptype = 'e')
+              AND p.proname <> 'check_user_can_access_client'
+            GROUP BY p.proname
+            HAVING count(*) > 1;
+            IF v_bad IS NOT NULL THEN
+              RAISE EXCEPTION 'Unintended duplicate RPC overloads found after replay: %', v_bad;
+            END IF;
+            SELECT count(*) INTO v_att_count FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'get_attendance_daily_detail';
+            IF v_att_count <> 1 THEN
+              RAISE EXCEPTION 'Expected exactly 1 get_attendance_daily_detail signature, got %', v_att_count;
+            END IF;
+          END \$\$;
+          SELECT public.get_attendance_daily_detail('00000000-0000-0000-0000-000000000001', 2027, 1) IS NOT NULL AS att_3arg_ok;
+          "
+
+      - name: Stop Local Supabase
+        if: always()
+        run: supabase stop --no-backup
 
   web-e2e-qa:
     name: Web E2E, RBAC, Responsive, Axe-core & Security Headers (Chromium)

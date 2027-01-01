@@ -2,7 +2,10 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { isAdminRole } from "@reachinternational/permissions";
-import type { LogsheetEditorPayload } from "@reachinternational/utils";
+import {
+  parseOperationalErrorMessage,
+  type LogsheetEditorPayload,
+} from "@reachinternational/utils";
 import {
   AdminLogsheetBatchSaveSchema,
   AdminLogsheetQuerySchema,
@@ -58,6 +61,11 @@ function formatLogsheetRpcError(err: {
 
   if (code === "23P01" || msg.includes("machine_timeline_overlap_excl")) {
     return "Shift interval overlap detected on this machine. Ensure consecutive shifts do not overlap in time.";
+  }
+
+  if (code === "23514") {
+    const parsed = parseOperationalErrorMessage(err);
+    if (parsed.message) return parsed.message;
   }
 
   return msg || "Failed to save monthly logsheet changes.";

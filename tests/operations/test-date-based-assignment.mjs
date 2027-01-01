@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
 import { loadDevSupabaseEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,8 +65,11 @@ async function checkAsync(desc, fn) {
 
 function read(relPath) {
   // Normalise CRLF so contract assertions are platform independent
+  const fullPath = relPath.startsWith("supabase/")
+    ? resolveMigrationPath(relPath, rootDir)
+    : path.resolve(rootDir, relPath);
   return fs
-    .readFileSync(path.resolve(rootDir, relPath), "utf8")
+    .readFileSync(fullPath, "utf8")
     .split("\r\n")
     .join("\n");
 }
@@ -222,10 +226,10 @@ check('/operations keeps the full 7-past + today + tomorrow date picker availabl
   // roster or planning tomorrow picks the date right inside the dialog.
   assert.doesNotMatch(monitor, /allowDateSelection=\{false\}/);
   assert.doesNotMatch(monitorModals, /allowDateSelection=\{false\}/);
-  assert.match(monitorModals, /initialAssignmentDate=\{selectedDate\}/);
+  assert.match(monitorModals, /initialAssignmentDate=\{(?:assignTargetDate \|\| )?selectedDate\}/);
   // Optimistic patching may only touch the day that is actually on screen.
   assert.match(monitor, /const savedDate = result\.assignmentDate \|\| getISTDateString\(\);/);
-  assert.match(monitor, /if \(savedDate !== selectedDate\) return;/);
+  assert.match(monitor, /(?:if \(savedDate !== selectedDate\) return;|const inRange =[\s\S]*?if \(!inRange\) return;)/);
 });
 
 check('web dialog fetches the roster scoped to the selected date', () => {
@@ -301,7 +305,7 @@ check('native operations mounts a single AssignOperatorDrawer and passes selecte
   const nativeMonitor = read('apps/mobile/components/operations/MobileTodayShiftMonitorTab.tsx');
   assert.match(nativeOps, /<AssignOperatorDrawer/);
   assert.match(nativeOps, /initialAssignmentDate=\{assignDate\}/);
-  assert.match(nativeMonitor, /onOpenAssignDrawer\?\.\(machineId, selectedDate(?:, origin \?\? null)?\)/);
+  assert.match(nativeMonitor, /onOpenAssignDrawer\?\.\(machineId,\s*(?:targetDate \|\|\s*)?selectedDate(?:,\s*origin \?\? null)?\)/);
   assert.doesNotMatch(nativeMonitor, /<AssignOperatorDrawer|<MobileAssignPersonnelModal/);
 });
 

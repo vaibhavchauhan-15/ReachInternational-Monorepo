@@ -35,15 +35,30 @@ test("CreateHourLogSchema accepts valid shift log", () => {
   }
 });
 
-test("CreateHourLogSchema accepts idle standby shift (0.0 running hours)", () => {
-  const idleData = {
+test("CreateHourLogSchema accepts explicit standby shift and enforces remark on non-breakdown zero-HMR", () => {
+  const standbyData = {
+    machine_id: "8d0011dd-150e-4f71-b166-a8eb9e460480",
+    log_date: "2026-11-04",
+    start_meter: 250.0,
+    end_meter: 250.0,
+    is_standby: true,
+    standby_reason: "client_requested_standby" as const,
+  };
+  assert.equal(CreateHourLogSchema.safeParse(standbyData).success, true);
+
+  const nonBreakdownZeroNoRemark = {
     machine_id: "8d0011dd-150e-4f71-b166-a8eb9e460480",
     log_date: "2026-11-04",
     start_meter: 250.0,
     end_meter: 250.0,
   };
-  const parsed = CreateHourLogSchema.safeParse(idleData);
-  assert.equal(parsed.success, true);
+  assert.equal(CreateHourLogSchema.safeParse(nonBreakdownZeroNoRemark).success, false);
+
+  const nonBreakdownZeroWithRemark = {
+    ...nonBreakdownZeroNoRemark,
+    remarks: "Site power outage prevented lifting",
+  };
+  assert.equal(CreateHourLogSchema.safeParse(nonBreakdownZeroWithRemark).success, true);
 });
 
 test("CreateHourLogSchema accepts exact 24.0 hours running in single shift", () => {
@@ -199,4 +214,48 @@ test("UpdateHourLogSchema and DeleteHourLogSchema enforce UUID logId", () => {
 
   assert.equal(UpdateHourLogSchema.safeParse({ logId: "not-a-uuid" }).success, false);
   assert.equal(DeleteHourLogSchema.safeParse({ logId: "not-a-uuid" }).success, false);
+});
+
+test("SubmitHourLogSchema and UpdateHourLogSchema enforce remarks on non-breakdown 0h run", () => {
+  const missingRemarkSubmit = SubmitHourLogSchema.safeParse({
+    machineId: "8d0011dd-150e-4f71-b166-a8eb9e460480",
+    startMeter: 150.0,
+    endMeter: 150.0,
+    isBreakdown: false,
+    isStandby: false,
+    remarks: "ok",
+  });
+  assert.equal(missingRemarkSubmit.success, false);
+
+  const validRemarkSubmit = SubmitHourLogSchema.safeParse({
+    machineId: "8d0011dd-150e-4f71-b166-a8eb9e460480",
+    startMeter: 150.0,
+    endMeter: 150.0,
+    isBreakdown: false,
+    isStandby: false,
+    remarks: "No site work assigned by client",
+  });
+  assert.equal(validRemarkSubmit.success, true);
+
+  const validLogId = "b3400740-3e79-44c7-9aec-a0ec3ccd22ce";
+  assert.equal(
+    UpdateHourLogSchema.safeParse({
+      logId: validLogId,
+      startMeter: 150.0,
+      endMeter: 150.0,
+      isBreakdown: false,
+      remarks: "",
+    }).success,
+    false
+  );
+  assert.equal(
+    UpdateHourLogSchema.safeParse({
+      logId: validLogId,
+      startMeter: 150.0,
+      endMeter: 150.0,
+      isBreakdown: true,
+      remarks: "",
+    }).success,
+    true
+  );
 });

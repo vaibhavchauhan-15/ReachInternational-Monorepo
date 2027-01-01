@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { loadDevManagementEnv } from '../../scripts/lib/load-dev-env.mjs';
+import { resolveMigrationPath } from '../../scripts/lib/migration-path.mjs';
 
 const mgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
 
@@ -45,8 +46,8 @@ function check(desc, fn) {
 // -----------------------------------------------------------------------------
 console.log('\n--- 1. Database Migration 209 & Trigger Invariants ---');
 
-const migration209Path = path.resolve(rootDir, 'supabase/migrations/209_normalize_and_deduplicate_approval_requests.sql');
-const rollback209Path = path.resolve(rootDir, 'supabase/migrations/209_rollback_normalize_and_deduplicate_approval_requests.sql');
+const migration209Path = resolveMigrationPath('209_normalize_and_deduplicate_approval_requests.sql', rootDir);
+const rollback209Path = resolveMigrationPath('209_rollback_normalize_and_deduplicate_approval_requests.sql', rootDir);
 
 check('Migration 209 and Rollback 209 files exist', () => {
   assert(fs.existsSync(migration209Path), 'Migration 209 file must exist');

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { getAttendanceSummary, type AttendanceSummaryResult } from "@/lib/data/attendance/attendance-summary";
 import { getAttendanceDetail, type AttendanceDetailResult } from "@/lib/data/attendance/attendance-detail";
+import { getISTYearMonthDay } from "@reachinternational/utils";
 import type { User } from "@/lib/types/database";
 import { AttendanceClient } from "./AttendanceClient";
 import { AttendanceDetailClient } from "./[userId]/AttendanceDetailClient";
@@ -56,9 +57,7 @@ async function AttendanceContent({
 }) {
   const params = searchParams ? await searchParams : {};
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
+  const { year: currentYear, month: currentMonth } = getISTYearMonthDay();
 
   let year = currentYear;
   let month = currentMonth;

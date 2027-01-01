@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { loadDevSupabaseEnv } from "../../../scripts/lib/load-dev-env.mjs";
+import { resolveMigrationPath } from "../../../scripts/lib/migration-path.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(__dirname, "..");
@@ -84,7 +85,7 @@ async function main() {
 
   check("3-Phase UI-First Lazy Architecture (Migration 310 RPCs, Web API/Drawer/Callers & Mobile Hooks)", () => {
     const mig310 = fs.readFileSync(
-      path.join(repoRoot, "supabase/migrations/310_optimize_assign_operator_drawer_rpcs.sql"),
+      resolveMigrationPath("310_optimize_assign_operator_drawer_rpcs.sql", repoRoot),
       "utf8"
     );
     assert.match(mig310, /get_machine_assign_drawer_bootstrap/);
@@ -215,7 +216,7 @@ async function main() {
   // ── 6. Migration 254 Contract & Live Dev DB Tests ────────────────────────────
   check("Migration 254 exists and defines RLS + operational status guards", () => {
     const mig = fs.readFileSync(
-      path.join(repoRoot, "supabase/migrations/254_operations_assign_modal_rbac_and_status_guards.sql"),
+      resolveMigrationPath("254_operations_assign_modal_rbac_and_status_guards.sql", repoRoot),
       "utf8"
     );
     assert.match(mig, /idx_users_active_role_name/);

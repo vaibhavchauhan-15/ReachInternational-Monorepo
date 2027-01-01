@@ -67,11 +67,44 @@ export function getISTYearMonthDay(dateInput?: Date | string | number | null): {
 } {
   const istStr = getISTDateString(dateInput); // YYYY-MM-DD
   const [y, m, d] = istStr.split("-").map(Number);
-  return {
-    year: y || new Date().getFullYear(),
-    month: m || new Date().getMonth() + 1,
-    day: d || new Date().getDate(),
-  };
+  return { year: y, month: m, day: d };
+}
+
+/**
+ * Returns "YYYY-MM" for the given instant (or current time) in India Standard Time (IST).
+ */
+export function getISTMonthString(dateInput?: Date | string | number | null): string {
+  return getISTDateString(dateInput).slice(0, 7);
+}
+
+/**
+ * Returns the UTC ISO timestamp corresponding to 00:00:00 IST on the specified IST calendar date.
+ */
+export function getISTStartOfDayISOString(dateStr?: string | null): string {
+  const target = isValidIsoCalendarDate(dateStr) ? dateStr.trim() : getISTDateString();
+  return new Date(`${target}T00:00:00+05:30`).toISOString();
+}
+
+/**
+ * Computes signed calendar-day difference (todayIST - targetDate) in India Standard Time.
+ * Positive values indicate past dates (e.g. 7 = 7 days ago in IST); negative values indicate future dates.
+ * Returns null when targetDateStr is not a valid YYYY-MM-DD calendar date.
+ */
+export function getCalendarDateDiffDaysIST(
+  targetDateStr?: string | null,
+  referenceDate?: Date | string | number | null
+): number | null {
+  if (!targetDateStr) return null;
+  const rawDate = String(targetDateStr).trim().split("T")[0];
+  if (!isValidIsoCalendarDate(rawDate)) return null;
+
+  const todayIST = getISTDateString(referenceDate ?? null);
+  const [ty, tm, td] = todayIST.split("-").map(Number);
+  const [py, pm, pd] = rawDate.split("-").map(Number);
+
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const targetUtc = Date.UTC(py, pm - 1, pd);
+  return Math.round((todayUtc - targetUtc) / 86_400_000);
 }
 
 /**

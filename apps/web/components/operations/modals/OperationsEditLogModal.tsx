@@ -9,10 +9,9 @@ import type { MachineHourLog } from "@/lib/types/database";
 import { isManagerOrAbove } from "@reachinternational/permissions";
 import { cn } from "@/lib/utils";
 import {
+  getISTDateString,
   formatTo12Hour,
   formatShiftOverrideWarning,
-  getISTDateString,
-  addDaysToDateStr,
   computeShiftTiming,
   estimateShiftHoursAndOvertime,
   computeBreakdownDuration,
@@ -20,9 +19,17 @@ import {
   checkCandidateMachineShiftOverlap,
   parseOperationalErrorMessage,
   isShiftCodeEqual,
+  isZeroRunningHoursEntry,
+  parseStrictHmrInput,
+  validateHmrEntryBounds,
   type ShiftLogOverlapCandidate,
 } from "@reachinternational/utils";
 import { updateOperatorHourLogAction } from "@/app/actions/operators";
+import {
+  boundsToMachineOverlapCandidates,
+  getOrFetchMachineHmrBounds,
+  invalidateMachineHmrBoundsCache,
+} from "@/lib/cache/hmr-bounds-cache";
 import {
   CLIENT_SHIFTS_INVALIDATED_EVENT,
   getCachedClientShiftConfig,
@@ -32,7 +39,7 @@ import {
 } from "@/lib/cache/client-shifts-cache";
 import type { ShiftEntryFleetMachine } from "@/lib/operations/shift-entry-context";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { ClientShiftCode } from "@reachinternational/types";
+import type { ClientShiftCode, MachineHmrBounds } from "@reachinternational/types";
 
 import { HMRInputs } from "../entry/HMRInputs";
 import { ShiftInputs } from "../entry/ShiftInputs";
@@ -107,6 +114,10 @@ export function OperationsEditLogModal({
     String(log.end_meter ?? log.start_meter ?? 0)
   );
   const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(false);
+  const [hmrBounds, setHmrBounds] = useState<MachineHmrBounds | null>(null);
+  const [isLoadingBounds, setIsLoadingBounds] = useState<boolean>(false);
+  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
   const [startTime, setStartTime] = useState<string>(initialStartTime);
   const [endTime, setEndTime] = useState<string>(initialEndTime);
   const [overtimeHours, setOvertimeHours] = useState<string>(
@@ -238,67 +249,45 @@ export function OperationsEditLogModal({
     if (!isOpen || !activeMachineId || !logDate) {
       setOverlapMachineLogs([]);
       setOverlapOperatorLogs([]);
+      setHmrBounds(null);
       return;
     }
     let cancelled = false;
-    const prevDate = addDaysToDateStr(logDate, -1);
-    const nextDate = addDaysToDateStr(logDate, 1);
-    const supabase = createSupabaseBrowserClient();
-
-    Promise.all([
-      supabase
-        .from("machine_hour_logs")
-        .select("id, machine_id, shift_code, start_meter, end_meter, running_hours, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot")
-        .eq("machine_id", activeMachineId)
-        .gte("log_date", prevDate)
-        .lte("log_date", nextDate),
-      activeOperatorId
-        ? supabase
-            .from("machine_hour_logs")
-            .select("id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)")
-            .eq("operator_id", activeOperatorId)
-            .neq("machine_id", activeMachineId)
-            .gte("log_date", prevDate)
-            .lte("log_date", nextDate)
-        : Promise.resolve({ data: [] }),
-    ])
-      .then(async ([mRes, opRes]) => {
-        if (cancelled) return;
-        const mRows = (mRes.data || []) as any[];
-        const opRows = (opRes.data || []) as any[];
-        const ids = Array.from(new Set([...mRows.map((d) => d.id), ...opRows.map((o) => o.id)]));
-        let rejectedIds = new Set<string>();
-        let replacedIds = new Set<string>();
-        if (ids.length > 0) {
-          const [revRes, repRes] = await Promise.all([
-            supabase.from("machine_log_reviews").select("log_id").in("log_id", ids).eq("status", "rejected"),
-            supabase.from("machine_hour_logs").select("replaces_log_id").in("replaces_log_id", ids),
-          ]);
-          rejectedIds = new Set((revRes.data || []).map((r: any) => r.log_id));
-          replacedIds = new Set((repRes.data || []).map((r: any) => r.replaces_log_id).filter(Boolean));
-        }
-        if (cancelled) return;
-        setOverlapMachineLogs(mRows.filter((d) => d.id !== log.id && d.is_active_slot !== false && !rejectedIds.has(d.id) && !replacedIds.has(d.id)));
-        setOverlapOperatorLogs(
-          opRows
-            .filter((o) => o.id !== log.id && o.is_active_slot !== false && !rejectedIds.has(o.id) && !replacedIds.has(o.id))
-            .map((o) => ({
-              ...o,
-              machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
-            }))
-        );
+    const timer = setTimeout(() => {
+      setIsLoadingBounds(true);
+      getOrFetchMachineHmrBounds({
+        machineId: activeMachineId,
+        logDate,
+        startTime,
+        shiftCode: isVariableShift ? null : selectedShiftCode,
+        excludeLogId: log.id,
+        operatorId: activeOperatorId || null,
       })
-      .catch(() => {
-        if (!cancelled) {
-          setOverlapMachineLogs([]);
-          setOverlapOperatorLogs([]);
-        }
-      });
+        .then((bundle) => {
+          if (cancelled || !bundle) return;
+          setHmrBounds(bundle.bounds);
+          setOverlapMachineLogs(
+            boundsToMachineOverlapCandidates(bundle.bounds, activeMachineId, log.id)
+          );
+          setOverlapOperatorLogs(bundle.operatorOverlapLogs);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setOverlapMachineLogs([]);
+            setOverlapOperatorLogs([]);
+            setHmrBounds(null);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingBounds(false);
+        });
+    }, isVariableShift ? 180 : 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [isOpen, activeMachineId, logDate, log.id, activeOperatorId]);
+  }, [isOpen, activeMachineId, logDate, startTime, selectedShiftCode, isVariableShift, log.id, activeOperatorId]);
 
   const loadActiveClientConfig = useCallback(
     async (clientId: string, bypassCache = false) => {
@@ -404,14 +393,20 @@ export function OperationsEditLogModal({
     };
   }, [isOpen, activeClientId, loadActiveClientConfig]);
 
-  // Meter calculation
-  const startMtrNum = parseFloat(startMeter) || 0;
-  const endMtrNum = parseFloat(endMeter) || 0;
-  const isDecreasedMeter = endMtrNum < startMtrNum;
-  const liveRunningHours = Math.max(
-    0,
-    Math.round((endMtrNum - startMtrNum) * 10) / 10
-  );
+  // Meter calculation (strict numeric parsing prevents truncated inputs)
+  const startState = parseStrictHmrInput(startMeter);
+  const endState = parseStrictHmrInput(endMeter);
+  const startMtrNum = !Number.isNaN(startState.value) ? startState.value : 0;
+  const endMtrNum = !Number.isNaN(endState.value) ? endState.value : 0;
+  const isDecreasedMeter = !startState.isInvalid && !endState.isInvalid && !endState.isEmpty && endMtrNum < startMtrNum;
+  const liveRunningHours =
+    startState.isInvalid || endState.isInvalid || endState.isEmpty
+      ? 0
+      : Math.max(0, Math.round((endMtrNum - startMtrNum) * 10) / 10);
+
+  useEffect(() => {
+    setSubmitError((prev) => (prev ? null : prev));
+  }, [isOpen, startMeter, endMeter, breakdownReason, isBreakdown, logDate, selectedShiftCode, activeMachineId]);
 
   // Breakdown duration calculation
   const breakdownStats = useMemo(() => {
@@ -656,20 +651,42 @@ export function OperationsEditLogModal({
         return;
       }
 
-      if (isDecreasedMeter) {
-        toast(
-          "error",
-          "Meter Reading Error",
-          `End meter cannot be lower than start meter (${startMtrNum.toFixed(1)}).`
+      const reportHmrIssue = (title: string, message: string) => {
+        setSubmitError({ title, message });
+        toast("error", title, message);
+      };
+
+      if (startState.isEmpty || startState.isInvalid) {
+        reportHmrIssue("Meter Reading Error", "Enter a valid numeric Start HMR.");
+        return;
+      }
+
+      if (!log.is_standby && (endState.isEmpty || endState.isInvalid)) {
+        reportHmrIssue("Meter Reading Error", "Enter a valid numeric End HMR.");
+        return;
+      }
+
+      const boundsCheck = validateHmrEntryBounds({
+        startMeter: startState.value,
+        endMeter: log.is_standby ? startState.value : endState.value,
+        isStandby: Boolean(log.is_standby),
+        isBreakdown,
+        remarks: breakdownReason,
+        isStaffRole: true,
+        bounds: hmrBounds,
+      });
+      if (!boundsCheck.isValid) {
+        reportHmrIssue(
+          boundsCheck.blockingTitle || "Meter Validation Failed",
+          boundsCheck.blockingError || "Check your HMR readings."
         );
         return;
       }
 
-      if (liveRunningHours > 24) {
-        toast(
-          "error",
-          "Too Many Hours",
-          "A single shift cannot exceed 24 hours."
+      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
+        reportHmrIssue(
+          "Confirm 0.0h Reading",
+          "Confirm the Start & End HMR checkbox above."
         );
         return;
       }
@@ -702,8 +719,8 @@ export function OperationsEditLogModal({
             ? breakdownStats.durationDecimalHours
             : 0;
 
-        // User remarks remain clean; breakdown remarks live solely in breakdown section
-        const finalRemarks = isBreakdown ? breakdownReason.trim() : "";
+        // Preserve user remarks across both breakdown and non-breakdown edits
+        const finalRemarks = breakdownReason.trim();
 
         const res = await updateOperatorHourLogAction({
           logId: log.id,
@@ -730,6 +747,10 @@ export function OperationsEditLogModal({
         });
 
         if (res.success) {
+          invalidateMachineHmrBoundsCache(activeMachineId);
+          if (log.machine_id && log.machine_id !== activeMachineId) {
+            invalidateMachineHmrBoundsCache(log.machine_id);
+          }
           toast(
             "success",
             "Log Updated",
@@ -766,6 +787,10 @@ export function OperationsEditLogModal({
           onSuccess(updatedRecord);
           onClose();
         } else {
+          setSubmitError({
+            title: res.errorTitle || "Update Failed",
+            message: res.error || "Unable to update this shift right now.",
+          });
           toast(
             "error",
             res.errorTitle || "Update Failed",
@@ -782,6 +807,7 @@ export function OperationsEditLogModal({
           startMeter: startMtrNum,
           endMeter: endMtrNum,
         });
+        setSubmitError({ title: parsed.title, message: parsed.message });
         toast("error", parsed.title, parsed.message);
       } finally {
         setIsSaving(false);
@@ -812,11 +838,49 @@ export function OperationsEditLogModal({
       breakdownEndTime,
       liveRunningHours,
       selectedShiftCode,
+      hmrBounds,
+      zeroHmrConfirmed,
       toast,
       onSuccess,
       onClose,
     ]
   );
+
+  const hmrValidation = useMemo(() => {
+    if (startState.isEmpty || (!log.is_standby && endState.isEmpty)) return null;
+    if (startState.isInvalid || (!log.is_standby && endState.isInvalid)) {
+      return {
+        isValid: false as const,
+        blockingCode: "INVALID_METER" as const,
+        blockingTitle: "Meter Reading Error",
+        blockingError: "Enter valid numeric Start and End HMR.",
+        gapHours: null,
+        nextGapHours: null,
+        isGapOverriddenByStaff: false,
+        isZeroRunningHours: false,
+      };
+    }
+    return validateHmrEntryBounds({
+      startMeter: startState.value,
+      endMeter: log.is_standby ? startState.value : endState.value,
+      isStandby: Boolean(log.is_standby),
+      isBreakdown,
+      remarks: breakdownReason,
+      isStaffRole: true,
+      bounds: hmrBounds,
+    });
+  }, [
+    startState.isEmpty,
+    startState.isInvalid,
+    startState.value,
+    endState.isEmpty,
+    endState.isInvalid,
+    endState.value,
+    log.is_standby,
+    isBreakdown,
+    breakdownReason,
+    hmrBounds,
+  ]);
 
   return (
     <Modal
@@ -865,11 +929,22 @@ export function OperationsEditLogModal({
               loading={isSaving}
               disabled={
                 isDecreasedMeter ||
+                startState.isInvalid ||
+                (!log.is_standby && endState.isInvalid) ||
                 startMtrNum < 0 ||
                 endMtrNum < 0 ||
                 !shiftStats.isValid ||
                 machineOverlapCheck.hasOverlap ||
-                (!isVariableShift && isSelectedFixedShiftAlreadyLogged)
+                (!isVariableShift && isSelectedFixedShiftAlreadyLogged) ||
+                hmrValidation?.isValid === false ||
+                (Boolean(
+                  isZeroRunningHoursEntry({
+                    startMeter: startMtrNum,
+                    endMeter: endMtrNum,
+                    isStandby: Boolean(log.is_standby),
+                    isBreakdown,
+                  })
+                ) && !zeroHmrConfirmed)
               }
               className="font-bold"
             >
@@ -941,11 +1016,28 @@ export function OperationsEditLogModal({
         <HMRInputs
           startMeter={startMeter}
           endMeter={endMeter}
-          onStartMeterChange={setStartMeter}
-          onEndMeterChange={setEndMeter}
+          onStartMeterChange={(val) => {
+            setStartMeter(val);
+            setZeroHmrConfirmed(false);
+          }}
+          onEndMeterChange={(val) => {
+            setEndMeter(val);
+            setZeroHmrConfirmed(false);
+          }}
           runningHours={liveRunningHours}
           isStartMeterLocked={isStartMeterLocked}
+          canUnlockStartMeter={isAdmin}
           onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
+          bounds={hmrBounds}
+          isLoadingBounds={isLoadingBounds}
+          isStaffRole={isAdmin}
+          isStandby={Boolean(log.is_standby)}
+          isBreakdown={isBreakdown}
+          remarks={breakdownReason}
+          onRemarksChange={setBreakdownReason}
+          zeroHmrConfirmed={zeroHmrConfirmed}
+          onZeroHmrConfirmChange={setZeroHmrConfirmed}
+          serverError={submitError}
         />
 
         {/* Section 2: Shift Timings & Overtime (Reused from Log Entry) */}

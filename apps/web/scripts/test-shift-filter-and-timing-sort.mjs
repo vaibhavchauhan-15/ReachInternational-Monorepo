@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert";
 import { fileURLToPath } from "node:url";
+import { resolveMigrationPath } from "../../../scripts/lib/migration-path.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(__dirname, "..");
@@ -105,14 +106,14 @@ check("today-shift-monitor.ts: roster is read through the single authoritative R
   assert.doesNotMatch(fileContent, /activeAssignmentKeys/);
 
   const migration225 = fs.readFileSync(
-    path.join(webRoot, "../../supabase/migrations/225_optimize_today_shift_monitor_and_sort.sql"),
+    resolveMigrationPath("225_optimize_today_shift_monitor_and_sort.sql", path.resolve(webRoot, "../..")),
     "utf8"
   );
   assert.match(migration225, /oma\.is_active = true/);
   assert.match(migration225, /NOT \(\s*\n?\s*oma\.valid_from = oma\.valid_to/);
 
   const migration227 = fs.readFileSync(
-    path.join(webRoot, "../../supabase/migrations/227_optimize_operations_shift_monitor_queries.sql"),
+    resolveMigrationPath("227_optimize_operations_shift_monitor_queries.sql", path.resolve(webRoot, "../..")),
     "utf8"
   );
   assert.match(migration227, /CREATE OR REPLACE FUNCTION public\.get_today_shift_log_monitor/);
@@ -137,7 +138,7 @@ check("shift-monitor.ts: dedupeShiftMonitorRows normalizes shift codes and prior
 
 // 7. Migration 225 exists and contains active assignment & sort upgrades
 check("Migration 225: exists and contains active assignment scoping and shift/sort parameters", () => {
-  const migrationPath = path.join(webRoot, "../../supabase/migrations/225_optimize_today_shift_monitor_and_sort.sql");
+  const migrationPath = resolveMigrationPath("225_optimize_today_shift_monitor_and_sort.sql", path.resolve(webRoot, "../.."));
   assert.ok(fs.existsSync(migrationPath), "Migration 225 must exist");
   const migrationContent = fs.readFileSync(migrationPath, "utf8");
   assert.match(migrationContent, /CREATE OR REPLACE FUNCTION public\.get_today_shift_log_monitor/);

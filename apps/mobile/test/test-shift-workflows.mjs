@@ -80,15 +80,20 @@ assert(
   'MobileOperatorEntryCard renders EmptyState when operator has no assigned or client-scoped rented machinery'
 );
 
+const hmrBlockPath = path.join(__dirname, 'components/operations/MobileHmrValidationBlock.tsx');
+const hmrBlockContent = fs.readFileSync(hmrBlockPath, 'utf8');
+
 assert(
-  entryCardContent.includes('isMeterRegressed') &&
-  entryCardContent.includes('End meter must be ≥'),
+  entryCardContent.includes('<MobileHmrValidationBlock') &&
+  hmrBlockContent.includes('isMeterRegressed') &&
+  hmrBlockContent.includes('End meter must be ≥'),
   'MobileOperatorEntryCard displays full-width responsive alert when end meter is less than start meter'
 );
 
 assert(
-  entryCardContent.includes('isOver24Hours') &&
-  entryCardContent.includes('Running hours cannot exceed 24h.'),
+  entryCardContent.includes('<MobileHmrValidationBlock') &&
+  hmrBlockContent.includes('isOver24Hours') &&
+  hmrBlockContent.includes('Running hours cannot exceed 24h.'),
   'MobileOperatorEntryCard displays full-width responsive alert when running hours exceed 24 hours'
 );
 
@@ -117,9 +122,11 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('trimmedBreakdownRemark') &&
-  entryCardContent.includes('Optional remark (leave empty if none)...'),
-  'MobileOperatorEntryCard safely trims optional breakdown remarks on submission'
+  entryCardContent.includes('stripBreakdownPrefixForRemarks(breakdownReason)') &&
+  entryCardContent.includes('Optional remark (leave empty if none)...') &&
+  hmrBlockContent.includes('isZeroRun') &&
+  hmrBlockContent.includes('ZERO_HMR_MIN_REMARKS_LENGTH'),
+  'MobileOperatorEntryCard safely trims optional remarks and enforces zero-HMR remarks via MobileHmrValidationBlock'
 );
 
 assert(
@@ -298,8 +305,9 @@ const mobileOpsHooksSrc = fs.readFileSync(
   'utf8'
 );
 assert(
-  mobileOpsHooksSrc.includes('operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)'),
-  'useOperatorHistoryInfiniteQuery selects operator employee_id for History Edit static display'
+  mobileOpsHooksSrc.includes('operator:users!machine_hour_logs_operator_id_fkey(id, full_name, employee_id)') &&
+  mobileOpsHooksSrc.includes('export function useMachineHmrBounds('),
+  'useOperationsData provides static operator employee_id and chronological useMachineHmrBounds hook'
 );
 
 console.log(`\n========================================`);

@@ -38,6 +38,7 @@ import {
   parseDateTimeToDate,
   addDaysToDateStr,
   getISTDateString,
+  getCalendarDateDiffDaysIST,
   isShiftEndInFuture,
   calculateShiftWorkingHours,
   parseOperationalErrorMessage,
@@ -72,39 +73,6 @@ function isValidUuid(id?: string | null): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 }
 
-function parseTimeToMinutes(timeStr?: string): number | null {
-  if (!timeStr) return null;
-  const str = timeStr.trim().toUpperCase();
-  const match = str.match(/^(\d{1,3}):(\d{1,3})\s*(AM|PM)?$/i);
-  if (!match) return null;
-
-  let hours = parseInt(match[1], 10);
-  const minutes = parseInt(match[2], 10);
-  const period = match[3];
-
-  if (period) {
-    if (period === "PM" && hours < 12) hours += 12;
-    if (period === "AM" && hours === 12) hours = 0;
-  }
-  return hours * 60 + minutes;
-}
-
-function computeOperatingHoursServer(startStr?: string, endStr?: string): number {
-  if (!startStr || !endStr) return 0;
-  const startMins = parseTimeToMinutes(startStr);
-  const endMins = parseTimeToMinutes(endStr);
-  if (startMins === null || endMins === null) return 0;
-
-  let diffMins = endMins - startMins;
-  if (diffMins < 0) {
-    diffMins += 24 * 60;
-  }
-  if (diffMins <= 0) return 0;
-
-  const durationHours = Math.round((diffMins / 60) * 10) / 10;
-  return Math.max(0, Math.round((durationHours - 8) * 10) / 10);
-}
-
 async function checkShiftOverlapServer(
   supabase: any,
   params: {
@@ -132,11 +100,11 @@ async function checkShiftOverlapServer(
     return { hasOverlap: true, errorMessage: timing.errorMessage || "Invalid shift date and time values." };
   }
 
-  // Bound overlap queries to +/- 2 days around the candidate shift window (avoids scanning full historical log table)
+  // Bound overlap queries to +/- 2 IST days around the candidate shift window (avoids scanning full historical log table)
   const targetStart = timing.startDateTime;
   const targetEnd = timing.endDateTime;
-  const minWindowDate = new Date(targetStart.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
-  const maxWindowDate = new Date(targetEnd.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const minWindowDate = getISTDateString(targetStart.getTime() - 2 * 86_400_000);
+  const maxWindowDate = getISTDateString(targetEnd.getTime() + 2 * 86_400_000);
 
   const [{ data: existingLogs }, opLogsRes] = await Promise.all([
     supabase
@@ -414,16 +382,10 @@ export async function submitOperatorHourLogAction(payload: {
     ? payload.operatorId
     : user.id;
 
-  // Validate custom logDate within allowed 7-day range
+  // Validate custom logDate within allowed 7-day IST window
   if (effectiveStartDate) {
-    const rawDate = effectiveStartDate.trim().split("T")[0];
-    const parts = rawDate.split("-").map(Number);
-    if (parts.length >= 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-      const now = new Date();
-      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const parsedMidnight = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
-      const diffDays = Math.floor((todayMidnight - parsedMidnight) / (1000 * 60 * 60 * 24));
-
+    const diffDays = getCalendarDateDiffDaysIST(effectiveStartDate);
+    if (diffDays !== null) {
       // Security check: only Super Admin, Admin, or Manager can log dates older than 7 days
       if (diffDays < 0) {
         await failIdempotencyKey(currentIdempotencyKey);
@@ -1044,7 +1006,11 @@ export async function updateOperatorHourLogAction(payload: {
     }
   }
 
-  const finalRemarks = effectiveIsBreakdown ? (payload.remarks?.trim() || null) : null;
+  // Preserve user remarks on both breakdown and non-breakdown edits (e.g. 0.0h run / HMR gap explanations)
+  const finalRemarks =
+    payload.remarks !== undefined
+      ? (payload.remarks?.trim() || null)
+      : (existingLog.remarks?.trim() || null);
   const supabaseUser = await createSupabaseServerClient();
 
   const { data: rpcResult, error: rpcError } = await supabaseUser.rpc("admin_edit_shift_hour_log", {
@@ -1906,6 +1872,93 @@ export async function getOperatorEntryContextAction(
   } catch (err: any) {
     console.error("[getOperatorEntryContextAction] Exception:", err);
     return { success: false, error: err?.message || "Failed to fetch operator entry context" };
+  }
+}
+
+/**
+ * Server action: single-roundtrip chronological HMR neighbor & bounds resolution
+ * (+ optional cross-machine operator overlap logs within +/- 1 day).
+ */
+export async function getMachineHmrBoundsAction(params: {
+  machineId: string;
+  logDate?: string | null;
+  startTime?: string | null;
+  shiftCode?: string | null;
+  excludeLogId?: string | null;
+  operatorId?: string | null;
+}): Promise<{
+  success: boolean;
+  bounds?: import("@reachinternational/types").MachineHmrBounds | null;
+  operatorOverlapLogs?: Array<Record<string, unknown>>;
+  error?: string;
+}> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: "Unauthorized" };
+
+  if (!params.machineId || !isValidUuid(params.machineId)) {
+    return { success: false, error: "Invalid machine ID" };
+  }
+  if (params.excludeLogId && !isValidUuid(params.excludeLogId)) {
+    return { success: false, error: "Invalid log ID" };
+  }
+  if (params.operatorId && !isValidUuid(params.operatorId)) {
+    return { success: false, error: "Invalid operator ID" };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const targetDate = (params.logDate || getISTDateString()).split("T")[0];
+    const prevDate = addDaysToDateStr(targetDate, -1);
+    const nextDate = addDaysToDateStr(targetDate, 1);
+
+    const boundsPromise = supabase.rpc("get_machine_hmr_bounds", {
+      p_machine_id: params.machineId,
+      p_log_date: targetDate,
+      p_start_time: params.startTime?.trim() || null,
+      p_shift_code: params.shiftCode?.trim() || null,
+      p_exclude_log_id: params.excludeLogId || null,
+    });
+
+    const opOverlapPromise = params.operatorId
+      ? supabase
+          .from("machine_hour_logs")
+          .select(
+            "id, machine_id, shift_code, start_time, end_time, start_datetime, end_datetime, ot_basis, is_standby, log_date, is_active_slot, machine:machines(machine_id)"
+          )
+          .eq("operator_id", params.operatorId)
+          .neq("machine_id", params.machineId)
+          .neq("is_active_slot", false)
+          .gte("log_date", prevDate)
+          .lte("log_date", nextDate)
+      : Promise.resolve({ data: [], error: null });
+
+    const [boundsRes, opRes] = await Promise.all([boundsPromise, opOverlapPromise]);
+
+    if (boundsRes.error) {
+      return {
+        success: false,
+        error: boundsRes.error.message || "Failed to load machine HMR bounds",
+      };
+    }
+
+    const opOverlapLogs = Array.isArray(opRes.data)
+      ? (opRes.data as Array<Record<string, any>>).map((o) => ({
+          ...o,
+          machine_code: Array.isArray(o.machine) ? o.machine[0]?.machine_id : o.machine?.machine_id,
+        }))
+      : [];
+
+    return {
+      success: true,
+      bounds: (boundsRes.data as import("@reachinternational/types").MachineHmrBounds | null) ?? null,
+      operatorOverlapLogs: opOverlapLogs,
+    };
+  } catch (err: any) {
+    console.error("[getMachineHmrBoundsAction] Exception:", err);
+    return {
+      success: false,
+      error: err?.message || "Failed to load machine HMR bounds",
+    };
   }
 }
 

@@ -87,7 +87,8 @@ assert.ok(actionSrc.includes("serviceBookingSchema"), "Server action must valida
 assert.ok(actionSrc.includes("checkRateLimitAsync"), "Server action must enforce rate limiting");
 assert.ok(actionSrc.includes("website_url_hp"), "Server action must check honeypot");
 assert.ok(
-  fs.existsSync(path.resolve("supabase/migrations/297_service_bookings_schema.sql")),
+  fs.existsSync(path.resolve("supabase/migrations_archive/297_service_bookings_schema.sql")) ||
+    fs.existsSync(path.resolve("supabase/migrations/297_service_bookings_schema.sql")),
   "Migration 297_service_bookings_schema.sql must exist"
 );
 console.log("  ✓ 5. Service booking Server Action, security guards & DB migration verified.\n");

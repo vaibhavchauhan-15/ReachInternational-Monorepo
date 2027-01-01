@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
+import { purgeUserStorageAndAuth } from "@/lib/server/account-deletion-purge";
 import { CACHE_TAGS } from "@/lib/cache";
 import { extractNormalizedPhone10, validateAadhaarNumber, validateLicenseNumber, normalizeMachineCategory } from "@reachinternational/utils";
 import { isSupervisedRole } from "@reachinternational/permissions";
@@ -877,7 +878,7 @@ export async function deleteUser(userId: string): Promise<UserFormState> {
       return { error: "Only Super Admins can delete Super Admin accounts." };
     }
 
-    // Execute atomic safe deletion or deactivation preserving statutory operational records
+    // Execute atomic safe anonymization & deactivation preserving anonymized statutory records
     const { data: rpcData, error: rpcError } = await supabase.rpc("delete_or_deactivate_user_atomic", {
       p_target_user_id: userId,
     });
@@ -887,21 +888,20 @@ export async function deleteUser(userId: string): Promise<UserFormState> {
       return { error: rpcError.message || "Failed to delete user. Please try again." };
     }
 
-    // If permanent deletion occurred, also cleanup auth.users via admin client if applicable
-    if (rpcData?.action === "deleted") {
-      try {
-        const adminSupabase = createSupabaseAdminClient();
-        await adminSupabase.auth.admin.deleteUser(userId);
-      } catch (authErr) {
-        console.warn("auth.users deletion cleanup note:", authErr);
-      }
-    }
+    // Always purge KYC & staged storage files and verify auth lock/anonymization
+    const adminSupabase = createSupabaseAdminClient();
+    await purgeUserStorageAndAuth({
+      adminClient: adminSupabase,
+      userId,
+      storagePaths: rpcData?.storage_paths ?? null,
+      authAlreadyAnonymized: Boolean(rpcData?.auth_anonymized),
+    });
 
     revalidatePath("/users");
     revalidateUserDirectoryAndDashboardTags();
 
     return {
-      message: rpcData?.message || `User ${targetUser.full_name} has been processed.`,
+      message: rpcData?.message || "Account anonymized and deactivated.",
     };
   } catch (error) {
     console.error("Error in deleteUser:", error);
@@ -1206,27 +1206,42 @@ export async function bulkDeleteUsers(userIds: string[]): Promise<BulkDeleteResu
 
     const deletableIds = deletableUsers.map((u) => u.id);
 
-    // 4. Parallel delete from auth.users (cascades to public.users)
-    const deleteResults = await Promise.allSettled(
-      deletableIds.map((id) => adminSupabase.auth.admin.deleteUser(id))
+    // 4. Atomic bulk anonymization & deactivation preserving statutory operational records
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      "bulk_delete_or_deactivate_users_atomic",
+      { p_user_ids: deletableIds }
     );
 
-    let successCount = 0;
-    let failedCount = 0;
-    const deletedUserEmails: string[] = [];
+    if (rpcError) {
+      console.error("Error in bulk_delete_or_deactivate_users_atomic:", rpcError);
+      return { error: rpcError.message || "Failed to delete the selected users. Please try again." };
+    }
 
-    deleteResults.forEach((res, idx) => {
-      if (res.status === "fulfilled" && !res.value.error) {
-        successCount++;
-        deletedUserEmails.push(deletableUsers[idx].email);
-      } else {
-        failedCount++;
-        console.error(`Failed to delete user ${deletableUsers[idx].id}:`, res.status === "fulfilled" ? res.value.error : res.reason);
-      }
-    });
+    const successCount =
+      typeof rpcData?.success_count === "number" ? rpcData.success_count : deletableIds.length;
+    const failedCount =
+      typeof rpcData?.failed_count === "number"
+        ? rpcData.failed_count
+        : Math.max(0, deletableIds.length - successCount);
 
+    const processedUsers: Array<{ user_id: string; storage_paths?: any }> = Array.isArray(
+      rpcData?.processed_users
+    )
+      ? rpcData.processed_users
+      : deletableIds.map((id) => ({ user_id: id, storage_paths: null }));
 
-    // 5. Structured Audit Logging
+    await Promise.allSettled(
+      processedUsers.map((entry) =>
+        purgeUserStorageAndAuth({
+          adminClient: adminSupabase,
+          userId: entry.user_id,
+          storagePaths: entry.storage_paths ?? null,
+          authAlreadyAnonymized: Boolean((entry as any)?.auth_anonymized),
+        })
+      )
+    );
+
+    // 5. Structured Audit Logging (PII-free)
     await logAudit({
       action: "users.bulk_deleted",
       entity_type: "user",
@@ -1236,10 +1251,8 @@ export async function bulkDeleteUsers(userIds: string[]): Promise<BulkDeleteResu
         requested_count: userIds.length,
         deleted_count: successCount,
         failed_count: failedCount,
-        deleted_emails: deletedUserEmails,
-        deleted_by_name: currentUser.full_name,
-        deleted_by_email: currentUser.email,
         deleted_by_role: currentUser.role,
+        pii_redacted: true,
       },
     });
 

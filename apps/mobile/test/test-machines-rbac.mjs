@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveMigrationPath } from '../../../scripts/lib/migration-path.mjs';
 import { loadDevManagementEnv } from '../../../scripts/lib/load-dev-env.mjs';
 
 const devMgmtEnv = loadDevManagementEnv({ allowMissingCredentials: true });
@@ -64,7 +65,8 @@ async function acheck(name, fn) {
   }
 }
 
-const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+const read = (rel) =>
+  fs.readFileSync(rel.startsWith('supabase/') ? resolveMigrationPath(rel, repoRoot) : path.join(repoRoot, rel), 'utf8');
 const readMobile = (rel) => fs.readFileSync(path.join(mobileRoot, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const machinesScreen = readMobile('app/(app)/machines.tsx');

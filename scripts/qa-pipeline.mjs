@@ -15,9 +15,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { execSync, spawnSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadDevSupabaseEnv } from "./lib/load-dev-env.mjs";
+import { assertDevEnvSafe, loadDevSupabaseEnv } from "./lib/load-dev-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,12 +45,9 @@ const REPORT_PATH = path.resolve(
   getArgValue("--report", "reports/qa-report-latest.md")
 );
 
-loadDevSupabaseEnv({
-  requireServiceKey: false,
-  requireAnonKey: false,
-  applyToProcessEnv: true,
-  appBaseUrl: BASE_URL,
-});
+// Always refuse Production targets in process.env / CLI args before anything runs,
+// without mutating process.env during Level 1 offline Turbo runs.
+assertDevEnvSafe({ processEnv: process.env, appBaseUrl: BASE_URL });
 
 function getChangedFiles() {
   try {
@@ -121,26 +118,14 @@ function recordResult({ domain, command, status, durationSec, summary }) {
   console.log(`${color}[${status}]\x1b[0m ${domain} (${durationSec}s) — ${summary}`);
 }
 
-function runCommandStep(domain, command, extraEnv = {}, options = {}) {
-  const start = Date.now();
-  process.stdout.write(`\n▶ ${domain}: ${command}\n`);
-  const res = spawnSync(command, {
-    cwd: ROOT_DIR,
-    shell: true,
-    encoding: "utf8",
-    env: { ...process.env, ...extraEnv },
-    maxBuffer: 20 * 1024 * 1024,
-  });
-  const durationSec = ((Date.now() - start) / 1000).toFixed(2);
-  const output = `${res.stdout || ""}\n${res.stderr || ""}`;
-
-  if (res.status === 0) {
-    // Check if runner explicitly reported BLOCKED / NOT RUN honestly
-    if (/BLOCKED\s*\(/i.test(output) || /LIVE DEVICE EXECUTION: BLOCKED/i.test(output)) {
+function evaluateCommandOutcome(domain, command, status, output, durationSec, options = {}) {
+  if (status === 0) {
+    // Check if runner explicitly reported BLOCKED / NOT RUN honestly (case-sensitive sentinel)
+    if (/(?:^|[^a-zA-Z0-9_])BLOCKED\s*\(/m.test(output) || /LIVE DEVICE EXECUTION:\s*BLOCKED/.test(output)) {
       const blockedLine =
         output
           .split(/\r?\n/)
-          .find((l) => /BLOCKED/i.test(l))
+          .find((l) => /BLOCKED\s*\(|LIVE DEVICE EXECUTION:\s*BLOCKED/.test(l))
           ?.replace(/^⚠️\s*/, "")
           .trim() || "Environment prerequisite unavailable";
       recordResult({
@@ -180,15 +165,66 @@ function runCommandStep(domain, command, extraEnv = {}, options = {}) {
     .filter(Boolean)
     .slice(-6)
     .join(" | ");
-  console.error(output.slice(-2500));
+  console.error(`\n[${domain} FAILED output tail]\n${output.slice(-2500)}`);
   recordResult({
     domain,
     command,
     status: "FAIL",
     durationSec,
-    summary: `Exit ${res.status}: ${errLines.slice(0, 220)}`,
+    summary: `Exit ${status}: ${errLines.slice(0, 220)}`,
   });
   return "FAIL";
+}
+
+function runCommandStep(domain, command, extraEnv = {}, options = {}) {
+  const start = Date.now();
+  process.stdout.write(`\n▶ ${domain}: ${command}\n`);
+  const res = spawnSync(command, {
+    cwd: ROOT_DIR,
+    shell: true,
+    encoding: "utf8",
+    env: { ...process.env, ...extraEnv },
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  const durationSec = ((Date.now() - start) / 1000).toFixed(2);
+  const output = `${res.stdout || ""}\n${res.stderr || ""}`;
+  return evaluateCommandOutcome(domain, command, res.status, output, durationSec, options);
+}
+
+function runCommandStepAsync(domain, command, extraEnv = {}, options = {}) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    process.stdout.write(`▶ [parallel] ${domain}: ${command}\n`);
+    const child = spawn(command, {
+      cwd: ROOT_DIR,
+      shell: true,
+      env: { ...process.env, ...extraEnv },
+    });
+    const chunks = [];
+    child.stdout?.on("data", (d) => chunks.push(d));
+    child.stderr?.on("data", (d) => chunks.push(d));
+    child.on("close", (code) => {
+      const durationSec = ((Date.now() - start) / 1000).toFixed(2);
+      const output = Buffer.concat(chunks).toString("utf8");
+      resolve(evaluateCommandOutcome(domain, command, code, output, durationSec, options));
+    });
+    child.on("error", (err) => {
+      const durationSec = ((Date.now() - start) / 1000).toFixed(2);
+      resolve(evaluateCommandOutcome(domain, command, 1, err.message, durationSec, options));
+    });
+  });
+}
+
+async function runParallelTasks(tasks, concurrency = 4) {
+  let cursor = 0;
+  async function worker() {
+    while (cursor < tasks.length) {
+      const task = tasks[cursor++];
+      await runCommandStepAsync(task.domain, task.command, task.extraEnv || {}, task.options || {});
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
+  await Promise.all(workers);
 }
 
 function writeMarkdownReport(changedFiles, impact) {
@@ -210,7 +246,7 @@ function writeMarkdownReport(changedFiles, impact) {
 - **Timestamp**: ${now}
 - **Pipeline Level**: Level ${LEVEL}
 - **Target Web URL**: ${BASE_URL}
-- **Supabase Environment**: Development (\`vlmxciuogczumumrwyot\`) — Production untouched
+- **Supabase Environment**: ${LEVEL === 1 ? "None (Level 1 runs strictly offline)" : "Development (`vlmxciuogczumumrwyot`) — Production untouched"}
 - **Overall Status**: **${overall}**
 
 ## 1. Scope & Change Impact
@@ -242,57 +278,136 @@ async function main() {
   console.log(`  Target URL: ${BASE_URL}`);
   console.log("================================================================");
 
+  if (LEVEL >= 2 || WITH_LIGHTHOUSE) {
+    loadDevSupabaseEnv({
+      requireServiceKey: false,
+      requireAnonKey: false,
+      applyToProcessEnv: true,
+      appBaseUrl: BASE_URL,
+    });
+  }
+
   const changedFiles = getChangedFiles();
   const impact = analyzeImpact(changedFiles);
 
-  // ── LEVEL 1: Mandatory Fast Gate ─────────────────────────────────────────────
-  runCommandStep(
-    "Secret & Client Boundary Scan",
-    CHANGED_ONLY
-      ? "node scripts/qa-secret-scan.mjs --changed --strict"
-      : "node scripts/qa-secret-scan.mjs --strict"
-  );
-  runCommandStep("Monorepo TypeScript (7 workspaces)", "pnpm typecheck");
+  // ── LEVEL 1: Mandatory Fast Offline Gate (target <= 2 min, ZERO Dev/Prod DB access) ──
+  const l1Tasks = [
+    {
+      domain: "Secret & Client Boundary Scan",
+      command: CHANGED_ONLY
+        ? "node scripts/qa-secret-scan.mjs --changed --strict"
+        : "node scripts/qa-secret-scan.mjs --strict",
+    },
+    {
+      domain: "Monorepo TypeScript (7 workspaces)",
+      command: "pnpm typecheck",
+    },
+    {
+      domain: "Security Doc Link Integrity",
+      command: "node scripts/verify-security-links.mjs",
+    },
+    {
+      domain: "Parity Rules & Skills Gate",
+      command: "node scripts/test-parity-rules-and-skills.mjs",
+    },
+  ];
 
   if (impact.web) {
     const changedWebTs = changedFiles.filter(
-      (f) => f.startsWith("apps/web/") && /\.(ts|tsx|js|mjs|cjs)$/.test(f)
+      (f) =>
+        f.startsWith("apps/web/") &&
+        /\.(ts|tsx|js|mjs|cjs)$/.test(f) &&
+        fs.existsSync(path.join(ROOT_DIR, f))
     );
-    if (CHANGED_ONLY && changedWebTs.length > 0 && changedWebTs.length <= 25) {
-      const quoted = changedWebTs.map((f) => `"${f.replace(/^apps\/web\//, "")}"`).join(" ");
-      runCommandStep("Web ESLint (changed files)", `pnpm --filter @reachinternational/web exec eslint ${quoted}`);
-    } else {
-      runCommandStep("Web ESLint", "pnpm --filter @reachinternational/web lint");
+    if (!CHANGED_ONLY || changedWebTs.length > 0) {
+      if (CHANGED_ONLY && changedWebTs.length <= 60) {
+        const quoted = changedWebTs.map((f) => `"${f.replace(/^apps\/web\//, "")}"`).join(" ");
+        l1Tasks.push({
+          domain: "Web ESLint (changed files)",
+          command: `pnpm --filter @reachinternational/web exec eslint ${quoted}`,
+        });
+      } else {
+        l1Tasks.push({
+          domain: "Web ESLint",
+          command: "pnpm --filter @reachinternational/web lint",
+        });
+      }
     }
+    l1Tasks.push({
+      domain: "Web Unit & Security Tests",
+      command: "pnpm --filter @reachinternational/web test",
+    });
   }
 
   if (impact.mobile || impact.designTokens) {
-    runCommandStep("Mobile Typography Guard", "node scripts/check-typography.mjs");
-    runCommandStep("Mobile Touch & Haptics Guard", "node scripts/test-touch-haptics.mjs");
-    runCommandStep("Mobile Unit & Invariant Suite", "node apps/mobile/test/run-tests.mjs");
+    const changedMobileTs = changedFiles.filter(
+      (f) =>
+        f.startsWith("apps/mobile/") &&
+        /\.(ts|tsx|js|mjs|cjs|jsx)$/.test(f) &&
+        fs.existsSync(path.join(ROOT_DIR, f))
+    );
+    if (!CHANGED_ONLY || changedMobileTs.length > 0) {
+      if (CHANGED_ONLY && changedMobileTs.length <= 60) {
+        const quoted = changedMobileTs.map((f) => `"${f.replace(/^apps\/mobile\//, "")}"`).join(" ");
+        l1Tasks.push({
+          domain: "Mobile ESLint (changed files)",
+          command: `pnpm --filter @reachinternational/mobile exec eslint ${quoted}`,
+        });
+      } else {
+        l1Tasks.push({
+          domain: "Mobile ESLint",
+          command: "pnpm --filter @reachinternational/mobile lint",
+        });
+      }
+    }
+    l1Tasks.push(
+      { domain: "Mobile Typography Guard", command: "node scripts/check-typography.mjs" },
+      { domain: "Mobile Touch & Haptics Guard", command: "node scripts/test-touch-haptics.mjs" },
+      { domain: "Mobile Unit & Core Suite", command: "pnpm --filter @reachinternational/mobile test" }
+    );
   }
 
   if (impact.permissions) {
-    runCommandStep("Permissions RBAC Tests", "pnpm --filter @reachinternational/permissions test");
+    l1Tasks.push({
+      domain: "Permissions RBAC Tests",
+      command: "pnpm --filter @reachinternational/permissions test",
+    });
   }
   if (impact.validation) {
-    runCommandStep("Validation Zod Tests", "pnpm --filter @reachinternational/validation test");
+    l1Tasks.push({
+      domain: "Validation Zod Tests",
+      command: "pnpm --filter @reachinternational/validation test",
+    });
   }
   if (impact.utils) {
-    runCommandStep("Utils Business Logic Tests", "pnpm --filter @reachinternational/utils test");
+    l1Tasks.push({
+      domain: "Utils Business Logic Tests",
+      command: "pnpm --filter @reachinternational/utils test",
+    });
   }
   if (impact.designTokens) {
-    runCommandStep("Design Tokens Tests", "pnpm --filter @reachinternational/design-tokens test");
+    l1Tasks.push({
+      domain: "Design Tokens Tests",
+      command: "pnpm --filter @reachinternational/design-tokens test",
+    });
+  }
+  if (impact.supabase || impact.rulesOrSecurity) {
+    l1Tasks.push(
+      {
+        domain: "Production Safety & Env Guard Tests",
+        command: "node scripts/tests/test-production-safety-guards.mjs",
+      },
+      {
+        domain: "Offline SQL Migration Contracts (319/320/Phase 6)",
+        command:
+          "node scripts/tests/test-phase3-migration-319-contract.mjs && node scripts/tests/test-phase4-migration-320-contract.mjs && node scripts/tests/test-phase6-migrations-and-overloads.mjs",
+      }
+    );
   }
 
-  runCommandStep("Security Doc Link Integrity", "node scripts/verify-security-links.mjs");
-  runCommandStep("Parity Rules & Skills Gate", "node scripts/test-parity-rules-and-skills.mjs");
+  await runParallelTasks(l1Tasks, 4);
 
-  if (impact.supabase && LEVEL === 1) {
-    runCommandStep("Dev DB Seed Integrity", "node supabase/verify_seed.mjs");
-  }
-
-  // ── LEVEL 2: Feature Completion Full QA ──────────────────────────────────────
+  // ── LEVEL 2: Before Merge / Feature Completion Gate ───────────────────────────
   if (LEVEL >= 2) {
     const hasDbSecret = Boolean(
       process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -304,6 +419,7 @@ async function main() {
 
     if (process.env.SUPABASE_ACCESS_TOKEN) {
       runCommandStep("Database pgTAP & RLS Suite", "node supabase/tests/run_pgtap_suite.mjs");
+      runCommandStep("Dev DB Seed Integrity", "node supabase/verify_seed.mjs");
     } else {
       recordResult({
         domain: "Database pgTAP & RLS Suite",
@@ -312,6 +428,15 @@ async function main() {
         durationSec: "0.00",
         summary: "SUPABASE_ACCESS_TOKEN not configured in environment.",
       });
+    }
+
+    if (!SKIP_BUILD) {
+      runCommandStep(
+        "Web Production Build",
+        "pnpm --filter @reachinternational/web build",
+        {},
+        { allowBlockedMatch: /Build Guard Error/i }
+      );
     }
 
     runCommandStep(
@@ -348,15 +473,6 @@ async function main() {
     });
 
     runCommandStep("Dependency Vulnerability Audit", "pnpm audit --audit-level=high");
-
-    if (!SKIP_BUILD) {
-      runCommandStep(
-        "Web Production Build",
-        "pnpm --filter @reachinternational/web build",
-        {},
-        { allowBlockedMatch: /Build Guard Error/i }
-      );
-    }
 
     if (WITH_LOAD) {
       runCommandStep("Load Benchmark Harness", "node performance/load-test/scripts/run-load-benchmark.mjs");

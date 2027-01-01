@@ -11,11 +11,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { resolveMigrationPath } from "../../../scripts/lib/migration-path.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(__dirname, "..");
 const ROOT = path.resolve(WEB, "..", "..");
 
-const read = (p) => fs.readFileSync(path.resolve(ROOT, p), "utf8");
+const read = (p) =>
+  fs.readFileSync(p.startsWith("supabase/") ? resolveMigrationPath(p, ROOT) : path.resolve(ROOT, p), "utf8");
 
 const actions = read("apps/web/app/actions/machines.ts");
 const importActions = read("apps/web/app/actions/machine-import.ts");

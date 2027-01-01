@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/dal";
 import { CACHE_TAGS } from "@/lib/cache";
 import { getHRPayrollSummaryData } from "@/lib/data/payroll";
+import { getISTMonthString } from "@reachinternational/utils";
 import type { HRPayrollSummary } from "@/lib/types/database";
 
 const ALLOWED_ROLES = ["super_admin", "admin", "hr"] as const;
@@ -114,10 +115,7 @@ export async function updateOperatorSalaryStatementAction(
     const parts = payrollMonth.split("-");
     targetDate = `${parts[0]}-${parts[1].padStart(2, "0")}-01`;
   } else {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    targetDate = `${year}-${month}-01`;
+    targetDate = `${getISTMonthString()}-01`;
   }
 
   const supabase = createSupabaseAdminClient();

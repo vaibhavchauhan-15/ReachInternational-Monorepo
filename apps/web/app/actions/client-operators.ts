@@ -8,6 +8,7 @@ import {
   AssignClientOperatorSchema,
   RemoveClientOperatorSchema,
 } from "@reachinternational/validation";
+import { getISTDateString } from "@reachinternational/utils";
 import {
   getClientOperators,
   getAvailableOperators,
@@ -126,7 +127,7 @@ export async function assignClientOperatorAction(payload: {
       shift_code: rpcResult.shift_code || parsed.data.shiftCode || null,
       shift_start: rpcResult.shift_start || parsed.data.shiftStartTime || null,
       shift_end: rpcResult.shift_end || parsed.data.shiftEndTime || null,
-      valid_from: new Date().toISOString().slice(0, 10),
+      valid_from: getISTDateString(),
       valid_to: null,
       is_active: true,
       assigned_at: new Date().toISOString(),

@@ -5,7 +5,7 @@
 
 import { useMemo } from 'react';
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
-import { filterItemsBySearch } from '@reachinternational/utils';
+import { filterItemsBySearch, getISTYearMonthDay } from '@reachinternational/utils';
 import { supabase } from '../supabase';
 
 function extractAttendanceSearchFields(r: AttendanceEmployee) {
@@ -80,8 +80,9 @@ export function useAttendanceData({
     staleTime: 30 * 1000,
     queryFn: async () => {
       const [yStr, mStr] = month.split('-');
-      const pYear = parseInt(yStr, 10) || new Date().getFullYear();
-      const pMonth = parseInt(mStr, 10) || (new Date().getMonth() + 1);
+      const istNow = getISTYearMonthDay();
+      const pYear = parseInt(yStr, 10) || istNow.year;
+      const pMonth = parseInt(mStr, 10) || istNow.month;
 
       const { data, error: rpcErr } = await supabase.rpc('get_attendance_monthly_summary', {
         p_year: pYear,

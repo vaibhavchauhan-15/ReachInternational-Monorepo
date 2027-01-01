@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getISTMonthString } from "@reachinternational/utils";
 import type { HRPayrollSummary, HRPayrollOperator } from "@/lib/types/database";
 
 /**
@@ -15,10 +16,7 @@ export async function getHRPayrollSummaryData(payrollMonth?: string): Promise<HR
     const parts = payrollMonth.split("-");
     targetDate = `${parts[0]}-${parts[1].padStart(2, "0")}-01`;
   } else {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    targetDate = `${year}-${month}-01`;
+    targetDate = `${getISTMonthString()}-01`;
   }
 
   const { data, error } = await supabase.rpc("get_hr_payroll_summary", {

@@ -18,9 +18,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { resolveMigrationPath } from "../../scripts/lib/migration-path.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "../..");
-const read = (rel) => fs.readFileSync(path.join(rootDir, rel), "utf8");
+const read = (rel) =>
+  fs.readFileSync(rel.startsWith("supabase/") ? resolveMigrationPath(rel, rootDir) : path.join(rootDir, rel), "utf8");
 const importFromRoot = (rel) => import(pathToFileURL(path.join(rootDir, rel)).href);
 
 const {

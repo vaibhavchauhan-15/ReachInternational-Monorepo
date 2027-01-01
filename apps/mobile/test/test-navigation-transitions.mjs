@@ -817,22 +817,18 @@ await (async function verifyLiveFastAppNavigatorRuntime() {
 // -------------------------------------------------------------
 console.log('\n--- 7. Container Transform Morph Optimization Contracts ---');
 
-const mobileDialogSrc = fs.readFileSync(
-  path.join(mobileDir, 'components/ui/overlay/Dialog.tsx'),
-  'utf-8'
-);
-const mobileMorphSrc = fs.readFileSync(
-  path.join(mobileDir, 'components/ui/MorphSurface.tsx'),
-  'utf-8'
-);
-const mobileRunningLogsSrc = fs.readFileSync(
-  path.join(mobileDir, 'app/(app)/running-logs.tsx'),
-  'utf-8'
-);
-const mobileHistoryTabSrc = fs.readFileSync(
-  path.join(mobileDir, 'components/operations/MobileOperatorHistoryTab.tsx'),
-  'utf-8'
-);
+const mobileDialogSrc = fs
+  .readFileSync(path.join(mobileDir, 'components/ui/overlay/Dialog.tsx'), 'utf-8')
+  .replace(/\r\n/g, '\n');
+const mobileMorphSrc = fs
+  .readFileSync(path.join(mobileDir, 'components/ui/MorphSurface.tsx'), 'utf-8')
+  .replace(/\r\n/g, '\n');
+const mobileRunningLogsSrc = fs
+  .readFileSync(path.join(mobileDir, 'app/(app)/running-logs.tsx'), 'utf-8')
+  .replace(/\r\n/g, '\n');
+const mobileHistoryTabSrc = fs
+  .readFileSync(path.join(mobileDir, 'components/operations/MobileOperatorHistoryTab.tsx'), 'utf-8')
+  .replace(/\r\n/g, '\n');
 
 assert(
   mobileDialogSrc.includes('launchNativeOpenWorklet') &&

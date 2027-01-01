@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { Pressable } from '../../components/ui/touch/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/ui/ThemeProvider';
+import { getISTDateString, getISTYearMonthDay } from '@reachinternational/utils';
 import { useAuth } from '../../lib/auth/useAuth';
 import {
   MobileHeader,
@@ -117,10 +118,10 @@ export default function AttendanceScreen() {
     disabled: !isAllowed,
   });
 
-  // Month navigation state (YYYY-MM)
-  const now = useMemo(() => new Date(), []);
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  // Month navigation state (YYYY-MM, strictly calibrated to IST)
+  const istNow = useMemo(() => getISTYearMonthDay(), []);
+  const [year, setYear] = useState(istNow.year);
+  const [month, setMonth] = useState(istNow.month);
   const monthStr = useMemo(
     () => `${year}-${String(month).padStart(2, '0')}`,
     [year, month]
@@ -537,7 +538,7 @@ export default function AttendanceScreen() {
   // Operator Day Item Renderer
   const renderDayItem = useCallback(
     ({ item }: { item: AttendanceDay }) => {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = getISTDateString();
       const isSunday = item.dow === 0;
       const isFuture = item.date > todayStr;
       const isToday = item.date === todayStr;
@@ -787,7 +788,7 @@ export default function AttendanceScreen() {
         </Text>
 
         {days.map((day) => {
-          const todayStr = new Date().toISOString().slice(0, 10);
+          const todayStr = getISTDateString();
           const isSunday = day.dow === 0;
           const isFuture = day.date > todayStr;
           const isToday = day.date === todayStr;

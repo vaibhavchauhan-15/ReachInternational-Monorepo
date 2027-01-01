@@ -319,12 +319,40 @@ export interface ShiftTimingComputation {
  * Returns a YYYY-MM-DD date string in Indian Standard Time (Asia/Kolkata - UTC+5:30).
  * Eliminates premature calendar day rollback between 12:00 AM and 05:29 AM IST caused by UTC ISO conversion.
  */
+const IST_OFFSET_MS = 19_800_000; // UTC+05:30 fixed year-round (India observes no DST)
+
+function formatISTDateWithFixedOffset(d: Date): string {
+  const istDate = new Date(d.getTime() + IST_OFFSET_MS);
+  const y = istDate.getUTCFullYear();
+  const m = String(istDate.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(istDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function getISTDateString(dateInput?: Date | string | number | null): string {
-  const d = dateInput ? new Date(dateInput) : new Date();
-  if (isNaN(d.getTime())) {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const raw = dateInput ? new Date(dateInput) : new Date();
+  const d = isNaN(raw.getTime()) ? new Date() : raw;
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Fallback below uses exact fixed +05:30 offset when ICU timeZone data is unavailable
   }
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+  return formatISTDateWithFixedOffset(d);
+}
+
+/**
+ * Formats 24-hour "HH:MM" in India Standard Time (Asia/Kolkata, UTC+05:30).
+ */
+export function formatISTTimeHHMM(dateInput?: Date | string | number | null): string {
+  const raw = dateInput ? new Date(dateInput) : new Date();
+  const d = isNaN(raw.getTime()) ? new Date() : raw;
+  const istDate = new Date(d.getTime() + IST_OFFSET_MS);
+  const hh = String(istDate.getUTCHours()).padStart(2, '0');
+  const mm = String(istDate.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 /**

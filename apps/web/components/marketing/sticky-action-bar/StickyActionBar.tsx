@@ -37,7 +37,7 @@ export function StickyActionBar() {
         size="md"
         className="flex-1 rounded-xl h-11"
         iconLeading={Phone}
-        aria-label="Call Reach International (+91 9910221405)"
+        aria-label="Call us at +91 9910221405 (Reach International)"
       >
         Call us
       </Button>

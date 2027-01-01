@@ -313,7 +313,7 @@ export const MobileOperatorHistoryTab: React.FC<MobileOperatorHistoryTabProps> =
             machine_id: payload.machine_id || assignedMachine?.id || '',
             machine_code: payload.machine_code || assignedMachine?.machine_id || 'Equipment',
             operator_id: payload.operator_id || user?.id || '',
-            log_date: payload.log_date || new Date().toISOString().split('T')[0],
+            log_date: payload.log_date || getISTDateString(),
             start_time: payload.start_time || '',
             end_time: payload.end_time || '',
             start_meter: startM,
