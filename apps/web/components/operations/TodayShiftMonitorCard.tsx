@@ -4,10 +4,10 @@ import React from "react";
 import { UserCheck, AlertCircle, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { Highlight } from "@/components/ui/Highlight";
-import { formatDate, truncateOperatorName } from "@reachinternational/utils";
+import { formatDate, formatMachineLogReviewReason, truncateOperatorName } from "@reachinternational/utils";
 import type { TodayShiftMonitorRow } from "@/lib/data/operations/today-shift-monitor";
 import type { User } from "@/lib/types/database";
-import type { MorphOriginSource } from "@/components/ui/MorphSurface";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
 import { MonitorRowMenu } from "./monitor/MonitorRowMenu";
 import { ShiftBadge } from "./monitor/ShiftBadge";
 import { formatTime, getMonitorRowFlags } from "@/lib/operations/monitor-format";
@@ -21,6 +21,8 @@ export interface TodayShiftMonitorCardProps {
   canEditEntry?: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onAddShift?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onReviewFlag?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   activeMenuCardKey?: string | null;
   setActiveMenuCardKey?: React.Dispatch<React.SetStateAction<string | null>>;
   menuRef?: React.RefObject<HTMLDivElement | null>;
@@ -38,6 +40,8 @@ export function TodayShiftMonitorCard({
   canEditEntry,
   onInitiateAssign,
   onEnterLog,
+  onAddShift,
+  onReviewFlag,
   selectedDate,
   showDate = false,
   operators = [],
@@ -99,9 +103,22 @@ export function TodayShiftMonitorCard({
             </span>
           )}
           {row.is_flagged_for_review && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onReviewFlag?.(row, captureMorphOrigin(e));
+              }}
+              title={
+                row.review_reasons?.length
+                  ? `Flagged: ${row.review_reasons.map(formatMachineLogReviewReason).join(", ")}`
+                  : "Flagged for review — tap to inspect"
+              }
+              aria-label={`Review flagged log for ${row.machine_code}`}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 cursor-pointer transition-colors"
+            >
               Review
-            </span>
+            </button>
           )}
           <Badge
             variant={
@@ -146,6 +163,8 @@ export function TodayShiftMonitorCard({
             layout="card-menu"
             onInitiateAssign={onInitiateAssign}
             onEnterLog={onEnterLog}
+            onAddShift={onAddShift}
+            onReviewFlag={onReviewFlag}
           />
         </div>
       </div>

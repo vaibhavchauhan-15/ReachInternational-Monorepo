@@ -20,6 +20,7 @@ export const HMR_ERROR_CODES = {
   CONTINUITY_MISMATCH: "HMR_CONTINUITY_MISMATCH",
   GAP_REMARKS_REQUIRED: "HMR_GAP_REMARKS_REQUIRED",
   NEXT_SHIFT_OVERLAP: "HMR_NEXT_SHIFT_OVERLAP",
+  ZERO_HMR_BREAKDOWN_REQUIRED: "ZERO_HMR_BREAKDOWN_REQUIRED",
   ZERO_HMR_REMARKS_REQUIRED: "ZERO_HMR_REMARKS_REQUIRED",
   ZERO_HMR_REMARKS_TOO_SHORT: "ZERO_HMR_REMARKS_TOO_SHORT",
 } as const;
@@ -129,8 +130,8 @@ export function isZeroRunningHoursEntry(params: {
 }
 
 /**
- * Returns true when identical Start and End HMR are submitted on a non-standby,
- * non-breakdown shift without an explanatory remark of at least 5 characters.
+ * Identical Start and End HMR is only allowed for Breakdown (or Standby) shifts.
+ * Returns true whenever a non-standby, non-breakdown entry has identical Start and End HMR.
  */
 export function isZeroRunningHoursWithoutReason(params: {
   startMeter: number | null | undefined;
@@ -139,8 +140,7 @@ export function isZeroRunningHoursWithoutReason(params: {
   isBreakdown?: boolean | null;
   remarks?: string | null;
 }): boolean {
-  if (!isZeroRunningHoursEntry(params)) return false;
-  return stripBreakdownPrefixForRemarks(params.remarks).length < ZERO_HMR_MIN_REMARKS_LENGTH;
+  return isZeroRunningHoursEntry(params);
 }
 
 /**
@@ -475,8 +475,6 @@ export function validateHmrEntryBounds(params: {
     endMeter,
     isStandby = false,
     isBreakdown = false,
-    remarks,
-    isStaffRole = false,
     bounds,
   } = params;
 
@@ -563,7 +561,6 @@ export function validateHmrEntryBounds(params: {
     };
   }
 
-  const cleanRemarks = stripBreakdownPrefixForRemarks(remarks);
   const minStart = bounds?.min_start_meter ?? null;
   const maxEnd = bounds?.max_end_meter ?? null;
   const hasInversion = Boolean(bounds?.has_legacy_chain_inversion);
@@ -571,61 +568,14 @@ export function validateHmrEntryBounds(params: {
   let gapHours: number | null = null;
   let nextGapHours: number | null = null;
   let continuityWarning: string | undefined;
-  let isGapOverriddenByStaff = false;
+  const isGapOverriddenByStaff = false;
 
   if (minStart !== null && Number.isFinite(minStart)) {
     gapHours = Math.round((startMeter - minStart) * 100) / 100;
     if (gapHours < -HMR_CONTINUITY_TOLERANCE_HOURS) {
-      return {
-        isValid: false,
-        blockingCode: HMR_ERROR_CODES.CONTINUITY_REGRESSION,
-        blockingTitle: "Opening HMR Too Low",
-        blockingError: `Start HMR (${startMeter}) cannot be below prior Close (${minStart}).`,
-        fieldErrors: {
-          startMeter: `Must be ≥ ${minStart}.`,
-        },
-        gapHours,
-        nextGapHours: null,
-        isGapOverriddenByStaff: false,
-        isZeroRunningHours: isZeroRun,
-      };
-    }
-
-    if (gapHours > HMR_CONTINUITY_TOLERANCE_HOURS) {
-      if (!isStaffRole) {
-        return {
-          isValid: false,
-          blockingCode: HMR_ERROR_CODES.CONTINUITY_MISMATCH,
-          blockingTitle: "Opening HMR Mismatch",
-          blockingError: `Start HMR (${startMeter}) must match prior Close (${minStart}). Ask supervisor to adjust.`,
-          fieldErrors: {
-            startMeter: `Expected ${minStart}.`,
-          },
-          gapHours,
-          nextGapHours: null,
-          isGapOverriddenByStaff: false,
-          isZeroRunningHours: isZeroRun,
-        };
-      }
-
-      if (cleanRemarks.length < ZERO_HMR_MIN_REMARKS_LENGTH) {
-        return {
-          isValid: false,
-          blockingCode: HMR_ERROR_CODES.GAP_REMARKS_REQUIRED,
-          blockingTitle: "Remark Required for HMR Gap",
-          blockingError: `Explain +${gapHours.toFixed(2)}h HMR jump from prior Close (${minStart}) in Remarks (${ZERO_HMR_MIN_REMARKS_LENGTH}+ chars).`,
-          fieldErrors: {
-            remarks: `Explain +${gapHours.toFixed(2)}h gap (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars).`,
-          },
-          gapHours,
-          nextGapHours: null,
-          isGapOverriddenByStaff: false,
-          isZeroRunningHours: isZeroRun,
-        };
-      }
-
-      isGapOverriddenByStaff = true;
-      continuityWarning = `+${gapHours.toFixed(2)}h gap vs prior Close (${minStart}) — flagged for review.`;
+      continuityWarning = `Start HMR is ${gapHours.toFixed(2)}h below prior Close (${minStart}) — flagged for review.`;
+    } else if (gapHours > HMR_CONTINUITY_TOLERANCE_HOURS) {
+      continuityWarning = `Start HMR is +${gapHours.toFixed(2)}h above prior Close (${minStart}) — flagged for review.`;
     }
   }
 
@@ -653,22 +603,19 @@ export function validateHmrEntryBounds(params: {
     }
   }
 
-  if (isZeroRun && cleanRemarks.length < ZERO_HMR_MIN_REMARKS_LENGTH) {
-    const code =
-      cleanRemarks.length === 0
-        ? HMR_ERROR_CODES.ZERO_HMR_REMARKS_REQUIRED
-        : HMR_ERROR_CODES.ZERO_HMR_REMARKS_TOO_SHORT;
+  if (isZeroRun) {
     return {
       isValid: false,
-      blockingCode: code,
-      blockingTitle: "Remark Required for 0.0h Run",
-      blockingError: `Start & End HMR match (0.0h). Add a ${ZERO_HMR_MIN_REMARKS_LENGTH}+ char remark or mark Standby/Breakdown.`,
+      blockingCode: HMR_ERROR_CODES.ZERO_HMR_BREAKDOWN_REQUIRED,
+      blockingTitle: "Breakdown Required for Same HMR",
+      blockingError:
+        "Start and End HMR can be the same only if it is a Breakdown. Enable Breakdown below to submit this entry.",
       fieldErrors: {
-        remarks: `Explain 0.0h run (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars).`,
+        endMeter: "Requires Breakdown when Start and End HMR match.",
       },
       gapHours,
       nextGapHours,
-      isGapOverriddenByStaff,
+      isGapOverriddenByStaff: false,
       isZeroRunningHours: true,
     };
   }
@@ -681,4 +628,41 @@ export function validateHmrEntryBounds(params: {
     isGapOverriddenByStaff,
     isZeroRunningHours: isZeroRun,
   };
+}
+
+export const MACHINE_LOG_REVIEW_REASON_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    hmr_continuity_gap: "HMR Continuity Gap",
+    zero_running_hours_non_breakdown: "0h Without Breakdown",
+    mechanical_discrepancy: "Mechanical Discrepancy",
+    excessive_overtime: "Excessive Overtime",
+    extended_breakdown: "Extended Breakdown",
+    standby_entry: "Standby Shift",
+  });
+
+/**
+ * Formats a database `machine_log_reviews.flagged_reasons` token for display
+ * across Web and Native Mobile without raw underscore keys leaking into UI.
+ */
+export function formatMachineLogReviewReason(reason?: string | null): string {
+  const key = (reason ?? "").trim().toLowerCase();
+  if (!key) return "Flagged";
+  const mapped = MACHINE_LOG_REVIEW_REASON_LABELS[key];
+  if (mapped) return mapped;
+  return key
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+/**
+ * Formats a signed HMR delta between an adjacent shift boundary and the
+ * flagged log reading (e.g. `+5.00h gap` or `-2.00h regression`).
+ */
+export function formatMachineLogReviewDelta(deltaHours?: number | null): string | null {
+  if (typeof deltaHours !== "number" || !Number.isFinite(deltaHours)) return null;
+  if (Math.abs(deltaHours) <= HMR_CONTINUITY_TOLERANCE_HOURS) return null;
+  const formatted = `${Math.abs(deltaHours).toFixed(2).replace(/\.?0+$/, "")}h`;
+  return deltaHours > 0 ? `+${formatted} gap` : `-${formatted} regression`;
 }

@@ -62,6 +62,16 @@ describe("hmr-bounds utilities", () => {
         isBreakdown: false,
         remarks: "Client halted lifting for power shut",
       }),
+      true
+    );
+    assert.equal(
+      isZeroRunningHoursWithoutReason({
+        startMeter: 100,
+        endMeter: 100,
+        isStandby: false,
+        isBreakdown: true,
+        remarks: "",
+      }),
       false
     );
   });
@@ -138,7 +148,7 @@ describe("hmr-bounds utilities", () => {
     assert.equal(boundsBeforeAll.recommended_start_meter, null);
   });
 
-  it("enforces role-based continuity lock, staff remarks, next-shift ceiling, and zero-HMR remarks", () => {
+  it("allows free Start HMR adjustment with non-blocking continuity advisory, keeps next-shift ceiling, and requires Breakdown for zero-HMR", () => {
     const bounds = {
       min_start_meter: 1000,
       max_end_meter: 1008,
@@ -147,50 +157,28 @@ describe("hmr-bounds utilities", () => {
       next_log: null,
     };
 
-    // Regression fails for both operator and staff
+    // Lower Start HMR than prior Close is allowed with non-blocking review advisory (for correcting prior bad HMR)
     const reg = validateHmrEntryBounds({
       startMeter: 999,
       endMeter: 1005,
-      isStaffRole: true,
+      isStaffRole: false,
       bounds,
     });
-    assert.equal(reg.isValid, false);
-    assert.equal(reg.blockingCode, HMR_ERROR_CODES.CONTINUITY_REGRESSION);
+    assert.equal(reg.isValid, true);
+    assert.match(reg.continuityWarning || "", /below prior Close/);
 
-    // Forward jump blocks operators even with remarks
+    // Higher Start HMR than prior Close is also allowed for operators & staff without requiring remarks
     const opGap = validateHmrEntryBounds({
       startMeter: 1002,
       endMeter: 1008,
       isStaffRole: false,
-      remarks: "Walked machine",
-      bounds,
-    });
-    assert.equal(opGap.isValid, false);
-    assert.equal(opGap.blockingCode, HMR_ERROR_CODES.CONTINUITY_MISMATCH);
-
-    // Forward jump requires >=5 char remark for staff, then succeeds with warning
-    const staffNoRemark = validateHmrEntryBounds({
-      startMeter: 1002,
-      endMeter: 1008,
-      isStaffRole: true,
       remarks: "",
       bounds,
     });
-    assert.equal(staffNoRemark.isValid, false);
-    assert.equal(staffNoRemark.blockingCode, HMR_ERROR_CODES.GAP_REMARKS_REQUIRED);
+    assert.equal(opGap.isValid, true);
+    assert.match(opGap.continuityWarning || "", /above prior Close/);
 
-    const staffOk = validateHmrEntryBounds({
-      startMeter: 1002,
-      endMeter: 1008,
-      isStaffRole: true,
-      remarks: "Relocation tested offline",
-      bounds,
-    });
-    assert.equal(staffOk.isValid, true);
-    assert.equal(staffOk.isGapOverriddenByStaff, true);
-    assert.ok(staffOk.continuityWarning);
-
-    // Exceeding next shift Start HMR blocks entry
+    // Exceeding next shift Start HMR still blocks entry
     const overlapNext = validateHmrEntryBounds({
       startMeter: 1000,
       endMeter: 1009,
@@ -200,20 +188,8 @@ describe("hmr-bounds utilities", () => {
     assert.equal(overlapNext.isValid, false);
     assert.equal(overlapNext.blockingCode, HMR_ERROR_CODES.NEXT_SHIFT_OVERLAP);
 
-    // Zero running hours without Breakdown/Standby requires >=5 char remark
-    const zeroNoRemark = validateHmrEntryBounds({
-      startMeter: 1000,
-      endMeter: 1000,
-      isStaffRole: false,
-      isBreakdown: false,
-      isStandby: false,
-      remarks: "",
-      bounds,
-    });
-    assert.equal(zeroNoRemark.isValid, false);
-    assert.equal(zeroNoRemark.blockingCode, HMR_ERROR_CODES.ZERO_HMR_REMARKS_REQUIRED);
-
-    const zeroWithRemark = validateHmrEntryBounds({
+    // Identical Start & End HMR without Breakdown/Standby is blocked even if remarks are supplied
+    const zeroBlocked = validateHmrEntryBounds({
       startMeter: 1000,
       endMeter: 1000,
       isStaffRole: false,
@@ -222,8 +198,20 @@ describe("hmr-bounds utilities", () => {
       remarks: "Power shut at site",
       bounds,
     });
-    assert.equal(zeroWithRemark.isValid, true);
-    assert.ok(zeroWithRemark.continuityWarning);
+    assert.equal(zeroBlocked.isValid, false);
+    assert.equal(zeroBlocked.blockingCode, HMR_ERROR_CODES.ZERO_HMR_BREAKDOWN_REQUIRED);
+
+    // Enabling Breakdown allows identical Start & End HMR
+    const zeroBreakdownOk = validateHmrEntryBounds({
+      startMeter: 1000,
+      endMeter: 1000,
+      isStaffRole: false,
+      isBreakdown: true,
+      isStandby: false,
+      remarks: "",
+      bounds,
+    });
+    assert.equal(zeroBreakdownOk.isValid, true);
 
     // Negative / over max cap (>1,000,000) / invalid NaN bounds
     const neg = validateHmrEntryBounds({

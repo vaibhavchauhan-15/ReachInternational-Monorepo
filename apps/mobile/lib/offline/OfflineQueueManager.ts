@@ -785,6 +785,7 @@ export class OfflineQueueManager {
       msg.includes('shift duration must be at least 15 minutes') ||
       msg.includes('below previous shift') ||
       msg.includes('must match previous shift') ||
+      msg.includes('only allowed for breakdown') ||
       msg.includes('hmr_') ||
       msg.includes('zero_hmr_') ||
       details.includes('hmr_') ||
@@ -859,7 +860,9 @@ export class OfflineQueueManager {
         p_shift: payload.shift || (payload.shift_code ? `Shift ${payload.shift_code}` : null),
         p_machine_condition: payload.machine_condition || (isBreakdown ? 'breakdown' : 'good'),
         p_location: payload.location || null,
-        p_remarks: payload.remarks || null,
+        p_remarks: !Boolean(payload.is_standby) && isBreakdown && typeof payload.remarks === 'string' && payload.remarks.trim()
+          ? payload.remarks.trim()
+          : null,
         p_idempotency_key: effectiveKey,
         p_entered_by: effectiveEnteredBy,
         p_is_standby: Boolean(payload.is_standby),
@@ -945,7 +948,9 @@ export class OfflineQueueManager {
           shift_code: payload.shift_code || null,
           machine_condition: payload.machine_condition || (isBreakdown ? 'breakdown' : 'good'),
           location: payload.location || null,
-          remarks: payload.remarks || null,
+          remarks: !Boolean(payload.is_standby) && isBreakdown && typeof payload.remarks === 'string' && payload.remarks.trim()
+            ? payload.remarks.trim()
+            : null,
           idempotency_key: effectiveKey,
           entered_by: effectiveEnteredBy,
           entry_source: payload.entry_source || 'operator',

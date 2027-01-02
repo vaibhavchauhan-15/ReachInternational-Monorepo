@@ -460,6 +460,13 @@ test("maps chronological HMR continuity, next-shift overlap, and zero-HMR remark
   );
   assert.equal(zeroShort.code, "ZERO_HMR_REMARKS_TOO_SHORT");
 
+  const zeroBkd = parseOperationalErrorMessage(
+    { code: "23514", details: "ZERO_HMR_BREAKDOWN_REQUIRED", message: "Same Start & End HMR (0.0 running hours) is only allowed when Breakdown is enabled." },
+    context
+  );
+  assert.equal(zeroBkd.code, "ZERO_HMR_BREAKDOWN_REQUIRED");
+  assert.equal(zeroBkd.title, "Breakdown Required for Same HMR");
+
   // Message-only fallbacks when DETAIL code is omitted
   const msgOnlyReg = parseOperationalErrorMessage(
     { code: "23514", message: "Opening HMR (120.00) cannot be less than previous Shift A closing HMR (130.00 on 2026-12-31)." },

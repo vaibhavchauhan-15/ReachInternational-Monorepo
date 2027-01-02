@@ -882,6 +882,70 @@ export interface MachineLogReview {
   updated_at: string;
 }
 
+export type FlaggedMachineLogReviewStatus = "flagged" | "approved" | "rejected";
+
+export interface FlaggedMachineLogNeighborSummary {
+  id: string;
+  log_date: string;
+  shift_code: string | null;
+  end_meter?: number | null;
+  start_meter?: number | null;
+}
+
+export interface FlaggedMachineLogReviewItem {
+  review_id: string;
+  log_id: string;
+  status: FlaggedMachineLogReviewStatus;
+  flagged_reasons: string[];
+  review_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  flagged_at: string;
+  machine_id: string;
+  machine_code: string;
+  machine_model: string | null;
+  machine_serial_number: string | null;
+  client_id: string | null;
+  client_name: string;
+  client_shift_type: "fixed" | "variable";
+  operator_id: string;
+  operator_name: string;
+  operator_employee_id: string | null;
+  log_date: string;
+  end_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  shift: string | null;
+  shift_code: string | null;
+  start_meter: number | null;
+  end_meter: number | null;
+  running_hours: number;
+  overtime_hours: number;
+  is_breakdown: boolean;
+  breakdown_minutes: number;
+  is_standby: boolean;
+  standby_reason: string | null;
+  entered_by_name: string | null;
+  entry_source: string | null;
+  prev_log: FlaggedMachineLogNeighborSummary | null;
+  next_log: FlaggedMachineLogNeighborSummary | null;
+  prev_gap_hours: number | null;
+  next_gap_hours: number | null;
+}
+
+export interface FlaggedMachineLogReviewsCounts {
+  flagged: number;
+  approved: number;
+  rejected: number;
+  all: number;
+}
+
+export interface FlaggedMachineLogReviewsResponse {
+  counts: FlaggedMachineLogReviewsCounts;
+  rows: FlaggedMachineLogReviewItem[];
+}
+
 export interface TodayShiftMonitorRow {
   operator_id: string | null;
   operator_name: string | null;
@@ -920,7 +984,9 @@ export interface TodayShiftMonitorRow {
   standby_reason?: string | null;
   standby_minutes?: number | null;
   is_flagged_for_review?: boolean | null;
-  review_status?: "pending" | "approved" | "rejected" | null;
+  review_status?: "flagged" | "pending" | "approved" | "rejected" | null;
+  review_reasons?: string[] | null;
+  review_notes?: string | null;
 }
 
 export interface ShiftTaskRow {

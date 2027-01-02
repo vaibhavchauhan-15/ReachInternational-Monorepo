@@ -558,17 +558,10 @@ test("matchOperatorToRow never guesses on missing or partial identities", () => 
   assert.equal(empty.kind, "not_found");
 });
 
-test("identical Start and End HMR without Breakdown requires >= 5 char remark", () => {
-  const zeroNoRemark = makeRow({ start_meter: 1500, end_meter: 1500, is_breakdown: "No", remarks: "" });
-  const issues1 = validateLogsheetRowBusiness(zeroNoRemark, TODAY);
-  assert.ok(issues1.some((i) => i.code === LOGSHEET_ISSUE_CODES.ZERO_HMR_REMARKS_REQUIRED));
-
-  const zeroShortRemark = makeRow({ start_meter: 1500, end_meter: 1500, is_breakdown: "No", remarks: "idle" });
-  const issues2 = validateLogsheetRowBusiness(zeroShortRemark, TODAY);
-  assert.ok(issues2.some((i) => i.code === LOGSHEET_ISSUE_CODES.ZERO_HMR_REMARKS_TOO_SHORT));
-
-  const zeroValidRemark = makeRow({ start_meter: 1500, end_meter: 1500, is_breakdown: "No", remarks: "Client halted work" });
-  assert.equal(validateLogsheetRowBusiness(zeroValidRemark, TODAY).length, 0);
+test("identical Start and End HMR is allowed only when Breakdown is Yes", () => {
+  const zeroNoBreakdown = makeRow({ start_meter: 1500, end_meter: 1500, is_breakdown: "No", remarks: "Client halted work" });
+  const issues1 = validateLogsheetRowBusiness(zeroNoBreakdown, TODAY);
+  assert.ok(issues1.some((i) => i.code === LOGSHEET_ISSUE_CODES.ZERO_HMR_BREAKDOWN_REQUIRED));
 
   const zeroBreakdown = makeRow({
     start_meter: 1500,

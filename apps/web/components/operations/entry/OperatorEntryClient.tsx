@@ -243,18 +243,21 @@ export function OperatorEntryClient({
     () => initialContext.hmr_bounds ?? null
   );
   const [isLoadingBounds, setIsLoadingBounds] = useState<boolean>(false);
-  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
 
-  // Form State initialized directly from chronological bounds / context
+  // Form State initialized directly from selected machine's immediate previous shift closing HMR
   const initialRecommendedHmr =
     context.hmr_bounds !== undefined && context.hmr_bounds !== null
-      ? context.hmr_bounds.recommended_start_meter !== null
-        ? String(context.hmr_bounds.recommended_start_meter)
-        : ""
-      : context.last_hmr !== undefined && context.last_hmr !== null
-        ? String(context.last_hmr)
-        : "0";
+      ? context.hmr_bounds.prev_log?.end_meter != null
+        ? String(context.hmr_bounds.prev_log.end_meter)
+        : context.hmr_bounds.recommended_start_meter !== null
+          ? String(context.hmr_bounds.recommended_start_meter)
+          : ""
+      : context.last_log?.end_meter != null
+        ? String(context.last_log.end_meter)
+        : context.last_hmr !== undefined && context.last_hmr !== null
+          ? String(context.last_hmr)
+          : "0";
   const [logDate, setLogDate] = useState<string>(() => {
     const paramDate = searchParams?.get("date");
     if (paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) {
@@ -266,9 +269,7 @@ export function OperatorEntryClient({
   const activeLastLog = hmrBounds ? hmrBounds.prev_log : (submittedLastLog ?? context.last_log);
   const [startMeter, setStartMeter] = useState<string>(() => initialRecommendedHmr);
   const [endMeter, setEndMeter] = useState<string>("");
-  const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(
-    () => Boolean(initialContext.hmr_bounds?.min_start_meter !== null && initialContext.hmr_bounds?.min_start_meter !== undefined)
-  );
+  const hasUserEditedStartMeterRef = useRef<boolean>(false);
 
   // Synchronize context ONLY when logDate changes (never re-fetch after handleSelectMachine updates machine)
   const selectedMachineIdRef = useRef<string>(
@@ -293,8 +294,10 @@ export function OperatorEntryClient({
     }
 
     let isCancelled = false;
+    hasUserEditedStartMeterRef.current = false;
     async function syncDateContext() {
       setIsContextLoading(true);
+      setStartMeter("");
       try {
         const res = await getOperatorEntryContextAction(
           user.id,
@@ -310,24 +313,23 @@ export function OperatorEntryClient({
           setContext(newCtx);
           setHmrBounds(newCtx.hmr_bounds ?? null);
           setSubmittedLastLog(null);
-          setZeroHmrConfirmed(false);
           const logged = newCtx.today_logged_shift_codes || [];
           setTodayLoggedCodes(logged);
           setTodayLogs(newCtx.today_logs || []);
           const nextRecStart =
             newCtx.hmr_bounds !== undefined && newCtx.hmr_bounds !== null
-              ? newCtx.hmr_bounds.recommended_start_meter !== null
-                ? String(newCtx.hmr_bounds.recommended_start_meter)
-                : ""
-              : newCtx.last_hmr !== undefined && newCtx.last_hmr !== null
-                ? String(newCtx.last_hmr)
-                : "";
+              ? newCtx.hmr_bounds.prev_log?.end_meter != null
+                ? String(newCtx.hmr_bounds.prev_log.end_meter)
+                : newCtx.hmr_bounds.recommended_start_meter !== null
+                  ? String(newCtx.hmr_bounds.recommended_start_meter)
+                  : ""
+              : newCtx.last_log?.end_meter != null
+                ? String(newCtx.last_log.end_meter)
+                : newCtx.last_hmr !== undefined && newCtx.last_hmr !== null
+                  ? String(newCtx.last_hmr)
+                  : "";
           setStartMeter(nextRecStart);
           setEndMeter("");
-          setIsStartMeterLocked(
-            newCtx.hmr_bounds?.min_start_meter !== null &&
-              newCtx.hmr_bounds?.min_start_meter !== undefined
-          );
           const newIsVar = Boolean(
             newCtx.client_shift_type === "variable" || (newCtx.client as any)?.shift_type === "variable"
           );
@@ -382,38 +384,44 @@ export function OperatorEntryClient({
     };
   }, [logDate, user.id]);
 
-  // Handle equipment selection change from the site fleet dropdown (single RPC fetch)
+  // Handle equipment selection change from the site fleet dropdown (always fetches selected machine's own prior shift HMR)
   const handleSelectMachine = useCallback(async (machineId: string) => {
     if (!machineId || machineId === context.machine?.id) return;
     selectedMachineIdRef.current = machineId;
     lastFetchedContextKeyRef.current = `${logDate}::${machineId}`;
+    hasUserEditedStartMeterRef.current = false;
+    setStartMeter("");
+    setEndMeter("");
+    setHmrBounds(null);
+    setSubmittedLastLog(null);
     setIsContextLoading(true);
+    invalidateMachineHmrBoundsCache(machineId);
     try {
       const res = await getOperatorEntryContextAction(user.id, logDate, machineId);
+      if (selectedMachineIdRef.current !== machineId) return;
       if (res.success && res.data) {
         const newCtx = res.data;
         lastFetchedContextKeyRef.current = `${logDate}::${newCtx.machine?.id || machineId}`;
         setContext(newCtx);
         setHmrBounds(newCtx.hmr_bounds ?? null);
         setSubmittedLastLog(null);
-        setZeroHmrConfirmed(false);
         const logged = newCtx.today_logged_shift_codes || [];
         setTodayLoggedCodes(logged);
         setTodayLogs(newCtx.today_logs || []);
         const nextRecStart =
           newCtx.hmr_bounds !== undefined && newCtx.hmr_bounds !== null
-            ? newCtx.hmr_bounds.recommended_start_meter !== null
-              ? String(newCtx.hmr_bounds.recommended_start_meter)
-              : ""
-            : newCtx.last_hmr !== undefined && newCtx.last_hmr !== null
-              ? String(newCtx.last_hmr)
-              : "";
+            ? newCtx.hmr_bounds.prev_log?.end_meter != null
+              ? String(newCtx.hmr_bounds.prev_log.end_meter)
+              : newCtx.hmr_bounds.recommended_start_meter !== null
+                ? String(newCtx.hmr_bounds.recommended_start_meter)
+                : ""
+            : newCtx.last_log?.end_meter != null
+              ? String(newCtx.last_log.end_meter)
+              : newCtx.last_hmr !== undefined && newCtx.last_hmr !== null
+                ? String(newCtx.last_hmr)
+                : "";
         setStartMeter(nextRecStart);
         setEndMeter("");
-        setIsStartMeterLocked(
-          newCtx.hmr_bounds?.min_start_meter !== null &&
-            newCtx.hmr_bounds?.min_start_meter !== undefined
-        );
         const newIsVar = Boolean(
           newCtx.client_shift_type === "variable" || (newCtx.client as any)?.shift_type === "variable"
         );
@@ -465,13 +473,12 @@ export function OperatorEntryClient({
   }, [user.id, logDate, context.machine?.id, toast]);
 
   const handleStartMeterChange = useCallback((val: string) => {
+    hasUserEditedStartMeterRef.current = true;
     setStartMeter(val);
-    setZeroHmrConfirmed(false);
   }, []);
 
   const handleEndMeterChange = useCallback((val: string) => {
     setEndMeter(val);
-    setZeroHmrConfirmed(false);
   }, []);
 
   // Active assigned machine IDs & 2x2 Client Operating Model Constraints (Machine Allocation × Shift Timing)
@@ -587,7 +594,6 @@ export function OperatorEntryClient({
   // Seamless chronological shift switching: update timing & let chronological bounds hook refresh exact prev/next slot
   const handleSelectShiftCode = useCallback((code: string) => {
     setSelectedShiftCode(code);
-    setZeroHmrConfirmed(false);
 
     const targetShift = availableShifts.find(
       (s) =>
@@ -630,12 +636,18 @@ export function OperatorEntryClient({
       })
         .then((bundle) => {
           if (cancelled || !bundle?.bounds) return;
+          if (bundle.bounds.machine_id && bundle.bounds.machine_id !== selectedMachineIdRef.current) {
+            return;
+          }
           setHmrBounds(bundle.bounds);
-          setIsStartMeterLocked(bundle.bounds.min_start_meter !== null);
-          if (bundle.bounds.min_start_meter !== null) {
-            setStartMeter(String(bundle.bounds.min_start_meter));
-          } else if (bundle.bounds.recommended_start_meter !== null) {
-            setStartMeter(String(bundle.bounds.recommended_start_meter));
+          if (!hasUserEditedStartMeterRef.current) {
+            if (bundle.bounds.prev_log?.end_meter != null) {
+              setStartMeter(String(bundle.bounds.prev_log.end_meter));
+            } else if (bundle.bounds.recommended_start_meter !== null) {
+              setStartMeter(String(bundle.bounds.recommended_start_meter));
+            } else {
+              setStartMeter("");
+            }
           }
         })
         .finally(() => {
@@ -717,7 +729,9 @@ export function OperatorEntryClient({
             if (parsed.isBreakdown !== undefined) setIsBreakdown(parsed.isBreakdown);
             if (parsed.breakdownStartTime) setBreakdownStartTime(parsed.breakdownStartTime);
             if (parsed.breakdownEndTime) setBreakdownEndTime(parsed.breakdownEndTime);
-            if (parsed.breakdownReason) setBreakdownReason(parsed.breakdownReason);
+            if (parsed.isBreakdown && parsed.breakdownReason) {
+              setBreakdownReason(parsed.breakdownReason);
+            }
           }
         }
       } catch {
@@ -817,7 +831,7 @@ export function OperatorEntryClient({
           isBreakdown,
           breakdownStartTime,
           breakdownEndTime,
-          breakdownReason,
+          breakdownReason: !isStandby && isBreakdown ? breakdownReason : "",
           savedAt: new Date().toLocaleTimeString(),
         })
       );
@@ -858,11 +872,10 @@ export function OperatorEntryClient({
       endMeter: isStandby ? startParsed.value : endParsed.value,
       isStandby,
       isBreakdown,
-      remarks: breakdownReason,
       isStaffRole,
       bounds: hmrBounds,
     });
-  }, [startParsed.isEmpty, startParsed.isInvalid, startParsed.value, endParsed.isEmpty, endParsed.isInvalid, endParsed.value, isStandby, isBreakdown, breakdownReason, isStaffRole, hmrBounds]);
+  }, [startParsed.isEmpty, startParsed.isInvalid, startParsed.value, endParsed.isEmpty, endParsed.isInvalid, endParsed.value, isStandby, isBreakdown, isStaffRole, hmrBounds]);
 
   // Direct Validation & Submit Handler (Confirmation modal completely removed)
   const handleSubmit = async (e: React.FormEvent) => {
@@ -949,20 +962,11 @@ export function OperatorEntryClient({
         endMeter: endParsed.value,
         isStandby: false,
         isBreakdown,
-        remarks: breakdownReason,
         isStaffRole,
         bounds: hmrBounds,
       });
       if (!boundsCheck.isValid) {
         reportHmrIssue(boundsCheck.blockingTitle || "Meter Validation Failed", boundsCheck.blockingError || "Check your HMR readings.");
-        return;
-      }
-
-      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
-        reportHmrIssue(
-          "Confirm 0.0h Reading",
-          "Confirm the Start & End HMR checkbox above."
-        );
         return;
       }
 
@@ -993,7 +997,9 @@ export function OperatorEntryClient({
       bkdHours = breakdownStats.durationDecimalHours;
     }
 
-    const trimmedRemark = stripBreakdownPrefixForRemarks(breakdownReason);
+    // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
+    const trimmedRemark =
+      !isStandby && isBreakdown ? stripBreakdownPrefixForRemarks(breakdownReason) : "";
     const finalRemarks = trimmedRemark ? trimmedRemark : undefined;
 
     const effectiveShift = isVariableShift
@@ -1100,10 +1106,9 @@ export function OperatorEntryClient({
         }
 
         invalidateMachineHmrBoundsCache(context.machine.id);
+        hasUserEditedStartMeterRef.current = false;
         setStartMeter(String(endNum));
         setEndMeter("");
-        setZeroHmrConfirmed(false);
-        setIsStartMeterLocked(true);
         setIsBreakdown(false);
         setBreakdownReason("");
         setSubmittedLastLog({
@@ -1217,18 +1222,11 @@ export function OperatorEntryClient({
                 onStartMeterChange={handleStartMeterChange}
                 onEndMeterChange={handleEndMeterChange}
                 runningHours={runningHours}
-                isStartMeterLocked={isStartMeterLocked}
-                canUnlockStartMeter={isStaffRole}
-                onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
                 bounds={hmrBounds}
-                isLoadingBounds={isLoadingBounds}
+                isLoadingBounds={isContextLoading || isLoadingBounds}
                 isStaffRole={isStaffRole}
                 isStandby={isStandby}
                 isBreakdown={isBreakdown}
-                remarks={breakdownReason}
-                onRemarksChange={setBreakdownReason}
-                zeroHmrConfirmed={zeroHmrConfirmed}
-                onZeroHmrConfirmChange={setZeroHmrConfirmed}
                 serverError={submitError}
               />
 
@@ -1302,14 +1300,14 @@ export function OperatorEntryClient({
                       !endMeter.trim() ||
                       endNum < startNum ||
                       hmrValidation?.isValid === false ||
-                      (Boolean(
+                      Boolean(
                         isZeroRunningHoursEntry({
                           startMeter: startNum,
                           endMeter: isStandby ? startNum : endNum,
                           isStandby,
                           isBreakdown,
                         })
-                      ) && !zeroHmrConfirmed)
+                      )
                     }
                     icon={<Send className="h-3.5 w-3.5" />}
                     className="flex-1 sm:flex-none text-xs font-semibold min-h-[42px]"

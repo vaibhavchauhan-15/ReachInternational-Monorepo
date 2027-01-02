@@ -194,7 +194,11 @@ test("sanitizeDatabaseError: maps chronological HMR continuity and zero-HMR chec
   assert.equal(overlap.statusCode, 400);
   assert.ok(overlap.fieldErrors?.endMeter);
 
-  const zero = sanitizeDatabaseError({ code: "23514", details: "ZERO_HMR_REMARKS_REQUIRED", message: "remarks" });
+  const zero = sanitizeDatabaseError({ code: "23514", details: "ZERO_HMR_BREAKDOWN_REQUIRED", message: "breakdown required" });
   assert.equal(zero.statusCode, 400);
-  assert.ok(zero.fieldErrors?.remarks);
+  assert.ok(zero.fieldErrors?.endMeter);
+
+  const zeroLegacy = sanitizeDatabaseError({ code: "23514", details: "ZERO_HMR_REMARKS_REQUIRED", message: "remarks" });
+  assert.equal(zeroLegacy.statusCode, 400);
+  assert.ok(zeroLegacy.fieldErrors?.endMeter);
 });

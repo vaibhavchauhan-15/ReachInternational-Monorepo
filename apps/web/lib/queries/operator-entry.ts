@@ -13,7 +13,7 @@ import type { OperatorEntryContext } from "@reachinternational/types";
  * - Client (id, company_name, site)
  * - Last valid HMR
  */
-async function fetchOperatorEntryContextFromDb(
+export async function fetchOperatorEntryContextFromDb(
   operatorId: string,
   targetDate?: string,
   machineId?: string

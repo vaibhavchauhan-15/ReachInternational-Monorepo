@@ -584,8 +584,9 @@ export async function submitOperatorHourLogAction(payload: {
     }
   }
 
-  // Keep user remarks strictly clean: never inject synthetic tags when empty or otherwise
-  const finalRemarks = payload.remarks?.trim() || "";
+  const effectiveBreakdown = !isStandbyEntry && Boolean(payload.isBreakdown ?? (effectiveCondition === "breakdown"));
+  // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
+  const finalRemarks = effectiveBreakdown ? (payload.remarks?.trim() || "") : "";
 
   let rpcSucceeded = false;
   let resultData: unknown = null;
@@ -1006,11 +1007,13 @@ export async function updateOperatorHourLogAction(payload: {
     }
   }
 
-  // Preserve user remarks on both breakdown and non-breakdown edits (e.g. 0.0h run / HMR gap explanations)
+  // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
   const finalRemarks =
-    payload.remarks !== undefined
-      ? (payload.remarks?.trim() || null)
-      : (existingLog.remarks?.trim() || null);
+    !Boolean(existingLog.is_standby) && effectiveIsBreakdown
+      ? payload.remarks !== undefined
+        ? payload.remarks?.trim() || null
+        : existingLog.remarks?.trim() || null
+      : null;
   const supabaseUser = await createSupabaseServerClient();
 
   const { data: rpcResult, error: rpcError } = await supabaseUser.rpc("admin_edit_shift_hour_log", {
@@ -1866,8 +1869,8 @@ export async function getOperatorEntryContextAction(
 
   try {
     const targetId = operatorId || user.id;
-    const { getOperatorEntryContext } = await import("@/lib/queries/operator-entry");
-    const context = await getOperatorEntryContext(targetId, targetDate, machineId);
+    const { fetchOperatorEntryContextFromDb } = await import("@/lib/queries/operator-entry");
+    const context = await fetchOperatorEntryContextFromDb(targetId, targetDate, machineId);
     return { success: true, data: context };
   } catch (err: any) {
     console.error("[getOperatorEntryContextAction] Exception:", err);
@@ -1913,7 +1916,7 @@ export async function getMachineHmrBoundsAction(params: {
 
     const boundsPromise = supabase.rpc("get_machine_hmr_bounds", {
       p_machine_id: params.machineId,
-      p_log_date: targetDate,
+      p_target_date: targetDate,
       p_start_time: params.startTime?.trim() || null,
       p_shift_code: params.shiftCode?.trim() || null,
       p_exclude_log_id: params.excludeLogId || null,
@@ -1959,6 +1962,61 @@ export async function getMachineHmrBoundsAction(params: {
       success: false,
       error: err?.message || "Failed to load machine HMR bounds",
     };
+  }
+}
+
+import type {
+  FlaggedMachineLogReviewStatus,
+  FlaggedMachineLogReviewsResponse,
+} from "@reachinternational/types";
+
+/**
+ * Server Action: Fetch scoped cross-date flagged shift logs with chronological neighbor HMR bounds.
+ */
+export async function getFlaggedMachineLogReviewsAction(params?: {
+  status?: FlaggedMachineLogReviewStatus | "all";
+  machineId?: string | null;
+  limit?: number;
+}): Promise<{ success: boolean; data?: FlaggedMachineLogReviewsResponse; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: "Authentication required" };
+
+  if (!isSupervisorOrAbove(user.role as any)) {
+    return {
+      success: false,
+      error: "Unauthorized: only supervisors, managers and admins can view flagged reviews",
+    };
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const status = params?.status ?? "flagged";
+  const machineId = params?.machineId?.trim() || null;
+  const limit = Math.min(Math.max(params?.limit ?? 100, 1), 200);
+
+  try {
+    const { data, error } = await supabase.rpc("get_flagged_machine_log_reviews", {
+      p_actor_id: user.id,
+      p_status: status,
+      p_machine_id: machineId,
+      p_limit: limit,
+    });
+
+    if (error) {
+      console.error("[getFlaggedMachineLogReviewsAction] RPC error:", error);
+      return { success: false, error: error.message || "Failed to fetch flagged reviews" };
+    }
+
+    const payload = (data ?? {}) as Partial<FlaggedMachineLogReviewsResponse>;
+    return {
+      success: true,
+      data: {
+        counts: payload.counts ?? { flagged: 0, approved: 0, rejected: 0, all: 0 },
+        rows: Array.isArray(payload.rows) ? payload.rows : [],
+      },
+    };
+  } catch (err: any) {
+    console.error("[getFlaggedMachineLogReviewsAction] Exception:", err);
+    return { success: false, error: err?.message || "Failed to load flagged reviews" };
   }
 }
 
@@ -2011,6 +2069,7 @@ export async function reviewMachineLogAction(
     revalidateTag(TAGS.todayShiftMonitor, { expire: 0 });
     revalidateTag(CACHE_TAGS.operations, { expire: 0 });
     revalidatePath("/operations");
+    revalidatePath("/operations/logsheeteditor");
 
     return { success: true, data };
   } catch (err: any) {

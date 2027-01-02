@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
+import { Plus, ShieldAlert } from "lucide-react";
 import { Highlight } from "@/components/ui/Highlight";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
 import type { TodayShiftMonitorRow } from "@reachinternational/types";
 import type { User } from "@/lib/types/database";
-import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
-import { formatDate } from "@reachinternational/utils";
+import { formatDate, formatMachineLogReviewReason } from "@reachinternational/utils";
 import type { MonitorSort } from "@/lib/operations/monitor-state";
 import {
   formatTime,
@@ -30,6 +31,8 @@ export interface MonitorTableProps {
   onSortChange: (sort: MonitorSort) => void;
   onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onAddShift?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onReviewFlag?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /** Desktop (≥1024 px) high-density roster table. Presentation only. */
@@ -47,6 +50,8 @@ export const MonitorTable = React.memo(function MonitorTable({
   onSortChange,
   onInitiateAssign,
   onEnterLog,
+  onAddShift,
+  onReviewFlag,
 }: MonitorTableProps) {
   return (
     <div
@@ -245,7 +250,28 @@ export const MonitorTable = React.memo(function MonitorTable({
                   </td>
 
                   <td className="px-3 py-2 text-center">
-                    <StatusBadge row={row} />
+                    <div className="inline-flex flex-col items-center gap-1">
+                      <StatusBadge row={row} />
+                      {row.is_flagged_for_review && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onReviewFlag?.(row, captureMorphOrigin(e));
+                          }}
+                          title={
+                            row.review_reasons?.length
+                              ? `Flagged: ${row.review_reasons.map(formatMachineLogReviewReason).join(", ")}`
+                              : "Flagged for review — click to inspect"
+                          }
+                          aria-label={`Review flagged log for ${row.machine_code}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          <ShieldAlert size={10} className="shrink-0" />
+                          <span>Review</span>
+                        </button>
+                      )}
+                    </div>
                   </td>
 
                   <td className="px-3 py-2">
@@ -284,6 +310,8 @@ export const MonitorTable = React.memo(function MonitorTable({
                       layout="table"
                       onInitiateAssign={onInitiateAssign}
                       onEnterLog={onEnterLog}
+                      onAddShift={onAddShift}
+                      onReviewFlag={onReviewFlag}
                     />
                   </td>
                 </tr>

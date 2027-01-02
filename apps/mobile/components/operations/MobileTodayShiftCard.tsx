@@ -19,6 +19,8 @@ import { HighlightText } from '../ui/HighlightText';
 import { ActionDrawerTrigger } from '../ui/ActionDrawer';
 import { useMorphOrigin, type MorphOriginHandle } from '../ui/MorphSurface';
 import { radiusNumeric, spacingNumeric } from '@reachinternational/design-tokens';
+import { Pressable } from '../ui/touch/Pressable';
+import { haptics } from '../../lib/haptics';
 import {
   UserCheck,
   AlertCircle,
@@ -41,6 +43,7 @@ export interface MobileTodayShiftCardProps {
   onInitiateAssign: (row: TodayShiftMonitorRow) => void;
   onEnterLog: (row: TodayShiftMonitorRow) => void;
   onOpenMenu?: (row: TodayShiftMonitorRow, origin?: MorphOriginHandle | null) => void;
+  onReviewFlag?: (row: TodayShiftMonitorRow) => void;
   selectedDate?: string;
   showDate?: boolean;
 }
@@ -91,6 +94,7 @@ function areShiftCardPropsEqual(
   if (prevProps.selectedDate !== nextProps.selectedDate) return false;
   if (prevProps.showDate !== nextProps.showDate) return false;
   if (prevProps.onOpenMenu !== nextProps.onOpenMenu) return false;
+  if (prevProps.onReviewFlag !== nextProps.onReviewFlag) return false;
 
   const pr = prevProps.row;
   const nr = nextProps.row;
@@ -126,6 +130,7 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
   row,
   searchQuery,
   onOpenMenu,
+  onReviewFlag,
   showDate = false,
 }) => {
   const colors = useThemeColors();
@@ -225,13 +230,33 @@ export const MobileTodayShiftCard: React.FC<MobileTodayShiftCardProps> = React.m
 
         {/* Right Header: Shift Log Status Badge + 3-Dot More Actions Menu */}
         <View style={styles.cardHeaderRight}>
-          {row.is_flagged_for_review && (
-            <Badge
-              variant="warning"
-              size="sm"
-              label="Review"
-            />
-          )}
+          {row.is_flagged_for_review ? (
+            onReviewFlag ? (
+              <Pressable
+                variant="ghost"
+                haptic="select"
+                hitSlopToMin48
+                onPress={() => {
+                  haptics.select();
+                  onReviewFlag(row);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Review flagged log for ${row.machine_code}`}
+              >
+                <Badge
+                  variant="warning"
+                  size="sm"
+                  label="Review"
+                />
+              </Pressable>
+            ) : (
+              <Badge
+                variant="warning"
+                size="sm"
+                label="Review"
+              />
+            )
+          ) : null}
           <Badge
             status={
               isEntered

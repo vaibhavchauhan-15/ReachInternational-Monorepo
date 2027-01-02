@@ -201,3 +201,49 @@ test('buildMachineActionDrawerConfig maps all 9 feedback items consistently acro
     ['Assign Client', 'Update Machine']
   );
 });
+
+test('buildShiftActionDrawerConfig exposes Add Another Shift and Review Flagged HMR for entered rows', () => {
+  const enteredFlagged = buildShiftActionDrawerConfig(
+    {
+      machine_id: 'm-1',
+      machine_code: 'M/C-0001',
+      operator_id: 'op-1',
+      operator_name: 'Ramesh Kumar',
+      shift_code: 'A',
+      status: 'entered',
+      log_id: 'log-1',
+      is_flagged_for_review: true,
+      review_status: 'flagged',
+      review_reasons: ['hmr_continuity_gap'],
+    },
+    { canEnterLog: true, canEditEntry: true, hasPhone: false }
+  );
+
+  assert.equal(enteredFlagged.primaryAction?.label, 'Edit Entry');
+  const shiftSection = enteredFlagged.sections.find((s) => s.id === 'shift_actions');
+  assert.ok(shiftSection);
+  assert.deepEqual(
+    shiftSection.items.map((i) => i.id),
+    ['add_shift', 'review_log']
+  );
+
+  const supervisorFlagged = buildShiftActionDrawerConfig(
+    {
+      machine_id: 'm-1',
+      machine_code: 'M/C-0001',
+      operator_id: 'op-1',
+      operator_name: 'Ramesh Kumar',
+      shift_code: 'A',
+      status: 'entered',
+      log_id: 'log-1',
+      is_flagged_for_review: true,
+      review_status: 'flagged',
+    },
+    { canEnterLog: true, canEditEntry: false, isAdmin: false }
+  );
+  const supShiftSection = supervisorFlagged.sections.find((s) => s.id === 'shift_actions');
+  assert.deepEqual(
+    supShiftSection?.items.map((i) => i.id),
+    ['review_log']
+  );
+});

@@ -72,6 +72,7 @@ export function buildMonitorStatusOptions(summary: TodayShiftMonitorSummary): Fi
     { value: "all", label: "All", count: summary.total },
     { value: "pending", label: TODAY_SHIFT_KPI_LABELS.pending, dotColor: "bg-[#f5a623]", count: summary.pending },
     { value: "entered", label: TODAY_SHIFT_KPI_LABELS.entered, dotColor: "bg-[#10b981]", count: summary.entered },
+    { value: "flagged", label: "Flagged for Review", dotColor: "bg-amber-500", count: summary.flagged ?? 0 },
     { value: "unassigned", label: TODAY_SHIFT_KPI_LABELS.unassigned, dotColor: "bg-[#ee0000]", count: summary.unassigned },
     { value: "breakdown", label: TODAY_SHIFT_KPI_LABELS.breakdown, dotColor: "bg-[#ee0000]", count: summary.breakdown },
     { value: "maintenance", label: TODAY_SHIFT_KPI_LABELS.maintenance, dotColor: "bg-[#3b82f6]", count: summary.maintenance },

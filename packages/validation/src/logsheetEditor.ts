@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  ZERO_HMR_MIN_REMARKS_LENGTH,
-  isZeroRunningHoursWithoutReason,
-} from "@reachinternational/utils";
+import { isZeroRunningHoursEntry } from "@reachinternational/utils";
 import { LOGSHEET_MACHINE_CONDITIONS } from "./logsheetImport.ts";
 
 export const LOGSHEET_STANDBY_REASONS = [
@@ -166,18 +163,17 @@ export const AdminLogsheetRowMutationSchema = z
     }
 
     if (
-      isZeroRunningHoursWithoutReason({
+      isZeroRunningHoursEntry({
         startMeter: row.start_meter,
         endMeter: row.end_meter,
         isStandby: row.is_standby,
         isBreakdown: row.is_breakdown,
-        remarks: row.remarks,
       })
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["remarks"],
-        message: `Add a remark (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars) when Start and Closed HMR are identical without Breakdown or Standby.`,
+        path: ["end_meter"],
+        message: "Closed HMR can match Start HMR only if Breakdown or Standby is enabled.",
       });
     }
   });

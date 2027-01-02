@@ -28,7 +28,7 @@ export const TODAY_SHIFT_KPI_CARD_HEIGHT_CLASS = "h-[84px]";
 
 export interface TodayShiftMonitorKPIStripProps {
   summary: TodayShiftSummary;
-  activeStatus?: TodayShiftKPIStatus;
+  activeStatus?: TodayShiftKPIStatus | "flagged";
   onSelectStatus?: (status: TodayShiftKPIStatus) => void;
   isLoading?: boolean;
 }

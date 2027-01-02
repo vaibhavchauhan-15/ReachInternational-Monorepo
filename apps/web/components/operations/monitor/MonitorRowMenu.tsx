@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Edit2, Phone, UserPlus, Wrench } from "lucide-react";
+import { Edit2, Phone, Plus, UserPlus, Wrench } from "lucide-react";
 import {
   ActionDrawer,
   ActionDrawerTrigger,
@@ -40,6 +40,8 @@ export interface MonitorRowMenuProps {
   layout?: "table" | "card" | "card-menu";
   onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onAddShift?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onReviewFlag?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /**
@@ -56,6 +58,8 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
   layout = "table",
   onInitiateAssign,
   onEnterLog,
+  onAddShift,
+  onReviewFlag,
 }: MonitorRowMenuProps) {
   const { toast } = useToast();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -129,6 +133,22 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
           fallbackElement: triggerVisualRef.current ?? triggerRef.current,
         });
         onEnterLog(row, origin);
+      } else if (actionId === "add_shift") {
+        e.stopPropagation();
+        const origin = captureMorphOrigin(e, {
+          fallbackElement: triggerVisualRef.current ?? triggerRef.current,
+        });
+        if (onAddShift) {
+          onAddShift(row, origin);
+        } else {
+          onEnterLog({ ...row, status: "pending", log_id: null, shift_code: null }, origin);
+        }
+      } else if (actionId === "review_log") {
+        e.stopPropagation();
+        const origin = captureMorphOrigin(e, {
+          fallbackElement: triggerVisualRef.current ?? triggerRef.current,
+        });
+        onReviewFlag?.(row, origin);
       } else if (actionId === "primary") {
         e.stopPropagation();
         const origin = captureMorphOrigin(e, {
@@ -138,7 +158,7 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
         else onEnterLog(row, origin);
       }
     },
-    [handleCall, handleWhatsApp, isUnassigned, onInitiateAssign, onEnterLog, row]
+    [handleCall, handleWhatsApp, isUnassigned, onAddShift, onEnterLog, onInitiateAssign, onReviewFlag, row]
   );
 
   const handleCloseDrawer = useCallback(() => {
@@ -291,31 +311,53 @@ export const MonitorRowMenu = React.memo(function MonitorRowMenu({
       </button>
 
       {canEnterLog ? (
-        <Button
-          variant={isEntered ? "ghost" : "primary"}
-          onMouseEnter={() => {
-            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
-              m.prefetchShiftEntryModalAndContext()
-            );
-          }}
-          onFocus={() => {
-            void import("@/lib/operations/prefetch-shift-entry").then((m) =>
-              m.prefetchShiftEntryModalAndContext()
-            );
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            onEnterLog(row, captureMorphOrigin(e));
-          }}
-          className={`${actionButton} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-            isEntered
-              ? "bg-sky-500/12 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20"
-              : "bg-sky-600 hover:bg-sky-500 text-white"
-          }`}
-        >
-          <Edit2 size={11} className="shrink-0" />
-          <span>{isEntered ? (canEdit ? "Edit Shift" : "Add Shift") : "Enter Shift"}</span>
-        </Button>
+        <div className="inline-flex items-center gap-1">
+          <Button
+            variant={isEntered ? "ghost" : "primary"}
+            onMouseEnter={() => {
+              void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                m.prefetchShiftEntryModalAndContext()
+              );
+            }}
+            onFocus={() => {
+              void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                m.prefetchShiftEntryModalAndContext()
+              );
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEnterLog(row, captureMorphOrigin(e));
+            }}
+            className={`${actionButton} font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+              isEntered
+                ? "bg-sky-500/12 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20"
+                : "bg-sky-600 hover:bg-sky-500 text-white"
+            }`}
+          >
+            <Edit2 size={11} className="shrink-0" />
+            <span>{isEntered ? (canEdit ? "Edit Shift" : "Add Shift") : "Enter Shift"}</span>
+          </Button>
+          {isEntered && canEdit && onAddShift && (
+            <button
+              type="button"
+              onMouseEnter={() => {
+                void import("@/lib/operations/prefetch-shift-entry").then((m) =>
+                  m.prefetchShiftEntryModalAndContext()
+                );
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddShift(row, captureMorphOrigin(e));
+              }}
+              className={`${iconButton} rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:border-sky-500/50 hover:text-sky-600 dark:hover:text-sky-400 flex items-center justify-center transition-colors cursor-pointer`}
+              title={`Add another shift for ${row.machine_code} on this date`}
+              aria-label={`Add another shift for ${row.machine_code}`}
+              data-testid={`btn-add-shift-${row.machine_id}-${row.shift_code || "var"}`}
+            >
+              <Plus size={12} className="shrink-0" />
+            </button>
+          )}
+        </div>
       ) : row.status === "pending" ? (
         <span className="text-muted-foreground/60 text-[10px] font-medium px-1">Pending</span>
       ) : (

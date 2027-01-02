@@ -2,7 +2,7 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import type { TodayShiftMonitorRow } from "@reachinternational/types";
+import type { FlaggedMachineLogReviewsCounts, TodayShiftMonitorRow } from "@reachinternational/types";
 import type { Machine, User } from "@/lib/types/database";
 import type {
   AssignOperatorDrawerProps,
@@ -27,6 +27,10 @@ const MachineStatusWarningDialog = dynamic(
 );
 const TodayShiftExportModal = dynamic(
   () => import("../TodayShiftExportModal").then((mod) => mod.TodayShiftExportModal),
+  { ssr: false }
+);
+const FlaggedLogReviewsModal = dynamic(
+  () => import("../modals/FlaggedLogReviewsModal").then((mod) => mod.FlaggedLogReviewsModal),
   { ssr: false }
 );
 
@@ -71,6 +75,17 @@ export interface MonitorModalsProps {
   isExportOpen: boolean;
   exportOrigin?: MorphOriginSource | null;
   onCloseExport: () => void;
+  reviewModalMounted?: boolean;
+  isReviewOpen?: boolean;
+  reviewOrigin?: MorphOriginSource | null;
+  reviewMachineId?: string | null;
+  reviewMachineCode?: string | null;
+  reviewHighlightLogId?: string | null;
+  canEditEntry?: boolean;
+  onCloseReview?: () => void;
+  onClearReviewMachine?: () => void;
+  onEditShiftFromReview?: (row: TodayShiftMonitorRow) => void;
+  onReviewCountsChange?: (counts: FlaggedMachineLogReviewsCounts) => void;
 }
 
 /**
@@ -108,6 +123,17 @@ export const MonitorModals = React.memo(function MonitorModals({
   isExportOpen,
   exportOrigin,
   onCloseExport,
+  reviewModalMounted = false,
+  isReviewOpen = false,
+  reviewOrigin = null,
+  reviewMachineId = null,
+  reviewMachineCode = null,
+  reviewHighlightLogId = null,
+  canEditEntry = false,
+  onCloseReview,
+  onClearReviewMachine,
+  onEditShiftFromReview,
+  onReviewCountsChange,
 }: MonitorModalsProps) {
   // Pass only the 1 clicked seed machine when opening from a table row, or [] when
   // opening from the header so Phase 1 bootstraps 1 machine and Equipment dropdown lazy-loads the fleet.
@@ -164,6 +190,21 @@ export const MonitorModals = React.memo(function MonitorModals({
           user={user}
           dateStr={selectedDate}
           endDate={endDate}
+        />
+      )}
+
+      {reviewModalMounted && onCloseReview && (
+        <FlaggedLogReviewsModal
+          open={isReviewOpen}
+          onClose={onCloseReview}
+          origin={reviewOrigin}
+          machineIdFilter={reviewMachineId}
+          machineCodeLabel={reviewMachineCode}
+          onClearMachineFilter={onClearReviewMachine}
+          highlightLogId={reviewHighlightLogId}
+          canEditEntry={canEditEntry}
+          onEditShift={onEditShiftFromReview}
+          onReviewed={onReviewCountsChange}
         />
       )}
     </>

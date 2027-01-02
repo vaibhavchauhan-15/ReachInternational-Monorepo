@@ -98,10 +98,8 @@ export function AssistedShiftEntryModal({
   const [logDate, setLogDate] = useState<string>(() => row?.log_date || selectedDate || getISTDateString());
   const [startMeter, setStartMeter] = useState<string>("0");
   const [endMeter, setEndMeter] = useState<string>("");
-  const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(true);
   const [hmrBounds, setHmrBounds] = useState<MachineHmrBounds | null>(null);
   const [isLoadingBounds, setIsLoadingBounds] = useState<boolean>(false);
-  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
 
   const [selectedMachineId, setSelectedMachineId] = useState<string>(() => row?.machine_id || "");
@@ -390,7 +388,12 @@ export function AssistedShiftEntryModal({
     let cancelled = false;
     const targetDate = logDate || row?.log_date || selectedDate || getISTDateString();
     const editingId = isEditMode ? row?.log_id : null;
+    const didSwitchMachine = prevEnterMachineIdRef.current !== activeTargetMachineId;
     prevEnterMachineIdRef.current = activeTargetMachineId;
+    if (didSwitchMachine && !isEditMode) {
+      hasUserEditedMetersRef.current = false;
+      setStartMeter("");
+    }
 
     const timer = setTimeout(() => {
       setIsLoadingBounds(true);
@@ -434,10 +437,9 @@ export function AssistedShiftEntryModal({
           );
 
           if (!isEditMode && bounds) {
-            setIsStartMeterLocked(bounds.min_start_meter !== null);
             if (!hasUserEditedMetersRef.current) {
-              if (bounds.min_start_meter !== null) {
-                setStartMeter(String(bounds.min_start_meter));
+              if (bounds.prev_log?.end_meter != null) {
+                setStartMeter(String(bounds.prev_log.end_meter));
               } else if (bounds.recommended_start_meter !== null) {
                 setStartMeter(String(bounds.recommended_start_meter));
               } else {
@@ -576,8 +578,6 @@ export function AssistedShiftEntryModal({
         isRowEnteredEdit && hasEndMeter ? String(row.end_meter) : "";
       setStartMeter(baseMeter);
       setEndMeter(initEndMeter);
-      setZeroHmrConfirmed(false);
-      setIsStartMeterLocked(!isRowEnteredEdit);
 
       const rowCached = row.client_id ? getCachedClientShiftConfig(row.client_id) : null;
       const rowIsVar = rowCached
@@ -708,7 +708,7 @@ export function AssistedShiftEntryModal({
 
       if (
         targetShift &&
-        row.status === "entered" &&
+        !isEditMode &&
         todayLoggedShiftCodes.some((c) => isShiftCodeEqual(c, targetShift!.code))
       ) {
         const nextOpen = clientShifts.find(
@@ -754,7 +754,6 @@ export function AssistedShiftEntryModal({
 
   const handleStartMeterChange = useCallback((val: string) => {
     setStartMeter(val);
-    setZeroHmrConfirmed(false);
   }, []);
 
   const startState = parseStrictHmrInput(startMeter);
@@ -781,11 +780,10 @@ export function AssistedShiftEntryModal({
       endMeter: isStandby ? startState.value : endState.value,
       isStandby,
       isBreakdown,
-      remarks: breakdownReason,
       isStaffRole: true,
       bounds: hmrBounds,
     });
-  }, [startState.isEmpty, startState.isInvalid, startState.value, endState.isEmpty, endState.isInvalid, endState.value, isStandby, isBreakdown, breakdownReason, hmrBounds]);
+  }, [startState.isEmpty, startState.isInvalid, startState.value, endState.isEmpty, endState.isInvalid, endState.value, isStandby, isBreakdown, hmrBounds]);
 
   useEffect(() => {
     setSubmitError((prev) => (prev ? null : prev));
@@ -1049,7 +1047,6 @@ export function AssistedShiftEntryModal({
       endMeter: isStandby ? startState.value : endState.value,
       isStandby,
       isBreakdown,
-      remarks: breakdownReason,
       isStaffRole: true,
       bounds: hmrBounds,
     });
@@ -1057,14 +1054,6 @@ export function AssistedShiftEntryModal({
       reportHmrIssue(
         boundsCheck.blockingTitle || "Meter Validation Failed",
         boundsCheck.blockingError || "Check your HMR readings."
-      );
-      return;
-    }
-
-    if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
-      reportHmrIssue(
-        "Confirm 0.0h Reading",
-        "Confirm the Start & End HMR checkbox above."
       );
       return;
     }
@@ -1100,7 +1089,8 @@ export function AssistedShiftEntryModal({
       bkdHours = breakdownStats.durationDecimalHours;
     }
 
-    const finalRemarks = breakdownReason.trim();
+    // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
+    const finalRemarks = !isStandby && isBreakdown ? stripBreakdownPrefixForRemarks(breakdownReason) : "";
 
     const effectiveShift = isVariableShift
       ? undefined
@@ -1447,23 +1437,15 @@ export function AssistedShiftEntryModal({
             onEndMeterChange={(val) => {
               if (!isStandby) {
                 hasUserEditedMetersRef.current = true;
-                setZeroHmrConfirmed(false);
                 setEndMeter(val);
               }
             }}
             runningHours={runningHours}
-            isStartMeterLocked={isStartMeterLocked}
-            canUnlockStartMeter={true}
-            onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
             bounds={hmrBounds}
             isLoadingBounds={isLoadingBounds}
             isStaffRole={true}
             isStandby={isStandby}
             isBreakdown={isBreakdown}
-            remarks={breakdownReason}
-            onRemarksChange={setBreakdownReason}
-            zeroHmrConfirmed={zeroHmrConfirmed}
-            onZeroHmrConfirmChange={setZeroHmrConfirmed}
             serverError={submitError}
           />
 
@@ -1639,14 +1621,14 @@ export function AssistedShiftEntryModal({
                 machineOverlapCheck.hasOverlap ||
                 isShiftTimingInvalid ||
                 hmrValidation?.isValid === false ||
-                (Boolean(
+                Boolean(
                   isZeroRunningHoursEntry({
                     startMeter: startNum,
                     endMeter: isStandby ? startNum : endNum,
                     isStandby,
                     isBreakdown,
                   })
-                ) && !zeroHmrConfirmed) ||
+                ) ||
                 (!isStandby && (!endMeter.trim() || startNum < 0 || endNum < startNum || isSelectedFixedShiftAlreadyLogged))
               }
               icon={isEditMode ? <Save size={14} className="h-3.5 w-3.5" /> : <Send size={14} className="h-3.5 w-3.5" />}

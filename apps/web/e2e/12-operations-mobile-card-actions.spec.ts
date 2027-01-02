@@ -194,8 +194,13 @@ test.describe("12 — /operations Container Transform Action Dialog & 3-Dot Pari
         const firstMoreBtn = assignedMoreBtns.first();
         const firstCard = firstMoreBtn.locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
         await firstCard.scrollIntoViewIfNeeded();
+        await expect(firstMoreBtn).toBeVisible({ timeout: 5_000 });
 
         // 1. Trigger >= 44x44px, strictly right of status badge, no bottom action buttons
+        await expect.poll(async () => {
+          const b = await firstMoreBtn.boundingBox();
+          return b?.width ?? 0;
+        }, { timeout: 5_000 }).toBeGreaterThanOrEqual(44);
         const [moreBox, badgeBox, cardBox] = await Promise.all([
           firstMoreBtn.boundingBox(),
           firstCard.locator(".badge-base").first().boundingBox(),

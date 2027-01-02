@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   useQuery,
+  useMutation,
   useInfiniteQuery,
   useQueryClient,
   keepPreviousData,
@@ -35,6 +36,8 @@ import type {
   ShiftTaskRow,
   ShiftTasksResponse,
   MachineHmrBounds,
+  FlaggedMachineLogReviewStatus,
+  FlaggedMachineLogReviewsResponse,
 } from '@reachinternational/types';
 import type { QueuedMutation, MutationStatus } from '../offline/types';
 import { supabase } from '../supabase';
@@ -1902,7 +1905,7 @@ export async function fetchMachineHmrBoundsRpc(
 
   const boundsQuery = supabase.rpc('get_machine_hmr_bounds', {
     p_machine_id: params.machineId,
-    p_log_date: params.logDate,
+    p_target_date: params.logDate,
     p_start_time: params.startTime?.trim() || null,
     p_shift_code: params.shiftCode?.trim() || null,
     p_exclude_log_id: params.excludeLogId || null,
@@ -2209,4 +2212,69 @@ export function patchTodayShiftMonitorRoster(
   );
 
   return patched;
+}
+
+/**
+ * Fetches cross-date flagged / approved / rejected HMR shift log reviews
+ * with immediate chronological prev_log and next_log boundaries.
+ */
+export function useFlaggedMachineLogReviews(
+  actorId?: string,
+  status: FlaggedMachineLogReviewStatus | 'all' = 'flagged',
+  machineId?: string | null,
+  enabled: boolean = true
+) {
+  return useQuery<FlaggedMachineLogReviewsResponse>({
+    queryKey: ['operations', 'flagged-reviews', actorId, status, machineId || 'all'],
+    enabled: Boolean(actorId) && enabled,
+    staleTime: 20_000,
+    queryFn: async () => {
+      if (!actorId) {
+        return { counts: { flagged: 0, approved: 0, rejected: 0, all: 0 }, rows: [] };
+      }
+      const { data, error } = await supabase.rpc('get_flagged_machine_log_reviews', {
+        p_actor_id: actorId,
+        p_status: status,
+        p_machine_id: machineId || null,
+        p_limit: 100,
+      });
+      if (error) throw error;
+      const payload = (data ?? {}) as Partial<FlaggedMachineLogReviewsResponse>;
+      return {
+        counts: payload.counts ?? { flagged: 0, approved: 0, rejected: 0, all: 0 },
+        rows: Array.isArray(payload.rows) ? payload.rows : [],
+      };
+    },
+  });
+}
+
+/**
+ * Approves or rejects a flagged shift log and invalidates monitor/review caches.
+ */
+export function useReviewMachineLogMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      logId: string;
+      status: 'approved' | 'rejected';
+      notes?: string | null;
+      reviewerId?: string | null;
+    }) => {
+      const { data, error } = await supabase.rpc('review_machine_log', {
+        p_log_id: input.logId,
+        p_status: input.status,
+        p_notes: input.notes?.trim() || null,
+        p_reviewer_id: input.reviewerId || null,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['operations', 'flagged-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-monitor'] });
+      queryClient.invalidateQueries({ queryKey: ['operations', 'today-shift-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
 }

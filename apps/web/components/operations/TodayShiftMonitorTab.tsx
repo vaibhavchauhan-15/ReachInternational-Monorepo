@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, ShieldAlert } from "lucide-react";
 import { useToast, MotionCollapse, useRetainedValue, type DateRange } from "@/components/ui";
-import type { MorphOriginSource } from "@/components/ui/MorphSurface";
+import { captureMorphOrigin, type MorphOriginSource } from "@/components/ui/MorphSurface";
 import {
   classifyError,
   extractMonitorRowSearchFields,
@@ -12,7 +12,11 @@ import {
   getMonitorRangeRowIdentityKey,
 } from "@reachinternational/utils";
 import { isAdminRole, isManagerOrAbove } from "@reachinternational/permissions";
-import { activateMachineAction } from "@/app/actions/operators";
+import type { FlaggedMachineLogReviewsCounts } from "@reachinternational/types";
+import {
+  activateMachineAction,
+  getFlaggedMachineLogReviewsAction,
+} from "@/app/actions/operators";
 import { useRegisterPageActions } from "@/components/layout/PageActionContext";
 import { useMonitorRevalidation } from "@/lib/operations/use-monitor-revalidation";
 import { useHybridSearch } from "@/lib/hooks/useHybridSearch";
@@ -154,6 +158,13 @@ export function TodayShiftMonitorTab({
   const [warningMachine, setWarningMachine] = useState<MonitorWarningMachine | null>(null);
   const [isWarningOpen, setIsWarningOpen] = useState(false);
   const [warningOrigin, setWarningOrigin] = useState<MorphOriginSource | null>(null);
+  const [reviewModalMounted, setReviewModalMounted] = useState(false);
+  const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [reviewOrigin, setReviewOrigin] = useState<MorphOriginSource | null>(null);
+  const [reviewMachineId, setReviewMachineId] = useState<string | null>(null);
+  const [reviewMachineCode, setReviewMachineCode] = useState<string | null>(null);
+  const [reviewHighlightLogId, setReviewHighlightLogId] = useState<string | null>(null);
+  const [crossDateFlaggedCount, setCrossDateFlaggedCount] = useState<number | null>(null);
 
   // Adopt the RSC payload: same page replaces, the next page appends (Load more), any
   // other jump (deep link / Back) resets to that server window.
@@ -526,15 +537,76 @@ export function TodayShiftMonitorTab({
     []
   );
 
+  const handleAddShift = useCallback(
+    (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
+      setEntryOrigin(origin ?? null);
+      setEntryModalMounted(true);
+      setEntryRow({
+        ...row,
+        status: "pending",
+        log_id: null,
+        hour_log_id: null,
+        shift_code: null,
+      });
+      setIsEntryOpen(true);
+    },
+    []
+  );
+
+  const refreshGlobalFlaggedCount = useCallback(async () => {
+    if (!canEnterLog) return;
+    try {
+      const res = await getFlaggedMachineLogReviewsAction({ status: "flagged", limit: 1 });
+      if (res.success && res.data?.counts) {
+        setCrossDateFlaggedCount(res.data.counts.flagged);
+      }
+    } catch {
+      // Non-blocking header counter refresh
+    }
+  }, [canEnterLog]);
+
+  useEffect(() => {
+    void refreshGlobalFlaggedCount();
+  }, [refreshGlobalFlaggedCount, tuple]);
+
+  const handleOpenFlaggedReviews = useCallback(
+    (row?: TodayShiftMonitorRow | null, origin?: MorphOriginSource | null) => {
+      setReviewOrigin(origin ?? null);
+      setReviewMachineId(row?.machine_id ?? null);
+      setReviewMachineCode(row?.machine_code ?? null);
+      setReviewHighlightLogId(row?.log_id ?? null);
+      setReviewModalMounted(true);
+      setIsReviewOpen(true);
+    },
+    []
+  );
+
+  const handleReviewCountsChange = useCallback(
+    (nextCounts: FlaggedMachineLogReviewsCounts) => {
+      setCrossDateFlaggedCount(nextCounts.flagged);
+      router.refresh();
+    },
+    [router]
+  );
+
+  const handleEditShiftFromReview = useCallback(
+    (row: TodayShiftMonitorRow) => {
+      setIsReviewOpen(false);
+      handleEnterLog(row, null);
+    },
+    [handleEnterLog]
+  );
+
   const handleEntrySuccess = useCallback(
     (entryData?: MonitorEntryPatch) => {
       if (entryData) {
         lastOptimisticEditRef.current = Date.now();
         setRows((prev) => applyMonitorEntryPatch(prev, entryData, user));
       }
+      void refreshGlobalFlaggedCount();
       router.refresh();
     },
-    [router, user]
+    [router, user, refreshGlobalFlaggedCount]
   );
 
   const handleAssignSuccess = useCallback(
@@ -674,6 +746,9 @@ export function TodayShiftMonitorTab({
     )
   );
 
+  const pendingFlaggedTotal =
+    crossDateFlaggedCount ?? activeSummary.flagged ?? 0;
+
   return (
     <div className="space-y-4">
       <TodayShiftMonitorKPIStrip
@@ -681,6 +756,61 @@ export function TodayShiftMonitorTab({
         activeStatus={state.status}
         onSelectStatus={handleStatusChange}
       />
+
+      {canEnterLog && (
+        <div
+          data-testid="flagged-reviews-banner"
+          className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors min-w-0 max-w-full overflow-hidden ${
+            pendingFlaggedTotal > 0
+              ? "border-amber-500/35 bg-amber-500/[0.08] text-amber-900 dark:text-amber-200"
+              : "border-[var(--color-hairline)] bg-[var(--color-canvas-elevated)] text-muted-foreground"
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1 basis-[220px] max-w-full">
+            <ShieldAlert
+              size={14}
+              className={
+                pendingFlaggedTotal > 0
+                  ? "shrink-0 mt-0.5 sm:mt-0 text-amber-600 dark:text-amber-400"
+                  : "shrink-0 mt-0.5 sm:mt-0 text-muted-foreground"
+              }
+            />
+            <span className="font-medium leading-snug break-words min-w-0">
+              {pendingFlaggedTotal > 0
+                ? `${pendingFlaggedTotal} flagged HMR shift ${pendingFlaggedTotal === 1 ? "entry needs" : "entries need"} supervisor review (all dates)`
+                : "HMR Continuity & Shift Review Queue (all dates clear)"}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            {(activeSummary.flagged ?? 0) > 0 && state.status !== "flagged" && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange("flagged")}
+                className="inline-flex items-center min-h-[36px] max-w-full px-2.5 rounded-lg border border-amber-500/35 bg-amber-500/12 text-[11px] font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-500/20 cursor-pointer transition-colors"
+              >
+                Filter Date Flagged ({activeSummary.flagged})
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="btn-open-flagged-reviews"
+              onClick={(e) => handleOpenFlaggedReviews(null, captureMorphOrigin(e))}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] max-w-full px-3 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                pendingFlaggedTotal > 0
+                  ? "border-amber-600/40 bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)] shadow-2xs"
+                  : "border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-canvas-elevated)]"
+              }`}
+            >
+              <span>Review Flagged Logs</span>
+              {pendingFlaggedTotal > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-amber-500/20 px-1.5 py-0.2 font-mono text-[10px] font-bold text-amber-800 dark:text-amber-200 tabular-nums">
+                  {pendingFlaggedTotal}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div>
         <MonitorToolbar
@@ -790,6 +920,8 @@ export function TodayShiftMonitorTab({
               onSortChange={handleSortChange}
               onInitiateAssign={handleInitiateAssign}
               onEnterLog={handleEnterLog}
+              onAddShift={handleAddShift}
+              onReviewFlag={handleOpenFlaggedReviews}
             />
           )}
           {renderCardView && (
@@ -805,6 +937,8 @@ export function TodayShiftMonitorTab({
               isPending={isPending}
               onInitiateAssign={handleInitiateAssign}
               onEnterLog={handleEnterLog}
+              onAddShift={handleAddShift}
+              onReviewFlag={handleOpenFlaggedReviews}
             />
           )}
           <MonitorFooter
@@ -854,6 +988,21 @@ export function TodayShiftMonitorTab({
         isExportOpen={isExportOpen}
         exportOrigin={exportOrigin}
         onCloseExport={() => setIsExportOpen(false)}
+        reviewModalMounted={reviewModalMounted}
+        isReviewOpen={isReviewOpen}
+        reviewOrigin={reviewOrigin}
+        reviewMachineId={reviewMachineId}
+        reviewMachineCode={reviewMachineCode}
+        reviewHighlightLogId={reviewHighlightLogId}
+        canEditEntry={canEditEntry}
+        onCloseReview={() => setIsReviewOpen(false)}
+        onClearReviewMachine={() => {
+          setReviewMachineId(null);
+          setReviewMachineCode(null);
+          setReviewHighlightLogId(null);
+        }}
+        onEditShiftFromReview={handleEditShiftFromReview}
+        onReviewCountsChange={handleReviewCountsChange}
       />
     </div>
   );

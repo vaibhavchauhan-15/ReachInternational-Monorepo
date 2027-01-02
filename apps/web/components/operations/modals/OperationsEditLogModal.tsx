@@ -21,6 +21,7 @@ import {
   isShiftCodeEqual,
   isZeroRunningHoursEntry,
   parseStrictHmrInput,
+  stripBreakdownPrefixForRemarks,
   validateHmrEntryBounds,
   type ShiftLogOverlapCandidate,
 } from "@reachinternational/utils";
@@ -113,10 +114,8 @@ export function OperationsEditLogModal({
   const [endMeter, setEndMeter] = useState<string>(
     String(log.end_meter ?? log.start_meter ?? 0)
   );
-  const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(false);
   const [hmrBounds, setHmrBounds] = useState<MachineHmrBounds | null>(null);
   const [isLoadingBounds, setIsLoadingBounds] = useState<boolean>(false);
-  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
   const [startTime, setStartTime] = useState<string>(initialStartTime);
   const [endTime, setEndTime] = useState<string>(initialEndTime);
@@ -683,10 +682,17 @@ export function OperationsEditLogModal({
         return;
       }
 
-      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
+      if (
+        isZeroRunningHoursEntry({
+          startMeter: startState.value,
+          endMeter: log.is_standby ? startState.value : endState.value,
+          isStandby: Boolean(log.is_standby),
+          isBreakdown,
+        })
+      ) {
         reportHmrIssue(
-          "Confirm 0.0h Reading",
-          "Confirm the Start & End HMR checkbox above."
+          "Breakdown Required for Same HMR",
+          "Same Start & End HMR (0.0h) is only allowed for Breakdown. Enable Breakdown toggle to save."
         );
         return;
       }
@@ -719,8 +725,11 @@ export function OperationsEditLogModal({
             ? breakdownStats.durationDecimalHours
             : 0;
 
-        // Preserve user remarks across both breakdown and non-breakdown edits
-        const finalRemarks = breakdownReason.trim();
+        // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
+        const finalRemarks =
+          !Boolean(log.is_standby) && isBreakdown
+            ? stripBreakdownPrefixForRemarks(breakdownReason)
+            : "";
 
         const res = await updateOperatorHourLogAction({
           logId: log.id,
@@ -839,7 +848,6 @@ export function OperationsEditLogModal({
       liveRunningHours,
       selectedShiftCode,
       hmrBounds,
-      zeroHmrConfirmed,
       toast,
       onSuccess,
       onClose,
@@ -937,14 +945,14 @@ export function OperationsEditLogModal({
                 machineOverlapCheck.hasOverlap ||
                 (!isVariableShift && isSelectedFixedShiftAlreadyLogged) ||
                 hmrValidation?.isValid === false ||
-                (Boolean(
+                Boolean(
                   isZeroRunningHoursEntry({
                     startMeter: startMtrNum,
                     endMeter: endMtrNum,
                     isStandby: Boolean(log.is_standby),
                     isBreakdown,
                   })
-                ) && !zeroHmrConfirmed)
+                )
               }
               className="font-bold"
             >
@@ -1016,27 +1024,14 @@ export function OperationsEditLogModal({
         <HMRInputs
           startMeter={startMeter}
           endMeter={endMeter}
-          onStartMeterChange={(val) => {
-            setStartMeter(val);
-            setZeroHmrConfirmed(false);
-          }}
-          onEndMeterChange={(val) => {
-            setEndMeter(val);
-            setZeroHmrConfirmed(false);
-          }}
+          onStartMeterChange={setStartMeter}
+          onEndMeterChange={setEndMeter}
           runningHours={liveRunningHours}
-          isStartMeterLocked={isStartMeterLocked}
-          canUnlockStartMeter={isAdmin}
-          onToggleLock={() => setIsStartMeterLocked(!isStartMeterLocked)}
           bounds={hmrBounds}
           isLoadingBounds={isLoadingBounds}
           isStaffRole={isAdmin}
           isStandby={Boolean(log.is_standby)}
           isBreakdown={isBreakdown}
-          remarks={breakdownReason}
-          onRemarksChange={setBreakdownReason}
-          zeroHmrConfirmed={zeroHmrConfirmed}
-          onZeroHmrConfirmChange={setZeroHmrConfirmed}
           serverError={submitError}
         />
 

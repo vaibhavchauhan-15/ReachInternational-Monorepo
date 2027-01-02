@@ -18,11 +18,10 @@ import { X, AlertTriangle, Clock, Trash2, ShieldAlert } from '../ui/icon';
 import { QueuedMutation } from '../../lib/offline/types';
 import { offlineQueueManager } from '../../lib/offline/OfflineQueueManager';
 import {
-  ZERO_HMR_MIN_REMARKS_LENGTH,
   computeShiftTiming,
   formatCompactTiming,
   getISTDateString,
-  isZeroRunningHoursWithoutReason,
+  isZeroRunningHoursEntry,
   parseOperationalErrorMessage,
   parseStrictHmrInput,
 } from '@reachinternational/utils';
@@ -82,10 +81,8 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
   const isHmrConflict = Boolean(
     parsedConflict.code &&
       [
-        'HMR_CONTINUITY_REGRESSION',
-        'HMR_CONTINUITY_MISMATCH',
-        'HMR_GAP_REMARKS_REQUIRED',
         'HMR_NEXT_SHIFT_OVERLAP',
+        'ZERO_HMR_BREAKDOWN_REQUIRED',
         'ZERO_HMR_REMARKS_REQUIRED',
         'ZERO_HMR_REMARKS_TOO_SHORT',
         'METER_REGRESSION',
@@ -159,16 +156,16 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
       return;
     }
 
+    const isBreakdownPayload = Boolean(payload.is_breakdown);
     if (
-      isZeroRunningHoursWithoutReason({
+      isZeroRunningHoursEntry({
         startMeter: startVal,
-        endMeter: endVal,
+        endMeter: isStandbyPayload ? startVal : endVal,
         isStandby: isStandbyPayload,
-        isBreakdown: Boolean(payload.is_breakdown),
-        remarks,
+        isBreakdown: isBreakdownPayload,
       })
     ) {
-      setError(`Start & End HMR match (0.0h). Add a ${ZERO_HMR_MIN_REMARKS_LENGTH}+ char remark.`);
+      setError('Start & End HMR match (0.0h), which is only allowed for Breakdown.');
       return;
     }
 
@@ -202,7 +199,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
         end_datetime: shiftCalc.endDateTime?.toISOString(),
         normal_working_hours: shiftCalc.normalWorkingHours,
         overtime_hours: shiftCalc.overtimeHours,
-        remarks: remarks.trim() || null,
+        remarks: Boolean(payload.is_breakdown) && !isStandbyPayload ? (remarks.trim() || null) : null,
       };
 
       // Reset status to pending and clear conflict details
@@ -281,7 +278,7 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
                   {parsedConflict.title}
                 </Text>
                 <Text variant="caption" style={{ color: colors.mute }} numberOfLines={2}>
-                  {isHmrConflict ? 'Fix meter values or remarks and resubmit' : 'Resolve schedule conflict and resubmit'}
+                  {isHmrConflict ? 'Fix meter values and resubmit' : 'Resolve schedule conflict and resubmit'}
                 </Text>
               </View>
             </View>
@@ -376,18 +373,20 @@ export const OfflineCollisionModal: React.FC<OfflineCollisionModalProps> = ({
               </View>
             </View>
 
-            <View style={{ marginTop: spacingNumeric.sm }}>
-              <Input
-                label="Remarks (Required for 0.0h / HMR Gap)"
-                value={remarks}
-                onChangeText={(val) => {
-                  setRemarks(val);
-                  if (error) setError('');
-                }}
-                placeholder="Explain HMR gap or 0.0h run (min 5 chars)..."
-                multiline
-              />
-            </View>
+            {Boolean(queuedMutation?.payload?.is_breakdown) && !Boolean(queuedMutation?.payload?.is_standby) ? (
+              <View style={{ marginTop: spacingNumeric.sm }}>
+                <Input
+                  label="Breakdown Remarks (Optional)"
+                  value={remarks}
+                  onChangeText={(val) => {
+                    setRemarks(val);
+                    if (error) setError('');
+                  }}
+                  placeholder="Add any breakdown details or site note..."
+                  multiline
+                />
+              </View>
+            ) : null}
 
             {/* Actions Strip */}
             <View style={styles.actionsStrip}>

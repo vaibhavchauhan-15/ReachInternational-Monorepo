@@ -974,6 +974,17 @@ export function parseOperationalErrorMessage(
   }
 
   if (
+    lower.includes('zero_hmr_breakdown_required') ||
+    lower.includes('only allowed when breakdown is enabled')
+  ) {
+    return {
+      title: 'Breakdown Required for Same HMR',
+      message: 'Start and End HMR can be the same only if it is a Breakdown. Turn on the Breakdown toggle below to submit.',
+      code: 'ZERO_HMR_BREAKDOWN_REQUIRED',
+    };
+  }
+
+  if (
     lower.includes('zero_hmr_remarks_required') ||
     lower.includes('zero_hmr_remarks_too_short') ||
     lower.includes('chk_mhl_non_breakdown_zero_hmr_remarks') ||
@@ -983,8 +994,8 @@ export function parseOperationalErrorMessage(
   ) {
     const isTooShort = lower.includes('zero_hmr_remarks_too_short') || lower.includes('minimum 5') || lower.includes('at least 5');
     return {
-      title: 'Remark Required for 0.0h Run',
-      message: 'Start & End HMR match (0.0h). Add a 5+ char remark or mark Standby/Breakdown.',
+      title: 'Breakdown Required for Same HMR',
+      message: 'Start and End HMR can be the same only if it is a Breakdown. Turn on the Breakdown toggle below to submit.',
       code: isTooShort ? 'ZERO_HMR_REMARKS_TOO_SHORT' : 'ZERO_HMR_REMARKS_REQUIRED',
     };
   }

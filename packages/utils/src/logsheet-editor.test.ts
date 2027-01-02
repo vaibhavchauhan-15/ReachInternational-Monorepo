@@ -199,30 +199,23 @@ describe("logsheet-editor utilities", () => {
     assert.equal(vMissingMeters.stats.dirtyCount, 1);
     assert.equal(vMissingMeters.stats.errorCount, 1);
 
-    // Gap > 0.05 without a remark fails validation; adding a remark passes
+    // Gap > 0.05 produces a non-blocking continuity warning without requiring remarks
     rows[2].startMeterInput = "13265.5";
     rows[2].endMeterInput = "13268.5";
-    const vGapMissingRemark = validateLogsheetDraftRows(rows, {
+    const vGapAdvisory = validateLogsheetDraftRows(rows, {
       shiftType: "fixed",
       previousClosingMeter: 13253.1,
       nowMs: Date.parse("2026-12-29T10:00:00Z"),
     });
-    assert.equal(vGapMissingRemark.stats.errorCount, 1);
+    assert.equal(vGapAdvisory.stats.dirtyCount, 1);
+    assert.equal(vGapAdvisory.stats.errorCount, 0);
+    assert.ok(vGapAdvisory.continuityWarnings[rows[2].rowKey]);
+    assert.equal(vGapAdvisory.stats.totalRunningHours, 7.5);
 
-    rows[2].remarks = "Gap verified";
-    const vValid = validateLogsheetDraftRows(rows, {
-      shiftType: "fixed",
-      previousClosingMeter: 13253.1,
-      nowMs: Date.parse("2026-12-29T10:00:00Z"),
-    });
-    assert.equal(vValid.stats.dirtyCount, 1);
-    assert.equal(vValid.stats.errorCount, 0);
-    assert.equal(vValid.stats.totalRunningHours, 7.5);
-
-    // Zero running hours without Breakdown/Standby requires a remark >= 5 chars
+    // Zero running hours is blocked unless Breakdown or Standby is enabled
     rows[2].startMeterInput = "13261.1";
     rows[2].endMeterInput = "13261.1";
-    rows[2].remarks = "ok";
+    rows[2].remarks = "Power outage stopped machine";
     const vZeroInvalid = validateLogsheetDraftRows(rows, {
       shiftType: "fixed",
       previousClosingMeter: 13253.1,
@@ -230,13 +223,15 @@ describe("logsheet-editor utilities", () => {
     });
     assert.equal(vZeroInvalid.stats.errorCount, 1);
 
-    rows[2].remarks = "Power outage stopped machine";
-    const vZeroValid = validateLogsheetDraftRows(rows, {
+    rows[2].isBreakdown = true;
+    rows[2].breakdownStartTime = "09:00";
+    rows[2].breakdownEndTime = "10:00";
+    const vZeroBreakdownValid = validateLogsheetDraftRows(rows, {
       shiftType: "fixed",
       previousClosingMeter: 13253.1,
       nowMs: Date.parse("2026-12-29T10:00:00Z"),
     });
-    assert.equal(vZeroValid.stats.errorCount, 0);
+    assert.equal(vZeroBreakdownValid.stats.errorCount, 0);
   });
 
   it("calculates variable-shift OT from start/end times and validates breakdown start/end times", () => {

@@ -122,11 +122,12 @@ assert(
 );
 
 assert(
-  entryCardContent.includes('stripBreakdownPrefixForRemarks(breakdownReason)') &&
-  entryCardContent.includes('Optional remark (leave empty if none)...') &&
+  entryCardContent.includes('!isStandby && isBreakdown ? stripBreakdownPrefixForRemarks(breakdownReason)') &&
   hmrBlockContent.includes('isZeroRun') &&
-  hmrBlockContent.includes('ZERO_HMR_MIN_REMARKS_LENGTH'),
-  'MobileOperatorEntryCard safely trims optional remarks and enforces zero-HMR remarks via MobileHmrValidationBlock'
+  hmrBlockContent.includes('only allowed for Breakdown') &&
+  !hmrBlockContent.includes('ZERO_HMR_MIN_REMARKS_LENGTH') &&
+  !entryCardContent.includes('isStartMeterLocked'),
+  'MobileOperatorEntryCard strips non-breakdown remarks, allows free Start HMR entry, and MobileHmrValidationBlock enforces Breakdown-only 0.0h'
 );
 
 assert(

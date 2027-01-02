@@ -61,8 +61,8 @@ export type OperationsStatus = (typeof OPERATIONS_STATUS_ORDER)[number];
 /** Row-level entry status stored by `machine_hour_logs`. */
 export type OperationsEntryStatus = 'pending' | 'entered' | 'unassigned';
 
-/** Status selector value: `all` plus every canonical status. */
-export type OperationsStatusFilter = 'all' | OperationsStatus;
+/** Status selector value: `all`, `'flagged'`, plus every canonical status. */
+export type OperationsStatusFilter = 'all' | 'flagged' | OperationsStatus;
 
 // ─── Today Shift Monitor KPI Strip Contract (Shared Web + Mobile) ────────────
 
@@ -172,7 +172,7 @@ export const TODAY_SHIFT_KPI_METRICS: readonly TodayShiftKPIMetricDefinition[] =
  * - Clicking Total Shift (`'all'`) clears any active status back to `'all'`.
  */
 export function resolveNextMonitorStatus(
-  current: TodayShiftKPIStatus,
+  current: TodayShiftKPIStatus | 'flagged',
   clicked: TodayShiftKPIStatus
 ): TodayShiftKPIStatus {
   if (clicked === 'all') return 'all';
@@ -413,6 +413,37 @@ export function buildShiftActionDrawerConfig(
         : 'alert-circle';
 
   const sections: ActionDrawerSection[] = [];
+  const canEditEntry = Boolean(options.canEditEntry ?? options.isAdmin);
+  const shiftActionItems: ActionDrawerSection['items'] = [];
+  if (vm.isEntered && options.canEnterLog && canEditEntry) {
+    shiftActionItems.push({
+      id: 'add_shift',
+      label: 'Add Another Shift',
+      icon: 'square-pen',
+      tone: 'info',
+      iconVariant: 'soft',
+      haptic: 'select',
+    });
+  }
+  if (vm.isEntered && options.canEnterLog && isRosterRowFlagged(row)) {
+    shiftActionItems.push({
+      id: 'review_log',
+      label: 'Review Flagged HMR',
+      icon: 'alert-circle',
+      tone: 'warning',
+      iconVariant: 'soft',
+      haptic: 'select',
+    });
+  }
+  if (shiftActionItems.length > 0) {
+    sections.push({
+      id: 'shift_actions',
+      title: 'Shift Actions',
+      layout: 'stack',
+      items: shiftActionItems,
+    });
+  }
+
   if (vm.showContactActions) {
     sections.push({
       id: 'contact',
@@ -585,6 +616,10 @@ export interface OperationsRosterRow {
   remarks?: string | null;
   is_breakdown?: boolean | null;
   is_standby?: boolean | null;
+  is_flagged_for_review?: boolean | null;
+  review_status?: 'flagged' | 'pending' | 'approved' | 'rejected' | null;
+  review_reasons?: string[] | null;
+  review_notes?: string | null;
   machine_status?: string | null;
   machine_health_status?: string | null;
   machine?: OperationsRosterNestedMachine | null;
@@ -930,11 +965,24 @@ export function dedupeRoster<T extends OperationsRosterRow>(
 
 // ─── Filter ──────────────────────────────────────────────────────────────────
 
-function normalizeStatusFilter(status?: OperationsStatusFilter | null): OperationsStatus | null {
+type ResolvedOperationsStatusFilter = OperationsStatus | 'flagged';
+
+function normalizeStatusFilter(status?: OperationsStatusFilter | null): ResolvedOperationsStatusFilter | null {
   if (!status || status === 'all') return null;
+  if (status === 'flagged') return 'flagged';
   return (OPERATIONS_STATUS_ORDER as readonly string[]).includes(status)
     ? (status as OperationsStatus)
     : null;
+}
+
+/**
+ * Returns true when the log row has an active unreviewed `flagged` review state.
+ */
+export function isRosterRowFlagged(row: OperationsRosterRow): boolean {
+  return (
+    row.review_status === 'flagged' ||
+    Boolean(row.is_flagged_for_review)
+  );
 }
 
 function normalizeShiftFilter(shift?: string | null): string | null {
@@ -977,8 +1025,12 @@ export function getEffectiveOperationsStatus(row: OperationsRosterRow): Operatio
   return 'pending';
 }
 
-function matchesStatusFilter(row: OperationsRosterRow, status: OperationsStatus | null): boolean {
+function matchesStatusFilter(
+  row: OperationsRosterRow,
+  status: ResolvedOperationsStatusFilter | null
+): boolean {
   if (!status) return true;
+  if (status === 'flagged') return isRosterRowFlagged(row);
   const isBreakdown = isRosterRowBreakdown(row);
   const isMaintenance = isRosterRowMaintenance(row);
   if (status === 'breakdown') return isBreakdown;

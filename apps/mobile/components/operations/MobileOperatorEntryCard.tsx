@@ -31,7 +31,6 @@ import {
   Truck,
   Building2,
   Lock,
-  Unlock,
   AlertTriangle,
   Calendar,
   Clock,
@@ -209,36 +208,40 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   // 1. Initial State from chronological bounds / context
   const initialRecommendedHmr =
     currentContext?.hmr_bounds !== undefined && currentContext?.hmr_bounds !== null
-      ? currentContext.hmr_bounds.recommended_start_meter !== null
-        ? String(currentContext.hmr_bounds.recommended_start_meter)
-        : ''
-      : currentContext?.last_hmr !== undefined && currentContext?.last_hmr !== null
-        ? String(currentContext.last_hmr)
-        : '0';
+      ? currentContext.hmr_bounds.prev_log?.end_meter != null
+        ? String(currentContext.hmr_bounds.prev_log.end_meter)
+        : currentContext.hmr_bounds.recommended_start_meter !== null
+          ? String(currentContext.hmr_bounds.recommended_start_meter)
+          : ''
+      : currentContext?.last_log?.end_meter != null
+        ? String(currentContext.last_log.end_meter)
+        : currentContext?.last_hmr !== undefined && currentContext?.last_hmr !== null
+          ? String(currentContext.last_hmr)
+          : '0';
 
   const [startMeter, setStartMeter] = useState<string>(() => initialRecommendedHmr);
   const [endMeter, setEndMeter] = useState<string>('');
-  const [isStartMeterLocked, setIsStartMeterLocked] = useState<boolean>(
-    () => Boolean(currentContext?.hmr_bounds?.min_start_meter != null)
-  );
-  const [zeroHmrConfirmed, setZeroHmrConfirmed] = useState<boolean>(false);
+  const hasUserEditedStartRef = useRef<boolean>(false);
   const [submitError, setSubmitError] = useState<{ title?: string; message: string } | null>(null);
 
   // Sync state whenever dateContext updates
   useEffect(() => {
     if (dateContext) {
+      hasUserEditedStartRef.current = false;
       const nextRec =
         dateContext.hmr_bounds !== undefined && dateContext.hmr_bounds !== null
-          ? dateContext.hmr_bounds.recommended_start_meter !== null
-            ? String(dateContext.hmr_bounds.recommended_start_meter)
-            : ''
-          : dateContext.last_hmr !== undefined && dateContext.last_hmr !== null
-            ? String(dateContext.last_hmr)
-            : '';
+          ? dateContext.hmr_bounds.prev_log?.end_meter != null
+            ? String(dateContext.hmr_bounds.prev_log.end_meter)
+            : dateContext.hmr_bounds.recommended_start_meter !== null
+              ? String(dateContext.hmr_bounds.recommended_start_meter)
+              : ''
+          : dateContext.last_log?.end_meter != null
+            ? String(dateContext.last_log.end_meter)
+            : dateContext.last_hmr !== undefined && dateContext.last_hmr !== null
+              ? String(dateContext.last_hmr)
+              : '';
       setStartMeter(nextRec);
       setEndMeter('');
-      setZeroHmrConfirmed(false);
-      setIsStartMeterLocked(Boolean(dateContext.hmr_bounds?.min_start_meter != null));
       const preferredMachineId = dateContext.assigned_machine?.id || dateContext.machine?.id;
       if (preferredMachineId && !selectedMachineId) {
         setSelectedMachineId(preferredMachineId);
@@ -445,12 +448,15 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       if (currentContext.client?.id && !selectedClientId) {
         setSelectedClientId(currentContext.client.id);
       }
-      if (currentContext.hmr_bounds) {
-        setIsStartMeterLocked(currentContext.hmr_bounds.min_start_meter !== null);
-        if (currentContext.hmr_bounds.recommended_start_meter !== null) {
+      if (!hasUserEditedStartRef.current && currentContext.hmr_bounds) {
+        if (currentContext.hmr_bounds.prev_log?.end_meter != null) {
+          setStartMeter(String(currentContext.hmr_bounds.prev_log.end_meter));
+        } else if (currentContext.hmr_bounds.recommended_start_meter !== null) {
           setStartMeter(String(currentContext.hmr_bounds.recommended_start_meter));
         }
-      } else if (currentContext.last_hmr !== undefined && currentContext.last_hmr !== null) {
+      } else if (!hasUserEditedStartRef.current && currentContext.last_log?.end_meter != null) {
+        setStartMeter(String(currentContext.last_log.end_meter));
+      } else if (!hasUserEditedStartRef.current && currentContext.last_hmr !== undefined && currentContext.last_hmr !== null) {
         setStartMeter(String(currentContext.last_hmr));
       }
 
@@ -532,29 +538,23 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }, [availableShifts, resolvedInitialShift, assignedShiftCodes]);
 
   const handleSelectMachine = useCallback((machineId: string) => {
+    if (!machineId || machineId === selectedMachineId) return;
+    hasUserEditedStartRef.current = false;
     setSelectedMachineId(machineId);
+    setStartMeter('');
     setEndMeter('');
-    setZeroHmrConfirmed(false);
     const sm = currentContext?.site_machines?.find((x) => x.id === machineId);
     if (sm) {
-      if (typeof (sm as any).hour_meter === 'number') {
-        setStartMeter(String((sm as any).hour_meter));
-      }
       if (sm.client_id) {
         setSelectedClientId(sm.client_id);
       }
       return;
     }
     const m = (lazyMachines || []).find((x) => x.id === machineId) || (currentContext?.machine?.id === machineId ? (currentContext.machine as any) : null);
-    if (m) {
-      if (typeof (m as any).hour_meter === 'number') {
-        setStartMeter(String((m as any).hour_meter));
-      }
-      if ((m as any).client_id) {
-        setSelectedClientId((m as any).client_id);
-      }
+    if (m && (m as any).client_id) {
+      setSelectedClientId((m as any).client_id);
     }
-  }, [currentContext?.site_machines, currentContext?.machine, lazyMachines]);
+  }, [selectedMachineId, currentContext?.site_machines, currentContext?.machine, lazyMachines]);
 
   const handleSelectClient = useCallback((clientId: string) => {
     setSelectedClientId(clientId);
@@ -680,7 +680,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             if (parsed.isBreakdown !== undefined) setIsBreakdown(parsed.isBreakdown);
             if (parsed.breakdownStartTime) setBreakdownStartTime(parsed.breakdownStartTime);
             if (parsed.breakdownEndTime) setBreakdownEndTime(parsed.breakdownEndTime);
-            if (parsed.breakdownReason) setBreakdownReason(parsed.breakdownReason);
+            if (parsed.isBreakdown && parsed.breakdownReason) {
+              setBreakdownReason(parsed.breakdownReason);
+            }
           }
         }
       } catch (err) {
@@ -706,7 +708,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             isBreakdown,
             breakdownStartTime,
             breakdownEndTime,
-            breakdownReason,
+            breakdownReason: !isStandby && isBreakdown ? breakdownReason : '',
             savedAt: new Date().toISOString(),
           })
         );
@@ -737,20 +739,18 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
   // Start & End meter change handlers (never auto-sync End equal to Start on active shifts)
   const handleStartMeterChange = (val: string) => {
+    hasUserEditedStartRef.current = true;
     setStartMeter(val);
-    setZeroHmrConfirmed(false);
   };
 
   const handleEndMeterChange = (val: string) => {
     setEndMeter(val);
-    setZeroHmrConfirmed(false);
   };
 
   // Switch Shift
   const handleSelectShift = (sc: ShiftCardItem | ClientShiftCode) => {
     haptics.select();
     setSelectedShiftCode(sc.code);
-    setZeroHmrConfirmed(false);
 
     if (!isVariableShift) {
       const s = formatTo12Hour(sc.start_time || (sc as any).raw_start_time);
@@ -859,16 +859,24 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
   }, [hmrBoundsQuery.data?.bounds, currentContext?.hmr_bounds, activeMachine?.id, logDate]);
 
   useEffect(() => {
-    if (!effectiveHmrBounds) return;
-    setIsStartMeterLocked(effectiveHmrBounds.min_start_meter !== null);
-    if (effectiveHmrBounds.min_start_meter !== null) {
-      setStartMeter(String(effectiveHmrBounds.min_start_meter));
-    } else if (effectiveHmrBounds.recommended_start_meter !== null) {
-      setStartMeter(String(effectiveHmrBounds.recommended_start_meter));
-    } else if (effectiveHmrBounds.has_future_logs_only) {
-      setStartMeter('');
+    if (hasUserEditedStartRef.current) return;
+    if (effectiveHmrBounds) {
+      if (effectiveHmrBounds.machine_id && effectiveHmrBounds.machine_id !== activeMachine?.id) {
+        return;
+      }
+      if (effectiveHmrBounds.prev_log?.end_meter != null) {
+        setStartMeter(String(effectiveHmrBounds.prev_log.end_meter));
+      } else if (effectiveHmrBounds.recommended_start_meter !== null) {
+        setStartMeter(String(effectiveHmrBounds.recommended_start_meter));
+      } else if (effectiveHmrBounds.has_future_logs_only) {
+        setStartMeter('');
+      }
+      return;
     }
-  }, [effectiveHmrBounds]);
+    if ((isOffline || hmrBoundsQuery.isError) && activeMachine && (activeMachine as any).hour_meter != null) {
+      setStartMeter(String((activeMachine as any).hour_meter));
+    }
+  }, [effectiveHmrBounds, activeMachine, isOffline, hmrBoundsQuery.isError]);
 
   const hmrValidation = useMemo(() => {
     if (!startTrimmed || (!isStandby && !endTrimmed)) return null;
@@ -889,7 +897,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
       endMeter: isStandby ? startNum : endNum,
       isStandby,
       isBreakdown,
-      remarks: breakdownReason,
       isStaffRole: isSupervisorOrAdmin,
       bounds: effectiveHmrBounds,
     });
@@ -902,7 +909,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
     endNum,
     isStandby,
     isBreakdown,
-    breakdownReason,
     isSupervisorOrAdmin,
     effectiveHmrBounds,
   ]);
@@ -1017,7 +1023,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           isBreakdown,
           breakdownStartTime,
           breakdownEndTime,
-          breakdownReason,
+          breakdownReason: !isStandby && isBreakdown ? breakdownReason : '',
           savedAt: new Date().toISOString(),
         })
       );
@@ -1164,7 +1170,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         endMeter: endState.value,
         isStandby: false,
         isBreakdown,
-        remarks: breakdownReason,
         isStaffRole: isSupervisorOrAdmin,
         bounds: effectiveHmrBounds,
       });
@@ -1173,11 +1178,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           boundsCheck.blockingTitle || 'Meter Validation Failed',
           boundsCheck.blockingError || 'Check your HMR readings.'
         );
-        return;
-      }
-
-      if (boundsCheck.isZeroRunningHours && !zeroHmrConfirmed) {
-        reportHmrIssue('Confirm 0.0h Reading', 'Confirm the Start & End HMR checkbox above.');
         return;
       }
 
@@ -1319,8 +1319,10 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           );
       const effectiveAssignmentId = matchedAss?.assignment_id || null;
 
-      const trimmedRemark = stripBreakdownPrefixForRemarks(breakdownReason);
-      const finalRemarks = !isStandby && trimmedRemark ? trimmedRemark : null;
+      // Never store non-breakdown / standby HMR remarks in machine_hour_logs.remarks
+      const trimmedRemark =
+        !isStandby && isBreakdown ? stripBreakdownPrefixForRemarks(breakdownReason) : '';
+      const finalRemarks = trimmedRemark ? trimmedRemark : null;
 
       const rpcParams = {
         p_assignment_id: effectiveAssignmentId,
@@ -1456,10 +1458,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           severity: 'info',
         });
         toast('info', 'Shift Log Queued', 'Shift log saved locally! Will sync automatically when back online.');
+        hasUserEditedStartRef.current = false;
         setStartMeter(String(endNum));
         setEndMeter('');
-        setZeroHmrConfirmed(false);
-        setIsStartMeterLocked(true);
         if (onSuccess) onSuccess();
         return;
       }
@@ -1582,10 +1583,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
 
       // Advance start meter without pre-filling end meter
       await invalidateMachineHmrBoundsQueries(queryClient, effectiveMachine.id);
+      hasUserEditedStartRef.current = false;
       setStartMeter(String(endNum));
       setEndMeter('');
-      setZeroHmrConfirmed(false);
-      setIsStartMeterLocked(true);
       setIsBreakdown(false);
       setBreakdownReason('');
 
@@ -1621,10 +1621,9 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             severity: 'info',
           });
           toast('info', 'Saved Offline', 'Network lost: Shift log saved locally! Will sync automatically when back online.');
+          hasUserEditedStartRef.current = false;
           setStartMeter(String(endNum));
           setEndMeter('');
-          setZeroHmrConfirmed(false);
-          setIsStartMeterLocked(true);
           setIsBreakdown(false);
           setBreakdownReason('');
           if (onSuccess) onSuccess();
@@ -1900,67 +1899,16 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
         </View>
 
         <View style={[styles.meterRow, isNarrowMeterLayout && styles.meterRowStacked]}>
-          {/* Start Meter Field */}
+          {/* Start Meter Field (Freely editable by all users) */}
           <View style={[styles.meterField, isNarrowMeterLayout ? styles.meterColumnFull : styles.meterColumn, { minWidth: 0 }]}>
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               Start <Text style={{ color: '#ef4444' }}>*</Text>
             </Text>
-            {minStartMeter !== null && (
-              isSupervisorOrAdmin ? (
-                <Pressable
-                  onPress={() => {
-                    haptics.select();
-                    setIsStartMeterLocked(!isStartMeterLocked);
-                  }}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={isStartMeterLocked ? 'Unlock Starting HMR' : 'Lock Starting HMR'}
-                  style={[
-                    styles.hmrLockPill,
-                    {
-                      backgroundColor: isStartMeterLocked
-                        ? colors.canvasElevated
-                        : isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.10)',
-                      borderColor: isStartMeterLocked ? colors.hairline : 'rgba(245, 158, 11, 0.40)',
-                    },
-                  ]}
-                >
-                  {isStartMeterLocked ? (
-                    <Lock size={10} color={colors.mute} />
-                  ) : (
-                    <Unlock size={10} color={colors.warning} />
-                  )}
-                  <Text
-                    variant="mono"
-                    style={{ color: isStartMeterLocked ? colors.mute : colors.warning }}
-                  >
-                    {isStartMeterLocked ? 'Locked' : 'Unlocked'}
-                  </Text>
-                </Pressable>
-              ) : (
-                isStartMeterLocked && (
-                  <View
-                    style={[
-                      styles.hmrLockPill,
-                      {
-                        backgroundColor: colors.canvasElevated,
-                        borderColor: colors.hairline,
-                      },
-                    ]}
-                  >
-                    <Lock size={10} color={colors.mute} />
-                    <Text variant="mono" style={{ color: colors.mute }}>
-                      Prev {minStartMeter.toFixed(1)}
-                    </Text>
-                  </View>
-                )
-              )
-            )}
           </View>
 
           {/* Progressive: skeleton while HMR value is fetching, real input once ready */}
-          {isLoading ? (
+          {isLoading || (hmrBoundsQuery.isFetching && !startMeter) ? (
             <Skeleton width="100%" height={48} borderRadius={12} animate style={{ marginTop: 2 }} />
           ) : (
             <Input
@@ -1976,24 +1924,15 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               aria-autocomplete="none"
               value={startMeter}
               onChangeText={handleStartMeterChange}
-              editable={!isStartMeterLocked}
-              error={
-                hasStartIssue ||
-                hmrValidation?.blockingCode === 'HMR_CONTINUITY_REGRESSION' ||
-                hmrValidation?.blockingCode === 'HMR_CONTINUITY_MISMATCH'
-              }
+              editable={true}
+              error={hasStartIssue}
               style={[
                 styles.meterInput,
                 monoTypeStyle,
                 styles.tabularNums,
                 {
-                  backgroundColor: isStartMeterLocked ? colors.hairlineSoft : colors.canvasElevated,
-                  borderColor:
-                    hasStartIssue ||
-                    hmrValidation?.blockingCode === 'HMR_CONTINUITY_REGRESSION' ||
-                    hmrValidation?.blockingCode === 'HMR_CONTINUITY_MISMATCH'
-                      ? colors.error
-                      : colors.hairline,
+                  backgroundColor: colors.canvasElevated,
+                  borderColor: hasStartIssue ? colors.error : colors.hairline,
                   color: colors.ink,
                 },
               ]}
@@ -2006,10 +1945,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           <View style={styles.meterLabelRow}>
             <Text variant="label" style={[styles.inputLabel, { color: colors.ink }]}>
               End <Text style={{ color: '#ef4444' }}>*</Text>
-            </Text>
-            <Text variant="mono" style={[styles.tabularNums, { color: colors.mute }]}>
-              Min {startNum.toFixed(1)}
-              {maxEndMeter !== null ? ` · Max ${maxEndMeter.toFixed(1)}` : ''}
             </Text>
           </View>
 
@@ -2054,7 +1989,7 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           </Text>
         )}
 
-        {/* Full-width responsive chronological continuity, zero-HMR confirmation & remarks */}
+        {/* Full-width responsive continuity advisory & Breakdown-only 0.0h alert */}
         <MobileHmrValidationBlock
           startMeter={startMeter}
           endMeter={isStandby ? startMeter : endMeter}
@@ -2062,10 +1997,6 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
           isStaffRole={isSupervisorOrAdmin}
           isStandby={isStandby}
           isBreakdown={isBreakdown}
-          remarks={breakdownReason}
-          onRemarksChange={setBreakdownReason}
-          zeroHmrConfirmed={zeroHmrConfirmed}
-          onZeroHmrConfirmChange={setZeroHmrConfirmed}
           serverError={submitError}
         />
       </View>
@@ -2715,14 +2646,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
             hasEndIssue ||
             isOver24Hours ||
             hmrValidation?.isValid === false ||
-            (Boolean(
+            Boolean(
               isZeroRunningHoursEntry({
                 startMeter: startNum,
                 endMeter: isStandby ? startNum : endNum,
                 isStandby,
                 isBreakdown,
               })
-            ) && !zeroHmrConfirmed)
+            )
           }
           style={[
             styles.submitBtn,
@@ -2733,14 +2664,14 @@ export const MobileOperatorEntryCard: React.FC<MobileOperatorEntryCardProps> = R
               hasEndIssue ||
               isOver24Hours ||
               hmrValidation?.isValid === false ||
-              (Boolean(
+              Boolean(
                 isZeroRunningHoursEntry({
                   startMeter: startNum,
                   endMeter: isStandby ? startNum : endNum,
                   isStandby,
                   isBreakdown,
                 })
-              ) && !zeroHmrConfirmed)) && { opacity: 0.5 },
+              )) && { opacity: 0.5 },
           ]}
         >
           {isSubmitting ? (
@@ -2854,16 +2785,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 4,
     marginBottom: 6,
-  },
-  hmrLockPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    minHeight: 26,
-    borderRadius: radiusNumeric.full,
-    borderWidth: 1,
   },
   inputLabel: {
   },

@@ -677,6 +677,10 @@ test.describe("/operations SuperAdmin / Admin / Manager Full Shift Entry & Edit 
         expect(shiftEntryRequests.length).toBe(requestsBeforeSwitch);
 
         // Verify Manager+ can switch to an already-logged shift slot (M/C-0003 Shift C on 2026-11-30) and is STRICTLY blocked from overlapping submission
+        const startHmrInput = modal.locator("#start_meter_hmr");
+        const endHmrInput = modal.locator("#end_meter_hmr");
+        const sVal = parseFloat((await startHmrInput.inputValue()) || "0") || 0;
+        await endHmrInput.fill(String(sVal + 4));
         await expect(modal.getByRole("button", { name: /save changes|submit/i })).toBeEnabled({ timeout: 3_000 });
         const nccShiftC = modal.getByRole("radio", { name: /^✓?\s*Shift C\b/i });
         await nccShiftC.click();

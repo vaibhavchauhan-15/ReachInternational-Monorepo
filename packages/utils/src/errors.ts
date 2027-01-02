@@ -567,13 +567,24 @@ function _sanitizeDatabaseErrorRaw(
       };
     }
     if (
+      combined.includes("zero_hmr_breakdown_required") ||
+      combined.includes("only allowed when breakdown is enabled")
+    ) {
+      return {
+        error: "Start and End HMR can be the same only if Breakdown is enabled.",
+        fieldErrors: { endMeter: "Same as Start HMR requires Breakdown." },
+        code: "23514",
+        statusCode: 400,
+      };
+    }
+    if (
       combined.includes("zero_hmr_remarks_required") ||
       combined.includes("zero_hmr_remarks_too_short") ||
       combined.includes("chk_mhl_non_breakdown_zero_hmr_remarks")
     ) {
       return {
-        error: "0.0h run without Standby/Breakdown needs a 5+ char remark.",
-        fieldErrors: { remarks: "Explain 0.0h run (min 5 chars)." },
+        error: "Start and End HMR can be the same only if Breakdown is enabled.",
+        fieldErrors: { endMeter: "Same as Start HMR requires Breakdown." },
         code: "23514",
         statusCode: 400,
       };

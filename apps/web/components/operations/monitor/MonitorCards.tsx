@@ -19,6 +19,8 @@ export interface MonitorCardsProps {
   isPending: boolean;
   onInitiateAssign: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
   onEnterLog: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onAddShift?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
+  onReviewFlag?: (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => void;
 }
 
 /** Mobile (≤640 px) + tablet touch-card list. Presentation only. */
@@ -34,6 +36,8 @@ export const MonitorCards = React.memo(function MonitorCards({
   isPending,
   onInitiateAssign,
   onEnterLog,
+  onAddShift,
+  onReviewFlag,
 }: MonitorCardsProps) {
   return (
     <div className="block lg:hidden space-y-2" aria-busy={isPending}>
@@ -51,6 +55,8 @@ export const MonitorCards = React.memo(function MonitorCards({
             canEditEntry={canEditEntry}
             onInitiateAssign={onInitiateAssign}
             onEnterLog={onEnterLog}
+            onAddShift={onAddShift}
+            onReviewFlag={onReviewFlag}
             selectedDate={selectedDate}
             showDate={isRangeMode}
             operators={operators}

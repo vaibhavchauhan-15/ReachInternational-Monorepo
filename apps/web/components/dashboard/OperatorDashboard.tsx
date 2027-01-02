@@ -87,7 +87,6 @@ import {
   getISTDateString,
   parseOperationalErrorMessage,
   parseStrictHmrInput,
-  isZeroRunningHoursWithoutReason,
 } from "@reachinternational/utils";
 const PrintableOperatorLogsModal = dynamic(
   () => import("./PrintableOperatorLogsModal").then((mod) => mod.PrintableOperatorLogsModal),
@@ -780,18 +779,13 @@ export function OperatorDashboard({
       return "Running hours cannot exceed 24h.";
     }
     if (
-      isZeroRunningHoursWithoutReason({
-        startMeter: s.value,
-        endMeter: e.value,
-        isBreakdown,
-        isStandby: false,
-        remarks,
-      })
+      !isBreakdown &&
+      Math.abs(e.value - s.value) < 0.0001
     ) {
-      return "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.";
+      return "Start & End HMR match (0.0h). Enable Breakdown to submit.";
     }
     return null;
-  }, [startMeter, endMeter, isBreakdown, remarks]);
+  }, [startMeter, endMeter, isBreakdown]);
 
   // Update machine details & auto-fetch latest starting meter reading & client when selection changes
   const handleSelectMachine = (mId: string, machineObj?: any) => {
@@ -1214,15 +1208,10 @@ export function OperatorDashboard({
       }
 
       if (
-        isZeroRunningHoursWithoutReason({
-          startMeter: startMtrNum,
-          endMeter: endMtrNum,
-          isBreakdown,
-          isStandby: false,
-          remarks,
-        })
+        !isBreakdown &&
+        Math.abs(endMtrNum - startMtrNum) < 0.0001
       ) {
-        toast("error", "Remark Required for 0.0h Run", "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.");
+        toast("error", "Breakdown Required for Same HMR", "Start & End HMR match (0.0h). Enable Breakdown to submit.");
         setSubmitting(false);
         return;
       }
@@ -1232,8 +1221,8 @@ export function OperatorDashboard({
       const bkdStart = isBreakdown && breakdownStats?.isValid ? breakdownStartTime : undefined;
       const bkdEnd = isBreakdown && breakdownStats?.isValid ? breakdownEndTime : undefined;
 
-      // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
-      const finalRemarks = remarks.trim();
+      // User remarks remain clean; only store remarks for breakdown entries
+      const finalRemarks = isBreakdown ? remarks.trim() : "";
 
       const idempotencyKey = typeof window !== "undefined" && window.crypto?.randomUUID ? window.crypto.randomUUID() : undefined;
       const assignedShiftCode = activeShiftCode || (assignedMachine as any)?.shift_code || user?.shift_code || undefined;
@@ -1444,18 +1433,18 @@ export function OperatorDashboard({
       return;
     }
 
-    // User remarks remain clean; breakdown timestamps and duration are stored in dedicated columns
-    const finalRemarks = editRemarks.replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, "").trim();
+    // User remarks remain clean; only store remarks for breakdown entries (never non-breakdown HMR)
+    const isEditStandby = Boolean((editingLog as any)?.is_standby);
+    const finalRemarks =
+      !isEditStandby && editBreakdown
+        ? editRemarks.replace(/\[Breakdown Duration:\s*[^\]]+\]\s*/gi, "").trim()
+        : "";
     if (
-      isZeroRunningHoursWithoutReason({
-        startMeter: startMtrNum,
-        endMeter: endMtrNum,
-        isBreakdown: editBreakdown,
-        isStandby: Boolean((editingLog as any)?.is_standby),
-        remarks: finalRemarks,
-      })
+      !editBreakdown &&
+      !isEditStandby &&
+      Math.abs(endMtrNum - startMtrNum) < 0.0001
     ) {
-      toast("error", "Remark Required for 0.0h Run", "Start & End HMR match (0.0h). Add a 5+ char remark or mark Breakdown.");
+      toast("error", "Breakdown Required for Same HMR", "Start & End HMR match (0.0h). Enable Breakdown to submit.");
       return;
     }
 

@@ -54,6 +54,7 @@ import type { TodayShiftMonitorRow } from '@reachinternational/types';
 import {
   useTodayShiftMonitor,
   useOperationsClientsLazy,
+  useFlaggedMachineLogReviews,
   patchTodayShiftMonitorRoster,
 } from '../../lib/hooks/useOperationsData';
 import { ShiftRosterListSkeleton } from './OperationsSkeleton';
@@ -63,8 +64,10 @@ import {
   AlertCircle,
   RotateCcw,
   Calendar,
+  ShieldAlert,
 } from '../ui/icon';
 import { MobileTodayShiftCard } from './MobileTodayShiftCard';
+import { MobileFlaggedReviewsSheet } from './MobileFlaggedReviewsSheet';
 import { useMorphOrigin, type MorphOriginSource } from '../ui/MorphSurface';
 import { isAdminRole, isManagerOrAbove, isSupervisorOrAbove } from '@reachinternational/permissions';
 import {
@@ -90,6 +93,7 @@ import {
   TODAY_SHIFT_KPI_LABELS,
   toTodayShiftSummary,
   parseTimeToMinutes,
+  type OperationsStatusFilter,
 } from '@reachinternational/utils';
 import { useAuth } from '../../lib/auth/useAuth';
 import { haptics } from '../../lib/haptics';
@@ -117,6 +121,7 @@ const STATUS_FILTER_OPTIONS: FilterOption[] = [
   { id: 'all', label: 'All Status' },
   { id: 'pending', label: TODAY_SHIFT_KPI_LABELS.pending, dotColor: '#f5a623' },
   { id: 'entered', label: TODAY_SHIFT_KPI_LABELS.entered, dotColor: '#10b981' },
+  { id: 'flagged', label: 'Flagged for Review', dotColor: '#f5a623' },
   { id: 'unassigned', label: TODAY_SHIFT_KPI_LABELS.unassigned, dotColor: '#ee0000' },
   { id: 'breakdown', label: TODAY_SHIFT_KPI_LABELS.breakdown, dotColor: '#ee0000' },
   { id: 'maintenance', label: TODAY_SHIFT_KPI_LABELS.maintenance, dotColor: '#3b82f6' },
@@ -209,11 +214,18 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
   }, [todayStr]);
 
   // Search & Filter State (0ms instant in-memory search over already-loaded roster)
-  const [statusFilter, setStatusFilter] = useState<TodayShiftKPIStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<OperationsStatusFilter>('all');
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [shiftFilter, setShiftFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('time_asc');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Flagged Reviews Sheet state
+  const [reviewSheetVisible, setReviewSheetVisible] = useState(false);
+  const [reviewMachineId, setReviewMachineId] = useState<string | null>(null);
+  const [reviewMachineCode, setReviewMachineCode] = useState<string | null>(null);
+  const [reviewHighlightLogId, setReviewHighlightLogId] = useState<string | null>(null);
+  const [reviewOrigin, setReviewOrigin] = useState<MorphOriginSource | null>(null);
 
   const searchInputRef = useRef<any>(null);
   const [menuRow, setMenuRow] = useState<TodayShiftMonitorRow | null>(null);
@@ -252,10 +264,38 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     refetch: refetchClients,
   } = useOperationsClientsLazy(isActive);
 
-  const flatRows = useMemo(
-    () => dedupeShiftMonitorRows(rawRows || [], { includeDate: isRangeMode }),
-    [rawRows, isRangeMode]
-  );
+  const {
+    data: flaggedReviewsRes,
+    refetch: refetchFlaggedReviews,
+  } = useFlaggedMachineLogReviews(actorId, 'flagged', null, isActive && canEnterLog);
+
+  const flaggedByLogId = useMemo(() => {
+    const map = new Map<string, { reasons: string[]; notes: string | null }>();
+    for (const item of flaggedReviewsRes?.rows ?? []) {
+      map.set(item.log_id, {
+        reasons: item.flagged_reasons ?? [],
+        notes: item.review_notes ?? null,
+      });
+    }
+    return map;
+  }, [flaggedReviewsRes]);
+
+  const flatRows = useMemo(() => {
+    const deduped = dedupeShiftMonitorRows(rawRows || [], { includeDate: isRangeMode });
+    if (flaggedByLogId.size === 0) return deduped;
+    return deduped.map((row) => {
+      if (!row.log_id) return row;
+      const hit = flaggedByLogId.get(row.log_id);
+      if (!hit) return row;
+      return {
+        ...row,
+        is_flagged_for_review: true,
+        review_status: 'flagged' as const,
+        review_reasons: hit.reasons,
+        review_notes: hit.notes,
+      };
+    });
+  }, [rawRows, isRangeMode, flaggedByLogId]);
   const rows = flatRows;
   const totalCount = flatRows.length;
 
@@ -391,17 +431,24 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     return list;
   }, [dbClients, rows]);
 
+  const dateFlaggedCount = useMemo(
+    () => rows.filter((r) => Boolean(r.is_flagged_for_review) || r.review_status === 'flagged').length,
+    [rows]
+  );
+  const crossDateFlaggedCount = flaggedReviewsRes?.counts?.flagged ?? dateFlaggedCount;
+
   // Dynamic Status filter options with live counts
   const statusOptions = useMemo<FilterOption[]>(
     () => [
       { id: 'all', label: `All Status (${summary.total})` },
       { id: 'pending', label: `${TODAY_SHIFT_KPI_LABELS.pending} (${summary.pending})`, dotColor: '#f5a623' },
       { id: 'entered', label: `${TODAY_SHIFT_KPI_LABELS.entered} (${summary.entered})`, dotColor: '#10b981' },
+      { id: 'flagged', label: `Flagged for Review (${dateFlaggedCount})`, dotColor: '#f5a623' },
       { id: 'unassigned', label: `${TODAY_SHIFT_KPI_LABELS.unassigned} (${summary.unassigned})`, dotColor: '#ee0000' },
       { id: 'breakdown', label: `${TODAY_SHIFT_KPI_LABELS.breakdown} (${summary.breakdown})`, dotColor: '#ee0000' },
       { id: 'maintenance', label: `${TODAY_SHIFT_KPI_LABELS.maintenance} (${summary.maintenance})`, dotColor: '#3b82f6' },
     ],
-    [summary]
+    [summary, dateFlaggedCount]
   );
 
   // In-memory filtered and sorted day roster (0ms instant search + shared Web/Mobile logic)
@@ -500,14 +547,14 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       if (onRefresh) {
         // The parent owns the canonical operations refresh cascade (entry context,
         // history, monitor). Reusing it avoids fetching the same roster keys twice.
-        await Promise.all([onRefresh(), refetchClients()]);
+        await Promise.all([onRefresh(), refetchClients(), refetchFlaggedReviews()]);
       } else {
-        await Promise.all([refetchMonitor(), refetchClients()]);
+        await Promise.all([refetchMonitor(), refetchClients(), refetchFlaggedReviews()]);
       }
     } finally {
       setIsManualRefreshing(false);
     }
-  }, [refetchMonitor, refetchClients, onRefresh]);
+  }, [refetchMonitor, refetchClients, refetchFlaggedReviews, onRefresh]);
 
   const handleCardEnterLog = useCallback(
     (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
@@ -570,6 +617,17 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
     (row: TodayShiftMonitorRow, origin?: MorphOriginSource | null) => {
       setMenuOrigin(origin ?? null);
       setMenuRow(row);
+    },
+    []
+  );
+
+  const handleOpenFlaggedReviews = useCallback(
+    (row?: TodayShiftMonitorRow | null, origin?: MorphOriginSource | null) => {
+      setReviewOrigin(origin ?? null);
+      setReviewMachineId(row?.machine_id ?? null);
+      setReviewMachineCode(row?.machine_code ?? null);
+      setReviewHighlightLogId(row?.log_id ?? null);
+      setReviewSheetVisible(true);
     },
     []
   );
@@ -643,6 +701,23 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         handleCardEnterLog(targetRow, resolvedOrigin);
         return;
       }
+      if (actionId === 'add_shift') {
+        handleCardEnterLog(
+          {
+            ...targetRow,
+            status: 'pending',
+            log_id: null,
+            hour_log_id: null,
+            shift_code: null,
+          },
+          resolvedOrigin
+        );
+        return;
+      }
+      if (actionId === 'review_log') {
+        handleOpenFlaggedReviews(targetRow, resolvedOrigin);
+        return;
+      }
       if (actionId === 'primary') {
         if (targetRow.status === 'unassigned' || !targetRow.operator_id) {
           handleInitiateAssign(targetRow, resolvedOrigin);
@@ -651,7 +726,7 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         }
       }
     },
-    [activeSheetRow, selectedDate, handleInitiateAssign, handleCardEnterLog, menuOrigin]
+    [activeSheetRow, selectedDate, handleInitiateAssign, handleCardEnterLog, handleOpenFlaggedReviews, menuOrigin]
   );
 
   const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
@@ -816,6 +891,109 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
           isLoading={isLoading && flatRows.length === 0}
         />
 
+        {canEnterLog ? (
+          <View
+            style={[
+              styles.flaggedBanner,
+              {
+                backgroundColor:
+                  crossDateFlaggedCount > 0
+                    ? isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.08)'
+                    : theme.colors.canvasElevated,
+                borderColor:
+                  crossDateFlaggedCount > 0
+                    ? isDark ? 'rgba(251, 191, 36, 0.35)' : 'rgba(245, 158, 11, 0.35)'
+                    : theme.colors.hairline,
+              },
+            ]}
+          >
+            <View style={styles.flaggedBannerLeft}>
+              <ShieldAlert
+                size={15}
+                color={
+                  crossDateFlaggedCount > 0
+                    ? isDark ? '#fbbf24' : '#b45309'
+                    : theme.colors.mute
+                }
+              />
+              <Text
+                variant="caption"
+                weight="semibold"
+                style={{
+                  color:
+                    crossDateFlaggedCount > 0
+                      ? isDark ? '#fde68a' : '#78350f'
+                      : theme.colors.mute,
+                  flex: 1,
+                }}
+              >
+                {crossDateFlaggedCount > 0
+                  ? `${crossDateFlaggedCount} flagged HMR shift ${crossDateFlaggedCount === 1 ? 'entry needs' : 'entries need'} review (all dates)`
+                  : 'HMR Continuity & Shift Review Queue (all clear)'}
+              </Text>
+            </View>
+            <View style={styles.flaggedBannerActions}>
+              {dateFlaggedCount > 0 && statusFilter !== 'flagged' ? (
+                <Pressable
+                  variant="ghost"
+                  haptic="select"
+                  onPress={() => setStatusFilter('flagged')}
+                  style={[
+                    styles.flaggedActionBtn,
+                    {
+                      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : 'rgba(245, 158, 11, 0.14)',
+                      borderColor: isDark ? 'rgba(251, 191, 36, 0.4)' : 'rgba(245, 158, 11, 0.4)',
+                    },
+                  ]}
+                  accessibilityLabel={`Filter ${dateFlaggedCount} flagged shifts`}
+                >
+                  <Text variant="caption" weight="semibold" style={{ color: isDark ? '#fde68a' : '#78350f' }}>
+                    Filter ({dateFlaggedCount})
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                variant="ghost"
+                haptic="select"
+                onPress={() => handleOpenFlaggedReviews(null, null)}
+                style={[
+                  styles.flaggedActionBtn,
+                  {
+                    backgroundColor: theme.colors.canvas,
+                    borderColor:
+                      crossDateFlaggedCount > 0
+                        ? isDark ? 'rgba(251, 191, 36, 0.45)' : 'rgba(217, 119, 6, 0.4)'
+                        : theme.colors.hairline,
+                  },
+                ]}
+                accessibilityLabel="Open Flagged HMR Reviews"
+              >
+                <Text variant="caption" weight="semibold" style={{ color: theme.colors.ink }}>
+                  Review Logs
+                </Text>
+                {crossDateFlaggedCount > 0 ? (
+                  <View
+                    style={[
+                      styles.flaggedCountPill,
+                      {
+                        backgroundColor: isDark ? 'rgba(251, 191, 36, 0.22)' : 'rgba(245, 158, 11, 0.2)',
+                      },
+                    ]}
+                  >
+                    <Text
+                      variant="micro"
+                      weight="bold"
+                      style={{ color: isDark ? '#fde68a' : '#78350f' }}
+                    >
+                      {crossDateFlaggedCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
         {/* 2. CANONICAL SEARCH & FILTER TOOLBAR */}
         <FilterToolbar
           searchQuery={searchQuery}
@@ -879,6 +1057,10 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
       activeFilterChips,
       theme,
       handleResetAllFilters,
+      canEnterLog,
+      crossDateFlaggedCount,
+      dateFlaggedCount,
+      handleOpenFlaggedReviews,
     ]
   );
 
@@ -995,11 +1177,12 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         onInitiateAssign={handleInitiateAssign}
         onEnterLog={handleCardEnterLog}
         onOpenMenu={handleOpenRowMenu}
+        onReviewFlag={canEnterLog ? handleOpenFlaggedReviews : undefined}
         selectedDate={item.log_date || selectedDate}
         showDate={isRangeMode}
       />
     ),
-    [searchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, selectedDate, isRangeMode]
+    [searchQuery, canEnterLog, isAdmin, handleInitiateAssign, handleCardEnterLog, handleOpenRowMenu, handleOpenFlaggedReviews, selectedDate, isRangeMode]
   );
 
   const keyExtractor = useCallback(
@@ -1078,6 +1261,30 @@ const MobileTodayShiftMonitorTabBase: React.FC<MobileTodayShiftMonitorTabProps> 
         suppressExitMorphOnActionIds={['primary']}
         onClose={() => setMenuRow(null)}
         onAction={handleDrawerAction}
+      />
+
+      <MobileFlaggedReviewsSheet
+        visible={reviewSheetVisible}
+        onClose={() => setReviewSheetVisible(false)}
+        origin={reviewOrigin}
+        actorId={actorId}
+        machineIdFilter={reviewMachineId}
+        machineCodeLabel={reviewMachineCode}
+        onClearMachineFilter={() => {
+          setReviewMachineId(null);
+          setReviewMachineCode(null);
+          setReviewHighlightLogId(null);
+        }}
+        highlightLogId={reviewHighlightLogId}
+        canEditEntry={canEditEntry}
+        onEditShift={(editRow) => {
+          setReviewSheetVisible(false);
+          onEnterLog(editRow, null);
+        }}
+        onReviewed={() => {
+          void refetchMonitor();
+          void refetchFlaggedReviews();
+        }}
       />
 
       {/* FILTER & SORTING REUSABLE SIDEBAR */}
@@ -1269,5 +1476,37 @@ const styles = StyleSheet.create({
   },
   bottomSpacer: {
     height: 40,
+  },
+  flaggedBanner: {
+    borderRadius: radiusNumeric.lg,
+    borderWidth: 1,
+    paddingHorizontal: spacingNumeric.md,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  flaggedBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  flaggedBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  flaggedActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderRadius: radiusNumeric.md,
+    borderWidth: 1,
+  },
+  flaggedCountPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radiusNumeric.full,
   },
 });

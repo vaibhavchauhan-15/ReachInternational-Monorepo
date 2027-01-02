@@ -10,9 +10,7 @@ import { estimateShiftHoursAndOvertime } from "./shift.ts";
 import {
   HMR_CONTINUITY_TOLERANCE_HOURS,
   HMR_MAX_READING,
-  ZERO_HMR_MIN_REMARKS_LENGTH,
   isZeroRunningHoursEntry,
-  stripBreakdownPrefixForRemarks,
 } from "./hmr-bounds.ts";
 
 export interface LogsheetMachineInfo {
@@ -108,6 +106,9 @@ export interface LogsheetExistingLogRecord {
   conflict_flag: boolean;
   conflict_status: string | null;
   created_at: string;
+  review_status?: "flagged" | "approved" | "rejected" | null;
+  review_reasons?: string[];
+  review_notes?: string | null;
 }
 
 export interface LogsheetPreviousClosing {
@@ -180,6 +181,9 @@ export interface LogsheetDraftRow extends LogsheetRowSnapshot {
   originalOperatorStatus: string | null;
   enteredByName: string | null;
   entrySource: string | null;
+  reviewStatus?: "flagged" | "approved" | "rejected" | null;
+  reviewReasons?: string[];
+  reviewNotes?: string | null;
   original: LogsheetRowSnapshot | null;
 }
 
@@ -395,6 +399,9 @@ function fromExistingLog(
     originalOperatorStatus: log.operator_status ?? null,
     enteredByName: log.entered_by_name ?? null,
     entrySource: log.entry_source ?? null,
+    reviewStatus: log.review_status ?? null,
+    reviewReasons: Array.isArray(log.review_reasons) ? log.review_reasons : [],
+    reviewNotes: log.review_notes ?? null,
     original: extractSnapshot(snap),
   };
 }
@@ -726,9 +733,6 @@ export function validateLogsheetDraftRows(
     const otNum =
       row.overtimeInput.trim() === "" ? 0 : Number(row.overtimeInput);
 
-    let gapBlockedMessage: string | null = null;
-    let regressionMessage: string | null = null;
-
     if (
       startNum !== null &&
       endNum !== null &&
@@ -744,16 +748,6 @@ export function validateLogsheetDraftRows(
             diff > 0
               ? `Start HMR is +${diff.toFixed(2)}h above prior Closed HMR (${lastMeterChain})`
               : `Start HMR is ${diff.toFixed(2)}h below prior Closed HMR (${lastMeterChain})`;
-
-      if (
-        diff > HMR_CONTINUITY_TOLERANCE_HOURS &&
-        stripBreakdownPrefixForRemarks(row.remarks).length < ZERO_HMR_MIN_REMARKS_LENGTH
-      ) {
-        gapBlockedMessage = `+${diff.toFixed(2)}h gap from ${lastMeterChain} needs 5+ char remark`;
-      }
-      if (diff < -HMR_CONTINUITY_TOLERANCE_HOURS) {
-        regressionMessage = `Start (${startNum}) below prior Close (${lastMeterChain})`;
-      }
         }
       }
 
@@ -810,8 +804,6 @@ export function validateLogsheetDraftRows(
     if (!dirty) continue;
 
     const errs: string[] = [];
-    if (regressionMessage) errs.push(regressionMessage);
-    if (gapBlockedMessage) errs.push(gapBlockedMessage);
     if (
       startNum !== null &&
       endNum !== null &&
@@ -820,13 +812,9 @@ export function validateLogsheetDraftRows(
         endMeter: endNum,
         isStandby: row.isStandby,
         isBreakdown: row.isBreakdown,
-      }) &&
-      stripBreakdownPrefixForRemarks(row.remarks).length <
-        ZERO_HMR_MIN_REMARKS_LENGTH
+      })
     ) {
-      errs.push(
-        `0.0h run needs ${ZERO_HMR_MIN_REMARKS_LENGTH}+ char remark or Standby/Breakdown`
-      );
+      errs.push("Same Start & Closed HMR is only allowed for Breakdown");
     }
     if (!row.operatorId) {
       errs.push("Select an operator");

@@ -105,7 +105,7 @@ async function fetchTodayShiftLogMonitorFromDb(
 /* Paginated roster (URL-authoritative)                                       */
 /* -------------------------------------------------------------------------- */
 
-export type TodayShiftMonitorSummary = TodayShiftSummary;
+export type TodayShiftMonitorSummary = TodayShiftSummary & { flagged?: number };
 
 export interface TodayShiftMonitorPage {
   rows: TodayShiftMonitorRow[];
@@ -192,7 +192,10 @@ async function queryTodayShiftMonitorPage(
 
   return {
     rows,
-    summary: toTodayShiftSummary(rawSummary as Partial<TodayShiftSummary>),
+    summary: {
+      ...toTodayShiftSummary(rawSummary as Partial<TodayShiftSummary>),
+      flagged: readCount(rawSummary.flagged),
+    },
     totalCount,
     hasMore:
       typeof payload.has_more === "boolean"
@@ -220,7 +223,7 @@ async function fetchTodayShiftMonitorPageFromDb(
  */
 const getCachedShiftMonitorPage = unstable_cache(
   fetchTodayShiftMonitorPageFromDb,
-  ["operations-today-shift-monitor-page-v5"],
+  ["operations-today-shift-monitor-page-v6"],
   { revalidate: 10, tags: [TAGS.todayShiftMonitor, TAGS.operations] }
 );
 

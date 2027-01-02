@@ -1022,3 +1022,25 @@ test('buildShiftDrawerViewModel resolves all card drawer scenarios consistently'
   assert.equal(readOnly.primaryAction, null);
   assert.equal(readOnly.showContactActions, true);
 });
+
+test('filterRoster filters by flagged review status consistently', () => {
+  const cleanEntered = makeRow({ log_id: 'log-clean', status: 'entered', is_flagged_for_review: false, review_status: null });
+  const flaggedGap = makeRow({
+    machine_id: 'm-2',
+    log_id: 'log-flagged',
+    status: 'entered',
+    is_flagged_for_review: true,
+    review_status: 'flagged',
+    review_reasons: ['hmr_continuity_gap'],
+  });
+  const approvedLog = makeRow({
+    machine_id: 'm-3',
+    log_id: 'log-approved',
+    status: 'entered',
+    is_flagged_for_review: false,
+    review_status: 'approved',
+  });
+
+  const filtered = filterRoster([cleanEntered, flaggedGap, approvedLog], { status: 'flagged' });
+  assert.deepEqual(filtered.map((r) => r.log_id), ['log-flagged']);
+});

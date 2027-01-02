@@ -11,91 +11,13 @@ import {
 } from "lucide-react";
 import {
   formatDate,
+  formatMachineLogReviewReason,
   formatShiftSlotName,
   isLogsheetRowDirty,
-  isZeroRunningHoursEntry,
-  stripBreakdownPrefixForRemarks,
-  ZERO_HMR_MIN_REMARKS_LENGTH,
   type LogsheetDraftRow,
   type LogsheetGridValidation,
   type LogsheetShiftCodeOption,
 } from "@reachinternational/utils";
-
-function LogsheetRowRemarkInput({
-  row,
-  rowLabelSuffix,
-  continuityMsg,
-  isDirty,
-  compact,
-  onChange,
-}: {
-  row: LogsheetDraftRow;
-  rowLabelSuffix: string;
-  continuityMsg?: string;
-  isDirty: boolean;
-  compact?: boolean;
-  onChange: (value: string) => void;
-}) {
-  if (row.isStandby) return null;
-  const sN = Number(row.startMeterInput);
-  const eN = Number(row.endMeterInput);
-  const isZeroRow =
-    row.startMeterInput.trim() !== "" &&
-    row.endMeterInput.trim() !== "" &&
-    isZeroRunningHoursEntry({
-      startMeter: sN,
-      endMeter: eN,
-      isStandby: row.isStandby,
-      isBreakdown: row.isBreakdown,
-    });
-  const needsRemark = isZeroRow || Boolean(continuityMsg) || row.remarks.trim() !== "";
-  if (!needsRemark) return null;
-
-  const cleanLen = stripBreakdownPrefixForRemarks(row.remarks).length;
-  const isMissingRequired =
-    (isZeroRow || (Boolean(continuityMsg) && isDirty)) &&
-    cleanLen < ZERO_HMR_MIN_REMARKS_LENGTH;
-
-  return (
-    <div className={compact ? "mt-1.5 max-w-[185px]" : "flex flex-col gap-1"}>
-      {!compact && (
-        <div className="flex items-center justify-between text-[10px]">
-          <span className="font-medium text-muted-foreground">
-            Remarks{isZeroRow || continuityMsg ? " *" : ""}
-          </span>
-          {isMissingRequired && (
-            <span className="font-mono text-amber-700 dark:text-amber-400">
-              {cleanLen}/{ZERO_HMR_MIN_REMARKS_LENGTH} chars
-            </span>
-          )}
-        </div>
-      )}
-      <input
-        type="text"
-        maxLength={500}
-        value={row.remarks}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={
-          isZeroRow
-            ? `Explain 0h run (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars)`
-            : `Explain HMR gap (min ${ZERO_HMR_MIN_REMARKS_LENGTH} chars)`
-        }
-        title={
-          row.remarks ||
-          (isZeroRow
-            ? "Remark required for identical Start and Closed HMR"
-            : "Remark required for HMR continuity gap")
-        }
-        aria-label={`Remarks for ${rowLabelSuffix}`}
-        className={cn(
-          "w-full border bg-background text-foreground placeholder:text-muted-foreground/60 focus:border-sky-500 focus:outline-none",
-          compact ? "h-7 rounded-md px-2 text-[11px]" : "h-9 rounded-lg px-2.5 text-xs",
-          isMissingRequired ? "border-amber-500/70" : "border-border"
-        )}
-      />
-    </div>
-  );
-}
 import { Badge, CustomTimePicker, MotionCollapse, Switch } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
@@ -520,6 +442,18 @@ export function LogsheetEditableGrid({
                           )}
 
                           {renderRowStatusBadge(row)}
+                          {row.reviewStatus === "flagged" && (
+                            <span
+                              title={
+                                row.reviewReasons?.length
+                                  ? `Flagged: ${row.reviewReasons.map(formatMachineLogReviewReason).join(", ")}`
+                                  : "Flagged for review"
+                              }
+                              className="inline-flex items-center rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                            >
+                              Flagged
+                            </span>
+                          )}
                           {isDirty && (
                             <span className="inline-flex items-center rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">
                               Edited
@@ -875,14 +809,6 @@ export function LogsheetEditableGrid({
                         </div>
                       )}
 
-                      <LogsheetRowRemarkInput
-                        row={row}
-                        rowLabelSuffix={rowLabelSuffix}
-                        continuityMsg={continuityMsg}
-                        isDirty={isDirty}
-                        onChange={(remarks) => onUpdateRow(row.rowKey, { remarks })}
-                      />
-
                       {primaryRowError && (
                         <div className="flex items-start gap-1.5 min-w-0 rounded-md border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1">
                           <AlertTriangle size={12} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
@@ -1019,6 +945,18 @@ export function LogsheetEditableGrid({
 
                           <div className="flex flex-wrap items-center gap-1">
                             {renderRowStatusBadge(row)}
+                            {row.reviewStatus === "flagged" && (
+                              <span
+                                title={
+                                  row.reviewReasons?.length
+                                    ? `Flagged: ${row.reviewReasons.map(formatMachineLogReviewReason).join(", ")}`
+                                    : "Flagged for review"
+                                }
+                                className="inline-flex items-center rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                              >
+                                Flagged
+                              </span>
+                            )}
                             {isDirty && (
                               <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">
                                 Edited
@@ -1052,15 +990,7 @@ export function LogsheetEditableGrid({
                         </div>
                       )}
 
-                      <LogsheetRowRemarkInput
-                        row={row}
-                        rowLabelSuffix={rowLabelSuffix}
-                        continuityMsg={continuityMsg}
-                        isDirty={isDirty}
-                        compact
-                        onChange={(remarks) => onUpdateRow(row.rowKey, { remarks })}
-                      />
-                    </td>
+                      </td>
 
                     {/* 2. Shift Name Custom Dropdown (Fixed, auto-sized to shift name) / Slot # (Variable) */}
                     <td className="py-2.5 px-2 whitespace-nowrap">

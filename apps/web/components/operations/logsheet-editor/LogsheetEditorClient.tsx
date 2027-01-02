@@ -9,7 +9,7 @@ import {
   useTransition,
 } from "react";
 import { motion } from "framer-motion";
-import { AlertCircle, ClipboardList } from "lucide-react";
+import { AlertCircle, ClipboardList, ShieldAlert } from "lucide-react";
 import {
   buildLogsheetDraftRows,
   calculateLogsheetVariableOvertime,
@@ -42,6 +42,7 @@ import {
 import { LogsheetSummaryStrip } from "./LogsheetSummaryStrip";
 import { LogsheetEditableGrid } from "./LogsheetEditableGrid";
 import { LogsheetBatchFooter } from "./LogsheetBatchFooter";
+import { FlaggedLogReviewsModal } from "../modals/FlaggedLogReviewsModal";
 import type { LogsheetOperatorOption } from "./LogsheetOperatorCombobox";
 
 export function LogsheetEditorSkeleton() {
@@ -184,6 +185,8 @@ export function LogsheetEditorClient({
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isSaving, startSaveTransition] = useTransition();
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
+  const [reviewScopeMachineOnly, setReviewScopeMachineOnly] = useState(true);
   const [pendingNavAction, setPendingNavAction] = useState<{
     description: string;
     run: () => void;
@@ -673,7 +676,7 @@ export function LogsheetEditorClient({
                 | "client_no_material"
                 | "client_requested_standby")
             : null,
-        remarks: r.remarks.trim() ? r.remarks.trim() : null,
+        remarks: !r.isStandby && r.isBreakdown && r.remarks.trim() ? r.remarks.trim() : null,
       }));
 
       const saveRes = await saveAdminMachineLogsheetBatchAction({
@@ -726,6 +729,11 @@ export function LogsheetEditorClient({
     cycle: 1,
     custom: 2,
   };
+  const flaggedDraftCount = useMemo(
+    () => draftRows.filter((r) => r.reviewStatus === "flagged").length,
+    [draftRows]
+  );
+
   const gridContentKey = loadedPayload
     ? `${loadedPayload.machine.id}:${loadedRange?.startDate ?? ""}:${loadedRange?.endDate ?? ""}:${shiftType}`
     : "empty";
@@ -828,11 +836,47 @@ export function LogsheetEditorClient({
                 index={gridTransitionIndex}
                 className="flex flex-col gap-3 sm:gap-4"
               >
-                <LogsheetSummaryStrip
-                  stats={validation.stats}
-                  shiftType={shiftType}
-                  previousClosing={loadedPayload.previous_closing}
-                />
+                <div className="flex flex-col gap-3 sm:gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ShieldAlert
+                        size={14}
+                        className={
+                          flaggedDraftCount > 0
+                            ? "shrink-0 text-amber-600 dark:text-amber-400"
+                            : "shrink-0 text-muted-foreground"
+                        }
+                      />
+                      <span className="text-muted-foreground truncate">
+                        {flaggedDraftCount > 0
+                          ? `${flaggedDraftCount} flagged shift ${flaggedDraftCount === 1 ? "entry" : "entries"} in this period`
+                          : "Flagged HMR review queue (all dates)"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="logsheet-btn-flagged-reviews"
+                      onClick={() => {
+                        setReviewScopeMachineOnly(Boolean(selectedMachineId));
+                        setReviewsOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg border border-border bg-background text-[11px] font-semibold text-foreground hover:bg-muted/50 cursor-pointer transition-colors"
+                    >
+                      <span>Flagged Reviews</span>
+                      {flaggedDraftCount > 0 && (
+                        <span className="rounded-full bg-amber-500/20 px-1.5 py-0.2 font-mono text-[10px] font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                          {flaggedDraftCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  <LogsheetSummaryStrip
+                    stats={validation.stats}
+                    shiftType={shiftType}
+                    previousClosing={loadedPayload.previous_closing}
+                  />
+                </div>
 
                 <LogsheetEditableGrid
                   rows={draftRows}
@@ -869,6 +913,19 @@ export function LogsheetEditorClient({
         title="Discard all staged edits?"
         description={`You have ${validation.stats.dirtyCount} modified row(s) not yet saved to the database. Reverting will restore all values to what is currently stored.`}
         confirmLabel="Discard All"
+      />
+
+      <FlaggedLogReviewsModal
+        open={reviewsOpen}
+        onClose={() => setReviewsOpen(false)}
+        machineIdFilter={reviewScopeMachineOnly && selectedMachineId ? selectedMachineId : null}
+        machineCodeLabel={loadedPayload?.machine?.machine_id ?? null}
+        onClearMachineFilter={() => setReviewScopeMachineOnly(false)}
+        onReviewed={() => {
+          if (selectedMachineId && loadedRange && selectedClientId) {
+            void fetchMachineRange(selectedMachineId, loadedRange, selectedClientId, periodMode);
+          }
+        }}
       />
 
       {/* Guard switching client / machine / date range while dirty */}

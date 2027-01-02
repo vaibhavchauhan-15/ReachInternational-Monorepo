@@ -6,8 +6,6 @@
  * default instead of being forwarded to the database RPC.
  */
 
-import type { TodayShiftKPIStatus } from "@reachinternational/utils";
-
 export const MONITOR_PAGE_SIZE = 50;
 export const MONITOR_MAX_PAGE = 10_000;
 export const MONITOR_MAX_QUERY_LENGTH = 120;
@@ -34,7 +32,8 @@ export const MONITOR_STATUS_VALUES = [
   "unassigned",
   "breakdown",
   "maintenance",
-] as const satisfies readonly TodayShiftKPIStatus[];
+  "flagged",
+] as const;
 
 export type MonitorSort = (typeof MONITOR_SORT_VALUES)[number];
 export type MonitorStatus = (typeof MONITOR_STATUS_VALUES)[number];
